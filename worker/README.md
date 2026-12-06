@@ -49,6 +49,18 @@ Cloudflare's free plan. It is set up by `wrangler.toml`, so **deploy with Wrangl
 once: the dashboard editor can't create it. Each visitor's count deletes itself at midnight UTC.
 Without it the helper works as before, just without a daily cap.
 
+### No limits for yourself
+
+Addresses in the `EXEMPT_IPS` secret skip both limits. Find your address (for example at
+<https://www.cloudflare.com/cdn-cgi/trace>, the `ip=` line) and set it, in this folder:
+
+```
+npx wrangler secret put EXEMPT_IPS
+```
+
+Paste the address (several separated by commas, e.g. your home IPv4 and IPv6). It's a secret, so
+it isn't in this repo. Home addresses can change: if the limits come back, check it again.
+
 ## Or with Node.js and Wrangler
 
 In this folder:

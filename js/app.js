@@ -171,7 +171,7 @@
   /** One game of the player, with its numbers worked out (null fields while not loaded yet). */
   function summarize(game) {
     const list = player.progress.get(game.appid);
-    if (!list) return { ...game, loaded: false, total: 0, unlocked: 0, completion: 0, lastUnlock: 0 };
+    if (!list) return { ...game, loaded: false, total: 0, unlocked: 0, completion: 0, lastUnlock: 0, minutesPer: null };
     let unlocked = 0;
     let lastUnlock = 0;
     for (const item of list) {
@@ -180,7 +180,8 @@
       if (item.time > lastUnlock) lastUnlock = item.time;
     }
     const total = list.length;
-    return { ...game, loaded: true, total, unlocked, completion: total ? (unlocked / total) * 100 : 0, lastUnlock };
+    const minutesPer = unlocked && game.playtime ? game.playtime / unlocked : null;   // play time per achievement
+    return { ...game, loaded: true, total, unlocked, completion: total ? (unlocked / total) * 100 : 0, lastUnlock, minutesPer };
   }
 
   /** Re-run `render` at most once per animation frame (progress arrives in quick bursts). */
@@ -336,14 +337,16 @@
     const stats = make("section", "stats");
     const status = make("div", "status");
     const highlights = make("div", "highlights");
+    const nearly = make("section", "nearly");
     const games = makeGamesSection(profile);
-    app.replaceChildren(header, stats, status, highlights, games.section);
+    app.replaceChildren(header, stats, status, highlights, nearly, games.section);
 
     const render = () => {
       const summaries = profile.games.map(summarize);
       renderStats(stats, summaries);
       renderStatus(status, profile);
       renderHighlights(highlights, profile);
+      renderNearlyPerfect(nearly, summaries);
       games.render(summaries);
     };
     render();
@@ -447,6 +450,75 @@
     box.replaceChildren(column("Rarest unlocks", rarest, false), column("Recent unlocks", recent, true));
   }
 
+  // --- Player: closest to perfect --------------------------------------------------------------------
+
+  const NEARLY_FROM = 80;     // % complete from which a game counts as "close"
+  const NEARLY_SHOWN = 6;     // games shown
+  const MISSING_SHOWN = 3;    // missing achievements listed per game
+
+  /** Games at NEARLY_FROM% or more but not perfect, fewest achievements left first, with what's missing. */
+  function renderNearlyPerfect(box, summaries) {
+    const close = summaries
+      .filter((game) => game.loaded && game.total && game.completion >= NEARLY_FROM && game.unlocked < game.total)
+      .sort((a, b) => (a.total - a.unlocked) - (b.total - b.unlocked) || b.completion - a.completion)
+      .slice(0, NEARLY_SHOWN);
+    if (!close.length) return box.replaceChildren();
+
+    const list = make("ol", "nearly-list");
+    for (const game of close) list.appendChild(makeNearlyCard(game));
+    box.replaceChildren(make("h2", "section-title", "Closest to perfect"), list);
+  }
+
+  /** Steam's guides for a game, searched for one achievement's name, top rated first. */
+  const steamGuideUrl = (appid, achievement) =>
+    `https://steamcommunity.com/app/${appid}/guides/?${new URLSearchParams({ searchText: achievement, browsefilter: "toprated" })}`;
+
+  /** TrueSteamAchievements' search for an achievement (its page there has the community's guides). */
+  const tsaGuideUrl = (achievement) =>
+    `https://truesteamachievements.com/searchresults.aspx?${new URLSearchParams({ search: achievement })}`;
+
+  /**
+   * A card: the top (icon, name, progress) opens the game in Cheevio; each missing achievement
+   * below has links to its guides on Steam and on TrueSteamAchievements (new tabs).
+   */
+  function makeNearlyCard(game) {
+    const item = make("li", "nearly-card");
+    const top = makeNavLink("nearly-top", { u: player.input, app: game.appid });
+    const head = make("span", "nearly-head");
+    head.appendChild(makeImage("nearly-icon", game.icon));
+    const text = make("span", "nearly-text");
+    const left = game.total - game.unlocked;
+    text.append(make("span", "nearly-name", game.name),
+      make("span", "nearly-left", `${left} left · ${format.completion(game.completion)}`));
+    head.appendChild(text);
+    top.append(head, makeProgressBar(game.completion));
+
+    // What's missing, easiest (most players have it) first.
+    const missing = (player.progress.get(game.appid) ?? [])
+      .filter((achievement) => !achievement.achieved)
+      .sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
+    const rows = make("ul", "nearly-missing");
+    for (const achievement of missing.slice(0, MISSING_SHOWN)) {
+      const row = make("li", "nearly-missing-row");
+      const steamGuide = makeLink("nearly-guide", steamGuideUrl(game.appid, achievement.name), "Steam");
+      steamGuide.title = `Guides for "${achievement.name}" on Steam`;
+      const tsaGuide = makeLink("nearly-guide", tsaGuideUrl(achievement.name), "TSA");
+      tsaGuide.title = `"${achievement.name}" on TrueSteamAchievements`;
+      row.append(make("span", "nearly-missing-name", achievement.name), makeRarity(achievement.percent), steamGuide, tsaGuide);
+      rows.appendChild(row);
+    }
+    if (missing.length > MISSING_SHOWN) {
+      const more = make("li");
+      const all = makeNavLink("nearly-more", { u: player.input, app: game.appid });
+      all.textContent = `+${missing.length - MISSING_SHOWN} more`;
+      more.appendChild(all);
+      rows.appendChild(more);
+    }
+    item.append(top, rows);
+    return item;
+  }
+
+
   /** A row in "Rarest" or "Recent": the game's icon, achievement and game name, rarity, date. */
   function makeMiniAchievement(item, showWhen) {
     const row = make("li");
@@ -480,6 +552,7 @@
     ["recent", "Recently unlocked"],
     ["played", "Recently played"],
     ["playtime", "Play time"],
+    ["efficiency", "Time per achievement"],
     ["achievements", "Most achievements"],
     ["name", "Name"],
   ];
@@ -488,6 +561,7 @@
     recent: (a, b) => b.lastUnlock - a.lastUnlock,
     played: (a, b) => b.lastPlayed - a.lastPlayed,
     playtime: (a, b) => b.playtime - a.playtime,
+    efficiency: (a, b) => (a.minutesPer ?? Infinity) - (b.minutesPer ?? Infinity),   // quickest first, unplayed last
     achievements: (a, b) => b.total - a.total,
     name: (a, b) => a.name.localeCompare(b.name),
   };
@@ -571,14 +645,33 @@
     return { section, render };
   }
 
+  /** The gold star in front of a perfect game's name (every achievement unlocked). */
+  function makePerfectStar() {
+    const star = make("span", "perfect-star", "★");
+    star.title = "Perfect game: every achievement unlocked";
+    star.setAttribute("aria-label", "Perfect game");
+    return star;
+  }
+
   function makeGameRow(game) {
     const row = make("li");
-    const link = makeNavLink(`game-row${game.unlocked === game.total ? " game-row--perfect" : ""}`, { u: player.input, app: game.appid });
+    const state = game.unlocked === game.total ? " game-row--perfect" : game.unlocked ? " game-row--progress" : "";
+    const link = makeNavLink(`game-row${state}`, { u: player.input, app: game.appid });
     link.appendChild(makeImage("game-row-icon", game.icon));
     const main = make("span", "game-row-main");
     const top = make("span", "game-row-top");
-    top.append(make("span", "game-row-name", game.name));
-    if (game.playtime) top.append(make("span", "game-row-playtime", format.playtime(game.playtime)));
+    const name = make("span", "game-row-name");
+    if (game.total && game.unlocked === game.total) name.appendChild(makePerfectStar());
+    name.append(game.name);
+    top.append(name);
+    if (game.playtime) {
+      const time = make("span", "game-row-playtime", format.playtime(game.playtime));
+      if (game.minutesPer) {
+        time.append(` · ${format.perAchievement(game.minutesPer)}`);
+        time.title = `${format.playtime(game.playtime)} played: about ${format.perAchievement(game.minutesPer).replace(" each", "")} per achievement unlocked`;
+      }
+      top.append(time);
+    }
     main.append(top, makeProgressBar(game.completion));
     const side = make("span", "game-row-side");
     side.append(
@@ -647,7 +740,10 @@
     const header = make("header", "game");
     header.appendChild(makeImage("game-art", headerImage(game.appid)));
     const info = make("div", "game-info");
-    info.appendChild(make("h1", "game-name", game.name));
+    const name = make("h1", "game-name");
+    if (game.total && game.unlocked === game.total) name.appendChild(makePerfectStar());
+    name.append(game.name);
+    info.appendChild(name);
 
     if (game.total) {
       const numbers = make("p", "game-numbers");

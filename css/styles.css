@@ -28,9 +28,9 @@
   --footer-credit: #5f5f5f;
   --footer-separator: #262626;
 
-  --accent: #f5c542;      /* gold: perfect games */
+  --perfect: #5390d9;     /* perfect games: every achievement unlocked */
   --brand: #aa0030;       /* crimson: the logo's "O" */
-  --progress: #60a5fa;    /* progress bars */
+  --progress: #09bc8a;    /* games in progress: progress bars, percentages */
 
   /* Rarity, by the share of players who have an achievement. */
   --legendary: #f5c542;   /* under 1% */
@@ -229,7 +229,7 @@ img.is-broken { visibility: hidden; }
 
 .bar { position: relative; height: 0.35rem; border-radius: 999px; background: #1a1a1a; overflow: hidden; }
 .bar-fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--progress); transition: width 0.4s ease; }
-.bar--perfect .bar-fill { background: var(--accent); }
+.bar--perfect .bar-fill { background: var(--perfect); }
 .bar--big { height: 0.5rem; }
 .bar--status { max-width: 22rem; margin: 0.5rem auto 0; }
 
@@ -322,7 +322,7 @@ img.is-broken { visibility: hidden; }
 }
 .stat-value { font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat-label { color: var(--text-muted); font-size: 0.78rem; }
-.stat--perfect .stat-value { color: var(--accent); }
+.stat--perfect .stat-value { color: var(--perfect); }
 
 .status { text-align: center; }
 .status-text { margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.8125rem; }
@@ -351,6 +351,57 @@ img.is-broken { visibility: hidden; }
 .mini-side { display: grid; justify-items: end; gap: 0.1rem; }
 .mini-when { color: var(--text-muted); font-size: 0.72rem; white-space: nowrap; }
 
+
+/* Closest to perfect: games almost done, with what's missing. */
+.nearly-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nearly-card {
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
+  height: 100%;
+  padding: 0.75rem 0.9rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--panel);
+  transition: border-color 0.2s;
+}
+.nearly-card:hover, .nearly-card:focus-within { border-color: var(--line-hover); }
+.nearly-top { display: grid; gap: 0.65rem; text-decoration: none; outline: none; }
+.nearly-top:hover .nearly-name, .nearly-top:focus-visible .nearly-name { text-decoration: underline; text-underline-offset: 0.2em; }
+.nearly-head { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); align-items: center; gap: 0.75rem; }
+.nearly-icon { width: 2.25rem; height: 2.25rem; border-radius: 0.3rem; background: #111; }
+.nearly-text { display: grid; gap: 0.1rem; min-width: 0; }
+.nearly-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
+.nearly-left { color: var(--progress); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.nearly-missing { display: grid; gap: 0.3rem; margin: 0; padding: 0; list-style: none; }
+.nearly-missing-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+}
+.nearly-missing-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft); }
+/* "Steam" and "TSA": small pill links to each achievement's guides. */
+.nearly-guide {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  text-decoration: none;
+  transition: color 0.2s, border-color 0.2s;
+}
+.nearly-guide:hover, .nearly-guide:focus-visible { color: var(--text); border-color: var(--line-hover); outline: none; }
+.nearly-more { color: var(--text-muted); font-size: 0.72rem; text-decoration: none; }
+.nearly-more:hover, .nearly-more:focus-visible { color: var(--text-soft); outline: none; }
 
 /* 6. Player: games list ------------------------------------------------- */
 
@@ -392,7 +443,7 @@ img.is-broken { visibility: hidden; }
   transition: border-color 0.2s, background 0.2s;
 }
 .game-row:hover, .game-row:focus-visible { border-color: var(--line-hover); background: var(--panel-hover); outline: none; }
-.game-row--perfect { border-color: rgba(245, 197, 66, 0.25); }
+.game-row--perfect { border-color: rgba(83, 144, 217, 0.35); }
 .game-row-icon { width: 2.5rem; height: 2.5rem; border-radius: 0.3rem; background: #111; }
 .game-row-main { display: grid; gap: 0.45rem; min-width: 0; }
 .game-row-top { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; min-width: 0; }
@@ -400,7 +451,9 @@ img.is-broken { visibility: hidden; }
 .game-row-playtime { flex: none; color: var(--text-muted); font-size: 0.72rem; }
 .game-row-side { display: grid; justify-items: end; gap: 0.1rem; font-variant-numeric: tabular-nums; }
 .game-row-percent { font-size: 0.95rem; font-weight: 500; }
-.game-row--perfect .game-row-percent { color: var(--accent); }
+.game-row--progress .game-row-percent { color: var(--progress); }
+.game-row--perfect .game-row-percent { color: var(--perfect); }
+.perfect-star { margin-right: 0.4em; color: var(--perfect); cursor: help; }
 .game-row-count { color: var(--text-muted); font-size: 0.72rem; }
 
 
@@ -420,7 +473,7 @@ img.is-broken { visibility: hidden; }
 .game-name { margin: 0 0 0.6rem; font-size: 1.75rem; font-weight: 600; line-height: 1.2; }
 .game-numbers { margin: 0 0 0.75rem; color: var(--text-soft); font-size: 0.875rem; }
 .game-numbers strong { color: var(--text); font-weight: 600; }
-.game-numbers .game-perfect { color: var(--accent); }
+.game-numbers .game-perfect { color: var(--perfect); }
 .game-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.25rem 0 0; }
 
 .legend { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin: -0.25rem 0 1rem; font-size: 0.75rem; }

@@ -34,6 +34,7 @@
    set up (see wrangler.toml), and a simpler count kept in the Worker's memory when they are not.
    On top of that, a daily cap per visitor (DAILY_LIMITS, counted from midnight UTC) is kept by the
    DailyCounter Durable Object (binding DAILY_LIMIT). Without that binding there is no daily cap.
+   Addresses in the EXEMPT_IPS secret (separated by commas) skip both limits: for the owner.
 
    Setup: see worker/README.md. The API key is the STEAM_API_KEY secret; ALLOWED_ORIGINS lists the
    sites that may use the Worker. */
@@ -66,13 +67,14 @@ export default {
 
     const url = new URL(request.url);
     const visitor = request.headers.get("CF-Connecting-IP") ?? "unknown";
-    const limited = !(await allowed(env.RATE_LIMIT, `all:${visitor}`, LIMITS.all))
-      || (url.pathname === "/profile" && !(await allowed(env.PROFILE_LIMIT, `profile:${visitor}`, LIMITS.profile)));
+    const exempt = list(env.EXEMPT_IPS).includes(visitor);   // no limits for these addresses (the owner's)
+    const limited = !exempt && (!(await allowed(env.RATE_LIMIT, `all:${visitor}`, LIMITS.all))
+      || (url.pathname === "/profile" && !(await allowed(env.PROFILE_LIMIT, `profile:${visitor}`, LIMITS.profile))));
     if (limited) {
       return reply({ error: "Too many requests. Wait a minute and try again." }, 429,
         { ...cors, "Retry-After": "60", "Access-Control-Expose-Headers": "Retry-After" });
     }
-    if (!(await allowedToday(env.DAILY_LIMIT, visitor, url.pathname === "/profile"))) {
+    if (!exempt && !(await allowedToday(env.DAILY_LIMIT, visitor, url.pathname === "/profile"))) {
       return reply({ error: "You've reached today's limit. Come back tomorrow." }, 429,
         { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
     }
@@ -344,10 +346,13 @@ async function cached(ctx, key, make, seconds) {
   return value;
 }
 
+/** A setting with several values separated by commas → a list ("a, b" → ["a", "b"]). */
+const list = (setting) => String(setting ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+
 /** Only Cheevio's own pages (ALLOWED_ORIGINS) may read the answers. */
 function corsHeaders(request, env) {
   const origin = request.headers.get("Origin") ?? "";
-  const allowed = (env.ALLOWED_ORIGINS ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+  const allowed = list(env.ALLOWED_ORIGINS);
   const headers = { "Access-Control-Allow-Methods": "GET, OPTIONS", Vary: "Origin" };
   if (allowed.includes(origin)) headers["Access-Control-Allow-Origin"] = origin;
   return headers;
