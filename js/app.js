@@ -473,13 +473,9 @@
   const steamGuideUrl = (appid, achievement) =>
     `https://steamcommunity.com/app/${appid}/guides/?${new URLSearchParams({ searchText: achievement, browsefilter: "toprated" })}`;
 
-  /** TrueSteamAchievements' search for an achievement (its page there has the community's guides). */
-  const tsaGuideUrl = (achievement) =>
-    `https://truesteamachievements.com/searchresults.aspx?${new URLSearchParams({ search: achievement })}`;
-
   /**
    * A card: the top (icon, name, progress) opens the game in Cheevio; each missing achievement
-   * below has links to its guides on Steam and on TrueSteamAchievements (new tabs).
+   * below has a link to its guides on Steam (new tab).
    */
   function makeNearlyCard(game) {
     const item = make("li", "nearly-card");
@@ -500,11 +496,9 @@
     const rows = make("ul", "nearly-missing");
     for (const achievement of missing.slice(0, MISSING_SHOWN)) {
       const row = make("li", "nearly-missing-row");
-      const steamGuide = makeLink("nearly-guide", steamGuideUrl(game.appid, achievement.name), "Steam");
-      steamGuide.title = `Guides for "${achievement.name}" on Steam`;
-      const tsaGuide = makeLink("nearly-guide", tsaGuideUrl(achievement.name), "TSA");
-      tsaGuide.title = `"${achievement.name}" on TrueSteamAchievements`;
-      row.append(make("span", "nearly-missing-name", achievement.name), makeRarity(achievement.percent), steamGuide, tsaGuide);
+      const guide = makeLink("nearly-guide", steamGuideUrl(game.appid, achievement.name), "Guide");
+      guide.title = `Guides for "${achievement.name}" on Steam`;
+      row.append(make("span", "nearly-missing-name", achievement.name), makeRarity(achievement.percent), guide);
       rows.appendChild(row);
     }
     if (missing.length > MISSING_SHOWN) {

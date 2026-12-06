@@ -383,13 +383,13 @@ img.is-broken { visibility: hidden; }
 .nearly-missing { display: grid; gap: 0.3rem; margin: 0; padding: 0; list-style: none; }
 .nearly-missing-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: baseline;
   gap: 0.5rem;
   font-size: 0.78rem;
 }
 .nearly-missing-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft); }
-/* "Steam" and "TSA": small pill links to each achievement's guides. */
+/* "Guide": a small pill link to each achievement's guides on Steam. */
 .nearly-guide {
   padding: 0.05rem 0.45rem;
   border: 1px solid var(--line);
@@ -515,6 +515,63 @@ img.is-broken { visibility: hidden; }
   font-size: 0.8125rem;
 }
 .achievement--secret:hover, .achievement--secret:focus-visible { border-color: var(--line-hover); outline: none; }
+
+
+/* "New version of Cheevio on its way" / "Cheevio is updated" (js/updating.js), as on Dealium. */
+.site-updating {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  z-index: 20;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--line-hover);
+  border-radius: 999px;
+  background: #0b0b0b;
+  box-shadow: 0 10px 30px -10px #000;
+  color: var(--text-soft);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  animation: site-updating-in 0.3s ease-out;
+}
+.site-updating-text { overflow: hidden; text-overflow: ellipsis; }
+.site-updating-dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--progress);
+}
+.site-updating--running .site-updating-dot { animation: site-updating-pulse 1.4s ease-in-out infinite; }
+.site-updating--done .site-updating-dot { background: var(--perfect); }
+.site-updating-action {
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--line-hover);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.3s;
+}
+.site-updating-action:hover,
+.site-updating-action:focus-visible { border-color: var(--text-soft); outline: none; }
+
+@keyframes site-updating-in {
+  from { opacity: 0; transform: translate(-50%, 0.5rem); }
+  to   { opacity: 1; transform: translate(-50%, 0); }
+}
+@keyframes site-updating-pulse {
+  50% { opacity: 0.3; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-updating,
+  .site-updating--running .site-updating-dot { animation: none; }
+}
 
 
 /* 8. Small screens --------------------------------------------------------- */

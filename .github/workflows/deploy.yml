@@ -1,0 +1,67 @@
+name: Deploy
+
+# Publishes the website to GitHub Pages (cheevio.sylent.eu) on every push, like Dealium's workflow
+# without the data update. js/updating.js watches this workflow to show "New version of Cheevio on
+# its way", so keep its file name in step with WORKFLOW there.
+#
+# GitHub Pages must be set to deploy from GitHub Actions:
+# Settings → Pages → Build and deployment → Source: GitHub Actions.
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch: # lets you press "Run workflow" by hand
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  # 1. Package the website.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/configure-pages@v5
+
+      # Publish only the website itself, not the Worker, the design files and other repository files.
+      - name: Collect the website files
+        run: |
+          mkdir _site
+          cp -r index.html CNAME css js _site/
+          mkdir _site/assets
+          find assets -type f ! -name "*.psd" -exec cp --parents {} _site/ \;
+
+      # GitHub Pages lets browsers keep every file for 10 minutes. Stamping the page with this run's
+      # id, and its CSS and JS links with ?v=<id>, means a new page never runs old CSS or JS, and
+      # lets js/updating.js tell when a page came out of an old cache.
+      - name: Stamp the build
+        run: |
+          sed -i -E \
+            -e 's/(name="cheevio-build" content=")dev"/\1'"$GITHUB_RUN_ID"'"/' \
+            -e 's/(href="css\/[^"?]+\.css)"/\1?v='"$GITHUB_RUN_ID"'"/g' \
+            -e 's/(src="js\/[^"?]+\.js)"/\1?v='"$GITHUB_RUN_ID"'"/g' \
+            _site/index.html
+          grep -c "v=$GITHUB_RUN_ID" _site/index.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  # 2. Publish it. A separate job, as GitHub recommends: it starts only once the upload above is
+  #    finished and visible.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
