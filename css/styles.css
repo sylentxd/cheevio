@@ -640,9 +640,16 @@ a.segmented-button { text-decoration: none; }
 .hunt-left-count { color: #06d6a0; font-weight: 600; }
 .hunt-left-percent { background: var(--progress-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .hunt-card .bar { height: 0.25rem; }
-/* The wishlist card (from Dealium): a fourth card, with the game's wide picture and a pink heart. */
-.hunt-list--wish { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.hunt-icon--wide { object-fit: cover; }
+/* With the wishlist card (from Dealium) there are four, in two columns: the
+   new ones (big, quick) on the left, the past one and the wishlist deal on the right. The wishlist
+   card has the game's wide picture and a pink heart. */
+.hunt-list--wish {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, auto);
+  grid-auto-flow: column;   /* the cards come big, quick, past, wish: down the first column, then the second */
+}
+.hunt-icon--wide { width: 4.3rem; object-fit: cover; }
+.hunt-card--wish .hunt-head { grid-template-columns: 4.3rem minmax(0, 1fr); }
 .hunt-tag--wish {
   --tag: #ff6fa5;
   --tag-line: rgba(255, 111, 165, 0.45);
@@ -1053,6 +1060,7 @@ a.segmented-button { text-decoration: none; }
   .board-row--1, .board-row--2 { grid-template-columns: 2.25rem 2.75rem minmax(0, 1fr) auto; }
   .board-row--1 .board-avatar, .board-row--2 .board-avatar { width: 2.75rem; height: 2.75rem; }
   .hunt-list { grid-template-columns: minmax(0, 1fr); }
+  .hunt-list--wish { grid-template-rows: none; grid-auto-flow: row; }   /* one column */
   .month-chart { gap: 0.2rem; padding: 0.75rem 0.5rem; }
   .month { grid-template-rows: auto 6rem auto; }
   .month-count { font-size: 0.6rem; }
