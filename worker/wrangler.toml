@@ -1,0 +1,12 @@
+# Cheevio: the Steam helper. See README.md in this folder.
+name = "cheevio"
+main = "cheevio.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# The sites that may use the helper, separated by commas (no slash at the end).
+# "null" is a page opened by double-click from your computer.
+ALLOWED_ORIGINS = "https://cheevio.sylent.eu,http://localhost:8000,null"
+
+# The Steam Web API key is a secret, not a setting here. Set it once with:
+#   npx wrangler secret put STEAM_API_KEY

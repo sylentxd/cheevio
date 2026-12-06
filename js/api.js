@@ -1,0 +1,39 @@
+/* Cheevio: api.js
+   Talks to the Steam helper (worker/cheevio.js) at window.CHEEVIO_API. Every call resolves to the
+   helper's answer or throws an Error whose message can be shown as it is. */
+
+(() => {
+  "use strict";
+
+  const BASE = String(window.CHEEVIO_API || "").replace(/\/+$/, "");
+  const BATCH = 10;   // games per /progress request: the helper's limit
+
+  async function request(path, params) {
+    if (!BASE) throw new Error("Cheevio's Steam helper is not set up yet.");
+    let response;
+    try {
+      response = await fetch(`${BASE}${path}?${new URLSearchParams(params)}`);
+    } catch {
+      throw new Error("Couldn't reach Cheevio's Steam helper. Check your connection and try again.");
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const error = new Error(data?.error || "Steam did not answer. Try again in a minute.");
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  /** { steamid, name, avatar, url, public, games: [{ appid, name, icon, playtime, lastPlayed }] } */
+  const profile = (input) => request("/profile", { profile: input });
+
+  /** [{ appid, achievements: [{ id, name, description, achieved, time, percent }] }] for up to BATCH games. */
+  const progress = async (steamid, appids) =>
+    (await request("/progress", { steamid, appids: appids.join(",") })).games ?? [];
+
+  /** [{ id, name, description, icon, iconGray, hidden }] for one game. */
+  const game = async (appid) => (await request("/game", { appid })).achievements ?? [];
+
+  window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game };
+})();
