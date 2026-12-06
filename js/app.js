@@ -7,12 +7,15 @@
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
 
    A player's games are checked in the background, 10 at a time (most recently played first), and
-   the overview fills in as they arrive. Going from a game back to the player reuses what is loaded. */
+   the overview fills in as they arrive. Going from a game back to the player reuses what is loaded.
+   Once loaded, a player's stats are saved in this browser (js/store.js): the next visit shows them
+   at once, and Steam is only asked again with "Refresh", at most every REFRESH_COOLDOWN (not for the
+   owner and VIPs, whom the helper recognises by IP). */
 
 (() => {
   "use strict";
   const {
-    make, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share, score,
+    make, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share, score, store,
   } = window.cheevio;
 
   const app = document.getElementById("app");
@@ -21,6 +24,8 @@
   const CONCURRENT = 4;          // /progress requests running at once
   const LIST_KEY = "cheevio.list";
   const LAST_KEY = "cheevio.last";
+  const FREE_KEY = "cheevio.free";       // whether the helper last said this visitor has no cooldown
+  const REFRESH_COOLDOWN = 5 * 60;      // seconds between refreshes of one profile
   const STEAM_PRIVACY_URL = "https://steamcommunity.com/my/edit/settings";
 
   /** Everything known about the player being looked at. */
@@ -34,7 +39,11 @@
     waitUntil: 0,         // while the helper's limit per visitor is reached: when to carry on
     outForToday: false,   // the helper's daily cap is reached: the rest waits until tomorrow
     run: 0,               // which background load is current (a new player stops the old one)
+    savedAt: 0,           // when the stats on screen were loaded from Steam (Unix seconds); 0 while loading
   };
+
+  /** A timer of the view on screen (the Refresh countdown); stopped when the view changes. */
+  let viewTimer = null;
 
   /** Called when more of the player's games arrive; set by the view on screen. */
   let onProgress = null;
@@ -63,6 +72,7 @@
     const input = params.get("u");
     const appid = Number(params.get("app"));
     onProgress = null;
+    clearInterval(viewTimer);
     // Invisible (not removed) on the home page, so the top bar is the same height on every page.
     topSearch.classList.toggle("search--off", !input && !params.has("board"));
     if (params.has("board")) return showBoard();
@@ -85,9 +95,15 @@
   // --- Loading a player -------------------------------------------------------------------------------
 
   /** The player's profile (loaded once per player), and their games' progress in the background. */
-  function loadPlayer(input) {
+  /**
+   * The player's profile, and their games' progress. From this browser's saved copy when there is one
+   * (nothing asked of Steam), else from Steam, in the background, saved once every game is in.
+   * `fresh` (Refresh): always from Steam, past the saved copy and, for the owner and VIPs, past the
+   * helper's kept answers too.
+   */
+  function loadPlayer(input, { fresh = false } = {}) {
     const key = profileKey(input).toLowerCase();
-    if (player.input === key && player.loading) return player.loading;
+    if (!fresh && player.input === key && player.loading) return player.loading;
 
     player.input = key;
     player.profile = null;
@@ -96,23 +112,60 @@
     player.checked = 0;
     player.waitUntil = 0;
     player.outForToday = false;
+    player.savedAt = 0;
     const run = ++player.run;
 
-    player.loading = api.profile(input).then((profile) => {
+    player.loading = (async () => {
+      const saved = fresh ? null : await store.get(key);
+      if (run !== player.run) return saved?.profile;
+      if (saved?.profile) {
+        player.profile = saved.profile;
+        player.progress = new Map(saved.progress);
+        player.failed = new Set(saved.failed);
+        player.outForToday = Boolean(saved.outForToday);
+        player.checked = saved.profile.games.length;
+        player.savedAt = saved.savedAt;
+        return saved.profile;
+      }
+      const profile = await api.profile(input, { fresh });
       if (run !== player.run) return profile;
       player.profile = profile;
+      if (typeof profile.free === "boolean") memory.set(FREE_KEY, profile.free);
       if (profile.public && profile.games.length) {
         memory.set(LAST_KEY, { input: profileKey(input), name: profile.name, avatar: profile.avatar });
-        loadProgress(profile, run);
+        loadProgress(profile, run, fresh).then(() => saveLoaded(key, run));
+      } else {
+        player.savedAt = Math.floor(Date.now() / 1000);
       }
       return profile;
-    });
+    })();
     player.loading.catch(() => { if (run === player.run) player.loading = null; });
     return player.loading;
   }
 
+  /** Save what was just loaded in this browser (when it's still the player on screen). */
+  async function saveLoaded(key, run) {
+    if (run !== player.run) return;
+    player.savedAt = Math.floor(Date.now() / 1000);
+    onProgress?.();
+    await store.put({
+      key,
+      profile: player.profile,
+      progress: [...player.progress],
+      failed: [...player.failed],
+      outForToday: player.outForToday,
+      savedAt: player.savedAt,
+    });
+  }
+
+  /** Seconds until this profile may be refreshed again: 0 when it may (always 0 for the owner and VIPs). */
+  function refreshWait() {
+    if (memory.get(FREE_KEY, false) || !player.savedAt) return 0;
+    return Math.max(0, player.savedAt + REFRESH_COOLDOWN - Math.floor(Date.now() / 1000));
+  }
+
   /** Every game's achievements, CONCURRENT requests at a time, most recently played first. */
-  async function loadProgress(profile, run) {
+  async function loadProgress(profile, run, fresh = false) {
     const order = [...profile.games].sort((a, b) => b.lastPlayed - a.lastPlayed || b.playtime - a.playtime);
     const batches = [];
     for (let i = 0; i < order.length; i += api.BATCH) batches.push(order.slice(i, i + api.BATCH).map((g) => g.appid));
@@ -129,7 +182,7 @@
           return;
         }
         const batch = batches.shift();
-        const answer = await fetchBatch(profile.steamid, batch);
+        const answer = await fetchBatch(profile.steamid, batch, fresh);
         if (run !== player.run) return;
         if (answer) {
           for (const game of answer) player.progress.set(game.appid, game.achievements);
@@ -147,11 +200,11 @@
    * One /progress request, tried a second time after a short wait. When the helper says "too many
    * requests" (its limit per visitor), wait as long as it asks and carry on: that isn't a failure.
    */
-  async function fetchBatch(steamid, appids) {
+  async function fetchBatch(steamid, appids, fresh = false) {
     let failures = 0;
     for (let waits = 0; waits < 10 && failures < 2; ) {
       try {
-        return await api.progress(steamid, appids);
+        return await api.progress(steamid, appids, { fresh });
       } catch (error) {
         if (error.status === 429 && error.retryAfter > 120) {
           // The daily cap, not the limit per minute: no point waiting for hours.
@@ -317,6 +370,8 @@
   // --- Player ------------------------------------------------------------------------------------------
 
   async function showProfile(input) {
+    clearInterval(viewTimer);   // Refresh shows the profile again without going through route()
+    onProgress = null;
     app.replaceChildren(makeLoading("Looking up the profile…"));
     topSearch.elements.profile.value = "";
 
@@ -345,7 +400,8 @@
     const shareButton = makeShareButton(() => shareCardForPlayer(profile));
     const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
     wrapped.textContent = `${wrappedYear()} Wrapped`;
-    const header = makePlayerHeader(profile, wrapped, shareButton);
+    const refresh = makeRefresh(input);
+    const header = makePlayerHeader(profile, wrapped, shareButton, refresh.box);
     const scoreBadge = make("span", "score-badge");
     header.querySelector(".player-title").appendChild(scoreBadge);   // last: after the level and the flairs
     const stats = make("section", "stats");
@@ -366,9 +422,46 @@
       games.render(summaries);
       updateShareButton(shareButton, profile);
       updateScoreBadge(scoreBadge, profile);
+      refresh.update();
     };
     render();
     onProgress = throttled(render);
+    viewTimer = setInterval(refresh.update, 1000);   // the countdown and "Updated … ago"
+  }
+
+  // --- Refresh ---------------------------------------------------------------------------------------
+
+  /** "m:ss" for a number of seconds. */
+  const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+  /**
+   * "Updated 3 minutes ago · ↻ Refresh": loads the player again from Steam. Then it waits out
+   * REFRESH_COOLDOWN, counting down on the button ("Refresh in 4:32"), except for the owner and VIPs.
+   */
+  function makeRefresh(input) {
+    const box = make("span", "refresh");
+    const when = make("span", "refresh-when");
+    const button = make("button", "player-action player-action--refresh");
+    button.type = "button";
+    box.append(when, button);
+    button.addEventListener("click", () => {
+      if (refreshWait() || !player.savedAt) return;
+      loadPlayer(input, { fresh: true });
+      showProfile(input);   // shows the load as it happens (it picks up the load just started)
+    });
+
+    function update() {
+      const loading = !player.savedAt;
+      const wait = refreshWait();
+      when.textContent = loading ? "Updating…" : `Updated ${format.ago(player.savedAt)}`;
+      when.title = loading ? "" : format.date(player.savedAt);
+      button.disabled = loading || wait > 0;
+      button.textContent = wait > 0 ? `↻ Refresh in ${clock(wait)}` : "↻ Refresh";
+      button.title = wait > 0
+        ? "Each profile can be refreshed every 5 minutes"
+        : "Load the latest from Steam";
+    }
+    return { box, update };
   }
 
   // --- Hunt Score (js/score.js) -------------------------------------------------------------------------
@@ -558,10 +651,10 @@
       box.replaceChildren();
       if (player.outForToday) {
         box.append(make("p", "status-text status-text--warn",
-          `You've reached today's limit, so ${format.number(player.failed.size)} games couldn't be checked. Come back tomorrow for the rest.`));
+          `You've reached today's limit, so ${format.number(player.failed.size)} games couldn't be checked. Come back tomorrow and press Refresh for the rest.`));
       } else if (player.failed.size) {
         box.append(make("p", "status-text status-text--warn",
-          `${format.number(player.failed.size)} games couldn't be loaded from Steam. Reload the page to try them again.`));
+          `${format.number(player.failed.size)} games couldn't be loaded from Steam. Press Refresh to try them again.`));
       }
       return;
     }

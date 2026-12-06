@@ -417,6 +417,10 @@ a.segmented-button { text-decoration: none; }
 .player-action:disabled { opacity: 0.45; cursor: default; }
 /* "Share image" with a camera icon in front (also the big button on Wrapped). */
 .player-action--share { display: inline-flex; align-items: center; gap: 0.35rem; }
+/* "Updated 3 minutes ago · ↻ Refresh" (with its countdown while it waits). */
+.refresh { display: inline-flex; align-items: center; gap: 0.6rem; }
+.refresh-when { color: var(--text-muted); cursor: default; }
+.player-action--refresh { font-variant-numeric: tabular-nums; }
 .player-action--share svg, .wrapped-intro .button svg { flex: none; width: 1.05em; height: 1.05em; }
 .wrapped-intro .button { gap: 0.45rem; }
 .player-links .player-action--wrapped { color: #ff5c86; }

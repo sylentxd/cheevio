@@ -27,12 +27,18 @@
     return data;
   }
 
-  /** { steamid, name, avatar, url, public, games: [{ appid, name, icon, playtime, lastPlayed }] } */
-  const profile = (input) => request("/profile", { profile: input });
+  // { fresh: true }: skip the helper's kept answers. It only does so for the owner and VIPs (by IP).
+  const freshly = (params, fresh) => (fresh ? { ...params, fresh: "1" } : params);
+
+  /**
+   * { steamid, name, avatar, url, public, level, games: [{ appid, name, icon, playtime, lastPlayed }],
+   *   free }: free is true when this visitor (the owner or a VIP) has no Refresh cooldown.
+   */
+  const profile = (input, { fresh = false } = {}) => request("/profile", freshly({ profile: input }, fresh));
 
   /** [{ appid, achievements: [{ id, name, description, achieved, time, percent }] }] for up to BATCH games. */
-  const progress = async (steamid, appids) =>
-    (await request("/progress", { steamid, appids: appids.join(",") })).games ?? [];
+  const progress = async (steamid, appids, { fresh = false } = {}) =>
+    (await request("/progress", freshly({ steamid, appids: appids.join(",") }, fresh))).games ?? [];
 
   /** [{ id, name, description, icon, iconGray, hidden }] for one game. */
   const game = async (appid) => (await request("/game", { appid })).achievements ?? [];

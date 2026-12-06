@@ -61,6 +61,19 @@ npx wrangler secret put EXEMPT_IPS
 Paste the address (several separated by commas, e.g. your home IPv4 and IPv6). It's a secret, so
 it isn't in this repo. Home addresses can change: if the limits come back, check it again.
 
+## Refresh, and VIPs
+
+Cheevio's page saves a player's stats in the visitor's browser and only asks again when they press
+**Refresh**, at most every 5 minutes per profile (the helper keeps answers for the same 5 minutes,
+`PLAYER_SECONDS`). You and your VIPs have no cooldown, and your refreshes skip the kept answers.
+
+VIPs are recognised by IP address, like you: put theirs in the `VIP_IPS` secret (several separated by
+commas). Unlike `EXEMPT_IPS`, they still have the request limits and can't hide players.
+
+```
+npx.cmd wrangler secret put VIP_IPS
+```
+
 ## Hunt Score: counted by the helper
 
 The helper counts every player's Hunt Score itself, from Steam's own answers, so a page can't send a

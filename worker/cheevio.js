@@ -6,9 +6,13 @@
 
      GET /profile?profile=<profile link, custom name or 17-digit id>
        200 { "steamid", "name", "avatar", "url", "public": true|false, "level",
-             "games": [{ "appid", "name", "icon", "playtime", "lastPlayed" }, …] }
+             "games": [{ "appid", "name", "icon", "playtime", "lastPlayed" }, …], "free": true|false }
            Every owned game that has Steam stats (most have achievements). "public" is false when
            the profile is private; "games" is empty when the profile's game details are private.
+           "free": this visitor has no Refresh cooldown on Cheevio's page (the owner and VIPs).
+
+     &fresh=1 on /profile and /progress: skip the answers kept for PLAYER_SECONDS and ask Steam
+           again. Only for the owner (EXEMPT_IPS) and VIPs (VIP_IPS); ignored for everyone else.
 
      GET /progress?steamid=7656…&appids=440,570,…      (at most BATCH app ids per request)
        200 { "games": [{ "appid", "achievements": [
@@ -45,6 +49,8 @@
    On top of that, a daily cap per visitor (DAILY_LIMITS, counted from midnight UTC) is kept by the
    DailyCounter Durable Object (binding DAILY_LIMIT). Without that binding there is no daily cap.
    Addresses in the EXEMPT_IPS secret (separated by commas) skip both limits: for the owner.
+   Addresses in the VIP_IPS secret (the owner's friends) keep the limits but, like the owner, have no
+   Refresh cooldown on the page and may ask for fresh answers (&fresh=1).
 
    Hunt Score: the Worker counts each player's score itself, so a page can't send a made-up one.
    When /profile answers for a public profile, the Scoreboard Durable Object (binding SCOREBOARD)
@@ -59,7 +65,7 @@ import { DurableObject } from "cloudflare:workers";
 
 const STEAM_API = "https://api.steampowered.com";
 const BATCH = 10;                 // games per /progress request (Cloudflare allows 50 outside calls per request)
-const PLAYER_SECONDS = 10 * 60;   // a player's answers are reused for 10 minutes
+const PLAYER_SECONDS = 5 * 60;    // a player's answers are reused for 5 minutes (the page's Refresh cooldown)
 const DAY = 24 * 3600;            // a game's names, icons and global percentages for a day
 
 // Requests per visitor per minute. A library of 1,000 games takes about 100 /progress requests,
@@ -79,6 +85,8 @@ export default {
     const url = new URL(request.url);
     const visitor = request.headers.get("CF-Connecting-IP") ?? "unknown";
     const exempt = list(env.EXEMPT_IPS).includes(visitor);   // no limits for these addresses (the owner's)
+    const free = exempt || list(env.VIP_IPS).includes(visitor);   // no Refresh cooldown: the owner and VIPs
+    const fresh = free && url.searchParams.has("fresh");       // skip the kept answers
     // The owner may open /scoreboard and /scoreboard/hide straight in the browser (no Cheevio page around it).
     const ownerReading = exempt && url.pathname.startsWith("/scoreboard");
     if (!cors["Access-Control-Allow-Origin"] && !ownerReading) {
@@ -96,8 +104,8 @@ export default {
         { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
     }
     try {
-      if (url.pathname === "/profile") return await profile(url, env, ctx, cors);
-      if (url.pathname === "/progress") return await progress(url, env, ctx, cors);
+      if (url.pathname === "/profile") return await profile(url, env, ctx, cors, { free, fresh });
+      if (url.pathname === "/progress") return await progress(url, env, ctx, cors, fresh);
       if (url.pathname === "/game") return await game(url, env, ctx, cors);
       if (url.pathname === "/scoreboard") return await scoreboard(url, env, ctx, cors);
       if (url.pathname === "/scoreboard/hide") return await hidePlayer(url, env, cors, exempt);
@@ -111,7 +119,7 @@ export default {
 
 // --- /profile -------------------------------------------------------------------------------------
 
-async function profile(url, env, ctx, cors) {
+async function profile(url, env, ctx, cors, { free, fresh }) {
   const input = (url.searchParams.get("profile") ?? "").trim().slice(0, 200);
   if (!input) return reply({ error: "Paste a Steam profile link." }, 400, cors);
 
@@ -123,7 +131,7 @@ async function profile(url, env, ctx, cors) {
       playerSummary(steamid, env), ownedGames(steamid, env), steamLevel(steamid, env),
     ]);
     return summary ? { steamid, ...summary, level, games } : null;
-  }, PLAYER_SECONDS);
+  }, PLAYER_SECONDS, fresh);
   if (!answer) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
   if (answer.public && answer.games.length) {
     // The Hunt Score: start counting this player's games (the /progress answers fill it in).
@@ -131,7 +139,7 @@ async function profile(url, env, ctx, cors) {
       name: answer.name, avatar: answer.avatar, level: answer.level, appids: answer.games.map((item) => item.appid),
     })));
   }
-  return reply(answer, 200, { ...cors, "Cache-Control": "no-store" });
+  return reply({ ...answer, free }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 /** The 17-digit account id from a profile link, a custom name or the id itself; null when there is none. */
@@ -194,7 +202,7 @@ async function ownedGames(steamid, env) {
 
 // --- /progress ------------------------------------------------------------------------------------
 
-async function progress(url, env, ctx, cors) {
+async function progress(url, env, ctx, cors, fresh = false) {
   const steamid = url.searchParams.get("steamid") ?? "";
   if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "No Steam account in the request." }, 400, cors);
   const appids = [...new Set((url.searchParams.get("appids") ?? "").split(",").map(Number))]
@@ -216,7 +224,7 @@ async function progress(url, env, ctx, cors) {
           percent: Number.isFinite(percents[item.id]) ? percents[item.id] : null,
         })),
       };
-    })), PLAYER_SECONDS);
+    })), PLAYER_SECONDS, fresh);
   // The Hunt Score: these games' points, counted here from Steam's own answers.
   ctx.waitUntil(board(env, (it) => it.tally(steamid, games.map((item) => ({
     appid: item.appid, points: gamePoints(item.achievements),
@@ -498,11 +506,11 @@ async function steam(method, params) {
   return response.json();
 }
 
-/** A value from the Worker's cache, or made by `make` and kept for `seconds`. */
-async function cached(ctx, key, make, seconds) {
+/** A value from the Worker's cache, or made by `make` and kept for `seconds` (`fresh`: made anew either way). */
+async function cached(ctx, key, make, seconds, fresh = false) {
   const cache = caches.default;
   const cacheKey = new Request(`https://cheevio.cache/${key}`);
-  const hit = await cache.match(cacheKey);
+  const hit = fresh ? null : await cache.match(cacheKey);
   if (hit) return hit.json();
   const value = await make();
   if (value != null) {
