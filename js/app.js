@@ -438,9 +438,21 @@
    * "Updated 3 minutes ago · ↻ Refresh": loads the player again from Steam. Then it waits out
    * REFRESH_COOLDOWN, counting down on the button ("Refresh in 4:32"), except for the owner and VIPs.
    */
+  // The icons before "Updated …": a clock, and a clock with a tick for a moment after it was updated.
+  const CLOCK_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.5V8l2.25 1.5"/></svg>';
+  const CLOCK_DONE_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.2 7.2A6.25 6.25 0 1 0 8.8 14.2"/>'
+    + '<path d="M8 4.5V8l1.75 1.15"/><path d="M10.4 12.6l1.6 1.6 3.2-3.4"/></svg>';
+  const JUST_NOW_SECONDS = 60;   // "Updated just now", with the tick, for this long
+
   function makeRefresh(input) {
     const box = make("span", "refresh");
     const when = make("span", "refresh-when");
+    const icon = make("span", "refresh-icon");
+    const whenText = make("span");
+    when.append(icon, whenText);
+    let shownIcon = "";
     const button = make("button", "player-action player-action--refresh");
     button.type = "button";
     box.append(when, button);
@@ -453,7 +465,11 @@
     function update() {
       const loading = !player.savedAt;
       const wait = refreshWait();
-      when.textContent = loading ? "Updating…" : `Updated ${format.ago(player.savedAt)}`;
+      const justNow = !loading && Date.now() / 1000 - player.savedAt < JUST_NOW_SECONDS;
+      whenText.textContent = loading ? "Updating…" : justNow ? "Updated just now" : `Updated ${format.ago(player.savedAt)}`;
+      const iconNow = justNow ? CLOCK_DONE_ICON : CLOCK_ICON;
+      if (shownIcon !== iconNow) icon.innerHTML = shownIcon = iconNow;   // our own SVG; only when it changes
+      when.classList.toggle("refresh-when--now", justNow);
       when.title = loading ? "" : format.date(player.savedAt);
       button.disabled = loading || wait > 0;
       button.textContent = wait > 0 ? `↻ Refresh in ${clock(wait)}` : "↻ Refresh";

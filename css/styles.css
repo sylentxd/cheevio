@@ -419,7 +419,10 @@ a.segmented-button { text-decoration: none; }
 .player-action--share { display: inline-flex; align-items: center; gap: 0.35rem; }
 /* "Updated 3 minutes ago · ↻ Refresh" (with its countdown while it waits). */
 .refresh { display: inline-flex; align-items: center; gap: 0.6rem; }
-.refresh-when { color: var(--text-muted); cursor: default; }
+.refresh-when { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text-muted); cursor: default; transition: color 0.3s; }
+.refresh-icon { display: inline-flex; }
+.refresh-icon svg { display: block; }
+.refresh-when--now { color: var(--progress); }   /* just updated: green, with the tick */
 .player-action--refresh { font-variant-numeric: tabular-nums; }
 .player-action--share svg, .wrapped-intro .button svg { flex: none; width: 1.05em; height: 1.05em; }
 .wrapped-intro .button { gap: 0.45rem; }
