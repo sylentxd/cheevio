@@ -37,10 +37,14 @@
 
   // --- Address and navigation -----------------------------------------------------------------------
 
-  /** A pasted profile link → what goes in ?u=: the custom name or the 17-digit id. */
+  /**
+   * What was typed → what goes in ?u=: the custom name or the 17-digit SteamID64. Accepts a full
+   * profile link (also with a page after it, like …/id/name/games), "id/name", "profiles/7656…",
+   * a SteamID64 or just the custom name.
+   */
   function profileKey(input) {
     const text = String(input).trim().replace(/[?#].*$/, "").replace(/\/+$/, "");
-    return text.match(/\/(?:id|profiles)\/([^/]+)$/)?.[1] ?? text;
+    return text.match(/(?:^|\/)(?:id|profiles)\/([^/]+)/i)?.[1] ?? text;
   }
 
   function go(params, { replace = false } = {}) {
@@ -214,12 +218,31 @@
 
   // --- Home -------------------------------------------------------------------------------------------
 
+  /** The big logo on the home page: the lockup picture (assets/cheevio-lockup.png). */
+  function makeHeroTitle() {
+    const title = make("h1", "hero-title");
+    const lockup = make("img", "hero-lockup");
+    lockup.src = "assets/cheevio-lockup.png";
+    lockup.alt = "Cheevio";
+    lockup.width = 2849;
+    lockup.height = 558;
+    title.appendChild(lockup);
+    return title;
+  }
+
+  function makeTagline() {
+    const tagline = make("p", "hero-tagline");
+    tagline.append(make("strong", "hero-tagline-lead", "Achievement hunting, on your own terms."),
+      "No boundaries on how you play. No limits on what you pursue. Just games, achievements, and the freedom to make every completion your own.");
+    return tagline;
+  }
+
   function showHome() {
     setTitle("");
     const hero = make("section", "hero");
     hero.append(
-      make("h1", "hero-title", "Cheevio"),
-      make("p", "hero-tagline", "Every Steam achievement you've earned, every game you've perfected, and the rare ones worth bragging about."),
+      makeHeroTitle(),
+      makeTagline(),
     );
 
     const form = make("form", "search search--big");
@@ -227,7 +250,7 @@
     form.innerHTML = `
       <label class="sr-only" for="home-profile">Steam profile link or custom name</label>
       <input id="home-profile" name="profile" type="text" autocomplete="off" spellcheck="false"
-             placeholder="steamcommunity.com/id/yourname">
+             placeholder="Profile link, id/name or SteamID64">
       <button class="button button--primary" type="submit">Show achievements</button>`;
     wireSearch(form);
     hero.appendChild(form);

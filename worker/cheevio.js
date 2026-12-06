@@ -73,13 +73,14 @@ async function profile(url, env, ctx, cors) {
 
 /** The 17-digit account id from a profile link, a custom name or the id itself; null when there is none. */
 async function resolveSteamId(input, env) {
-  const text = input.replace(/[?#].*$/, "").replace(/\/+$/, "");
+  const text = input.trim().replace(/[?#].*$/, "").replace(/\/+$/, "");
 
-  const id = text.match(/(?:^|\/profiles\/)(7656\d{13})$/);
+  // A SteamID64, alone or as …/profiles/<id> (also "profiles/<id>" and with a page after it).
+  const id = text.match(/(?:^|\/profiles\/|^profiles\/)(7656\d{13})(?:\/|$)/i);
   if (id) return id[1];
 
-  // steamcommunity.com/id/<name>, or just the name.
-  const custom = text.match(/\/id\/([^/]+)$/)?.[1] ?? (/^[\w-]{2,32}$/.test(text) ? text : null);
+  // …/id/<name>, "id/<name>", or just the name.
+  const custom = text.match(/(?:^|\/)id\/([^/]+)/i)?.[1] ?? (/^[\w-]{2,32}$/.test(text) ? text : null);
   if (!custom) return null;
 
   const data = await steam("ISteamUser/ResolveVanityURL/v1", { key: env.STEAM_API_KEY, vanityurl: custom });

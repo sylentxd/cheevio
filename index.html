@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- js/app.js changes the title to the player's or game's name once it is known. -->
   <title>Cheevio | Your Steam achievements</title>
-  <meta name="description" content="See every Steam achievement you've earned: perfect games, completion, your rarest and most recent unlocks.">
+  <meta name="description" content="Achievement hunting, on your own terms. No boundaries on how you play. No limits on what you pursue. Just games, achievements, and the freedom to make every completion your own.">
   <meta name="theme-color" content="#000000">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cheevio">
   <meta property="og:title" content="Cheevio | Your Steam achievements">
-  <meta property="og:description" content="Every Steam achievement you've earned, every game you've perfected, and the rare ones worth bragging about.">
+  <meta property="og:description" content="Achievement hunting, on your own terms. No boundaries on how you play. No limits on what you pursue. Just games, achievements, and the freedom to make every completion your own.">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,14 +23,14 @@
 <body>
   <header class="topbar">
     <a class="logo" href="./" aria-label="Cheevio home">
-      <img class="logo-mark" src="assets/favicon.svg" alt="" width="28" height="28">
-      <span class="logo-text">Cheevio</span>
+      <!-- The logo: "CHEEVI" in text, then the mark (assets/mark.svg) as the "O". -->
+      <span class="wordmark" aria-hidden="true">CHEEVI<img class="wordmark-o" src="assets/mark.svg" alt=""></span>
     </a>
     <!-- Shown on a player's or game's page: look up another profile. -->
     <form class="search search--small" id="top-search" role="search" hidden>
       <label class="sr-only" for="top-profile">Steam profile link or custom name</label>
       <input id="top-profile" name="profile" type="text" autocomplete="off" spellcheck="false"
-             placeholder="Another Steam profile">
+             placeholder="Profile link, id/name or SteamID64">
       <button class="button" type="submit">Go</button>
     </form>
   </header>
@@ -40,19 +40,20 @@
     <noscript><p class="loading">Cheevio needs JavaScript to talk to Steam.</p></noscript>
   </main>
 
-  <footer class="site-footer">
-    <span class="footer-links">
-      <a href="https://dealium.sylent.eu/">Dealium</a>
-      <span class="footer-separator" aria-hidden="true">|</span>
+  <!-- Footer bar: the same links as Dealium's. -->
+  <nav class="site-footer" aria-label="Social links">
+    <span class="footer-links footer-links--left">
       <a href="https://github.com/sylentxd" target="_blank" rel="noopener noreferrer">GitHub</a>
-    </span>
-    <a class="footer-credit" href="https://www.sylent.eu/">Made by Sylent with ♥</a>
-    <span class="footer-links">
-      <a href="https://steamcommunity.com/id/slntxd" target="_blank" rel="noopener noreferrer">Steam</a>
       <span class="footer-separator" aria-hidden="true">|</span>
-      <span class="footer-note">Not affiliated with Valve</span>
+      <a href="https://kick.com/sylentxd" target="_blank" rel="noopener noreferrer">Kick</a>
     </span>
-  </footer>
+    <a class="footer-credit" href="https://www.sylent.eu/" title="sylent.eu">Made by Sylent with ♥</a>
+    <span class="footer-links footer-links--right">
+      <a href="https://www.youtube.com/@sylentxd" target="_blank" rel="noopener noreferrer">YouTube</a>
+      <span class="footer-separator" aria-hidden="true">|</span>
+      <a href="https://steamcommunity.com/id/slntxd" target="_blank" rel="noopener noreferrer">Steam</a>
+    </span>
+  </nav>
 
   <!-- The order matters: settings and helpers first, the page last. -->
   <script src="js/config.js"></script>
