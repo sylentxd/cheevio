@@ -1318,11 +1318,33 @@
     app.replaceChildren(intro, list);
   }
 
-  /** One row: position, avatar, name and Steam level, the rank pill, the score. Opens the profile. */
+  const PODIUM = 3;   // the first places get a trophy and a row in their medal's colour
+
+  /** A trophy in the medal's colour (CSS sets it), with the place on the cup. */
+  function trophySvg(position) {
+    return `<svg viewBox="0 0 64 72" aria-hidden="true">
+      <path d="M19 12h-6.5c0 9 3.5 14 9.5 15.5M45 12h6.5c0 9-3.5 14-9.5 15.5" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>
+      <path d="M17 6h30v13c0 11-6.5 19-15 19s-15-8-15-19z" fill="currentColor"/>
+      <path d="M21 10h4v9c0 6 2 10 5 13-6-1-9-7-9-13z" fill="#fff" opacity="0.3"/>
+      <text x="32" y="25" text-anchor="middle" font-size="14" font-weight="800" fill="#000" opacity="0.28" font-family="system-ui, sans-serif">${position}</text>
+      <path d="M29 38h6v8c0 2 2 4 4 4H25c2 0 4-2 4-4z" fill="currentColor"/>
+      <rect x="23" y="50" width="18" height="4" rx="1" fill="currentColor"/>
+      <rect x="18" y="54" width="28" height="12" rx="2" fill="#3b2a20"/>
+      <rect x="23" y="57.5" width="18" height="5" rx="1" fill="currentColor" opacity="0.85"/>
+    </svg>`;
+  }
+
+  /** One row: position (a trophy for the top 3), avatar, name and Steam level, the rank pill, the score. Opens the profile. */
   function makeBoardRow(entry, position) {
     const row = make("li");
-    const link = makeNavLink(`board-row${position <= 3 ? ` board-row--top board-row--${position}` : ""}`, { u: entry.steamid });
-    link.append(make("span", "board-pos", String(position)), makeImage("board-avatar", entry.avatar));
+    const top = position <= PODIUM;
+    const link = makeNavLink(`board-row${top ? ` board-row--top board-row--${position}` : ""}`, { u: entry.steamid });
+    const pos = make("span", "board-pos", top ? "" : String(position));
+    if (top) {
+      pos.innerHTML = trophySvg(position);   // our own SVG, the number is an integer
+      pos.setAttribute("aria-label", `Place ${position}`);
+    }
+    link.append(pos, makeImage("board-avatar", entry.avatar));
     const who = make("span", "board-who");
     who.append(make("span", "board-name", entry.name || "Steam player"));
     const meta = [];
