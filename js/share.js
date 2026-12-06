@@ -6,6 +6,7 @@
    cheevio.share.show({
      kicker: "Steam achievements",              // under the name
      name, avatar, level, levelColour,          // the player
+     score: { value, rank, colour, icon } | null,   // the Hunt Score pill, drawn in place of the kicker
      stats: [["1,234", "Achievements", colour?], …],   // up to four; colour: "#hex" or ["#from", "#to"]
      highlight: { label, title, subtitle, value, colour, image } | null,
      filename: "cheevio-name.png",
@@ -90,6 +91,58 @@
     return gradient;
   }
 
+  /** The Hunt Score pill under the name, like the page's: [icon] Rank  123,456 Hunt Score. */
+  function drawScorePill(ctx, { value, rank, colour }, icon, x, y, maxWidth) {
+    const h = 44;
+    const padX = 18;
+    const iconSize = icon ? 24 : 0;
+    const gapIcon = icon ? 10 : 0;
+    ctx.font = `600 23px ${FONT}`;
+    const rankW = ctx.measureText(rank).width;
+    const valueW = ctx.measureText(value).width;
+    ctx.font = `400 21px ${FONT}`;
+    const unit = " Hunt Score";
+    const unitW = ctx.measureText(unit).width;
+    const gapValue = 16;
+    const width = Math.min(maxWidth, padX + iconSize + gapIcon + rankW + gapValue + valueW + unitW + padX);
+
+    roundRect(ctx, x, y, width, h, h / 2);
+    ctx.save();
+    ctx.globalAlpha = 0.14;
+    ctx.fillStyle = colour;
+    ctx.fill();
+    ctx.restore();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = colour;
+    ctx.stroke();
+
+    let cx = x + padX;
+    const baseline = y + h / 2 + 8;
+    if (icon) {
+      ctx.drawImage(icon, cx, y + (h - iconSize) / 2, iconSize, iconSize);
+      cx += iconSize + gapIcon;
+    }
+    ctx.font = `600 23px ${FONT}`;
+    ctx.fillStyle = colour;
+    ctx.fillText(rank, cx, baseline);
+    cx += rankW + gapValue;
+    ctx.fillStyle = COLOURS.text;
+    ctx.fillText(value, cx, baseline);
+    cx += valueW;
+    ctx.font = `400 21px ${FONT}`;
+    ctx.fillStyle = COLOURS.soft;
+    ctx.fillText(unit, cx, baseline);
+  }
+
+  /** The rank's SVG icon (it draws in currentColor) as a picture in the rank's colour. */
+  function rankIconUrl(score) {
+    if (!score?.icon) return "";
+    const svg = score.icon.replace(/currentColor/g, score.colour)
+      .replace(/width="16" height="16"/, 'width="64" height="64"')
+      .replace(/^<svg(?![^>]*xmlns)/, '<svg xmlns="http://www.w3.org/2000/svg"');   // needed as a picture on its own
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
   function draw(card, images) {
     const canvas = document.createElement("canvas");
     canvas.width = WIDTH;
@@ -130,9 +183,12 @@
       ctx.fillStyle = COLOURS.text;
       ctx.fillText(label, pillX + 15, PAD + 50);
     }
-    ctx.font = `400 26px ${FONT}`;
-    ctx.fillStyle = COLOURS.soft;
-    ctx.fillText(fit(ctx, card.kicker, nameMax), textX, PAD + 102);
+    if (card.score) drawScorePill(ctx, card.score, images.rankIcon, textX, PAD + 76, nameMax);
+    else {
+      ctx.font = `400 26px ${FONT}`;
+      ctx.fillStyle = COLOURS.soft;
+      ctx.fillText(fit(ctx, card.kicker, nameMax), textX, PAD + 102);
+    }
 
     if (images.logo) {
       const h = logoWidth * (images.logo.height / images.logo.width);
@@ -231,12 +287,13 @@
       await Promise.all([`600 54px ${FONT}`, `600 64px ${FONT}`, `400 22px ${FONT}`, `500 30px ${FONT}`]
         .map((font) => document.fonts?.load(font).catch(() => null)));
     } catch { /* no web font: the fallback fonts will do */ }
-    const [avatar, highlight, logo] = await Promise.all([
+    const [avatar, highlight, logo, rankIcon] = await Promise.all([
       loadImage(card.avatar), loadImage(card.highlight?.image), loadImage("assets/cheevio-lockup.png"),
+      loadImage(rankIconUrl(card.score)),
     ]);
-    // With every picture; if one won't let the image be exported, with only Cheevio's logo; then
-    // with no pictures at all. Each failure goes to the console, to see what went wrong.
-    const attempts = [{ avatar, highlight, logo }, { logo }, {}];
+    // With every picture; if one won't let the image be exported, with only Cheevio's own (logo,
+    // rank icon); then with no pictures at all. Each failure goes to the console, to see what went wrong.
+    const attempts = [{ avatar, highlight, logo, rankIcon }, { logo, rankIcon }, { logo }, {}];
     let failure;
     for (const images of attempts) {
       try {

@@ -599,12 +599,12 @@
     const perfect = summaries.filter((game) => game.unlocked === game.total);
     const unlocked = summaries.reduce((sum, game) => sum + game.unlocked, 0);
     const average = started.length ? started.reduce((sum, game) => sum + game.completion, 0) / started.length : 0;
+    const total = playerScore(profile);
+    const current = score.rank(total);
     return {
       ...playerCard(profile),
-      kicker: (() => {
-        const total = playerScore(profile);
-        return `${score.rank(total).name} · ${format.number(total)} Hunt Score`;
-      })(),
+      kicker: `${current.name} · ${format.number(total)} Hunt Score`,   // if the pill can't be drawn
+      score: { value: format.number(total), rank: current.name, colour: current.colour, icon: current.icon },
       stats: [
         [format.number(perfect.length), "Perfect games", PERFECT_GRADIENT],
         [format.number(unlocked), "Achievements"],
