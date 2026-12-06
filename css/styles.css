@@ -275,6 +275,65 @@ a.segmented-button { text-decoration: none; }
 .search--big { width: 100%; }
 .search--big input { padding: 0.8rem 1.2rem; font-size: 0.95rem; }
 .search--big .button { padding: 0.8rem 1.3rem; font-size: 0.875rem; }
+/* "Hunt!": the home page's button. Cheevio's crimson, breathing a soft glow, a light sweeping across
+   it now and then (like the flairs) and three little sparkles twinkling in turn. */
+.button--hunt {
+  position: relative;
+  overflow: hidden;
+  min-width: 7.5rem;
+  border-color: #ff5c86;
+  background: linear-gradient(135deg, #aa0030, #e0245e 55%, #ff5c86);
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-shadow: 0 0 0.5rem rgba(255, 255, 255, 0.45);
+  animation: hunt-go-glow 2.6s ease-in-out infinite;
+}
+.button--hunt:hover, .button--hunt:focus-visible {
+  border-color: #ffb3c8;
+  color: #fff;
+  background: linear-gradient(135deg, #c2003a, #f0306c 55%, #ff7da0);
+  transform: translateY(-1px);
+}
+.search--big .button--hunt { font-size: 1rem; }
+.hunt-go-text { position: relative; z-index: 1; }
+.button--hunt::after {   /* the sweep of light */
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -60%;
+  width: 45%;
+  background: linear-gradient(105deg, transparent, rgba(255, 255, 255, 0.55) 50%, transparent);
+  transform: skewX(-20deg);
+  pointer-events: none;
+  animation: flair-glint 3.5s ease-in-out infinite;
+}
+.hunt-go-spark {
+  position: absolute;
+  color: #fff;
+  font-size: 0.55rem;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+  animation: hunt-go-twinkle 2.4s ease-in-out infinite;
+}
+.hunt-go-spark--1 { top: 18%; left: 14%; }
+.hunt-go-spark--2 { top: 22%; right: 12%; font-size: 0.7rem; animation-delay: 0.8s; }
+.hunt-go-spark--3 { bottom: 16%; right: 26%; font-size: 0.45rem; animation-delay: 1.6s; }
+@keyframes hunt-go-glow {
+  0%, 100% { box-shadow: 0 0 0.6rem rgba(255, 60, 110, 0.35); }
+  50% { box-shadow: 0 0 1.3rem rgba(255, 60, 110, 0.65); }
+}
+@keyframes hunt-go-twinkle {
+  0%, 100% { opacity: 0; transform: scale(0.4) rotate(0deg); }
+  20% { opacity: 1; transform: scale(1) rotate(45deg); }
+  40% { opacity: 0; transform: scale(0.4) rotate(90deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .button--hunt, .button--hunt::after, .hunt-go-spark { animation: none; }
+  .button--hunt::after, .hunt-go-spark { display: none; }
+}
 .hero-note { margin: 1.25rem 0 0; color: var(--text-muted); font-size: 0.8rem; }
 .hero-note a { color: var(--text-soft); }
 .hero-note--warn { color: #ff6b6b; }

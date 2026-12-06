@@ -341,7 +341,12 @@
       <label class="sr-only" for="home-profile">Steam profile link or custom name</label>
       <input id="home-profile" name="profile" type="text" autocomplete="off" spellcheck="false"
              placeholder="Profile link, id/name or SteamID64">
-      <button class="button button--primary" type="submit">Show achievements</button>`;
+      <button class="button button--hunt" type="submit" title="Show their achievements">
+        <span class="hunt-go-text">Hunt!</span>
+        <span class="hunt-go-spark hunt-go-spark--1" aria-hidden="true">✦</span>
+        <span class="hunt-go-spark hunt-go-spark--2" aria-hidden="true">✦</span>
+        <span class="hunt-go-spark hunt-go-spark--3" aria-hidden="true">✦</span>
+      </button>`;
     wireSearch(form);
     hero.appendChild(form);
 
