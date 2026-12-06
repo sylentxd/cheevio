@@ -453,6 +453,27 @@ a.segmented-button { text-decoration: none; }
 .games { scroll-margin-top: 1rem; }
 .stat-value { font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat-label { color: var(--text-muted); font-size: 0.78rem; }
+/* Under the tiles, across the whole row: total playtime, the hours in perfect games, their share as a bar. */
+.playtime {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: end;
+  gap: 0.6rem 3.5rem;
+  padding: 1rem 1.25rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--panel);
+  cursor: help;
+}
+.playtime-part { display: grid; gap: 0.2rem; }
+.playtime-label { color: var(--text-muted); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.playtime-line { display: flex; align-items: baseline; gap: 0.6rem; }
+.playtime-value { font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.playtime-value--perfect { background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.playtime-share { color: var(--text-soft); font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+.playtime-bar { grid-column: 1 / -1; height: 0.45rem; }
+.playtime-bar .bar-fill { background: var(--perfect-gradient); }
 .stat--perfect .stat-value { width: fit-content; background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
 .status { text-align: center; }

@@ -9,6 +9,7 @@
      score: { value, rank, colour, icon } | null,   // the Hunt Score pill, drawn in place of the kicker
      stats: [["1,234", "Achievements", colour?], …],   // up to four; colour: "#hex" or ["#from", "#to"]
      highlight: { label, title, subtitle, value, colour, image } | null,
+     playtime: { total: "1,234 h", perfect: "321 h", share: "26%", fraction: 0.26 } | null,   // when no highlight
      filename: "cheevio-name.png",
    }) */
 
@@ -20,6 +21,7 @@
   const HEIGHT = 630;
   const PAD = 64;
   const FONT = '"Geom", system-ui, "Segoe UI", Helvetica, Arial, sans-serif';
+  const PERFECT_FILL = ["#5390d9", "#9d7cf2"];   // --perfect-gradient in css/styles.css
   const COLOURS = { bg: "#000000", panel: "#0a0a0a", line: "#1f1f1f", text: "#f2f2f2", soft: "#a8a8a8", muted: "#6b6b6b", brand: "#aa0030" };
 
   /**
@@ -213,7 +215,7 @@
     const labelGap = 22;
     const tileH = padY + capHeight + labelGap + labelSize + padY;
     // Centred between the header and the footer (or above the highlight, when there is one).
-    const tileY = card.highlight ? 236 : 210 + (350 - tileH) / 2;
+    const tileY = card.highlight || card.playtime ? 236 : 210 + (350 - tileH) / 2;
     const valueY = tileY + padY + capHeight;
     stats.forEach(([value, label, colour], i) => {
       const x = PAD + i * (tileW + gap);
@@ -264,6 +266,48 @@
         ctx.textAlign = "right";
         ctx.fillText(high.value, WIDTH - PAD - 28, y + 78);
         ctx.textAlign = "left";
+      }
+    }
+
+    // Or the playtime: all of it, how much went into perfect games, and that share as a bar.
+    const time = !high && card.playtime;
+    if (time) {
+      const y = 410;
+      const h = 124;
+      roundRect(ctx, PAD, y, WIDTH - PAD * 2, h, 16);
+      ctx.fillStyle = COLOURS.panel;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = COLOURS.line;
+      ctx.stroke();
+      const left = PAD + 30;
+      const right = WIDTH - PAD - 30;
+      const column = (x, label, value, colour, extra) => {
+        ctx.font = `600 17px ${FONT}`;
+        ctx.fillStyle = COLOURS.muted;
+        ctx.fillText(label.toUpperCase(), x, y + 36);
+        ctx.font = `600 40px ${FONT}`;
+        const width = ctx.measureText(value).width;
+        ctx.fillStyle = paint(ctx, colour, x, width);
+        ctx.fillText(value, x, y + 80);
+        if (extra) {
+          ctx.font = `400 24px ${FONT}`;
+          ctx.fillStyle = COLOURS.soft;
+          ctx.fillText(extra, x + width + 14, y + 80);
+        }
+      };
+      column(left, "Total playtime", time.total, COLOURS.text);
+      column(left + 380, "In perfect games", time.perfect, PERFECT_FILL, time.share);
+      // The bar: the perfect games' part of all the hours.
+      const barY = y + h - 26;
+      roundRect(ctx, left, barY, right - left, 8, 4);
+      ctx.fillStyle = COLOURS.line;
+      ctx.fill();
+      const filled = (right - left) * Math.min(1, Math.max(0, time.fraction || 0));
+      if (filled > 0) {
+        roundRect(ctx, left, barY, Math.max(8, filled), 8, 4);
+        ctx.fillStyle = paint(ctx, PERFECT_FILL, left, Math.max(8, filled));
+        ctx.fill();
       }
     }
 

@@ -612,6 +612,18 @@
         [format.number(started.length), "Games started"],
       ],
       highlight: null,
+      playtime: (() => {
+        const minutes = (games) => games.reduce((sum, game) => sum + (Number(game.playtime) || 0), 0);
+        const total = minutes(profile.games);
+        const onPerfect = minutes(perfect);
+        const fraction = total ? onPerfect / total : 0;
+        return {
+          total: format.playtime(total) || "0 h",
+          perfect: format.playtime(onPerfect) || "0 h",
+          share: total ? `${Math.round(fraction * 100)}%` : "",
+          fraction,
+        };
+      })(),
       filename: fileName(profile.name),
     };
   }
@@ -642,7 +654,34 @@
       tile(format.completion(average), "Avg. completion", "Average completion of the games you've started"),
       tile(format.number(started.length), "Games started", "Games with at least one achievement"),
       makeScoreTile(summaries),
+      makePlaytimeBar(summaries, perfect),
     );
+  }
+
+  /** Under the tiles: hours played across every game, how many went into perfect games, and that share as a bar. */
+  function makePlaytimeBar(summaries, perfect) {
+    const minutes = (games) => games.reduce((sum, game) => sum + (Number(game.playtime) || 0), 0);
+    const total = minutes(summaries);
+    const onPerfect = minutes(perfect);
+    const share = total ? (onPerfect / total) * 100 : 0;
+    const hours = (value) => format.playtime(value) || "0 h";
+    const box = make("div", "playtime");
+    const column = (label, value, className, extra) => {
+      const part = make("div", "playtime-part");
+      const line = make("div", "playtime-line");
+      line.append(make("span", `playtime-value ${className}`.trim(), value));
+      if (extra) line.append(make("span", "playtime-share", extra));
+      part.append(make("span", "playtime-label", label), line);
+      return part;
+    };
+    box.append(
+      column("Total playtime", hours(total), ""),
+      column("In perfect games", hours(onPerfect), "playtime-value--perfect", total ? `${Math.round(share)}%` : ""),
+      makeProgressBar(share, "playtime-bar"),
+    );
+    box.title = `${hours(total)} across all ${format.number(summaries.length)} games; `
+      + `${hours(onPerfect)} in your ${format.number(perfect.length)} perfect games.`;
+    return box;
   }
 
   function renderStatus(box, profile) {
