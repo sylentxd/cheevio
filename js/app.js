@@ -3,6 +3,7 @@
      ./                        home: paste a Steam profile link
      ./?u=<profile>            a player: overview, rarest and recent unlocks, every game with achievements
      ./?u=<profile>&app=<id>   one game: every achievement, unlocked or not, with how rare it is
+     ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
 
    A player's games are checked in the background, 10 at a time (most recently played first), and
    the overview fills in as they arrive. Going from a game back to the player reuses what is loaded. */
@@ -10,7 +11,7 @@
 (() => {
   "use strict";
   const {
-    make, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api,
+    make, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share,
   } = window.cheevio;
 
   const app = document.getElementById("app");
@@ -64,6 +65,7 @@
     topSearch.hidden = !input;
     if (!input) return showHome();
     if (Number.isInteger(appid) && appid > 0) return showGame(input, appid);
+    if (params.has("wrapped")) return showWrapped(input, Number(params.get("wrapped")) || wrappedYear());
     return showProfile(input);
   }
 
@@ -197,7 +199,7 @@
   // --- Shared pieces ---------------------------------------------------------------------------------
 
   function setTitle(text) {
-    document.title = text ? `${text} | Cheevio` : "Cheevio | Your Steam achievements";
+    document.title = text ? `${text} | Cheevio` : "Cheevio | Achievement hunting, on your own terms.";
   }
 
   function makeProgressBar(completion, className = "") {
@@ -319,7 +321,7 @@
       app.replaceChildren(makeMessage(error.status === 404 ? "No such Steam profile" : "Something went wrong", error.message));
       return;
     }
-    if (new URLSearchParams(location.search).get("app")) return;   // the visitor moved on meanwhile
+    if (!onPlayerPage()) return;   // the visitor moved on meanwhile
 
     setTitle(profile.name);
     if (!profile.public || !profile.games.length) {
@@ -333,21 +335,27 @@
       return;
     }
 
-    const header = makePlayerHeader(profile);
+    const shareButton = makeShareButton(() => shareCardForPlayer(profile));
+    const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
+    wrapped.textContent = `${wrappedYear()} Wrapped`;
+    const header = makePlayerHeader(profile, wrapped, shareButton);
     const stats = make("section", "stats");
     const status = make("div", "status");
     const highlights = make("div", "highlights");
     const nearly = make("section", "nearly");
+    const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
-    app.replaceChildren(header, stats, status, highlights, nearly, games.section);
+    app.replaceChildren(header, stats, status, highlights, nearly, hunt.section, games.section);
 
     const render = () => {
       const summaries = profile.games.map(summarize);
-      renderStats(stats, summaries);
+      renderStats(stats, summaries, () => games.showFilter("perfect"));
       renderStatus(status, profile);
       renderHighlights(highlights, profile);
       renderNearlyPerfect(nearly, summaries);
+      hunt.render(summaries);
       games.render(summaries);
+      updateShareButton(shareButton, profile);
     };
     render();
     onProgress = throttled(render);
@@ -379,7 +387,8 @@
     return badge;
   }
 
-  function makePlayerHeader(profile) {
+  /** Avatar, name, level and flairs; under them the Steam link and any `actions` (links, buttons). */
+  function makePlayerHeader(profile, ...actions) {
     const header = make("header", "player");
     header.appendChild(makeImage("player-avatar", profile.avatar));
     const text = make("div", "player-text");
@@ -389,13 +398,74 @@
     for (const flair of FLAIRS[profile.steamid] ?? []) title.appendChild(makeFlair(flair));
     text.appendChild(title);
     const links = make("p", "player-links");
-    links.append(makeLink("", profile.url, "Steam profile ↗"));
+    links.append(makeLink("", profile.url, "Steam profile ↗"), ...actions);
     text.appendChild(links);
     header.appendChild(text);
     return header;
   }
 
-  function renderStats(box, summaries) {
+  /** Whether the address still shows a player's overview (not a game or their Wrapped). */
+  function onPlayerPage() {
+    const params = new URLSearchParams(location.search);
+    return !params.get("app") && !params.has("wrapped");
+  }
+
+  // --- Share image ------------------------------------------------------------------------------------
+
+  /** "Share image": opens js/share.js's dialog with what `card()` gives. Enabled once every game is checked. */
+  function makeShareButton(card) {
+    const button = make("button", "player-action player-action--share");
+    button.type = "button";
+    // A camera: "take a picture of this".
+    button.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
+      + 'stroke-width="1.5" stroke-linejoin="round"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h1.8l1.1-1.5h3.2L10.7 4h1.8A1.5 1.5 0 0 1 14 5.5v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"/>'
+      + '<circle cx="8" cy="8.5" r="2.4"/></svg>';
+    button.append("Share image");
+    button.addEventListener("click", () => share.show(card()));
+    return button;
+  }
+
+  function updateShareButton(button, profile) {
+    const done = player.checked >= profile.games.length;
+    button.disabled = !done;
+    button.title = done ? "A picture of these numbers, to post anywhere" : "Available once all your games are checked";
+  }
+
+  const fileName = (name, extra = "") =>
+    `cheevio-${String(name || "player").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "player"}${extra}.png`;
+
+  // --perfect-gradient from css/styles.css, for the canvas.
+  const PERFECT_GRADIENT = ["#5390d9", "#9d7cf2"];
+
+  const playerCard = (profile) => ({
+    name: profile.name,
+    avatar: profile.avatar,
+    level: profile.level,
+    levelColour: Number.isInteger(profile.level) ? LEVEL_COLOURS[Math.floor(profile.level / 10) % 10] : null,
+  });
+
+  function shareCardForPlayer(profile) {
+    const summaries = profile.games.map(summarize).filter((game) => game.loaded && game.total);
+    const started = summaries.filter((game) => game.unlocked);
+    const perfect = summaries.filter((game) => game.unlocked === game.total);
+    const unlocked = summaries.reduce((sum, game) => sum + game.unlocked, 0);
+    const average = started.length ? started.reduce((sum, game) => sum + game.completion, 0) / started.length : 0;
+    return {
+      ...playerCard(profile),
+      kicker: "Steam achievements",
+      stats: [
+        [format.number(perfect.length), "Perfect games", PERFECT_GRADIENT],
+        [format.number(unlocked), "Achievements"],
+        [format.completion(average), "Avg. completion"],
+        [format.number(started.length), "Games started"],
+      ],
+      highlight: null,
+      filename: fileName(profile.name),
+    };
+  }
+
+  /** The numbers at the top. "Perfect games" is a button: `onPerfect` shows those games in the list. */
+  function renderStats(box, summaries, onPerfect) {
     const withAchievements = summaries.filter((game) => game.loaded && game.total);
     const started = withAchievements.filter((game) => game.unlocked);
     const perfect = withAchievements.filter((game) => game.unlocked === game.total);
@@ -408,9 +478,15 @@
       if (note) item.title = note;
       return item;
     };
+    const perfectTile = tile(format.number(perfect.length), "Perfect games", "Show your perfect games", "stat--perfect");
+    const perfectButton = make("button", perfectTile.className + " stat--link");
+    perfectButton.type = "button";
+    perfectButton.title = perfectTile.title;
+    perfectButton.append(...perfectTile.childNodes);
+    perfectButton.addEventListener("click", onPerfect);
     box.replaceChildren(
+      perfectButton,
       tile(format.number(unlocked), "Achievements"),
-      tile(format.number(perfect.length), "Perfect games", "Games with every achievement unlocked", "stat--perfect"),
       tile(format.completion(average), "Avg. completion", "Average completion of the games you've started"),
       tile(format.number(started.length), "Games started", "Games with at least one achievement"),
       tile(format.number(withAchievements.length), "With achievements"),
@@ -503,11 +579,18 @@
       make("span", "nearly-left", `${left} left · ${format.completion(game.completion)}`));
     head.appendChild(text);
     top.append(head, makeProgressBar(game.completion));
+    item.append(top, makeMissingRows(game));
+    return item;
+  }
 
-    // What's missing, easiest (most players have it) first.
-    const missing = (player.progress.get(game.appid) ?? [])
-      .filter((achievement) => !achievement.achieved)
-      .sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
+  /** A game's locked achievements, easiest (most players have it) first. */
+  const missingOf = (game) => (player.progress.get(game.appid) ?? [])
+    .filter((achievement) => !achievement.achieved)
+    .sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
+
+  /** The first MISSING_SHOWN missing achievements, each with a Steam guides link, then "+N more". */
+  function makeMissingRows(game) {
+    const missing = missingOf(game);
     const rows = make("ul", "nearly-missing");
     for (const achievement of missing.slice(0, MISSING_SHOWN)) {
       const row = make("li", "nearly-missing-row");
@@ -523,10 +606,166 @@
       more.appendChild(all);
       rows.appendChild(more);
     }
-    item.append(top, rows);
-    return item;
+    return rows;
   }
 
+  // --- Player: what to hunt next --------------------------------------------------------------------
+
+  const PAST_AFTER = 180;     // days since the last unlock from which a started game counts as "the past"
+  const DAY = 86400;
+
+  /**
+   * The three cards, in order: a big game not started yet, a noticeably smaller one not started yet,
+   * and a started, unfinished one left alone a while. Each has its tag (after the name) and tooltip.
+   */
+  const HUNT_KINDS = {
+    big: {
+      label: "Big one · not hunted yet",
+      about: (game) => `You haven't tried hunting this game yet. A big one: ${size(game)}.`,
+      tag: "fresh",
+    },
+    small: {
+      label: "Quick one · not hunted yet",
+      about: (game) => `You haven't tried hunting this game yet. A quick one: ${size(game)}.`,
+      tag: "fresh",
+    },
+    past: {
+      label: "Blast from the past",
+      about: (game) => `You started hunting this one a while ago (last unlock ${format.ago(game.lastUnlock)}): time to pick it back up?`,
+      tag: "past",
+    },
+  };
+  const HUNT_ORDER = ["big", "small", "past"];
+
+  /** "120 achievements, 15 h played" (play time only when there is some). */
+  const size = (game) =>
+    `${format.number(game.total)} achievements${game.playtime ? `, ${format.playtime(game.playtime)} played` : ""}`;
+
+  /** `count` items picked at random from `items`, none twice. */
+  function pickRandom(items, count) {
+    const left = [...items];
+    const chosen = [];
+    while (chosen.length < count && left.length) chosen.push(left.splice(Math.floor(Math.random() * left.length), 1)[0]);
+    return chosen;
+  }
+
+  /**
+   * How big each game is next to the others, 0–1, by achievements and by play time separately
+   * (0 = the smallest, 1 = the biggest): appid → { total, playtime }.
+   */
+  function sizeRanks(games) {
+    const ranks = new Map(games.map((game) => [game.appid, { total: 0, playtime: 0 }]));
+    for (const key of ["total", "playtime"]) {
+      // The share of the other games that are smaller; equal ones share a rank (many have 0 h played).
+      const values = games.map((game) => game[key]).sort((a, b) => a - b);
+      for (const game of games) {
+        let smaller = 0;
+        while (smaller < values.length && values[smaller] < game[key]) smaller++;
+        ranks.get(game.appid)[key] = values.length > 1 ? smaller / (values.length - 1) : 0.5;
+      }
+    }
+    return ranks;
+  }
+
+  /**
+   * The pools the three cards are drawn from (appid → game):
+   *   big    not started, in the top quarter by achievements or by play time
+   *   small  not started, in the bottom half by both (so it is clearly smaller than any "big" one)
+   *   past   started, unfinished, last unlock PAST_AFTER days ago or more (any started one if none is)
+   */
+  function huntPools(summaries) {
+    const withAchievements = summaries.filter((game) => game.loaded && game.total);
+    const fresh = withAchievements.filter((game) => !game.unlocked);
+    const ranks = sizeRanks(fresh);
+    const big = fresh.filter((game) => Math.max(ranks.get(game.appid).total, ranks.get(game.appid).playtime) >= 0.75);
+    const small = fresh.filter((game) => ranks.get(game.appid).total <= 0.5 && ranks.get(game.appid).playtime <= 0.5);
+    const started = withAchievements.filter((game) => game.unlocked && game.unlocked < game.total);
+    const before = Date.now() / 1000 - PAST_AFTER * DAY;
+    const old = started.filter((game) => game.lastUnlock && game.lastUnlock < before);
+    const byId = (games) => new Map(games.map((game) => [game.appid, game]));
+    return { big: byId(big), small: byId(small), past: byId(old.length ? old : started) };
+  }
+
+  /**
+   * "Hunt next", in a small grid under "Closest to perfect": one card of each kind in HUNT_KINDS,
+   * picked at random from its pool. The picks stay put while more games load (unless one no longer
+   * fits its kind); "Shuffle" draws new ones, avoiding those on screen when it can.
+   */
+  function makeHuntSection() {
+    const section = make("section", "hunt");
+    let pools = { big: new Map(), small: new Map(), past: new Map() };
+    let picked = {};        // kind → appid on screen
+
+    const shuffle = make("button", "button button--small", "Shuffle");
+    shuffle.type = "button";
+    shuffle.addEventListener("click", () => {
+      const avoid = new Set(Object.values(picked));
+      picked = {};
+      fill(avoid);
+      fill(new Set());      // a kind with no other games: allow the same one again
+      draw();
+    });
+
+    /** Give every kind without a pick a random game from its pool, skipping `avoid` and games already shown. */
+    function fill(avoid) {
+      for (const kind of HUNT_ORDER) {
+        if (picked[kind]) continue;
+        const taken = new Set([...avoid, ...Object.values(picked)]);
+        const [appid] = pickRandom([...pools[kind].keys()].filter((id) => !taken.has(id)), 1);
+        if (appid) picked[kind] = appid;
+      }
+    }
+
+    function draw() {
+      const kinds = HUNT_ORDER.filter((kind) => picked[kind]);
+      if (!kinds.length) return section.replaceChildren();
+      shuffle.hidden = HUNT_ORDER.every((kind) => pools[kind].size <= 1);
+      const head = make("div", "games-head");
+      head.append(make("h2", "section-title", "Hunt next"), shuffle);
+      const list = make("ol", "hunt-list");
+      for (const kind of kinds) list.appendChild(makeHuntCard(pools[kind].get(picked[kind]), kind));
+      section.replaceChildren(head, list);
+    }
+
+    function render(summaries) {
+      pools = huntPools(summaries);
+      // Keep the picks that still fit their kind (sizes shift a little as games load), fill the rest.
+      for (const kind of HUNT_ORDER) if (!pools[kind].has(picked[kind])) delete picked[kind];
+      fill(new Set());
+      draw();
+    }
+
+    return { section, render };
+  }
+
+  /** "12 cheevos left · 85%": the number in mint, the words in grey, the percentage in the progress bar's green. */
+  function makeHuntLeft(left, completion) {
+    const line = make("span", "hunt-left");
+    line.append(make("span", "hunt-left-count", format.number(left)), ` ${left === 1 ? "cheevo" : "cheevos"} left · `,
+      make("span", "hunt-left-percent", format.completion(completion)));
+    return line;
+  }
+
+  /** A compact card that opens the game: icon, name, cheevos left, progress. */
+  function makeHuntCard(game, kind) {
+    const item = make("li");
+    const card = makeNavLink("hunt-card", { u: player.input, app: game.appid });
+    const head = make("span", "hunt-head");
+    head.appendChild(makeImage("hunt-icon", game.icon));
+    const text = make("span", "hunt-text");
+    const title = make("span", "hunt-title");
+    const info = HUNT_KINDS[kind];
+    const tag = make("span", `hunt-tag hunt-tag--${info.tag}`, info.label);
+    tag.title = info.about(game);
+    const name = make("span", "hunt-name", game.name);
+    name.title = game.name;   // a long name is cut short with "…"
+    title.append(name, tag);
+    text.append(title, makeHuntLeft(game.total - game.unlocked, game.completion));
+    head.appendChild(text);
+    card.append(head, makeProgressBar(game.completion));
+    item.appendChild(card);
+    return item;
+  }
 
   /** A row in "Rarest" or "Recent": the game's icon, achievement and game name, rarity, date. */
   function makeMiniAchievement(item, showWhen) {
@@ -651,7 +890,16 @@
       empty.textContent = shown.length ? "" : games.length ? "No games match." : "";
     }
 
-    return { section, render };
+    /** Show one filter (e.g. "perfect") and scroll the list into view. */
+    function showFilter(id) {
+      settings.filter = id;
+      save();
+      render(latest);
+      const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      section.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+    }
+
+    return { section, render, showFilter };
   }
 
   /** The gold star in front of a perfect game's name (every achievement unlocked). */
@@ -673,11 +921,22 @@
     if (game.total && game.unlocked === game.total) name.appendChild(makePerfectStar());
     name.append(game.name);
     top.append(name);
-    if (game.playtime) {
-      const time = make("span", "game-row-playtime", format.playtime(game.playtime));
-      if (game.minutesPer) {
-        time.append(` · ${format.perAchievement(game.minutesPer)}`);
-        time.title = `${format.playtime(game.playtime)} played: about ${format.perAchievement(game.minutesPer).replace(" each", "")} per achievement unlocked`;
+    // A perfect game: when it was completed (its last unlock), before the play time.
+    const perfected = game.total && game.unlocked === game.total && game.lastUnlock;
+    if (game.playtime || perfected) {
+      const time = make("span", "game-row-playtime");
+      if (perfected) {
+        const when = make("span", "game-row-perfected", format.date(game.lastUnlock));
+        when.title = `Last achievement unlocked ${format.date(game.lastUnlock)} (${format.ago(game.lastUnlock)})`;
+        time.append(when);
+        if (game.playtime) time.append(" · ");
+      }
+      if (game.playtime) {
+        time.append(format.playtime(game.playtime));
+        if (game.minutesPer) {
+          time.append(` · ${format.perAchievement(game.minutesPer)}`);
+          time.title = `${format.playtime(game.playtime)} played: about ${format.perAchievement(game.minutesPer).replace(" each", "")} per achievement unlocked`;
+        }
       }
       top.append(time);
     }
@@ -859,6 +1118,290 @@
       });
     }
     return row;
+  }
+
+  // --- Wrapped: a player's year in review ----------------------------------------------------------------
+
+  const MONTHS = Array.from({ length: 12 }, (_, month) =>
+    new Intl.DateTimeFormat(undefined, { month: "short" }).format(new Date(2000, month, 1)));
+  const WRAPPED_TOP = 5;   // games in "Most unlocks"
+
+  /** The year Wrapped opens on: this one, or last year's during January (when it's just finished). */
+  function wrappedYear() {
+    const now = new Date();
+    return now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+  }
+
+  /** "2026-12-06" for a Unix time, in the visitor's own time zone. */
+  function dayKey(seconds) {
+    const date = new Date(seconds * 1000);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  }
+
+  /** Everything Wrapped shows for one year, from the achievements loaded so far. */
+  function wrappedNumbers(profile, year) {
+    const from = new Date(year, 0, 1).getTime() / 1000;
+    const to = new Date(year + 1, 0, 1).getTime() / 1000;
+    const lastFrom = new Date(year - 1, 0, 1).getTime() / 1000;
+    const all = unlockedAchievements(profile).filter((item) => item.time);
+    const unlocks = all.filter((item) => item.time >= from && item.time < to).sort((a, b) => a.time - b.time);
+    const lastYearUnlocks = all.filter((item) => item.time >= lastFrom && item.time < from).length;
+
+    const months = new Array(12).fill(0);
+    const days = new Map();
+    const perGame = new Map();
+    for (const item of unlocks) {
+      months[new Date(item.time * 1000).getMonth()]++;
+      const key = dayKey(item.time);
+      days.set(key, (days.get(key) ?? 0) + 1);
+      const entry = perGame.get(item.game.appid) ?? { game: item.game, count: 0 };
+      entry.count++;
+      perGame.set(item.game.appid, entry);
+    }
+
+    // The longest run of days in a row with at least one unlock.
+    let streak = 0;
+    let run = 0;
+    let previous = null;
+    for (const key of [...days.keys()].sort()) {
+      const date = new Date(`${key}T12:00:00`);
+      run = previous && Math.round((date - previous) / (DAY * 1000)) === 1 ? run + 1 : 1;
+      streak = Math.max(streak, run);
+      previous = date;
+    }
+    const busiestDay = [...days.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0] ?? null;
+
+    // Games whose last missing achievement was unlocked this year (and last year, to compare).
+    const perfect = profile.games.map(summarize).filter((game) => game.loaded && game.total && game.unlocked === game.total);
+    const perfected = perfect.filter((game) => game.lastUnlock >= from && game.lastUnlock < to)
+      .sort((a, b) => a.lastUnlock - b.lastUnlock);
+    const lastYearPerfected = perfect.filter((game) => game.lastUnlock >= lastFrom && game.lastUnlock < from).length;
+
+    return {
+      year,
+      unlocks,
+      lastYear: { unlocks: lastYearUnlocks, perfected: lastYearPerfected },
+      months,
+      activeDays: days.size,
+      streak,
+      busiestDay,
+      games: [...perGame.values()].sort((a, b) => b.count - a.count || a.game.name.localeCompare(b.game.name)),
+      perfected,
+      legendary: unlocks.filter((item) => item.percent != null && item.percent < 1).length,
+    };
+  }
+
+  /** The years with unlocks (newest first), always with this year's Wrapped year. */
+  function wrappedYears(profile, current) {
+    const years = new Set([wrappedYear(), current]);
+    for (const item of unlockedAchievements(profile)) {
+      if (item.time) years.add(new Date(item.time * 1000).getFullYear());
+    }
+    return [...years].sort((a, b) => b - a);
+  }
+
+  async function showWrapped(input, year) {
+    app.replaceChildren(makeLoading("Looking up the profile…"));
+    let profile;
+    try {
+      profile = await loadPlayer(input);
+    } catch (error) {
+      setTitle("Profile not found");
+      app.replaceChildren(makeMessage(error.status === 404 ? "No such Steam profile" : "Something went wrong", error.message));
+      return;
+    }
+    const params = new URLSearchParams(location.search);
+    if (!params.has("wrapped") || params.get("app") || (Number(params.get("wrapped")) || wrappedYear()) !== year) return;   // moved on meanwhile
+    setTitle(`${year} Wrapped · ${profile.name}`);
+    if (!profile.public || !profile.games.length) {
+      app.replaceChildren(makeBack(), makeMessage("Nothing to wrap", "Cheevio can only see public profiles with public game details."));
+      return;
+    }
+
+    const shareButton = makeShareButton(() => shareCardForWrapped(profile, wrappedNumbers(profile, year)));
+    shareButton.classList.add("button", "button--primary");
+    shareButton.classList.remove("player-action");
+
+    const intro = make("header", "wrapped-intro");
+    const years = make("nav", "segmented wrapped-years");
+    years.setAttribute("aria-label", "Year");
+    const status = make("div", "status");
+    const body = make("div", "wrapped");
+    app.replaceChildren(makeBack(), intro, status, body);
+
+    const render = () => {
+      const numbers = wrappedNumbers(profile, year);
+      const done = player.checked >= profile.games.length;
+
+      const kicker = make("p", "wrapped-kicker");
+      kicker.append(makeImage("wrapped-avatar", profile.avatar), `${profile.name || "Steam player"}'s year in achievements`);
+      years.replaceChildren(...wrappedYears(profile, year).map((option) => {
+        const link = makeNavLink("segmented-button", { u: player.input, wrapped: option });
+        link.textContent = String(option);
+        if (option === year) link.setAttribute("aria-current", "page");
+        return link;
+      }));
+      intro.replaceChildren(kicker, make("h1", "wrapped-title", `${year} Wrapped`), years, shareButton);
+      updateShareButton(shareButton, profile);
+      renderStatus(status, profile);
+      renderWrapped(body, numbers, done);
+    };
+    render();
+    onProgress = throttled(render);
+  }
+
+  function renderWrapped(box, numbers, done) {
+    if (!numbers.unlocks.length) {
+      box.replaceChildren(make("p", "games-empty", done
+        ? `No achievements unlocked in ${numbers.year}.`
+        : `No achievements from ${numbers.year} found yet…`));
+      return;
+    }
+
+    // The big numbers. "Achievements" and "Games perfected" show the change on the year before,
+    // once every game is checked (until then this year's count is still growing).
+    const stats = make("section", "stats stats--wrapped");
+    const tile = (value, label, note, className = "") => {
+      const item = make("div", `stat ${className}`.trim());
+      item.append(make("span", "stat-value", value), make("span", "stat-label", label));
+      if (typeof note === "string" && note) item.append(make("span", "stat-note", note));
+      else if (note) item.append(note);
+      return item;
+    };
+    const versus = (now, before) => (done ? makeYearChange(now, before, numbers.year - 1) : null);
+    stats.append(
+      tile(format.number(numbers.unlocks.length), "Achievements", versus(numbers.unlocks.length, numbers.lastYear.unlocks)),
+      tile(format.number(numbers.perfected.length), "Games perfected",
+        versus(numbers.perfected.length, numbers.lastYear.perfected), "stat--perfect"),
+      tile(format.number(numbers.games.length), "Games with unlocks"),
+      tile(format.number(numbers.legendary), "Legendary unlocks", "Under 1% of players", "stat--legendary"),
+      tile(format.number(numbers.activeDays), "Days hunting"),
+      tile(format.number(numbers.streak), numbers.streak === 1 ? "Day streak" : "Days in a row", "Longest streak"),
+    );
+
+    // Two feature cards: the rarest unlock and the game with the most.
+    const features = make("section", "wrapped-features");
+    const rarest = numbers.unlocks.filter((item) => item.percent != null).sort((a, b) => a.percent - b.percent)[0];
+    if (rarest) {
+      features.appendChild(makeWrappedFeature("Rarest unlock", rarest.game, rarest.name,
+        `${rarest.game.name} · ${format.date(rarest.time)}`, makeRarity(rarest.percent)));
+    }
+    const top = numbers.games[0];
+    features.appendChild(makeWrappedFeature("Game of the year", top.game, top.game.name,
+      `${format.number(top.count)} of your ${format.number(numbers.unlocks.length)} unlocks`, null));
+
+    box.replaceChildren(stats, features, makeWrappedMonths(numbers), makeWrappedGames(numbers));
+    if (numbers.perfected.length) box.appendChild(makeWrappedPerfected(numbers));
+
+    const bookends = make("div", "highlights");
+    const column = (title, item) => {
+      const part = make("section", "highlight");
+      const list = make("ol", "mini-list");
+      list.appendChild(makeMiniAchievement(item, true));
+      part.append(make("h2", "section-title", title), list);
+      return part;
+    };
+    bookends.append(column(`First unlock of ${numbers.year}`, numbers.unlocks[0]),
+      column("Latest unlock", numbers.unlocks[numbers.unlocks.length - 1]));
+    box.appendChild(bookends);
+  }
+
+  /**
+   * The change on last year: "▲ 120 (+15%) vs 2025" in green, "▼ 30 (−12%) vs 2025" in red,
+   * "= Same as 2025" in grey; nothing when both years are zero.
+   */
+  function makeYearChange(now, before, lastYear) {
+    if (!now && !before) return null;
+    const diff = now - before;
+    if (!diff) return make("span", "stat-change stat-change--same", `= Same as ${lastYear}`);
+    const percent = before ? ` (${diff > 0 ? "+" : "−"}${format.number(Math.abs(Math.round((diff / before) * 100)))}%)` : "";
+    const change = make("span", `stat-change stat-change--${diff > 0 ? "up" : "down"}`,
+      `${diff > 0 ? "▲" : "▼"} ${format.number(Math.abs(diff))}${percent} vs ${lastYear}`);
+    change.title = `${format.number(before)} in ${lastYear}`;
+    return change;
+  }
+
+  function makeWrappedFeature(label, game, title, subtitle, badge) {
+    const card = makeNavLink("wrapped-feature", { u: player.input, app: game.appid });
+    card.appendChild(makeImage("wrapped-feature-art", headerImage(game.appid), game.name));
+    const text = make("span", "wrapped-feature-text");
+    text.append(make("span", "wrapped-feature-label", label), make("span", "wrapped-feature-title", title),
+      make("span", "wrapped-feature-sub", subtitle));
+    card.appendChild(text);
+    if (badge) {
+      badge.classList.add("wrapped-feature-badge");
+      card.appendChild(badge);
+    }
+    return card;
+  }
+
+  /** Unlocks per month as bars, the busiest one highlighted. */
+  function makeWrappedMonths(numbers) {
+    const section = make("section", "wrapped-months");
+    const most = Math.max(...numbers.months);
+    const busiest = numbers.months.indexOf(most);
+    let note = `Busiest month: ${new Intl.DateTimeFormat(undefined, { month: "long" }).format(new Date(numbers.year, busiest, 1))}`;
+    if (numbers.busiestDay) {
+      const [key, count] = numbers.busiestDay;
+      note += ` · Best day: ${format.date(new Date(`${key}T12:00:00`).getTime() / 1000)} with ${format.number(count)}`;
+    }
+    section.append(make("h2", "section-title", "Month by month"), make("p", "wrapped-note", note));
+    const chart = make("ol", "month-chart");
+    numbers.months.forEach((count, month) => {
+      const item = make("li", `month${month === busiest ? " month--busiest" : ""}`);
+      item.title = `${MONTHS[month]}: ${format.number(count)} achievements`;
+      const bar = make("span", "month-bar");
+      bar.style.height = `${most ? Math.max(count ? 3 : 0, (count / most) * 100) : 0}%`;
+      item.append(make("span", "month-count", count ? format.number(count) : ""), make("span", "month-track"), make("span", "month-label", MONTHS[month]));
+      item.querySelector(".month-track").appendChild(bar);
+      chart.appendChild(item);
+    });
+    section.appendChild(chart);
+    return section;
+  }
+
+  /** The games with the most unlocks this year, with a bar relative to the first. */
+  function makeWrappedGames(numbers) {
+    const section = make("section", "wrapped-games");
+    section.appendChild(make("h2", "section-title", "Most unlocks"));
+    const list = make("ol", "mini-list");
+    const most = numbers.games[0]?.count || 1;
+    for (const { game, count } of numbers.games.slice(0, WRAPPED_TOP)) {
+      const row = make("li");
+      const link = makeNavLink("mini wrapped-game", { u: player.input, app: game.appid });
+      link.appendChild(makeImage("mini-icon", game.icon));
+      const text = make("span", "mini-text");
+      text.append(make("span", "mini-name", game.name), makeProgressBar((count / most) * 100, "bar--wrapped"));
+      link.append(text, make("span", "wrapped-game-count", format.number(count)));
+      row.appendChild(link);
+      list.appendChild(row);
+    }
+    section.appendChild(list);
+    return section;
+  }
+
+  function makeWrappedPerfected(numbers) {
+    const section = make("section", "wrapped-perfected");
+    section.appendChild(make("h2", "section-title", `Perfected in ${numbers.year} (${numbers.perfected.length})`));
+    const list = make("ol", "game-list");
+    list.append(...numbers.perfected.map(makeGameRow));   // each row shows when it was perfected
+    section.appendChild(list);
+    return section;
+  }
+
+  function shareCardForWrapped(profile, numbers) {
+    return {
+      ...playerCard(profile),
+      kicker: `${numbers.year} Wrapped · my year in achievements`,
+      stats: [
+        [format.number(numbers.perfected.length), "Games perfected", PERFECT_GRADIENT],
+        [format.number(numbers.unlocks.length), "Achievements"],
+        [format.number(numbers.legendary), "Legendary unlocks", "#f5c542"],
+        [format.number(numbers.streak), "Longest streak (days)"],
+      ],
+      highlight: null,
+      filename: fileName(profile.name, `-${numbers.year}-wrapped`),
+    };
   }
 
   // --- Start --------------------------------------------------------------------------------------------
