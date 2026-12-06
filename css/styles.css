@@ -216,6 +216,9 @@ img.is-broken { visibility: hidden; }
 .search input::placeholder { color: var(--text-muted); }
 .search input:focus { border-color: var(--text-soft); outline: none; }
 .search--small { width: min(100%, 22rem); }
+/* The top bar's search on the home page: there but invisible (and out of reach of Tab and screen
+   readers), so the top bar and its line stay put from page to page. */
+.search--off { visibility: hidden; }
 .search--small input { font-size: 0.8125rem; padding: 0.45rem 0.9rem; }
 .search--small .button { padding: 0.45rem 0.9rem; }
 
@@ -905,6 +908,7 @@ a.segmented-button { text-decoration: none; }
 .board-title { margin: 0 0 0.5rem; font-size: 1.75rem; font-weight: 600; }
 .board-about { margin: 0; max-width: 46rem; color: var(--text-muted); font-size: 0.875rem; line-height: 1.5; }
 .board-about a { color: var(--text-soft); }
+.board-discord { color: var(--text-soft); font-weight: 500; }
 .board-list { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
 .board-row {
   display: grid;
@@ -955,6 +959,7 @@ a.segmented-button { text-decoration: none; }
   body { padding: 0 0.9rem; }
   .topbar { flex-wrap: wrap; }
   .search--small { width: 100%; }
+  .search--off { display: none; }   /* on phones it sits on its own row: no empty row on the home page */
   .search--big { flex-direction: column; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats--wrapped { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -63,7 +63,8 @@
     const input = params.get("u");
     const appid = Number(params.get("app"));
     onProgress = null;
-    topSearch.hidden = !input && !params.has("board");
+    // Invisible (not removed) on the home page, so the top bar is the same height on every page.
+    topSearch.classList.toggle("search--off", !input && !params.has("board"));
     if (params.has("board")) return showBoard();
     if (!input) return showHome();
     if (Number.isInteger(appid) && appid > 0) return showGame(input, appid);
@@ -1211,7 +1212,8 @@
     intro.append(make("h1", "board-title", "Scoreboard"));
     const about = make("p", "board-about");
     about.append("Every public Steam profile looked up on Cheevio, ranked by Hunt Score once all its games are counted. "
-      + "Want to be taken off? ", makeLink("", OPT_OUT_URL, "Message me on Steam ↗"), ".");
+      + "Want to be taken off? ", makeLink("", OPT_OUT_URL, "Message me on Steam ↗"), " or on Discord: ",
+      make("strong", "board-discord", "@sylentxd"), ".");
     intro.appendChild(about);
 
     if (!players.length) {
