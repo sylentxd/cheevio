@@ -102,6 +102,9 @@ img.is-broken { visibility: hidden; }
   border-bottom: 1px solid var(--line);
 }
 .logo { display: inline-flex; text-decoration: none; font-size: 1.4rem; }
+/* "Scoreboard" next to the logo. */
+.topbar-nav { margin-right: auto; margin-left: 0.5rem; color: var(--text-muted); font-size: 0.875rem; text-decoration: none; transition: color 0.2s; }
+.topbar-nav:hover, .topbar-nav:focus-visible { color: var(--text); outline: none; }
 
 /* The logo: "CHEEVI" in bold grey, the crimson mark as its "O" (sitting on the baseline, cap high). */
 .wordmark {
@@ -373,6 +376,25 @@ a.segmented-button { text-decoration: none; }
   font-variant-numeric: tabular-nums;
   cursor: default;
 }
+/* Hunt Score (js/score.js) next to the level: the rank's name in its colour, then the points. */
+.score-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.65rem 0.15rem 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--rank-colour, var(--line-hover)) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rank-colour, transparent) 12%, transparent);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+}
+.score-badge:empty { display: none; }
+.score-rank { color: var(--rank-colour); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.72rem; }
+.score-icon { display: inline-flex; color: var(--rank-colour); }
+.score-icon svg { width: 1.05em; height: 1.05em; }
+.score-value { color: var(--text); font-weight: 600; }
 .player-links { margin: 0.4rem 0 0; font-size: 0.8125rem; }
 .player-links a { color: var(--text-muted); text-decoration: none; }
 .player-links a:hover { color: var(--text-soft); }
@@ -621,7 +643,9 @@ a.segmented-button { text-decoration: none; }
 .game-row-top { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; min-width: 0; }
 .game-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
 .game-row-playtime { flex: none; color: var(--text-muted); font-size: 0.72rem; }
-/* A perfect game's completion date, before the play time, in the perfect gradient. */
+/* The last unlock's date, before the play time: a perfect game's in the perfect gradient,
+   an in-progress game's in the progress gradient. */
+.game-row-last { background: var(--progress-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; cursor: help; }
 .game-row-perfected { background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; cursor: help; }
 .game-row-side { display: grid; justify-items: end; gap: 0.1rem; font-variant-numeric: tabular-nums; }
 .game-row-percent { font-size: 0.95rem; font-weight: 500; }
@@ -648,6 +672,9 @@ a.segmented-button { text-decoration: none; }
 .game-art { width: 100%; aspect-ratio: 460 / 215; object-fit: cover; border-radius: 0.6rem; border: 1px solid var(--line); background: #111; }
 .game-name { margin: 0 0 0.6rem; font-size: 1.75rem; font-weight: 600; line-height: 1.2; }
 .game-numbers { margin: 0 0 0.75rem; color: var(--text-soft); font-size: 0.875rem; }
+.game-points { margin: 0.6rem 0 0; color: var(--text-muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; cursor: help; }
+.game-points strong { color: var(--text); font-weight: 600; }
+.game-points-bonus { color: var(--perfect); }
 .game-numbers strong { color: var(--text); font-weight: 600; }
 .game-numbers .game-perfect { background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .game-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.25rem 0 0; }
@@ -675,6 +702,9 @@ a.segmented-button { text-decoration: none; }
 .achievement:not(.achievement--unlocked) .achievement-name { color: var(--text-soft); }
 .achievement-description { color: var(--text-muted); font-size: 0.78rem; line-height: 1.4; }
 .achievement-side { display: grid; justify-items: end; gap: 0.15rem; }
+.achievement-side-top { display: flex; align-items: baseline; gap: 0.6rem; }
+.achievement-points { color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: help; }
+.achievement--unlocked .achievement-points { color: var(--text-soft); }
 .achievement-when { color: var(--text-muted); font-size: 0.72rem; white-space: nowrap; }
 
 /* Hidden achievements not unlocked yet: blurred until clicked. */
@@ -775,6 +805,9 @@ a.segmented-button { text-decoration: none; }
 .stat-change--down { color: #ff5c5c; }
 .stat-change--same { color: var(--text-muted); }
 .stat--legendary .stat-value { color: var(--legendary); }
+/* Hunt Score tile: the points in the rank's colour, like the pill next to the level. */
+.stat--score { cursor: help; }
+.stat--score .stat-value { color: var(--rank-colour); }
 
 .wrapped-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; margin-top: 0.6rem; }
 .wrapped-feature {
@@ -867,6 +900,39 @@ a.segmented-button { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) { .to-top, .to-top:hover { transition: none; transform: none; } }
 
 
+/* Scoreboard (?board). */
+.board-intro { margin: 1rem 0 1.5rem; }
+.board-title { margin: 0 0 0.5rem; font-size: 1.75rem; font-weight: 600; }
+.board-about { margin: 0; max-width: 46rem; color: var(--text-muted); font-size: 0.875rem; line-height: 1.5; }
+.board-about a { color: var(--text-soft); }
+.board-list { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.board-row {
+  display: grid;
+  grid-template-columns: 2.25rem 2.5rem minmax(0, 1fr) auto 6.5rem;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.55rem 1rem 0.55rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--panel);
+  text-decoration: none;
+  transition: border-color 0.2s, background 0.2s;
+}
+.board-row:hover, .board-row:focus-visible { border-color: var(--line-hover); background: var(--panel-hover); outline: none; }
+.board-pos { color: var(--text-muted); font-size: 0.95rem; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.board-row--1 .board-pos { color: #f5c542; }
+.board-row--2 .board-pos { color: #c9d1d9; }
+.board-row--3 .board-pos { color: #d08a4c; }
+.board-row--1 { border-color: rgba(245, 197, 66, 0.35); }
+.board-avatar { width: 2.5rem; height: 2.5rem; border-radius: 0.4rem; background: #111; }
+.board-who { display: grid; gap: 0.1rem; min-width: 0; }
+.board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.95rem; }
+.board-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 0.72rem; }
+.board-score { color: var(--rank-colour); font-size: 1.05rem; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.hero-board { display: inline-block; margin-top: 1rem; color: var(--text-soft); font-size: 0.875rem; text-decoration: none; }
+.hero-board:hover, .hero-board:focus-visible { color: var(--text); outline: none; }
+
+
 /* 9. Small screens --------------------------------------------------------- */
 
 @media (max-width: 760px) {
@@ -892,6 +958,9 @@ a.segmented-button { text-decoration: none; }
   .search--big { flex-direction: column; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats--wrapped { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .board-row { grid-template-columns: 1.75rem 2.25rem minmax(0, 1fr) auto; gap: 0.6rem; }
+  .board-rank { display: none; }
+  .board-avatar { width: 2.25rem; height: 2.25rem; }
   .hunt-list { grid-template-columns: minmax(0, 1fr); }
   .month-chart { gap: 0.2rem; padding: 0.75rem 0.5rem; }
   .month { grid-template-rows: auto 6rem auto; }

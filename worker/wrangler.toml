@@ -36,3 +36,12 @@ class_name = "DailyCounter"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["DailyCounter"]
+
+# The Hunt Score: every player's score, counted by the Worker itself (see "Hunt Score" in cheevio.js).
+[[durable_objects.bindings]]
+name = "SCOREBOARD"
+class_name = "Scoreboard"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Scoreboard"]

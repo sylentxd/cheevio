@@ -37,5 +37,8 @@
   /** [{ id, name, description, icon, iconGray, hidden }] for one game. */
   const game = async (appid) => (await request("/game", { appid })).achievements ?? [];
 
-  window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game };
+  /** [{ steamid, name, avatar, level, score, games, counted }], highest score first. */
+  const scoreboard = async (limit = 100) => (await request("/scoreboard", { limit })).players ?? [];
+
+  window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard };
 })();

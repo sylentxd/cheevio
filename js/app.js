@@ -4,6 +4,7 @@
      ./?u=<profile>            a player: overview, rarest and recent unlocks, every game with achievements
      ./?u=<profile>&app=<id>   one game: every achievement, unlocked or not, with how rare it is
      ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
+     ./?board                  the scoreboard: everyone counted so far, by Hunt Score
 
    A player's games are checked in the background, 10 at a time (most recently played first), and
    the overview fills in as they arrive. Going from a game back to the player reuses what is loaded. */
@@ -11,7 +12,7 @@
 (() => {
   "use strict";
   const {
-    make, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share,
+    make, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share, score,
   } = window.cheevio;
 
   const app = document.getElementById("app");
@@ -62,7 +63,8 @@
     const input = params.get("u");
     const appid = Number(params.get("app"));
     onProgress = null;
-    topSearch.hidden = !input;
+    topSearch.hidden = !input && !params.has("board");
+    if (params.has("board")) return showBoard();
     if (!input) return showHome();
     if (Number.isInteger(appid) && appid > 0) return showGame(input, appid);
     if (params.has("wrapped")) return showWrapped(input, Number(params.get("wrapped")) || wrappedYear());
@@ -297,6 +299,10 @@
       hero.appendChild(again);
     }
 
+    const board = makeNavLink("hero-board", { board: "" });
+    board.textContent = "See the scoreboard →";
+    hero.appendChild(board);
+
     const note = make("p", "hero-note");
     note.append("Your Steam profile and its game details need to be public: ");
     note.appendChild(makeLink("", STEAM_PRIVACY_URL, "privacy settings ↗"));
@@ -339,6 +345,8 @@
     const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
     wrapped.textContent = `${wrappedYear()} Wrapped`;
     const header = makePlayerHeader(profile, wrapped, shareButton);
+    const scoreBadge = make("span", "score-badge");
+    header.querySelector(".player-title").appendChild(scoreBadge);   // last: after the level and the flairs
     const stats = make("section", "stats");
     const status = make("div", "status");
     const highlights = make("div", "highlights");
@@ -356,9 +364,55 @@
       hunt.render(summaries);
       games.render(summaries);
       updateShareButton(shareButton, profile);
+      updateScoreBadge(scoreBadge, profile);
     };
     render();
     onProgress = throttled(render);
+  }
+
+  // --- Hunt Score (js/score.js) -------------------------------------------------------------------------
+
+  /** The "Hunt Score" stat tile: the points in the rank's colour (like the pill; the rank's name is on the pill). */
+  function makeScoreTile(summaries) {
+    const total = summaries.reduce((sum, game) => {
+      const list = player.progress.get(game.appid);
+      return list ? sum + score.game(list).total : sum;
+    }, 0);
+    const current = score.rank(total);
+    const item = make("div", "stat stat--score");
+    item.style.setProperty("--rank-colour", current.colour);
+    item.append(make("span", "stat-value", format.number(total)), make("span", "stat-label", "Hunt Score"));
+    const next = current.next ? `${format.number(current.next.min - total)} more to ${current.next.name}.` : "The top rank.";
+    item.title = `${next}\n\n${SCORE_RULES}`;
+    return item;
+  }
+
+  /** The player's Hunt Score from the games loaded so far. */
+  function playerScore(profile) {
+    let total = 0;
+    for (const game of profile.games) {
+      const list = player.progress.get(game.appid);
+      if (list) total += score.game(list).total;
+    }
+    return total;
+  }
+
+  const SCORE_RULES = "Each achievement is worth 10 points if everyone has it, up to 70 if 0.1% of players "
+    + "or fewer do (20 more for every ten times rarer). A perfect game earns 25% on top.";
+
+  /** The rank's icon and name, then the points ("Feral 214,530"), ringed in the rank's colour; the tooltip says what's next and how it's counted. */
+  function updateScoreBadge(badge, profile) {
+    const total = playerScore(profile);
+    const current = score.rank(total);
+    const done = player.checked >= profile.games.length;
+    badge.style.setProperty("--rank-colour", current.colour);
+    const icon = make("span", "score-icon");
+    icon.innerHTML = current.icon;   // js/score.js's own SVG
+    badge.replaceChildren(icon, make("span", "score-rank", current.name), make("span", "score-value", format.number(total)));
+    const next = current.next
+      ? `${format.number(current.next.min - total)} more to ${current.next.name}.`
+      : "The top rank.";
+    badge.title = `Hunt Score: ${format.number(total)} (${current.name})${done ? "" : ", still counting"}. ${next}\n\n${SCORE_RULES}`;
   }
 
   // Flairs shown after a player's name, by SteamID64 (so they follow the account, not its custom URL).
@@ -394,6 +448,7 @@
     const text = make("div", "player-text");
     const title = make("div", "player-title");
     title.append(make("h1", "player-name", profile.name || "Steam player"));
+    // The Steam level always first, then flairs (Developer, VIP); the Hunt Score pill goes last.
     if (Number.isInteger(profile.level)) title.appendChild(makeLevelBadge(profile.level));
     for (const flair of FLAIRS[profile.steamid] ?? []) title.appendChild(makeFlair(flair));
     text.appendChild(title);
@@ -452,7 +507,10 @@
     const average = started.length ? started.reduce((sum, game) => sum + game.completion, 0) / started.length : 0;
     return {
       ...playerCard(profile),
-      kicker: "Steam achievements",
+      kicker: (() => {
+        const total = playerScore(profile);
+        return `${score.rank(total).name} · ${format.number(total)} Hunt Score`;
+      })(),
       stats: [
         [format.number(perfect.length), "Perfect games", PERFECT_GRADIENT],
         [format.number(unlocked), "Achievements"],
@@ -489,7 +547,7 @@
       tile(format.number(unlocked), "Achievements"),
       tile(format.completion(average), "Avg. completion", "Average completion of the games you've started"),
       tile(format.number(started.length), "Games started", "Games with at least one achievement"),
-      tile(format.number(withAchievements.length), "With achievements"),
+      makeScoreTile(summaries),
     );
   }
 
@@ -921,12 +979,14 @@
     if (game.total && game.unlocked === game.total) name.appendChild(makePerfectStar());
     name.append(game.name);
     top.append(name);
-    // A perfect game: when it was completed (its last unlock), before the play time.
-    const perfected = game.total && game.unlocked === game.total && game.lastUnlock;
-    if (game.playtime || perfected) {
+    // A perfect or in-progress game: the date of its last unlock (for a perfect one, when it was
+    // completed), before the play time.
+    const lastDate = game.unlocked && game.lastUnlock;
+    if (game.playtime || lastDate) {
       const time = make("span", "game-row-playtime");
-      if (perfected) {
-        const when = make("span", "game-row-perfected", format.date(game.lastUnlock));
+      if (lastDate) {
+        const perfect = game.unlocked === game.total;
+        const when = make("span", perfect ? "game-row-perfected" : "game-row-last", format.date(game.lastUnlock));
         when.title = `Last achievement unlocked ${format.date(game.lastUnlock)} (${format.ago(game.lastUnlock)})`;
         time.append(when);
         if (game.playtime) time.append(" · ");
@@ -1020,7 +1080,13 @@
         ` · ${format.number(game.unlocked)} of ${format.number(game.total)} achievements`,
       );
       if (game.playtime) numbers.append(` · ${format.playtime(game.playtime)} played`);
-      info.append(numbers, makeProgressBar(game.completion, "bar--big"));
+      const points = score.game(player.progress.get(game.appid));
+      const pointsLine = make("p", "game-points");
+      pointsLine.append(make("strong", "", `${format.number(points.total)} pts`),
+        ` of ${format.number(Math.round(points.possible * (1 + score.SCORE.perfectBonus)))} possible`);
+      if (points.bonus) pointsLine.append(make("span", "game-points-bonus", ` · +${format.number(points.bonus)} perfect bonus`));
+      pointsLine.title = `Hunt Score points from this game. ${SCORE_RULES}`;
+      info.append(numbers, makeProgressBar(game.completion, "bar--big"), pointsLine);
     } else {
       info.appendChild(make("p", "game-numbers", "This game has no achievements."));
     }
@@ -1092,7 +1158,11 @@
     row.appendChild(text);
 
     const side = make("div", "achievement-side");
-    side.appendChild(makeRarity(item.percent));
+    const top = make("span", "achievement-side-top");
+    const points = make("span", "achievement-points", `${score.points(item.percent)} pts`);
+    points.title = item.achieved ? "Hunt Score points you earned" : "Hunt Score points this is worth";
+    top.append(points, makeRarity(item.percent));
+    side.appendChild(top);
     if (item.achieved) {
       const when = make("span", "achievement-when", item.time ? format.date(item.time) : "Unlocked");
       if (item.time) when.title = format.ago(item.time);
@@ -1117,6 +1187,64 @@
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); reveal(); }
       });
     }
+    return row;
+  }
+
+  // --- Scoreboard ---------------------------------------------------------------------------------------
+
+  const BOARD_SIZE = 100;
+  const OPT_OUT_URL = "https://steamcommunity.com/id/slntxd";   // where to ask to be taken off
+
+  async function showBoard() {
+    setTitle("Scoreboard");
+    app.replaceChildren(makeLoading("Loading the scoreboard…"));
+    let players;
+    try {
+      players = await api.scoreboard(BOARD_SIZE);
+    } catch (error) {
+      app.replaceChildren(makeMessage("The scoreboard didn't load", error.message));
+      return;
+    }
+    if (!new URLSearchParams(location.search).has("board")) return;   // moved on meanwhile
+
+    const intro = make("header", "board-intro");
+    intro.append(make("h1", "board-title", "Scoreboard"));
+    const about = make("p", "board-about");
+    about.append("Every public Steam profile looked up on Cheevio, ranked by Hunt Score once all its games are counted. "
+      + "Want to be taken off? ", makeLink("", OPT_OUT_URL, "Message me on Steam ↗"), ".");
+    intro.appendChild(about);
+
+    if (!players.length) {
+      app.replaceChildren(intro, make("p", "games-empty", "Nobody is on the scoreboard yet. Look up a profile and let it load fully."));
+      return;
+    }
+    const list = make("ol", "board-list");
+    players.forEach((entry, i) => list.appendChild(makeBoardRow(entry, i + 1)));
+    app.replaceChildren(intro, list);
+  }
+
+  /** One row: position, avatar, name and Steam level, the rank pill, the score. Opens the profile. */
+  function makeBoardRow(entry, position) {
+    const row = make("li");
+    const link = makeNavLink(`board-row${position <= 3 ? ` board-row--top board-row--${position}` : ""}`, { u: entry.steamid });
+    link.append(make("span", "board-pos", String(position)), makeImage("board-avatar", entry.avatar));
+    const who = make("span", "board-who");
+    who.append(make("span", "board-name", entry.name || "Steam player"));
+    const meta = [];
+    if (Number.isInteger(entry.level)) meta.push(`Lv ${entry.level}`);
+    if (entry.games) meta.push(`${format.number(entry.games)} games`);
+    if (entry.counted) meta.push(`counted ${format.ago(entry.counted)}`);
+    who.append(make("span", "board-meta", meta.join(" · ")));
+    const current = score.rank(entry.score);
+    const pill = make("span", "score-badge board-rank");
+    pill.style.setProperty("--rank-colour", current.colour);
+    const icon = make("span", "score-icon");
+    icon.innerHTML = current.icon;   // js/score.js's own SVG
+    pill.append(icon, make("span", "score-rank", current.name));
+    const points = make("span", "board-score", format.number(entry.score));
+    points.style.setProperty("--rank-colour", current.colour);
+    link.append(who, pill, points);
+    row.appendChild(link);
     return row;
   }
 

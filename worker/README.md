@@ -61,6 +61,35 @@ npx wrangler secret put EXEMPT_IPS
 Paste the address (several separated by commas, e.g. your home IPv4 and IPv6). It's a secret, so
 it isn't in this repo. Home addresses can change: if the limits come back, check it again.
 
+## Hunt Score: counted by the helper
+
+The helper counts every player's Hunt Score itself, from Steam's own answers, so a page can't send a
+made-up score. When a public profile is looked up it notes that player's games; as their games load
+it scores each one (the same rules as `js/score.js`: keep `SCORE` in `cheevio.js` in step with it);
+once every game is in, the total is saved. No extra calls to Steam. A count that never finishes (the
+page was closed, or the daily cap was reached) is dropped after two days.
+
+The scores are kept by a **Durable Object** (`Scoreboard`, binding `SCOREBOARD`, SQLite storage, part
+of the free plan), set up by `wrangler.toml`: **deploy with Wrangler** once more (below) to create it.
+Without it the helper works as before, just without counting.
+
+The scoreboard is public: Cheevio's page shows it at `?board`, and anyone can read
+`/scoreboard?limit=100` (kept for a minute). Every public profile looked up on Cheevio is listed
+once all its games are counted.
+
+**Taking someone off** (they asked to be): from an address in `EXEMPT_IPS`, open
+
+```
+https://cheevio.<you>.workers.dev/scoreboard/hide?steamid=7656…
+```
+
+with their 17-digit SteamID64. Everything kept about them is deleted and they're never counted
+again. Add `&undo=1` to put them back (they reappear the next time they're looked up). The page's
+cached scoreboard catches up within a minute.
+
+If you change the scoring rules, change `SCORE` in both files and raise `SCORE_RULES` in
+`cheevio.js`: scores counted with the old rules are left out until those players are looked up again.
+
 ## Or with Node.js and Wrangler
 
 In this folder:

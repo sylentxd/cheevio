@@ -21,6 +21,16 @@
        200 { "appid", "achievements": [{ "id", "name", "description", "icon", "iconGray", "hidden" }, …] }
            Names and icons of a game's achievements. Kept for a day.
 
+     GET /scoreboard?limit=100
+       200 { "players": [{ "steamid", "name", "avatar", "level", "score", "games", "counted" }, …] }
+           The Hunt Scores counted so far, highest first (at most 500; kept for a minute). Every
+           public profile looked up on Cheevio is listed once all its games are counted, unless the
+           owner hid it. See "Hunt Score" below.
+
+     GET /scoreboard/hide?steamid=7656…[&undo=1]       (only for EXEMPT_IPS: the owner)
+       200 { "hidden": "7656…" } / { "shown": "7656…" }
+           Take a player off the scoreboard for good (they asked to be), or put them back.
+
      400 { "error": "…" }  the request could not be read
      429 { "error": "…" }  too many requests from this visitor: try again after Retry-After seconds
                            (60 for the limit per minute; until midnight UTC for the daily cap)
@@ -35,6 +45,12 @@
    On top of that, a daily cap per visitor (DAILY_LIMITS, counted from midnight UTC) is kept by the
    DailyCounter Durable Object (binding DAILY_LIMIT). Without that binding there is no daily cap.
    Addresses in the EXEMPT_IPS secret (separated by commas) skip both limits: for the owner.
+
+   Hunt Score: the Worker counts each player's score itself, so a page can't send a made-up one.
+   When /profile answers for a public profile, the Scoreboard Durable Object (binding SCOREBOARD)
+   notes the games to count; as /progress answers, it scores each one (the same rules as the page's
+   js/score.js: SCORE below); once every game is in, the total is the player's score. No extra calls
+   to Steam. A count left unfinished (the page closed, the daily cap) is dropped after two days.
 
    Setup: see worker/README.md. The API key is the STEAM_API_KEY secret; ALLOWED_ORIGINS lists the
    sites that may use the Worker. */
@@ -60,14 +76,15 @@ export default {
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (request.method !== "GET") return reply({ error: "Only GET is supported." }, 405, cors);
-    if (!cors["Access-Control-Allow-Origin"]) {
-      return reply({ error: "This helper only answers Cheevio's own pages." }, 403, cors);
-    }
-    if (!env.STEAM_API_KEY) return reply({ error: "The helper has no Steam API key." }, 502, cors);
-
     const url = new URL(request.url);
     const visitor = request.headers.get("CF-Connecting-IP") ?? "unknown";
     const exempt = list(env.EXEMPT_IPS).includes(visitor);   // no limits for these addresses (the owner's)
+    // The owner may open /scoreboard and /scoreboard/hide straight in the browser (no Cheevio page around it).
+    const ownerReading = exempt && url.pathname.startsWith("/scoreboard");
+    if (!cors["Access-Control-Allow-Origin"] && !ownerReading) {
+      return reply({ error: "This helper only answers Cheevio's own pages." }, 403, cors);
+    }
+    if (!env.STEAM_API_KEY) return reply({ error: "The helper has no Steam API key." }, 502, cors);
     const limited = !exempt && (!(await allowed(env.RATE_LIMIT, `all:${visitor}`, LIMITS.all))
       || (url.pathname === "/profile" && !(await allowed(env.PROFILE_LIMIT, `profile:${visitor}`, LIMITS.profile))));
     if (limited) {
@@ -82,6 +99,8 @@ export default {
       if (url.pathname === "/profile") return await profile(url, env, ctx, cors);
       if (url.pathname === "/progress") return await progress(url, env, ctx, cors);
       if (url.pathname === "/game") return await game(url, env, ctx, cors);
+      if (url.pathname === "/scoreboard") return await scoreboard(url, env, ctx, cors);
+      if (url.pathname === "/scoreboard/hide") return await hidePlayer(url, env, cors, exempt);
       return reply({ error: "Not found." }, 404, cors);
     } catch (error) {
       console.error(error);
@@ -106,6 +125,12 @@ async function profile(url, env, ctx, cors) {
     return summary ? { steamid, ...summary, level, games } : null;
   }, PLAYER_SECONDS);
   if (!answer) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
+  if (answer.public && answer.games.length) {
+    // The Hunt Score: start counting this player's games (the /progress answers fill it in).
+    ctx.waitUntil(board(env, (it) => it.expect(steamid, {
+      name: answer.name, avatar: answer.avatar, level: answer.level, appids: answer.games.map((item) => item.appid),
+    })));
+  }
   return reply(answer, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
@@ -192,6 +217,10 @@ async function progress(url, env, ctx, cors) {
         })),
       };
     })), PLAYER_SECONDS);
+  // The Hunt Score: these games' points, counted here from Steam's own answers.
+  ctx.waitUntil(board(env, (it) => it.tally(steamid, games.map((item) => ({
+    appid: item.appid, points: gamePoints(item.achievements),
+  })))));
   return reply({ games }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
@@ -244,6 +273,144 @@ async function game(url, env, ctx, cors) {
     }));
   }, DAY);
   return reply({ appid, achievements }, 200, { ...cors, "Cache-Control": "public, max-age=3600" });
+}
+
+// --- Hunt Score -------------------------------------------------------------------------------------
+
+// The same rules as the page's js/score.js (keep the two in step): points for an achievement grow
+// with its rarity, 10 to 70; a perfect game earns its points + 25%.
+const SCORE = { base: 10, perTenfold: 20, rarest: 0.1, unknown: 10, perfectBonus: 0.25 };
+const SCORE_RULES = 1;            // bump when SCORE changes: older scores are counted again on the next visit
+const TALLY_DAYS = 2;             // an unfinished count is dropped after this many days
+
+function achievementPoints(percent) {
+  if (percent == null || !Number.isFinite(percent)) return SCORE.unknown;
+  const share = Math.min(100, Math.max(SCORE.rarest, percent));
+  return Math.round(SCORE.base + SCORE.perTenfold * Math.log10(100 / share));
+}
+
+/** One game's points: its unlocked achievements' points, + the perfect bonus when all are unlocked. */
+function gamePoints(achievements) {
+  let earned = 0;
+  let unlocked = 0;
+  for (const item of achievements) {
+    if (!item.achieved) continue;
+    earned += achievementPoints(item.percent);
+    unlocked++;
+  }
+  const perfect = achievements.length > 0 && unlocked === achievements.length;
+  return earned + (perfect ? Math.round(earned * SCORE.perfectBonus) : 0);
+}
+
+/** Run `work` on the one Scoreboard; a failure is logged and never breaks the answer to the page. */
+async function board(env, work) {
+  if (!env.SCOREBOARD) return null;
+  try {
+    return await work(env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")));
+  } catch (error) {
+    console.error("scoreboard:", error);
+    return null;
+  }
+}
+
+async function scoreboard(url, env, ctx, cors) {
+  const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit")) || 100));
+  if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
+  try {
+    // Kept for a minute: everyone opening the scoreboard costs the database one read a minute.
+    const players = await cached(ctx, `scoreboard/${SCORE_RULES}/${limit}`, () =>
+      env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).top(limit), 60);
+    return reply({ players }, 200, { ...cors, "Cache-Control": "no-store" });
+  } catch (error) {
+    console.error("scoreboard:", error);
+    return reply({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, cors);
+  }
+}
+
+/** The owner takes a player off the scoreboard for good (they asked to be), or puts them back (&undo=1). */
+async function hidePlayer(url, env, cors, exempt) {
+  if (!exempt) return reply({ error: "Not found." }, 404, cors);
+  const steamid = url.searchParams.get("steamid") ?? "";
+  if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "Give ?steamid= (the 17-digit id)." }, 400, cors);
+  if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
+  const undo = url.searchParams.has("undo");
+  await env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).hide(steamid, !undo);
+  return reply(undo ? { shown: steamid } : { hidden: steamid }, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
+/**
+ * Every player's Hunt Score, in one Durable Object with SQLite storage (three small tables):
+ *   players   steamid, name, avatar, level, score (null until counted), games, counted (Unix seconds), rules
+ *   hidden    steamids taken off the scoreboard for good (they asked): never counted again
+ *   counting  one row per count in progress: steamid, the appids still to come (a JSON list), the
+ *             points so far, how many games in all, since (Unix seconds)
+ * One row per player, not per game, keeps the work small: a whole lookup costs about one row write
+ * per /progress batch (Cloudflare's free plan counts rows read and written per day).
+ */
+export class Scoreboard extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS players (
+      steamid TEXT PRIMARY KEY, name TEXT, avatar TEXT, level INTEGER,
+      score INTEGER, games INTEGER, counted INTEGER, rules INTEGER)`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS players_by_score ON players (rules, score)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS hidden (steamid TEXT PRIMARY KEY)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS counting (
+      steamid TEXT PRIMARY KEY, pending TEXT, total INTEGER, games INTEGER, since INTEGER)`);
+  }
+
+  /** A player was looked up: start counting their games. Their last score stays until a new one is done. */
+  expect(steamid, { name, avatar, level, appids }) {
+    const now = Math.floor(Date.now() / 1000);
+    // Someone who asked to be left off: nothing about them is kept.
+    if (this.sql.exec("SELECT 1 FROM hidden WHERE steamid = ?", steamid).toArray().length) return;
+    this.sql.exec("DELETE FROM counting WHERE since < ?", now - TALLY_DAYS * 86400);   // abandoned counts
+    this.sql.exec(`INSERT INTO players (steamid, name, avatar, level) VALUES (?, ?, ?, ?)
+      ON CONFLICT (steamid) DO UPDATE SET name = excluded.name, avatar = excluded.avatar, level = excluded.level`,
+      steamid, name, avatar, Number.isInteger(level) ? level : null);
+    // Already counting (someone looked them up a moment ago, or a reload): keep what's in.
+    const unique = [...new Set(appids)];
+    this.sql.exec("INSERT OR IGNORE INTO counting (steamid, pending, total, games, since) VALUES (?, ?, 0, ?, ?)",
+      steamid, JSON.stringify(unique), unique.length, now);
+  }
+
+  /** Some of a player's games were answered: add their points, and finish the count when all are in. */
+  tally(steamid, games) {
+    const row = this.sql.exec("SELECT pending, total, games FROM counting WHERE steamid = ?", steamid).toArray()[0];
+    if (!row) return;   // not being counted
+    const pending = new Set(JSON.parse(row.pending));
+    let total = row.total;
+    let changed = false;
+    for (const { appid, points } of games) {
+      if (!pending.delete(appid)) continue;   // not on the list, or already counted
+      total += points;
+      changed = true;
+    }
+    if (!changed) return;
+    if (pending.size) {
+      this.sql.exec("UPDATE counting SET pending = ?, total = ? WHERE steamid = ?", JSON.stringify([...pending]), total, steamid);
+      return;
+    }
+    // Every game is in: that's the score.
+    this.sql.exec("UPDATE players SET score = ?, games = ?, counted = ?, rules = ? WHERE steamid = ?",
+      total, row.games, Math.floor(Date.now() / 1000), SCORE_RULES, steamid);
+    this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
+  }
+
+  /** Off the scoreboard for good, with everything kept about them deleted (or back on, when `hide` is false). */
+  hide(steamid, hide) {
+    if (!hide) return void this.sql.exec("DELETE FROM hidden WHERE steamid = ?", steamid);
+    this.sql.exec("INSERT OR IGNORE INTO hidden (steamid) VALUES (?)", steamid);
+    this.sql.exec("DELETE FROM players WHERE steamid = ?", steamid);
+    this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
+  }
+
+  /** The highest scores (counted with the current rules), highest first. */
+  top(limit) {
+    return this.sql.exec(`SELECT steamid, name, avatar, level, score, games, counted FROM players
+      WHERE rules = ? AND score IS NOT NULL ORDER BY score DESC LIMIT ?`, SCORE_RULES, limit).toArray();
+  }
 }
 
 // --- Anti-abuse: requests per visitor ------------------------------------------------------------
