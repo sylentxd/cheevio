@@ -5,7 +5,7 @@
    Worker asks Steam and hands the page the answers.
 
      GET /profile?profile=<profile link, custom name or 17-digit id>
-       200 { "steamid", "name", "avatar", "url", "public": true|false,
+       200 { "steamid", "name", "avatar", "url", "public": true|false, "level",
              "games": [{ "appid", "name", "icon", "playtime", "lastPlayed" }, …] }
            Every owned game that has Steam stats (most have achievements). "public" is false when
            the profile is private; "games" is empty when the profile's game details are private.
@@ -22,26 +22,60 @@
            Names and icons of a game's achievements. Kept for a day.
 
      400 { "error": "…" }  the request could not be read
+     429 { "error": "…" }  too many requests from this visitor: try again after Retry-After seconds
+                           (60 for the limit per minute; until midnight UTC for the daily cap)
      403 { "error": "…" }  the profile or its game details are private
      404 { "error": "…" }  no such profile
      502 { "error": "…" }  Steam did not answer
 
+   Anti-abuse: only Cheevio's own pages (ALLOWED_ORIGINS) are answered, and each visitor (by IP
+   address) gets at most LIMITS.all requests a minute, of which LIMITS.profile may be profile lookups.
+   The counting uses Cloudflare's rate limiting bindings RATE_LIMIT and PROFILE_LIMIT when they are
+   set up (see wrangler.toml), and a simpler count kept in the Worker's memory when they are not.
+   On top of that, a daily cap per visitor (DAILY_LIMITS, counted from midnight UTC) is kept by the
+   DailyCounter Durable Object (binding DAILY_LIMIT). Without that binding there is no daily cap.
+
    Setup: see worker/README.md. The API key is the STEAM_API_KEY secret; ALLOWED_ORIGINS lists the
    sites that may use the Worker. */
+
+import { DurableObject } from "cloudflare:workers";
 
 const STEAM_API = "https://api.steampowered.com";
 const BATCH = 10;                 // games per /progress request (Cloudflare allows 50 outside calls per request)
 const PLAYER_SECONDS = 10 * 60;   // a player's answers are reused for 10 minutes
 const DAY = 24 * 3600;            // a game's names, icons and global percentages for a day
 
+// Requests per visitor per minute. A library of 1,000 games takes about 100 /progress requests,
+// so a big one loads in a minute or two; the page waits and carries on when it hits the limit.
+const LIMITS = { all: 120, profile: 10 };
+
+// Requests per visitor per day (from midnight UTC). Each /progress request can make up to 20 calls
+// to Steam, and the Steam Web API key allows about 100,000 a day, so this keeps one visitor to a
+// fair share: 1,500 requests is enough for a library of about 15,000 games.
+const DAILY_LIMITS = { all: 1500, profile: 50 };
+
 export default {
   async fetch(request, env, ctx) {
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (request.method !== "GET") return reply({ error: "Only GET is supported." }, 405, cors);
+    if (!cors["Access-Control-Allow-Origin"]) {
+      return reply({ error: "This helper only answers Cheevio's own pages." }, 403, cors);
+    }
     if (!env.STEAM_API_KEY) return reply({ error: "The helper has no Steam API key." }, 502, cors);
 
     const url = new URL(request.url);
+    const visitor = request.headers.get("CF-Connecting-IP") ?? "unknown";
+    const limited = !(await allowed(env.RATE_LIMIT, `all:${visitor}`, LIMITS.all))
+      || (url.pathname === "/profile" && !(await allowed(env.PROFILE_LIMIT, `profile:${visitor}`, LIMITS.profile)));
+    if (limited) {
+      return reply({ error: "Too many requests. Wait a minute and try again." }, 429,
+        { ...cors, "Retry-After": "60", "Access-Control-Expose-Headers": "Retry-After" });
+    }
+    if (!(await allowedToday(env.DAILY_LIMIT, visitor, url.pathname === "/profile"))) {
+      return reply({ error: "You've reached today's limit. Come back tomorrow." }, 429,
+        { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
+    }
     try {
       if (url.pathname === "/profile") return await profile(url, env, ctx, cors);
       if (url.pathname === "/progress") return await progress(url, env, ctx, cors);
@@ -64,8 +98,10 @@ async function profile(url, env, ctx, cors) {
   if (!steamid) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
 
   const answer = await cached(ctx, `profile/${steamid}`, async () => {
-    const [summary, games] = await Promise.all([playerSummary(steamid, env), ownedGames(steamid, env)]);
-    return summary ? { steamid, ...summary, games } : null;
+    const [summary, games, level] = await Promise.all([
+      playerSummary(steamid, env), ownedGames(steamid, env), steamLevel(steamid, env),
+    ]);
+    return summary ? { steamid, ...summary, level, games } : null;
   }, PLAYER_SECONDS);
   if (!answer) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
   return reply(answer, 200, { ...cors, "Cache-Control": "no-store" });
@@ -98,6 +134,17 @@ async function playerSummary(steamid, env) {
     url: String(player.profileurl ?? `https://steamcommunity.com/profiles/${steamid}/`),
     public: player.communityvisibilitystate === 3,
   };
+}
+
+/** The account's Steam level; null when Steam won't say (e.g. a private profile). */
+async function steamLevel(steamid, env) {
+  try {
+    const data = await steam("IPlayerService/GetSteamLevel/v1", { key: env.STEAM_API_KEY, steamid });
+    const level = data?.response?.player_level;
+    return Number.isInteger(level) ? level : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The games this account owns that have Steam stats; [] when its game details are private. */
@@ -195,6 +242,82 @@ async function game(url, env, ctx, cors) {
     }));
   }, DAY);
   return reply({ appid, achievements }, 200, { ...cors, "Cache-Control": "public, max-age=3600" });
+}
+
+// --- Anti-abuse: requests per visitor ------------------------------------------------------------
+
+const memoryCounts = new Map();   // key → { minute, count }: the fallback, kept per Worker instance
+
+/**
+ * Whether this request may go ahead: under `perMinute` requests for `key` in the current minute.
+ * Uses Cloudflare's rate limiting binding when there is one (counted across all of Cloudflare),
+ * otherwise a count in this Worker instance's memory (good enough against one busy visitor).
+ */
+async function allowed(binding, key, perMinute) {
+  if (binding?.limit) {
+    try {
+      return (await binding.limit({ key })).success;
+    } catch {
+      // the binding failed: fall through to the memory count rather than block everyone
+    }
+  }
+  const minute = Math.floor(Date.now() / 60000);
+  const entry = memoryCounts.get(key);
+  if (!entry || entry.minute !== minute) {
+    if (memoryCounts.size > 10000) memoryCounts.clear();   // keep the memory small
+    memoryCounts.set(key, { minute, count: 1 });
+    return true;
+  }
+  entry.count++;
+  return entry.count <= perMinute;
+}
+
+// --- Anti-abuse: the daily cap --------------------------------------------------------------------
+
+/** Seconds until the next midnight UTC, when the daily counts start again. */
+function secondsUntilMidnight() {
+  const now = new Date();
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  return Math.max(1, Math.ceil((midnight - now.getTime()) / 1000));
+}
+
+/**
+ * Whether this visitor still has requests left today (and counts this one). Each visitor has their
+ * own DailyCounter. Without the DAILY_LIMIT binding, or when it fails, the request is let through.
+ */
+async function allowedToday(namespace, visitor, isProfile) {
+  if (!namespace) return true;
+  try {
+    const counter = namespace.get(namespace.idFromName(visitor));
+    return await counter.take(isProfile, DAILY_LIMITS);
+  } catch (error) {
+    console.error("daily cap:", error);
+    return true;
+  }
+}
+
+/**
+ * One visitor's requests today: { day: "2026-12-06", all, profile }. The record deletes itself at
+ * midnight UTC (an alarm), so nothing is kept about anyone for longer than a day.
+ */
+export class DailyCounter extends DurableObject {
+  async take(isProfile, limits) {
+    const day = new Date().toISOString().slice(0, 10);
+    let today = await this.ctx.storage.get("today");
+    if (!today || today.day !== day) {
+      today = { day, all: 0, profile: 0 };
+      await this.ctx.storage.setAlarm(Date.now() + secondsUntilMidnight() * 1000);
+    }
+    if (today.all >= limits.all || (isProfile && today.profile >= limits.profile)) return false;
+    today.all++;
+    if (isProfile) today.profile++;
+    await this.ctx.storage.put("today", today);
+    return true;
+  }
+
+  async alarm() {
+    await this.ctx.storage.deleteAll();
+  }
 }
 
 // --- Shared ---------------------------------------------------------------------------------------

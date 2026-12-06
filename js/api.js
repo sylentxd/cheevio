@@ -20,6 +20,8 @@
     if (!response.ok) {
       const error = new Error(data?.error || "Steam did not answer. Try again in a minute.");
       error.status = response.status;
+      // 429: too many requests; Retry-After says how many seconds to wait.
+      if (response.status === 429) error.retryAfter = Number(response.headers.get("Retry-After")) || 60;
       throw error;
     }
     return data;

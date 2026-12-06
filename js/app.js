@@ -29,6 +29,8 @@
     progress: new Map(),  // appid → achievements
     failed: new Set(),    // appids that could not be loaded
     checked: 0,           // games answered so far (with or without achievements)
+    waitUntil: 0,         // while the helper's limit per visitor is reached: when to carry on
+    outForToday: false,   // the helper's daily cap is reached: the rest waits until tomorrow
     run: 0,               // which background load is current (a new player stops the old one)
   };
 
@@ -87,6 +89,8 @@
     player.progress = new Map();
     player.failed = new Set();
     player.checked = 0;
+    player.waitUntil = 0;
+    player.outForToday = false;
     const run = ++player.run;
 
     player.loading = api.profile(input).then((profile) => {
@@ -110,6 +114,15 @@
 
     const worker = async () => {
       while (batches.length && run === player.run) {
+        if (player.outForToday) {
+          // Today's cap is reached: the rest can't be checked until tomorrow.
+          const skipped = batches.flat();
+          for (const appid of skipped) player.failed.add(appid);
+          player.checked += skipped.length;
+          batches.length = 0;
+          onProgress?.();
+          return;
+        }
         const batch = batches.shift();
         const answer = await fetchBatch(profile.steamid, batch);
         if (run !== player.run) return;
@@ -125,13 +138,31 @@
     await Promise.all(Array.from({ length: CONCURRENT }, worker));
   }
 
-  /** One /progress request, tried a second time after a short wait. */
+  /**
+   * One /progress request, tried a second time after a short wait. When the helper says "too many
+   * requests" (its limit per visitor), wait as long as it asks and carry on: that isn't a failure.
+   */
   async function fetchBatch(steamid, appids) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    let failures = 0;
+    for (let waits = 0; waits < 10 && failures < 2; ) {
       try {
         return await api.progress(steamid, appids);
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+      } catch (error) {
+        if (error.status === 429 && error.retryAfter > 120) {
+          // The daily cap, not the limit per minute: no point waiting for hours.
+          player.outForToday = true;
+          return null;
+        }
+        if (error.status === 429) {
+          waits++;
+          player.waitUntil = Date.now() + error.retryAfter * 1000;
+          onProgress?.();
+          await new Promise((resolve) => setTimeout(resolve, error.retryAfter * 1000));
+          player.waitUntil = 0;
+        } else {
+          failures++;
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
       }
     }
     return null;
@@ -319,11 +350,26 @@
     onProgress = throttled(render);
   }
 
+  // Steam colours a level badge by its tens digit: grey for 0–9, red for 10–19, … (repeating past 100).
+  const LEVEL_COLOURS = ["#9b9b9b", "#c02942", "#d95b43", "#fecc23", "#467a3c",
+    "#4e8ddb", "#7652c9", "#c252c9", "#9c4a6a", "#997c52"];
+
+  /** "Lv 42" in a pill, its ring in Steam's colour for that level. */
+  function makeLevelBadge(level) {
+    const badge = make("span", "level-badge", `Lv ${level}`);
+    badge.style.setProperty("--level-colour", LEVEL_COLOURS[Math.floor(level / 10) % 10]);
+    badge.title = `Steam level ${level}`;
+    return badge;
+  }
+
   function makePlayerHeader(profile) {
     const header = make("header", "player");
     header.appendChild(makeImage("player-avatar", profile.avatar));
     const text = make("div", "player-text");
-    text.append(make("h1", "player-name", profile.name || "Steam player"));
+    const title = make("div", "player-title");
+    title.append(make("h1", "player-name", profile.name || "Steam player"));
+    if (Number.isInteger(profile.level)) title.appendChild(makeLevelBadge(profile.level));
+    text.appendChild(title);
     const links = make("p", "player-links");
     links.append(makeLink("", profile.url, "Steam profile ↗"));
     text.appendChild(links);
@@ -357,13 +403,19 @@
     const total = profile.games.length;
     if (player.checked >= total) {
       box.replaceChildren();
-      if (player.failed.size) {
+      if (player.outForToday) {
+        box.append(make("p", "status-text status-text--warn",
+          `You've reached today's limit, so ${format.number(player.failed.size)} games couldn't be checked. Come back tomorrow for the rest.`));
+      } else if (player.failed.size) {
         box.append(make("p", "status-text status-text--warn",
           `${format.number(player.failed.size)} games couldn't be loaded from Steam. Reload the page to try them again.`));
       }
       return;
     }
-    const text = make("p", "status-text", `Checking your games: ${format.number(player.checked)} of ${format.number(total)}…`);
+    const counted = `Checking your games: ${format.number(player.checked)} of ${format.number(total)}`;
+    const text = make("p", "status-text", player.waitUntil > Date.now()
+      ? `${counted}. Pausing for a minute to stay within the request limit…`
+      : `${counted}…`);
     box.replaceChildren(text, makeProgressBar((player.checked / total) * 100, "bar--status"));
   }
 

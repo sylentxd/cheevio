@@ -10,3 +10,29 @@ ALLOWED_ORIGINS = "https://cheevio.sylent.eu,http://localhost:8000,null"
 
 # The Steam Web API key is a secret, not a setting here. Set it once with:
 #   npx wrangler secret put STEAM_API_KEY
+
+# Anti-abuse: requests per visitor (IP address) per minute, counted by Cloudflare.
+# The numbers must match LIMITS in cheevio.js. namespace_id is any number unique in your account.
+[[ratelimits]]
+name = "RATE_LIMIT"
+namespace_id = "1101"
+  [ratelimits.simple]
+  limit = 120
+  period = 60
+
+[[ratelimits]]
+name = "PROFILE_LIMIT"
+namespace_id = "1102"
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+# Anti-abuse: the daily cap per visitor (DAILY_LIMITS in cheevio.js), one small counter per visitor.
+# Durable Objects with SQLite storage are part of Cloudflare's free plan.
+[[durable_objects.bindings]]
+name = "DAILY_LIMIT"
+class_name = "DailyCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DailyCounter"]

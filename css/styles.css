@@ -287,7 +287,20 @@ img.is-broken { visibility: hidden; }
 
 .player { display: flex; align-items: center; gap: 1.25rem; margin-top: 1rem; }
 .player-avatar { width: 5rem; height: 5rem; border-radius: 0.6rem; background: #111; flex: none; }
+.player-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
 .player-name { margin: 0; font-size: 1.75rem; font-weight: 600; overflow-wrap: anywhere; }
+/* Steam level next to the name: a pill ringed in Steam's colour for that level. */
+.level-badge {
+  flex: none;
+  padding: 0.15rem 0.6rem;
+  border: 2px solid var(--level-colour, var(--line-hover));
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
 .player-links { margin: 0.4rem 0 0; font-size: 0.8125rem; }
 .player-links a { color: var(--text-muted); text-decoration: none; }
 .player-links a:hover { color: var(--text-soft); }
