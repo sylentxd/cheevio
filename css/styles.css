@@ -289,6 +289,33 @@ img.is-broken { visibility: hidden; }
 .player-avatar { width: 5rem; height: 5rem; border-radius: 0.6rem; background: #111; flex: none; }
 .player-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
 .player-name { margin: 0; font-size: 1.75rem; font-weight: 600; overflow-wrap: anywhere; }
+/* Flairs after the name (FLAIRS in js/app.js). "Developer": the site's maker; "VIP": friends. */
+.flair {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: default;
+}
+.flair--developer {
+  border: 1px solid rgba(170, 0, 48, 0.6);
+  background: linear-gradient(135deg, rgba(170, 0, 48, 0.35), rgba(170, 0, 48, 0.12));
+  color: #ff5c86;
+}
+.flair--developer::before { content: "</>"; font-weight: 700; letter-spacing: 0; opacity: 0.85; }
+.flair--vip {
+  border: 1px solid rgba(245, 197, 66, 0.55);
+  background: linear-gradient(135deg, rgba(245, 197, 66, 0.28), rgba(245, 197, 66, 0.08));
+  color: #ffd866;
+}
+.flair--vip::before { content: "★"; letter-spacing: 0; }
+
 /* Steam level next to the name: a pill ringed in Steam's colour for that level. */
 .level-badge {
   flex: none;

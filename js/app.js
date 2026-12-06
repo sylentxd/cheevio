@@ -353,6 +353,20 @@
     onProgress = throttled(render);
   }
 
+  // Flairs shown after a player's name, by SteamID64 (so they follow the account, not its custom URL).
+  const FLAIRS = {
+    "76561198236452270": [{ label: "Developer", kind: "developer", about: "Made Cheevio" }],
+    "76561198306793291": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],      
+    "76561198271599699": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],      
+  };
+
+  /** A flair: a small labelled pill, e.g. "Developer". */
+  function makeFlair({ label, kind, about }) {
+    const flair = make("span", `flair flair--${kind}`, label);
+    if (about) flair.title = about;
+    return flair;
+  }
+
   // Steam colours a level badge by its tens digit: grey for 0–9, red for 10–19, … (repeating past 100).
   const LEVEL_COLOURS = ["#9b9b9b", "#c02942", "#d95b43", "#fecc23", "#467a3c",
     "#4e8ddb", "#7652c9", "#c252c9", "#9c4a6a", "#997c52"];
@@ -372,6 +386,7 @@
     const title = make("div", "player-title");
     title.append(make("h1", "player-name", profile.name || "Steam player"));
     if (Number.isInteger(profile.level)) title.appendChild(makeLevelBadge(profile.level));
+    for (const flair of FLAIRS[profile.steamid] ?? []) title.appendChild(makeFlair(flair));
     text.appendChild(title);
     const links = make("p", "player-links");
     links.append(makeLink("", profile.url, "Steam profile ↗"));
