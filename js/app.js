@@ -763,18 +763,54 @@
       const part = make("div", "playtime-part");
       const line = make("div", "playtime-line");
       line.append(make("span", `playtime-value ${className}`.trim(), value));
-      if (extra) line.append(make("span", "playtime-share", extra));
+      if (typeof extra === "string" && extra) line.append(make("span", "playtime-share", extra));
+      else if (extra) line.append(extra);   // an element: the calendar time
       part.append(make("span", "playtime-label", label), line);
       return part;
     };
+    const span = lifeTime(total);
     box.append(
-      column("Total playtime", hours(total), ""),
+      column("Total playtime", hours(total), "", makeLifeTime(span.parts)),
       column("In perfect games", hours(onPerfect), "playtime-value--perfect", total ? `${Math.round(share)}%` : ""),
       makeProgressBar(share, "playtime-bar"),
     );
-    box.title = `${hours(total)} across all ${format.number(summaries.length)} games; `
-      + `${hours(onPerfect)} in your ${format.number(perfect.length)} perfect games.`;
+    box.title = `${hours(total)}${span.long ? ` (${span.long} of play, day and night)` : ""} across all `
+      + `${format.number(summaries.length)} games; ${hours(onPerfect)} in your ${format.number(perfect.length)} perfect games.`;
     return box;
+  }
+
+  /** The calendar time beside the hours: each unit in its own box, its number big and its word under it. */
+  function makeLifeTime(parts) {
+    if (!parts.length) return null;
+    const box = make("span", "lifetime");
+    for (const part of parts) {
+      const unit = make("span", "lifetime-unit");
+      unit.append(make("span", "lifetime-count", String(part.count)), make("span", "lifetime-word", part.word));
+      box.appendChild(unit);
+    }
+    return box;
+  }
+
+  /**
+   * Minutes of play as calendar time, from the biggest unit there is down to days (0 weeks shown too):
+   * { parts, short: "1y 11mo 0w 5d", long: "1 year, 11 months, 0 weeks and 5 days" }; all empty under a day.
+   * A year is 365 days, a month 30.44 (a year's average), a week 7.
+   */
+  function lifeTime(minutes) {
+    let days = Math.floor((Number(minutes) || 0) / 1440);
+    const parts = [];
+    for (const [size, short, one, many] of [[365, "y", "year", "years"], [30.44, "mo", "month", "months"], [7, "w", "week", "weeks"], [1, "d", "day", "days"]]) {
+      const count = Math.floor(days / size);
+      if (!count && !parts.length) continue;   // nothing bigger yet: start at the first unit there is (then every one, 0 too)
+      days -= Math.round(count * size);
+      parts.push({ count, word: count === 1 ? one : many, short: `${count}${short}`, long: `${count} ${count === 1 ? one : many}` });
+    }
+    const longs = parts.map((part) => part.long);
+    return {
+      parts,
+      short: parts.map((part) => part.short).join(" "),
+      long: longs.length > 1 ? `${longs.slice(0, -1).join(", ")} and ${longs.at(-1)}` : (longs[0] ?? ""),
+    };
   }
 
   function renderStatus(box, profile) {

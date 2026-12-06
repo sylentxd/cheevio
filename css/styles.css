@@ -475,6 +475,21 @@ a.segmented-button { text-decoration: none; }
 .playtime-value { font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .playtime-value--perfect { background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .playtime-share { color: var(--text-soft); font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+/* Total playtime as calendar time: 1 year · 11 months · 5 days, each in its own box beside the hours. */
+.playtime-line:has(.lifetime) { align-items: center; gap: 0.9rem; }
+.lifetime { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.lifetime-unit {
+  display: grid;
+  justify-items: center;
+  min-width: 3.1rem;
+  padding: 0.25rem 0.55rem 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: var(--bg);
+  line-height: 1.1;
+}
+.lifetime-count { color: var(--text); font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lifetime-word { color: var(--text-muted); font-size: 0.65rem; letter-spacing: 0.03em; }
 .playtime-bar { grid-column: 1 / -1; height: 0.45rem; }
 .playtime-bar .bar-fill { background: var(--perfect-gradient); }
 .stat--perfect .stat-value { width: fit-content; background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
