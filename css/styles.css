@@ -352,6 +352,35 @@ a.segmented-button { text-decoration: none; }
   transition: border-color 0.2s, color 0.2s;
 }
 .again:hover, .again:focus-visible { color: var(--text); border-color: var(--line-hover); outline: none; }
+/* Profiles on the home page: "My profile" (the heart), then saved ones (the pin), then recent ones.
+   Heart and pin are outlined when off, filled in when on: pink for the heart, gold for the pin. */
+.recent-profiles { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem; margin-top: 1.25rem; }
+.recent-profiles:empty { display: none; }
+.recent-profiles .again { margin-top: 0; }
+.recent-label { flex-basis: 100%; margin-top: 0.4rem; color: var(--text-muted); font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; }
+.again-row { display: inline-flex; align-items: center; gap: 0.15rem; }
+.again-row--mine { flex-basis: 100%; justify-content: center; }
+.again-row--mine .again { border-color: rgba(255, 92, 134, 0.5); }
+.again-row--saved .again { border-color: rgba(245, 197, 66, 0.35); }
+.again-mine { margin-left: 0.4rem; color: #ff5c86; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.again-pin {
+  padding: 0.25rem 0.35rem;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  line-height: 0;
+  cursor: pointer;
+  transition: color 0.2s, transform 0.2s;
+}
+.again-pin svg { display: block; }
+.again-pin--pin:hover { transform: rotate(-12deg); }
+.again-pin--heart:hover { transform: scale(1.15); }
+.again-pin--heart:hover, .again-pin--heart:focus-visible, .again-pin--heart.is-on { color: #ff5c86; outline: none; }
+.again-pin--pin:hover, .again-pin--pin:focus-visible, .again-pin--pin.is-on { color: #f5c542; outline: none; }
+.again-pin.is-on .again-pin-fill { fill: currentColor; }
+.again-pin.is-full { opacity: 0.35; cursor: not-allowed; }
+.again-pin.is-full:hover { color: var(--text-muted); transform: none; }
 .again-avatar { width: 1.75rem; height: 1.75rem; border-radius: 50%; background: #111; }
 
 
@@ -476,6 +505,10 @@ a.segmented-button { text-decoration: none; }
 .player-action:disabled { opacity: 0.45; cursor: default; }
 /* "Share image" with a camera icon in front (also the big button on Wrapped). */
 .player-action--share { display: inline-flex; align-items: center; gap: 0.35rem; }
+/* "Copy link", with a chain icon; "Copied!" in green for a moment. */
+.player-action--copy { display: inline-flex; align-items: center; gap: 0.35rem; }
+.player-action--copy svg { flex: none; width: 1.05em; height: 1.05em; }
+.player-links .player-action--copied, .player-action--copied { color: var(--progress); }
 /* "Updated 3 minutes ago · ↻ Refresh" (with its countdown while it waits). */
 .refresh { display: inline-flex; align-items: center; gap: 0.6rem; }
 .refresh-when { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text-muted); cursor: default; transition: color 0.3s; }

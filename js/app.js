@@ -23,7 +23,12 @@
 
   const CONCURRENT = 4;          // /progress requests running at once
   const LIST_KEY = "cheevio.list";
-  const LAST_KEY = "cheevio.last";
+  const LAST_KEY = "cheevio.last";        // the last profile (older pages); RECENT_KEY replaces it
+  const RECENT_KEY = "cheevio.recent";    // the last RECENT_MAX profiles looked up: [{ input, steamid, name, avatar }]
+  const MINE_KEY = "cheevio.mine";        // the visitor's own profile (the heart): { input, steamid, name, avatar }
+  const SAVED_KEY = "cheevio.saved";      // profiles saved with the pin (at most SAVED_MAX), the same shape
+  const RECENT_MAX = 5;
+  const SAVED_MAX = 5;
   const FREE_KEY = "cheevio.free";       // whether the helper last said this visitor has no cooldown
   const REFRESH_COOLDOWN = 5 * 60;      // seconds between refreshes of one profile
   const STEAM_PRIVACY_URL = "https://steamcommunity.com/my/edit/settings";
@@ -61,6 +66,8 @@
   }
 
   function go(params, { replace = false } = {}) {
+    // Remember how far down this page was, so Back can return to the same place.
+    if (!replace) history.replaceState({ ...history.state, scroll: window.scrollY }, "");
     const query = new URLSearchParams(params).toString();
     history[replace ? "replaceState" : "pushState"](null, "", query ? `?${query}` : location.pathname);
     route();
@@ -90,7 +97,13 @@
     event.preventDefault();
     go(Object.fromEntries(new URL(link.href).searchParams));
   });
-  window.addEventListener("popstate", route);
+  // Back and Forward: the page as it was, scrolled to where it was left (once it's drawn).
+  window.addEventListener("popstate", async (event) => {
+    const scroll = Number(event.state?.scroll) || 0;
+    await route();
+    if (scroll) requestAnimationFrame(() => window.scrollTo(0, scroll));
+  });
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";   // the page does it itself
 
   // --- Loading a player -------------------------------------------------------------------------------
 
@@ -350,13 +363,8 @@
     wireSearch(form);
     hero.appendChild(form);
 
-    const last = memory.get(LAST_KEY);
-    if (last?.input) {
-      const again = makeNavLink("again", { u: last.input });
-      if (last.avatar) again.appendChild(makeImage("again-avatar", last.avatar));
-      again.append(make("span", "", `Continue as ${last.name || last.input}`));
-      hero.appendChild(again);
-    }
+    const recent = makeRecent();
+    hero.appendChild(recent);
 
     const board = makeNavLink("hero-board", { board: "" });
     board.textContent = "See the scoreboard →";
@@ -369,7 +377,98 @@
 
     if (!api.enabled) hero.appendChild(make("p", "hero-note hero-note--warn", "Cheevio's Steam helper is not set up yet (js/config.js)."));
     app.replaceChildren(hero);
-    if (!last?.input) form.elements.profile.focus();
+    if (!recent.childElementCount) form.elements.profile.focus();
+  }
+
+  // --- Recent profiles, and "My profile" ----------------------------------------------------------------
+
+  /** Note a profile that was just shown, at the top of the recent ones (and refresh "My profile"'s name). */
+  function rememberProfile(profile) {
+    if (!profile?.steamid) return;
+    const entry = { input: player.input, steamid: profile.steamid, name: profile.name, avatar: profile.avatar };
+    const recent = memory.get(RECENT_KEY, []).filter((item) => item?.steamid && item.steamid !== entry.steamid);
+    memory.set(RECENT_KEY, [entry, ...recent].slice(0, RECENT_MAX));
+    if (memory.get(MINE_KEY)?.steamid === entry.steamid) memory.set(MINE_KEY, entry);
+    const saved = memory.get(SAVED_KEY, []);
+    if (saved.some((item) => item?.steamid === entry.steamid)) {
+      memory.set(SAVED_KEY, saved.map((item) => (item?.steamid === entry.steamid ? entry : item)));
+    }
+  }
+
+  // The heart (My profile) and the pushpin (saved), outlined when off and filled in when on (CSS).
+  const PIN_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round">'
+    + '<path class="again-pin-fill" d="M9.6 1.8l4.6 4.6-1.6.6-2.3 2.3.3 3.1-1.3 1.3-6.9-6.9 1.3-1.3 3.1.3 2.3-2.3z"/><path d="M5.2 10.8 1.8 14.2"/></svg>';
+  const HEART_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">'
+    + '<path class="again-pin-fill" d="M8 14.2S1.5 10.3 1.5 5.9A3.4 3.4 0 0 1 8 4.4a3.4 3.4 0 0 1 6.5 1.5c0 4.4-6.5 8.3-6.5 8.3z"/></svg>';
+
+  /**
+   * On the home page, each one click away: "My profile" (the heart), the saved profiles (the pin, at
+   * most SAVED_MAX), then the recent ones not saved. On each, the heart makes it "My profile" (or
+   * stops it being that) and the pin saves it (or unsaves it). Nothing when there are none.
+   */
+  function makeRecent() {
+    let recent = memory.get(RECENT_KEY, []).filter((item) => item?.input);
+    const last = memory.get(LAST_KEY);
+    if (!recent.length && last?.input) recent = [last];   // from before the recent list existed
+    const mine = memory.get(MINE_KEY);
+    const saved = memory.get(SAVED_KEY, []).filter((item) => item?.input);
+    const same = (a, b) => Boolean(a && b) && (a.steamid && b.steamid ? a.steamid === b.steamid : a.input === b.input);
+    const isSaved = (item) => saved.some((other) => same(other, item));
+    const others = saved.filter((item) => !same(item, mine));
+    const unsaved = recent.filter((item) => !same(item, mine) && !isSaved(item));
+    const box = make("div", "recent-profiles");
+    if (!mine && !others.length && !unsaved.length) return box;
+    const redraw = () => box.replaceWith(makeRecent());
+
+    const button = (kind, on, title, onClick) => {
+      const it = make("button", `again-pin again-pin--${kind}${on ? " is-on" : ""}`);
+      it.type = "button";
+      it.innerHTML = kind === "heart" ? HEART_ICON : PIN_ICON;   // our own SVGs
+      it.title = title;
+      it.setAttribute("aria-label", title);
+      it.setAttribute("aria-pressed", String(on));
+      it.addEventListener("click", onClick);
+      return it;
+    };
+    const chip = (item, where) => {
+      const row = make("div", `again-row again-row--${where}`);
+      const link = makeNavLink("again", { u: item.input });
+      if (item.avatar) link.appendChild(makeImage("again-avatar", item.avatar));
+      link.append(make("span", "again-name", item.name || item.input));
+      if (where === "mine") link.appendChild(make("span", "again-mine", "My profile"));
+      const isMine = where === "mine";
+      const heart = button("heart", isMine, isMine ? "Not my profile" : "This is my profile", () => {
+        if (isMine) memory.set(MINE_KEY, null);
+        else {
+          memory.set(MINE_KEY, item);
+          memory.set(SAVED_KEY, saved.filter((other) => !same(other, item)));   // it has its own place now
+        }
+        redraw();
+      });
+      row.append(link, heart);
+      if (!isMine) {
+        const on = where === "saved";
+        const full = !on && saved.length >= SAVED_MAX;
+        const pin = button("pin", on, on ? "Unsave" : full ? `Up to ${SAVED_MAX} saved: unsave one first` : "Save", () => {
+          if (on) memory.set(SAVED_KEY, saved.filter((other) => !same(other, item)));
+          else if (!full) memory.set(SAVED_KEY, [...saved, item]);
+          redraw();
+        });
+        if (full) pin.classList.add("is-full");
+        row.appendChild(pin);
+      }
+      return row;
+    };
+    const group = (label, items, where) => {
+      if (!items.length) return;
+      box.appendChild(make("span", "recent-label", label));
+      for (const item of items) box.appendChild(chip(item, where));
+    };
+    if (mine) box.appendChild(chip(mine, "mine"));
+    group(`Saved (${others.length}/${SAVED_MAX})`, others, "saved");
+    group("Recent", unsaved.slice(0, RECENT_MAX), "recent");
+    return box;
   }
 
   // --- Player ------------------------------------------------------------------------------------------
@@ -391,6 +490,7 @@
     if (!onPlayerPage()) return;   // the visitor moved on meanwhile
 
     setTitle(profile.name);
+    rememberProfile(profile);
     if (!profile.public || !profile.games.length) {
       app.replaceChildren(makePlayerHeader(profile), makeMessage(
         !profile.public ? "This profile is private" : "No games to show",
@@ -406,7 +506,7 @@
     const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
     wrapped.textContent = `${wrappedYear()} Wrapped`;
     const refresh = makeRefresh(input);
-    const header = makePlayerHeader(profile, wrapped, shareButton, refresh.box);
+    const header = makePlayerHeader(profile, wrapped, shareButton, makeCopyLink(), refresh.box);
     const scoreBadge = make("span", "score-badge");
     header.querySelector(".player-title").appendChild(scoreBadge);   // last: after the level and the flairs
     const stats = make("section", "stats");
@@ -658,6 +758,44 @@
   }
 
   // --- Share image ------------------------------------------------------------------------------------
+
+  /** "Copy link": puts a link to this player's Cheevio page on the clipboard, and says so for a moment. */
+  function makeCopyLink() {
+    const button = make("button", "player-action player-action--copy");
+    button.type = "button";
+    const label = make("span", "", "Copy link");
+    // A chain link.
+    button.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
+      + 'stroke-width="1.5" stroke-linecap="round"><path d="M6.8 9.2a2.8 2.8 0 0 0 4 0l2-2a2.8 2.8 0 0 0-4-4l-.7.7"/>'
+      + '<path d="M9.2 6.8a2.8 2.8 0 0 0-4 0l-2 2a2.8 2.8 0 0 0 4 4l.7-.7"/></svg>';
+    button.appendChild(label);
+    button.title = "Copy a link to this page";
+    let timer = 0;
+    button.addEventListener("click", async () => {
+      const url = `${location.origin}${location.pathname}?${new URLSearchParams({ u: player.input })}`;
+      let done = false;
+      try {
+        await navigator.clipboard.writeText(url);
+        done = true;
+      } catch {
+        // No clipboard access (an old browser, or not allowed): the old way, through a hidden text box.
+        const box = Object.assign(document.createElement("textarea"), { value: url });
+        box.style.cssText = "position:fixed;opacity:0";
+        document.body.appendChild(box);
+        box.select();
+        try { done = document.execCommand("copy"); } catch { /* nothing more to try */ }
+        box.remove();
+      }
+      label.textContent = done ? "Copied!" : "Couldn't copy";
+      button.classList.toggle("player-action--copied", done);
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        label.textContent = "Copy link";
+        button.classList.remove("player-action--copied");
+      }, 1800);
+    });
+    return button;
+  }
 
   /** "Share image": opens js/share.js's dialog with what `card()` gives. Enabled once every game is checked. */
   function makeShareButton(card) {
