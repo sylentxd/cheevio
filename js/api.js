@@ -40,8 +40,11 @@
   const progress = async (steamid, appids, { fresh = false } = {}) =>
     (await request("/progress", freshly({ steamid, appids: appids.join(",") }, fresh))).games ?? [];
 
-  /** [{ id, name, description, icon, iconGray, hidden }] for one game. */
-  const game = async (appid) => (await request("/game", { appid })).achievements ?? [];
+  /** { name, achievements: [{ id, name, description, icon, iconGray, hidden, percent }] } for one game. */
+  const game = async (appid) => {
+    const data = await request("/game", { appid });
+    return { name: data.name ?? null, achievements: data.achievements ?? [] };
+  };
 
   /** [{ steamid, name, avatar, level, score, games, counted }], highest score first. */
   const scoreboard = async (limit = 100) => (await request("/scoreboard", { limit })).players ?? [];

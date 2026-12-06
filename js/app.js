@@ -1264,16 +1264,19 @@
       app.replaceChildren(makeMessage("No such Steam profile", error.message));
       return;
     }
-    const game = profile.games.find((item) => item.appid === appid) ?? { appid, name: `App ${appid}`, icon: "", playtime: 0, lastPlayed: 0 };
+    const owned = profile.games.find((item) => item.appid === appid);
+    if (!owned) return showUnownedGame(profile, appid);
+    const game = owned;
     setTitle(`${game.name} · ${profile.name}`);
 
     // This game first, even when the background load hasn't reached it yet.
-    const [mine, schema] = await Promise.all([
+    const [mine, info] = await Promise.all([
       player.progress.has(appid)
         ? player.progress.get(appid)
         : api.progress(profile.steamid, [appid]).then((games) => games[0]?.achievements ?? []).catch(() => null),
-      api.game(appid).catch(() => []),
+      api.game(appid).catch(() => ({ achievements: [] })),
     ]);
+    const schema = info.achievements;
     if (Number(new URLSearchParams(location.search).get("app")) !== appid) return;   // moved on meanwhile
     if (mine && !player.progress.has(appid)) player.progress.set(appid, mine);
 
@@ -1288,6 +1291,32 @@
     app.replaceChildren(makeBack(), makeGameHeader(profile, summary), makeAchievementsSection(achievements));
   }
 
+  /**
+   * A game the player doesn't own (e.g. opened from Dealium): its name and every achievement, all
+   * locked, with how many players have each, so it can be sized up before buying.
+   */
+  async function showUnownedGame(profile, appid) {
+    let info;
+    try {
+      info = await api.game(appid);
+    } catch (error) {
+      app.replaceChildren(makeBack(), makeMessage("Couldn't load this game", error.message));
+      return;
+    }
+    if (Number(new URLSearchParams(location.search).get("app")) !== appid) return;   // moved on meanwhile
+    const name = info.name || `App ${appid}`;
+    setTitle(`${name} · ${profile.name}`);
+    const achievements = info.achievements.map((item) => ({
+      ...item, achieved: false, time: 0, percent: item.percent ?? undefined,
+    }));
+    const header = makeGameHeader(profile, { appid, name, total: 0, unlocked: 0, completion: 0, playtime: 0 }, {
+      note: achievements.length
+        ? `Not in ${profile.name || "this player"}'s Steam library · ${format.number(achievements.length)} achievements`
+        : `Not in ${profile.name || "this player"}'s Steam library · no achievements`,
+    });
+    app.replaceChildren(makeBack(), header, makeAchievementsSection(achievements));
+  }
+
   const pick = (schemaItem) => schemaItem
     ? { icon: schemaItem.icon, iconGray: schemaItem.iconGray, hidden: schemaItem.hidden }
     : { icon: "", iconGray: "", hidden: false };
@@ -1298,7 +1327,7 @@
     return back;
   }
 
-  function makeGameHeader(profile, game) {
+  function makeGameHeader(profile, game, { note = "" } = {}) {
     const header = make("header", "game");
     header.appendChild(makeImage("game-art", headerImage(game.appid)));
     const info = make("div", "game-info");
@@ -1322,15 +1351,14 @@
       pointsLine.title = `Hunt Score points from this game. ${SCORE_RULES}`;
       info.append(numbers, makeProgressBar(game.completion, "bar--big"), pointsLine);
     } else {
-      info.appendChild(make("p", "game-numbers", "This game has no achievements."));
+      info.appendChild(make("p", "game-numbers", note || "This game has no achievements."));
     }
 
     const links = make("p", "game-links");
-    links.append(
-      makeButtonLink("Steam store ↗", `https://store.steampowered.com/app/${game.appid}/`),
-      makeButtonLink("On Steam profile ↗", `https://steamcommunity.com/profiles/${profile.steamid}/stats/${game.appid}/achievements/`),
-      makeButtonLink("Deals on Dealium ↗", `https://dealium.sylent.eu/game.html?app=${game.appid}`),
-    );
+    links.append(makeButtonLink("Steam store ↗", `https://store.steampowered.com/app/${game.appid}/`));
+    // Not for a game outside the library (`note`): there's no such page on the profile.
+    if (!note) links.append(makeButtonLink("On Steam profile ↗", `https://steamcommunity.com/profiles/${profile.steamid}/stats/${game.appid}/achievements/`));
+    links.append(makeButtonLink("Deals on Dealium ↗", `https://dealium.sylent.eu/game.html?app=${game.appid}`));
     info.appendChild(links);
     header.appendChild(info);
     return header;

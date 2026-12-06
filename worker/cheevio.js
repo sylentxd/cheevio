@@ -22,8 +22,10 @@
            A game without achievements comes back with an empty list.
 
      GET /game?appid=440
-       200 { "appid", "achievements": [{ "id", "name", "description", "icon", "iconGray", "hidden" }, …] }
-           Names and icons of a game's achievements. Kept for a day.
+       200 { "appid", "name", "achievements": [{ "id", "name", "description", "icon", "iconGray", "hidden",
+                                                 "percent" }, …] }
+           The game's name (from the Steam store; null if unknown), and the names, icons and global
+           percentages of its achievements: for any game, owned or not. Kept for a day.
 
      GET /wishlist?steamid=76561197960435530&deals=990080,641990,…
        200 { "games": [{ "appid", "achievements", "median" }, …] }
@@ -288,7 +290,23 @@ async function game(url, env, ctx, cors) {
       hidden: item.hidden === 1,
     }));
   }, DAY);
-  return reply({ appid, achievements }, 200, { ...cors, "Cache-Control": "public, max-age=3600" });
+  const [name, percents] = await Promise.all([
+    cached(ctx, `name/${appid}`, () => storeName(appid), DAY).catch(() => null),
+    globalPercents(appid, ctx).catch(() => ({})),
+  ]);
+  return reply({
+    appid,
+    name: name || null,
+    achievements: achievements.map((item) => ({ ...item, percent: Number.isFinite(percents[item.id]) ? percents[item.id] : null })),
+  }, 200, { ...cors, "Cache-Control": "public, max-age=3600" });
+}
+
+/** A game's name from the Steam store ("" when the store doesn't know it). */
+async function storeName(appid) {
+  const response = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=basic`);
+  if (!response.ok) return "";
+  const data = await response.json().catch(() => null);
+  return String(data?.[appid]?.data?.name ?? "");
 }
 
 // --- /wishlist: wishlisted games on sale, and how easy their achievements are ------------------------
