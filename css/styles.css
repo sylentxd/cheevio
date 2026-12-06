@@ -625,6 +625,23 @@ a.segmented-button { text-decoration: none; }
 .hunt-left-count { color: #06d6a0; font-weight: 600; }
 .hunt-left-percent { background: var(--progress-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .hunt-card .bar { height: 0.25rem; }
+/* The wishlist card (from Dealium): a fourth card, with the game's wide picture and a pink heart. */
+.hunt-list--wish { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.hunt-icon--wide { object-fit: cover; }
+.hunt-tag--wish {
+  --tag: #ff6fa5;
+  --tag-line: rgba(255, 111, 165, 0.45);
+  --tag-fill: rgba(255, 111, 165, 0.22);
+  --tag-glow: rgba(255, 111, 165, 0.15);
+}
+.hunt-tag--wish::before { content: "♥"; }
+.hunt-card--wish:hover, .hunt-card--wish:focus-visible { border-color: rgba(255, 111, 165, 0.5); }
+.hunt-price { color: var(--progress); font-weight: 600; }
+.hunt-ease { font-weight: 600; }
+.hunt-ease--easy { color: #06d6a0; }
+.hunt-ease--fair { color: #ffb347; }
+.hunt-ease--tough { color: #ff5c86; }
+.bar--wish .bar-fill { background: linear-gradient(90deg, #ff6fa5, #ffb3cf); }
 .button--small { padding: 0.35rem 0.85rem; font-size: 0.75rem; }
 
 

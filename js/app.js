@@ -427,6 +427,83 @@
     render();
     onProgress = throttled(render);
     viewTimer = setInterval(refresh.update, 1000);   // the countdown and "Updated … ago"
+    wishlistDeal(profile).then((deal) => { if (deal && onPlayerPage()) hunt.setWish(deal); });
+  }
+
+  // --- Wishlist deal (from Dealium) -------------------------------------------------------------------
+
+  const DEALIUM = "https://dealium.sylent.eu";
+  const wishDeals = new Map();   // steamid → the promise of its pick, asked once per visit
+
+  /**
+   * A game on the player's Steam wishlist that's on sale on Dealium right now and has achievements,
+   * the easiest to complete (then the cheapest): { appid, title, image, eur, discount, endsAt,
+   * achievements, median }, or null. Dealium's deals come from its data.json; the Worker checks the
+   * wishlist and how easy each game's achievements are.
+   */
+  function wishlistDeal(profile) {
+    if (!wishDeals.has(profile.steamid)) wishDeals.set(profile.steamid, (async () => {
+      try {
+        const response = await fetch(`${DEALIUM}/data.json`);
+        if (!response.ok) return null;
+        const data = await response.json();
+        const owned = new Set(profile.games.map((game) => game.appid));
+        const deals = new Map();
+        for (const group of [...(data.dealTiers ?? []), ...(data.historicalDeals ?? []), ...(data.priceGroups ?? [])]) {
+          for (const game of group.games ?? []) {
+            const appid = Number(game.appid);
+            if (!appid || owned.has(appid) || deals.has(appid) || game.achievements === 0) continue;
+            if (game.endsAt && Date.parse(game.endsAt) < Date.now()) continue;   // the sale is over
+            deals.set(appid, { ...game, appid });
+          }
+        }
+        if (!deals.size) return null;
+        const cheapest = [...deals.values()].sort((a, b) => (a.eur ?? Infinity) - (b.eur ?? Infinity));
+        const found = await api.wishlist(profile.steamid, cheapest.map((game) => game.appid));
+        const best = found.sort((a, b) => b.median - a.median
+          || (deals.get(a.appid).eur ?? Infinity) - (deals.get(b.appid).eur ?? Infinity))[0];
+        return best ? { ...deals.get(best.appid), achievements: best.achievements, median: best.median } : null;
+      } catch (error) {
+        console.warn("Cheevio: no wishlist deal", error);
+        return null;
+      }
+    })());
+    return wishDeals.get(profile.steamid);
+  }
+
+  /** How easy a game's achievements are, by the share of players who have a typical one. */
+  const ease = (median) => (median >= 30 ? "Easy" : median >= 10 ? "Fair" : "Tough");
+
+  /** The wishlist card in "Hunt next": opens the game on Dealium. */
+  function makeWishCard(deal) {
+    const item = make("li");
+    const card = make("a", "hunt-card hunt-card--wish");
+    card.href = `${DEALIUM}/game.html?app=${deal.appid}`;
+    card.target = "_blank";
+    card.rel = "noopener";
+    const head = make("span", "hunt-head");
+    head.appendChild(makeImage("hunt-icon hunt-icon--wide", deal.image));
+    const text = make("span", "hunt-text");
+    const title = make("span", "hunt-title");
+    const tag = make("span", "hunt-tag hunt-tag--wish", "Wishlist · on sale");
+    const until = deal.endsAt ? ` until ${format.date(Date.parse(deal.endsAt) / 1000)}` : "";
+    tag.title = `On your Steam wishlist and on sale${until}. Opens it on Dealium.`;
+    const name = make("span", "hunt-name", deal.title);
+    name.title = deal.title;
+    title.append(name, tag);
+    const line = make("span", "hunt-left");
+    const price = Number.isFinite(deal.eur) ? (deal.eur === 0 ? "Free" : `€${deal.eur.toFixed(2)}`) : "";
+    line.append(make("span", "hunt-left-count", format.number(deal.achievements)), " cheevos · ",
+      make("span", `hunt-ease hunt-ease--${ease(deal.median).toLowerCase()}`, ease(deal.median)));
+    if (price) line.append(" · ", make("span", "hunt-price", price), deal.discount ? ` −${deal.discount}%` : "");
+    line.title = `A typical achievement here is unlocked by ${deal.median}% of players.`;
+    text.append(title, line);
+    head.appendChild(text);
+    const bar = makeProgressBar(Math.min(100, deal.median), "bar--wish");
+    bar.title = line.title;
+    card.append(head, bar);
+    item.appendChild(card);
+    return item;
   }
 
   // --- Refresh ---------------------------------------------------------------------------------------
@@ -902,6 +979,7 @@
     const section = make("section", "hunt");
     let pools = { big: new Map(), small: new Map(), past: new Map() };
     let picked = {};        // kind → appid on screen
+    let wish = null;        // a wishlist deal from Dealium (setWish), shown after the others
 
     const shuffle = make("button", "button button--small", "Shuffle");
     shuffle.type = "button";
@@ -925,12 +1003,13 @@
 
     function draw() {
       const kinds = HUNT_ORDER.filter((kind) => picked[kind]);
-      if (!kinds.length) return section.replaceChildren();
+      if (!kinds.length && !wish) return section.replaceChildren();
       shuffle.hidden = HUNT_ORDER.every((kind) => pools[kind].size <= 1);
       const head = make("div", "games-head");
       head.append(make("h2", "section-title", "Hunt next"), shuffle);
-      const list = make("ol", "hunt-list");
+      const list = make("ol", `hunt-list${wish ? " hunt-list--wish" : ""}`);
       for (const kind of kinds) list.appendChild(makeHuntCard(pools[kind].get(picked[kind]), kind));
+      if (wish) list.appendChild(makeWishCard(wish));
       section.replaceChildren(head, list);
     }
 
@@ -942,7 +1021,13 @@
       draw();
     }
 
-    return { section, render };
+    /** Show a wishlist deal as the last card. */
+    function setWish(deal) {
+      wish = deal;
+      draw();
+    }
+
+    return { section, render, setWish };
   }
 
   /** "12 cheevos left · 85%": the number in mint, the words in grey, the percentage in the progress bar's green. */

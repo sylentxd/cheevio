@@ -46,5 +46,12 @@
   /** [{ steamid, name, avatar, level, score, games, counted }], highest score first. */
   const scoreboard = async (limit = 100) => (await request("/scoreboard", { limit })).players ?? [];
 
-  window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard };
+  /**
+   * Of `deals` (app ids, best first), the ones on the player's Steam wishlist:
+   * [{ appid, achievements, median }] (median: the share of players who have a typical achievement).
+   */
+  const wishlist = async (steamid, deals) =>
+    (await request("/wishlist", { steamid, deals: deals.join(",") })).games ?? [];
+
+  window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist };
 })();

@@ -74,6 +74,14 @@ commas). Unlike `EXEMPT_IPS`, they still have the request limits and can't hide 
 npx.cmd wrangler secret put VIP_IPS
 ```
 
+## Wishlist deals (with Dealium)
+
+"Hunt next" can show a fourth card: a game from the player's **Steam wishlist** that's on sale on
+Dealium right now. The page reads Dealium's `data.json` itself, then sends those games to `/wishlist`.
+The helper keeps only the ones on the wishlist and says how easy their achievements are (the median
+global unlock rate). It uses the same Steam API key, and keeps each wishlist for an hour. There's
+nothing to set up beyond deploying. A private wishlist just means no card.
+
 ## Hunt Score: counted by the helper
 
 The helper counts every player's Hunt Score itself, from Steam's own answers, so a page can't send a

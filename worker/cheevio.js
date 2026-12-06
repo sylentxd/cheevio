@@ -25,6 +25,13 @@
        200 { "appid", "achievements": [{ "id", "name", "description", "icon", "iconGray", "hidden" }, …] }
            Names and icons of a game's achievements. Kept for a day.
 
+     GET /wishlist?steamid=76561197960435530&deals=990080,641990,…
+       200 { "games": [{ "appid", "achievements", "median" }, …] }
+           The games from "deals" (Dealium's current deals, in the page's order of preference) that are
+           on the player's Steam wishlist: at most WISHLIST_PICKS, each with its number of achievements
+           and the median share of players who have one (high = easy). Games without achievements are
+           left out. The wishlist is kept for an hour; it needs the profile's game details to be public.
+
      GET /scoreboard?limit=100
        200 { "players": [{ "steamid", "name", "avatar", "level", "score", "games", "counted" }, …] }
            The Hunt Scores counted so far, highest first (at most 500; kept for a minute). Every
@@ -107,6 +114,7 @@ export default {
       if (url.pathname === "/profile") return await profile(url, env, ctx, cors, { free, fresh });
       if (url.pathname === "/progress") return await progress(url, env, ctx, cors, fresh);
       if (url.pathname === "/game") return await game(url, env, ctx, cors);
+      if (url.pathname === "/wishlist") return await wishlist(url, env, ctx, cors);
       if (url.pathname === "/scoreboard") return await scoreboard(url, env, ctx, cors);
       if (url.pathname === "/scoreboard/hide") return await hidePlayer(url, env, cors, exempt);
       return reply({ error: "Not found." }, 404, cors);
@@ -281,6 +289,38 @@ async function game(url, env, ctx, cors) {
     }));
   }, DAY);
   return reply({ appid, achievements }, 200, { ...cors, "Cache-Control": "public, max-age=3600" });
+}
+
+// --- /wishlist: wishlisted games on sale, and how easy their achievements are ------------------------
+
+const WISHLIST_PICKS = 6;         // games answered, the first ones of "deals" on the wishlist
+const WISHLIST_DEALS = 400;       // at most this many deals asked about
+
+async function wishlist(url, env, ctx, cors) {
+  const steamid = String(url.searchParams.get("steamid") ?? "");
+  if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "No Steam account in the request." }, 400, cors);
+  const deals = [...new Set(String(url.searchParams.get("deals") ?? "").split(",").map(Number)
+    .filter((appid) => Number.isInteger(appid) && appid > 0))].slice(0, WISHLIST_DEALS);
+
+  const wished = new Set(await cached(ctx, `wishlist/${steamid}`, async () => {
+    const response = await fetch(`${STEAM_API}/IWishlistService/GetWishlist/v1/?` + new URLSearchParams({
+      key: env.STEAM_API_KEY, steamid,
+    }));
+    if (!response.ok) return [];   // private or unknown: an empty wishlist
+    return ((await response.json())?.response?.items ?? []).map((item) => Number(item.appid)).filter(Boolean);
+  }, 3600));
+
+  const games = [];
+  for (const appid of deals) {
+    if (games.length >= WISHLIST_PICKS) break;
+    if (!wished.has(appid)) continue;
+    const percents = Object.values(await globalPercents(appid, ctx)).filter(Number.isFinite).sort((a, b) => a - b);
+    if (!percents.length) continue;   // no achievements: nothing to hunt
+    const middle = percents.length >> 1;
+    const median = percents.length % 2 ? percents[middle] : (percents[middle - 1] + percents[middle]) / 2;
+    games.push({ appid, achievements: percents.length, median: Math.round(median * 10) / 10 });
+  }
+  return reply({ games }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 // --- Hunt Score -------------------------------------------------------------------------------------
