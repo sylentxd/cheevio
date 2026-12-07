@@ -178,6 +178,7 @@ img.is-broken { visibility: hidden; }
 .footer-credit:focus-visible { color: var(--text); outline: none; text-decoration: underline; text-underline-offset: 0.2em; }
 
 
+
 /* 3. Buttons, search, segmented controls, progress bars, rarity -------- */
 
 .button {
