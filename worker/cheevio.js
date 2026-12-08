@@ -74,7 +74,7 @@ import { DurableObject } from "cloudflare:workers";
 
 const STEAM_API = "https://api.steampowered.com";
 const BATCH = 10;                 // games per /progress request (Cloudflare allows 50 outside calls per request)
-const PLAYER_SECONDS = 5 * 60;    // a player's answers are reused for 5 minutes (the page's Refresh cooldown)
+const PLAYER_SECONDS = 2 * 60;    // a player's answers are reused for 2 minutes (the page's shortest Refresh cooldown)
 const DAY = 24 * 3600;            // a game's names, icons and global percentages for a day
 
 // Requests per visitor per minute. A library of 1,000 games takes about 100 /progress requests,

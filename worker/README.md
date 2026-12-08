@@ -64,8 +64,9 @@ it isn't in this repo. Home addresses can change: if the limits come back, check
 ## Refresh, and VIPs
 
 Cheevio's page saves a player's stats in the visitor's browser and only asks again when they press
-**Refresh**, at most every 5 minutes per profile (the helper keeps answers for the same 5 minutes,
-`PLAYER_SECONDS`). You and your VIPs have no cooldown, and your refreshes skip the kept answers.
+**Refresh**, at most every 2 minutes per profile for libraries under 300 games, 5 minutes up to 999
+and 10 minutes from 1,000 games (`REFRESH_COOLDOWNS` in `js/app.js`). The helper keeps answers for
+the shortest of these, 2 minutes (`PLAYER_SECONDS`), so a refresh always gets fresh ones. You and your VIPs have no cooldown, and your refreshes skip the kept answers.
 
 VIPs are recognised by IP address, like you: put theirs in the `VIP_IPS` secret (several separated by
 commas). Unlike `EXEMPT_IPS`, they still have the request limits and can't hide players.

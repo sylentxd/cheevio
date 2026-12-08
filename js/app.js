@@ -9,8 +9,8 @@
    A player's games are checked in the background, 10 at a time (most recently played first), and
    the overview fills in as they arrive. Going from a game back to the player reuses what is loaded.
    Once loaded, a player's stats are saved in this browser (js/store.js): the next visit shows them
-   at once, and Steam is only asked again with "Refresh", at most every REFRESH_COOLDOWN (not for the
-   owner and VIPs, whom the helper recognises by IP). */
+   at once, and Steam is only asked again with "Refresh", at most every refreshCooldown() (2 to 10
+   minutes by library size; not for the owner and VIPs, whom the helper recognises by IP). */
 
 (() => {
   "use strict";
@@ -30,7 +30,15 @@
   const RECENT_MAX = 5;
   const SAVED_MAX = 5;
   const FREE_KEY = "cheevio.free";       // whether the helper last said this visitor has no cooldown
-  const REFRESH_COOLDOWN = 5 * 60;      // seconds between refreshes of one profile
+  // Seconds between refreshes of one profile, by library size: a big one costs many more Steam calls.
+  // The helper keeps its answers for the shortest of these (PLAYER_SECONDS in worker/cheevio.js).
+  const REFRESH_COOLDOWNS = [
+    { games: 1000, seconds: 10 * 60 },   // 1,000 games or more
+    { games: 300, seconds: 5 * 60 },     // 300 to 999
+    { games: 0, seconds: 2 * 60 },       // fewer than 300
+  ];
+  const refreshCooldown = (profile) =>
+    REFRESH_COOLDOWNS.find(({ games }) => (profile?.games.length ?? 0) >= games).seconds;
   const STEAM_PRIVACY_URL = "https://steamcommunity.com/my/edit/settings";
 
   /** Everything known about the player being looked at. */
@@ -174,7 +182,7 @@
   /** Seconds until this profile may be refreshed again: 0 when it may (always 0 for the owner and VIPs). */
   function refreshWait() {
     if (memory.get(FREE_KEY, false) || !player.savedAt) return 0;
-    return Math.max(0, player.savedAt + REFRESH_COOLDOWN - Math.floor(Date.now() / 1000));
+    return Math.max(0, player.savedAt + refreshCooldown(player.profile) - Math.floor(Date.now() / 1000));
   }
 
   /** Every game's achievements, CONCURRENT requests at a time, most recently played first. */
@@ -665,7 +673,7 @@
 
   /**
    * "Updated 3 minutes ago · ↻ Refresh": loads the player again from Steam. Then it waits out
-   * REFRESH_COOLDOWN, counting down on the button ("Refresh in 4:32"), except for the owner and VIPs.
+   * refreshCooldown(), counting down on the button ("Refresh in 4:32"), except for the owner and VIPs.
    */
   // The icons before "Updated …": a clock, and a clock with a tick for a moment after it was updated.
   const CLOCK_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" '
@@ -703,7 +711,7 @@
       button.disabled = loading || wait > 0;
       button.textContent = wait > 0 ? `↻ Refresh in ${clock(wait)}` : "↻ Refresh";
       button.title = wait > 0
-        ? "Each profile can be refreshed every 5 minutes"
+        ? `This profile can be refreshed every ${refreshCooldown(player.profile) / 60} minutes (bigger libraries wait longer)`
         : "Load the latest from Steam";
     }
     return { box, update };
