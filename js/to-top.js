@@ -1,6 +1,6 @@
 /* Cheevio: to-top.js (the same as Dealium's)
    A round "↑" button at the bottom right, shown once the page has been scrolled well down
-   (one and a half screens). It scrolls back to the top and moves keyboard focus there too, so the
+   (one and a half screens), lifted above the footer bar when that's on screen. It scrolls back to the top and moves keyboard focus there too, so the
    next Tab starts from the top of the page instead of where the button was. */
 
 (() => {
@@ -24,13 +24,24 @@
   });
   document.body.appendChild(button);
 
+  // Near the bottom, the footer bar (and its "Report an issue" button) would sit under the button:
+  // then it rises to stay GAP above the footer, and goes back down as the footer leaves the screen.
+  const GAP = 12;
+  const footer = document.querySelector(".site-footer");
+
   let ticking = false;
   const update = () => {
     ticking = false;
     button.hidden = window.scrollY < window.innerHeight * 1.5;
+    if (button.hidden || !footer) return;
+    const bottom = parseFloat(getComputedStyle(button).bottom) || 0;
+    const lift = Math.max(0, window.innerHeight - bottom - (footer.getBoundingClientRect().top - GAP));
+    button.style.translate = lift ? `0 ${-Math.round(lift)}px` : "";
   };
-  window.addEventListener("scroll", () => {
+  const schedule = () => {
     if (!ticking) { ticking = true; requestAnimationFrame(update); }
-  }, { passive: true });
+  };
+  window.addEventListener("scroll", schedule, { passive: true });
+  window.addEventListener("resize", schedule);
   update();
 })();

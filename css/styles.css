@@ -176,6 +176,48 @@ img.is-broken { visibility: hidden; }
 }
 .footer-credit:hover,
 .footer-credit:focus-visible { color: var(--text); outline: none; text-decoration: underline; text-underline-offset: 0.2em; }
+/* "Report an issue": a pill at the right end of the footer bar (on the right-hand links' cell), or
+   centred under the bar when the bar is too narrow for both (the container query). */
+.site-footer { container: footer / inline-size; }
+.footer-links--right { grid-row: 1; grid-column: 3; }
+.footer-report {
+  grid-row: 1; grid-column: 3; justify-self: end;
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  margin-bottom: 0.35rem; padding: 0.42rem 0.95rem 0.42rem 0.8rem;
+  border: 1px solid #333; border-radius: 999px; background: rgba(255, 255, 255, 0.03);
+  color: #c4c4c4; font-size: 0.875rem; font-weight: 500; text-decoration: none; white-space: nowrap;
+  transition: color 0.25s, border-color 0.25s, background 0.25s;
+}
+.footer-report:hover, .footer-report:focus-visible { color: #fff; border-color: #e0204f; background: rgba(224, 32, 79, 0.14); outline: none; }
+.footer-report-icon { flex: none; color: #ff4d6d; }
+@container footer (max-width: 980px) {
+  .footer-report { grid-row: 2; grid-column: 1 / -1; justify-self: center; margin: 0.75rem 0 0; }
+}
+/* So it gets noticed: every 6 seconds the icon wiggles and a crimson ring pulses out of the pill.
+   Calm again on hover, and off for people who ask for less motion. */
+.footer-report { position: relative; }
+.footer-report::after {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 0 rgba(224, 32, 79, 0.55);
+  animation: report-ring 6s ease-out 1.5s infinite;
+}
+.footer-report-icon { transform-origin: 50% 90%; animation: report-wiggle 6s ease-in-out 1.5s infinite; }
+.footer-report:hover::after, .footer-report:focus-visible::after,
+.footer-report:hover .footer-report-icon, .footer-report:focus-visible .footer-report-icon { animation: none; }
+@keyframes report-ring {
+  0% { box-shadow: 0 0 0 0 rgba(224, 32, 79, 0.55); }
+  18%, 100% { box-shadow: 0 0 0 0.6rem rgba(224, 32, 79, 0); }
+}
+@keyframes report-wiggle {
+  0%, 14%, 100% { transform: none; }
+  2% { transform: rotate(-16deg) scale(1.15); }
+  5% { transform: rotate(14deg) scale(1.15); }
+  8% { transform: rotate(-10deg) scale(1.1); }
+  11% { transform: rotate(6deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .footer-report::after, .footer-report-icon { animation: none; }
+}
 
 
 
