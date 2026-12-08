@@ -52,12 +52,17 @@
   };
 
   /**
-   * { players: [{ steamid, name, avatar, level, score, games, counted }] (highest score first),
-   *   me: the same for `me` (a SteamID64) with its `rank`, or null when it has no score yet }.
+   * { players: [{ steamid, name, avatar, level, country, score, games, counted }] (highest score first),
+   *   me: the same for `me` (a SteamID64) with its `rank`, or null when it has no score yet,
+   *   countries: [{ code, players }] on the scoreboard }. With `country` ("DE"): only that country's
+   *   players, ranked among themselves.
    */
-  const scoreboard = async (limit = 100, me = "") => {
-    const data = await request("/scoreboard", me ? { limit, me } : { limit });
-    return { players: data.players ?? [], me: data.me ?? null };
+  const scoreboard = async (limit = 100, me = "", country = "") => {
+    const params = { limit };
+    if (me) params.me = me;
+    if (country) params.country = country;
+    const data = await request("/scoreboard", params);
+    return { players: data.players ?? [], me: data.me ?? null, countries: data.countries ?? [] };
   };
 
   /**
@@ -67,5 +72,8 @@
   const wishlist = async (steamid, deals) =>
     (await request("/wishlist", { steamid, deals: deals.join(",") })).games ?? [];
 
-  window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist };
+  /** A game's header picture from the Steam store ("" when none): for the newer games whose picture isn't at the usual address. */
+  const art = async (appid) => String((await request("/art", { appid }))?.header ?? "");
+
+  window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art };
 })();

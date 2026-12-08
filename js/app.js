@@ -395,6 +395,24 @@
     element.classList.add("fade-in");
   }
 
+  /**
+   * A game's header picture. Steam keeps newer games' pictures under a hashed folder, so when the
+   * usual address (headerImage) has none, the helper is asked for the store's own (once per game).
+   */
+  const artAddresses = new Map();   // appid → the promise of the store's address ("" when none)
+  function makeArt(className, appid, alt = "") {
+    const image = makeImage(className, headerImage(appid), alt);
+    image.addEventListener("error", async () => {
+      if (!artAddresses.has(appid)) artAddresses.set(appid, api.art(appid).catch(() => ""));
+      const address = await artAddresses.get(appid);
+      if (!address) return;   // none: makeImage's is-broken hides it
+      image.addEventListener("error", () => image.classList.add("is-broken"), { once: true });
+      image.classList.remove("is-broken");
+      image.src = address;
+    }, { once: true });
+    return image;
+  }
+
   function makeLoading(text = "Loading…") {
     return make("p", "loading", text);
   }
@@ -695,17 +713,19 @@
     header.querySelector(".player-title").appendChild(scoreBadge);   // last: after the level and the flairs
     const stats = make("section", "stats");
     const status = make("div", "status");
+    const spotlight = make("section", "spotlight");
     const highlights = make("div", "highlights");
     const nearly = make("section", "nearly");
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
-    app.replaceChildren(header, stats, status, highlights, nearly, hunt.section, games.section);
+    app.replaceChildren(header, stats, status, spotlight, highlights, nearly, hunt.section, games.section);
     fadeIn(app);
 
     const render = () => {
       const summaries = profile.games.map(summarize);
       renderStats(stats, summaries, () => games.showFilter("perfect"));
       renderStatus(status, profile);
+      renderSpotlight(spotlight, summaries);
       renderHighlights(highlights, profile);
       renderNearlyPerfect(nearly, summaries);
       hunt.render(summaries);
@@ -924,12 +944,25 @@
   }
 
   /** Avatar, name, level and flairs; under them the Steam link and any `actions` (links, buttons). */
+  // Country flags: pictures from flagcdn.com (Windows shows flag emoji as two letters), named on hover.
+  const regionNames = (() => { try { return new Intl.DisplayNames(["en"], { type: "region" }); } catch { return null; } })();
+  const countryName = (code) => { try { return regionNames?.of(code) ?? code; } catch { return code; } };
+
+  /** The flag of `code` ("DE"); null when it isn't a country code. */
+  function makeFlag(code, className = "") {
+    if (!/^[A-Z]{2}$/.test(code ?? "")) return null;
+    const flag = makeImage(`flag ${className}`.trim(), `https://flagcdn.com/${code.toLowerCase()}.svg`, countryName(code));
+    flag.title = countryName(code);
+    return flag;
+  }
+
   function makePlayerHeader(profile, ...actions) {
     const header = make("header", "player");
     header.appendChild(makeImage("player-avatar", profile.avatar));
     const text = make("div", "player-text");
     const title = make("div", "player-title");
     title.append(make("h1", "player-name", profile.name || "Steam player"));
+    if (profile.country) title.appendChild(makeFlag(profile.country, "flag--big"));
     // The Steam level always first, then flairs (Developer, VIP); the Hunt Score pill goes last.
     if (Number.isInteger(profile.level)) title.appendChild(makeLevelBadge(profile.level));
     for (const flair of FLAIRS[profile.steamid] ?? []) title.appendChild(makeFlair(flair));
@@ -1207,6 +1240,41 @@
       return part;
     };
     box.replaceChildren(column("Rarest unlocks", rarest, false), column("Recent unlocks", recent, true));
+  }
+
+  // --- Player: recently perfected ----------------------------------------------------------------------
+
+  const SPOTLIGHT_SHOWN = 4;   // perfect games in the spotlight
+
+  /** When a perfect game was perfected: its last unlock (Unix seconds); 0 when not perfect or unknown. */
+  function perfectedAt(game) {
+    if (!game.loaded || !game.total || game.unlocked < game.total) return 0;
+    return game.lastUnlock;
+  }
+
+  /** The last SPOTLIGHT_SHOWN games perfected, newest first: big cards with the game's art. */
+  function renderSpotlight(box, summaries) {
+    const recent = summaries.filter((game) => perfectedAt(game) > 0)
+      .sort((a, b) => perfectedAt(b) - perfectedAt(a))
+      .slice(0, SPOTLIGHT_SHOWN);
+    if (!recent.length) return box.replaceChildren();
+    const list = make("ol", "spotlight-list");
+    for (const game of recent) {
+      const item = make("li");
+      const card = makeNavLink("spotlight-card", { u: player.input, app: game.appid });
+      const art = make("div", "spotlight-art");
+      art.append(makeArt("spotlight-image", game.appid), makePerfectStar());
+      const text = make("div", "spotlight-text");
+      const when = make("span", "spotlight-when", `Perfected ${format.ago(perfectedAt(game))}`);
+      when.title = format.date(perfectedAt(game));
+      const facts = [`${format.number(game.total)} achievements`];
+      if (game.playtime) facts.push(format.playtime(game.playtime));
+      text.append(make("span", "spotlight-name", game.name), when, make("span", "spotlight-facts", facts.join(" · ")));
+      card.append(art, text);
+      item.appendChild(card);
+      list.appendChild(item);
+    }
+    box.replaceChildren(make("h2", "section-title", "Recently perfected"), list);
   }
 
   // --- Player: closest to perfect --------------------------------------------------------------------
@@ -1763,7 +1831,7 @@
 
   function makeGameHeader(profile, game, { note = "" } = {}) {
     const header = make("header", "game");
-    header.appendChild(makeImage("game-art", headerImage(game.appid)));
+    header.appendChild(makeArt("game-art", game.appid));
     const info = make("div", "game-info");
     const name = make("h1", "game-name");
     if (game.total && game.unlocked === game.total) name.appendChild(makePerfectStar());
@@ -1931,21 +1999,29 @@
   const OPT_OUT_URL = "https://steamcommunity.com/id/slntxd";   // where to ask to be taken off
 
   async function showBoard() {
-    setTitle("Scoreboard");
+    // ?board&country=DE: only that country's players (ranked among themselves); without it, everyone.
+    const country = /^[A-Z]{2}$/i.test(new URLSearchParams(location.search).get("country") ?? "")
+      ? new URLSearchParams(location.search).get("country").toUpperCase() : "";
+    setTitle(country ? `Scoreboard · ${countryName(country)}` : "Scoreboard");
     app.replaceChildren(makeLoading("Loading the scoreboard…"));
     const mine = memory.get(MINE_KEY);   // "My profile" (the heart on the home page)
     let players;
     let me;
+    let countries;
     try {
-      ({ players, me } = await api.scoreboard(BOARD_SIZE, mine?.steamid));
+      ({ players, me, countries } = await api.scoreboard(BOARD_SIZE, mine?.steamid, country));
     } catch (error) {
       app.replaceChildren(makeMessage("The scoreboard didn't load", error.message));
       return;
     }
-    if (!new URLSearchParams(location.search).has("board")) return;   // moved on meanwhile
+    const now = new URLSearchParams(location.search);
+    if (!now.has("board") || (now.get("country") ?? "").toUpperCase() !== country) return;   // moved on meanwhile
 
     const intro = make("header", "board-intro");
-    intro.append(make("h1", "board-title", "Scoreboard"));
+    const titleRow = make("div", "board-title-row");
+    titleRow.append(make("h1", "board-title", country ? `Scoreboard · ${countryName(country)}` : "Scoreboard"),
+      makeCountryPicker(countries, country));
+    intro.append(titleRow);
     const about = make("p", "board-about");
     about.append("Every public Steam profile looked up on Cheevio, ranked by Hunt Score once all its games are counted. "
       + "Want to be taken off? ", makeLink("", OPT_OUT_URL, "Message me on Steam ↗"), " or on Discord: ",
@@ -1953,7 +2029,9 @@
     intro.appendChild(about);
 
     if (!players.length) {
-      app.replaceChildren(intro, make("p", "games-empty", "Nobody is on the scoreboard yet. Look up a profile and let it load fully."));
+      app.replaceChildren(intro, make("p", "games-empty", country
+        ? `Nobody from ${countryName(country)} is on the scoreboard yet.`
+        : "Nobody is on the scoreboard yet. Look up a profile and let it load fully."));
       return;
     }
     const list = make("ol", "board-list");
@@ -1978,12 +2056,32 @@
         if (around[0][0].rank > players.length + 1) shown.push(make("p", "board-gap", "⋯"));
         shown.push(near);
       }
-      intro.appendChild(makeMyPlace(mine, me, inTop));
+      // In one country's list, only when the player is one of them (no "isn't on the scoreboard" otherwise).
+      if (me || !country) intro.appendChild(makeMyPlace(mine, me, inTop));
     } else {
       intro.appendChild(make("p", "board-mine-hint",
         "Mark your own profile with the ♡ on the home page to see your place here."));
     }
     app.replaceChildren(...shown);
+  }
+
+  /** "Global" or one country (with how many players each has on the scoreboard): changes the address. */
+  function makeCountryPicker(countries, current) {
+    const picker = make("select", "games-sort board-country");
+    picker.setAttribute("aria-label", "Country");
+    const global = make("option", "", "🌍 Global");
+    global.value = "";
+    picker.appendChild(global);
+    const known = [...countries];
+    if (current && !known.some((item) => item.code === current)) known.push({ code: current, players: 0 });
+    for (const { code, players } of known.sort((a, b) => countryName(a.code).localeCompare(countryName(b.code)))) {
+      const option = make("option", "", `${countryName(code)} (${format.number(players)})`);
+      option.value = code;
+      picker.appendChild(option);
+    }
+    picker.value = current;
+    picker.addEventListener("change", () => go(picker.value ? { board: "", country: picker.value } : { board: "" }));
+    return picker;
   }
 
   /** "You're #12 · Jump to me", or why you aren't on the scoreboard yet. */
@@ -2036,7 +2134,10 @@
     }
     link.append(pos, makeImage("board-avatar", entry.avatar));
     const who = make("span", "board-who");
-    const name = make("span", "board-name", entry.name || "Steam player");
+    const name = make("span", "board-name");
+    const flag = makeFlag(entry.country);
+    if (flag) name.appendChild(flag);
+    name.append(entry.name || "Steam player");
     if (isMe) name.appendChild(make("span", "board-you", "You"));
     who.append(name);
     const meta = [];
@@ -2268,7 +2369,7 @@
 
   function makeWrappedFeature(label, game, title, subtitle, badge) {
     const card = makeNavLink("wrapped-feature", { u: player.input, app: game.appid });
-    card.appendChild(makeImage("wrapped-feature-art", headerImage(game.appid), game.name));
+    card.appendChild(makeArt("wrapped-feature-art", game.appid, game.name));
     const text = make("span", "wrapped-feature-text");
     text.append(make("span", "wrapped-feature-label", label), make("span", "wrapped-feature-title", title),
       make("span", "wrapped-feature-sub", subtitle));

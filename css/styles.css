@@ -818,6 +818,49 @@ a.segmented-button { text-decoration: none; }
 .button--small { padding: 0.35rem 0.85rem; font-size: 0.75rem; }
 
 
+/* Country flags (flagcdn.com pictures): beside a name on the scoreboard, bigger after the profile's name. */
+.flag {
+  display: inline-block;
+  width: 1.15rem;
+  height: 0.8rem;
+  border-radius: 2px;
+  object-fit: cover;
+  vertical-align: -0.05rem;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+  cursor: help;
+}
+.flag--big { width: 1.75rem; height: 1.2rem; vertical-align: middle; }
+
+/* Recently perfected: the last few perfect games as cards with their art, newest first. */
+.spotlight-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
+.spotlight-card {
+  display: grid;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.2s, transform 0.2s;
+}
+.spotlight-card:hover, .spotlight-card:focus-visible { border-color: rgba(83, 144, 217, 0.6); transform: translateY(-2px); outline: none; }
+.spotlight-art { position: relative; }
+.spotlight-image { display: block; width: 100%; aspect-ratio: 460 / 215; object-fit: cover; background: #111; }
+.spotlight-art .perfect-star {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.5rem;
+  margin: 0;
+  font-size: 1.1rem;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+.spotlight-text { display: grid; gap: 0.15rem; padding: 0.7rem 0.85rem 0.8rem; }
+.spotlight-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; font-weight: 600; }
+.spotlight-when { width: fit-content; background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 0.78rem; font-weight: 500; }
+.spotlight-facts { color: var(--text-muted); font-size: 0.75rem; }
+@media (prefers-reduced-motion: reduce) { .spotlight-card, .spotlight-card:hover { transition: none; transform: none; } }
+
 /* 6. Player: games list ------------------------------------------------- */
 
 .games-head {
@@ -1126,6 +1169,10 @@ a.segmented-button { text-decoration: none; }
 
 /* Scoreboard (?board). */
 .board-intro { margin: 1rem 0 1.5rem; }
+/* The title with the country picker beside it ("Global" or one country). */
+.board-title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; }
+.board-title-row .board-title { margin: 0; }
+.board-country { max-width: 16rem; }
 .board-title { margin: 0 0 0.5rem; font-size: 1.75rem; font-weight: 600; }
 .board-about { margin: 0; max-width: 46rem; color: var(--text-muted); font-size: 0.875rem; line-height: 1.5; }
 .board-about a { color: var(--text-soft); }
@@ -1195,6 +1242,7 @@ a.segmented-button { text-decoration: none; }
 .board-avatar { width: 2.5rem; height: 2.5rem; border-radius: 0.4rem; background: #111; }
 .board-who { display: grid; gap: 0.1rem; min-width: 0; }
 .board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.95rem; }
+.board-name .flag { margin-right: 0.45rem; }
 .board-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 0.72rem; }
 .board-score { color: var(--rank-colour); font-size: 1.05rem; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 .hero-board { display: inline-block; margin-top: 1rem; color: var(--text-soft); font-size: 0.875rem; text-decoration: none; }
@@ -1217,6 +1265,7 @@ a.segmented-button { text-decoration: none; }
   .game { grid-template-columns: minmax(0, 1fr); }
   .wrapped-features { grid-template-columns: minmax(0, 1fr); }
   .hunt-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .spotlight-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 560px) {

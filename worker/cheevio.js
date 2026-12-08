@@ -5,11 +5,12 @@
    Worker asks Steam and hands the page the answers.
 
      GET /profile?profile=<profile link, custom name or 17-digit id>
-       200 { "steamid", "name", "avatar", "url", "public": true|false, "level",
+       200 { "steamid", "name", "avatar", "url", "public": true|false, "level", "country",
              "games": [{ "appid", "name", "icon", "playtime", "lastPlayed" }, …], "free": true|false }
            Every owned game that has Steam stats (most have achievements). "public" is false when
            the profile is private; "games" is empty when the profile's game details are private.
            "free": this visitor has no Refresh cooldown on Cheevio's page (the owner and VIPs).
+           "country": the country on the Steam profile ("DE"), "" when none is shown.
 
      &fresh=1 on /profile and /progress: skip the answers kept for PLAYER_SECONDS and ask Steam
            again. Only for the owner (EXEMPT_IPS) and VIPs (VIP_IPS); ignored for everyone else.
@@ -34,11 +35,18 @@
            and the median share of players who have one (high = easy). Games without achievements are
            left out. The wishlist is kept for an hour; it needs the profile's game details to be public.
 
-     GET /scoreboard?limit=100
-       200 { "players": [{ "steamid", "name", "avatar", "level", "score", "games", "counted" }, …] }
+     GET /art?appid=4115450
+       200 { "appid", "header" }   the game's header picture from the Steam store ("" when none), for
+           the games whose picture isn't at the usual address (newer ones). Kept for a day.
+
+     GET /scoreboard?limit=100[&country=DE][&me=7656…]
+       200 { "players": [{ "steamid", "name", "avatar", "level", "country", "score", "games", "counted" }, …],
+             "me": that player's place (with "rank", "above", "below") or null,
+             "countries": [{ "code", "players" }, …] }
            The Hunt Scores counted so far, highest first (at most 500; kept for a minute). Every
            public profile looked up on Cheevio is listed once all its games are counted, unless the
-           owner hid it. See "Hunt Score" below.
+           owner hid it. With &country, only that country's players, ranked among themselves;
+           "countries" lists every country on the scoreboard, most players first. See "Hunt Score" below.
 
      GET /scoreboard/hide?steamid=7656…[&undo=1]       (only for EXEMPT_IPS: the owner)
        200 { "hidden": "7656…" } / { "shown": "7656…" }
@@ -117,6 +125,7 @@ export default {
       if (url.pathname === "/profile") return await profile(url, env, ctx, cors, { free, fresh });
       if (url.pathname === "/progress") return await progress(url, env, ctx, cors, fresh);
       if (url.pathname === "/game") return await game(url, env, ctx, cors);
+      if (url.pathname === "/art") return await art(url, ctx, cors);
       if (url.pathname === "/wishlist") return await wishlist(url, env, ctx, cors);
       if (url.pathname === "/scoreboard") return await scoreboard(url, env, ctx, cors);
       if (url.pathname === "/scoreboard/hide") return await hidePlayer(url, env, cors, exempt);
@@ -147,7 +156,8 @@ async function profile(url, env, ctx, cors, { free, fresh }) {
   if (answer.public && answer.games.length) {
     // The Hunt Score: start counting this player's games (the /progress answers fill it in).
     ctx.waitUntil(board(env, (it) => it.expect(steamid, {
-      name: answer.name, avatar: answer.avatar, level: answer.level, appids: answer.games.map((item) => item.appid),
+      name: answer.name, avatar: answer.avatar, level: answer.level, country: answer.country ?? "",
+      appids: answer.games.map((item) => item.appid),
     })));
   }
   return reply({ ...answer, free }, 200, { ...cors, "Cache-Control": "no-store" });
@@ -179,6 +189,8 @@ async function playerSummary(steamid, env) {
     avatar: String(player.avatarfull ?? player.avatarmedium ?? ""),
     url: String(player.profileurl ?? `https://steamcommunity.com/profiles/${steamid}/`),
     public: player.communityvisibilitystate === 3,
+    // The country set on the Steam profile ("DE"); "" when none is set (or it's private).
+    country: /^[A-Z]{2}$/i.test(player.loccountrycode ?? "") ? String(player.loccountrycode).toUpperCase() : "",
   };
 }
 
@@ -312,7 +324,7 @@ async function game(url, env, ctx, cors) {
     }));
   }, DAY);
   const [name, percents] = await Promise.all([
-    cached(ctx, `name/${appid}`, () => storeName(appid), DAY).catch(() => null),
+    storeInfo(appid, ctx).then((info) => info.name).catch(() => null),
     globalPercents(appid, ctx).catch(() => ({})),
   ]);
   return reply({
@@ -322,12 +334,27 @@ async function game(url, env, ctx, cors) {
   }, 200, { ...cors, "Cache-Control": "public, max-age=3600" });
 }
 
-/** A game's name from the Steam store ("" when the store doesn't know it). */
-async function storeName(appid) {
-  const response = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=basic`);
-  if (!response.ok) return "";
-  const data = await response.json().catch(() => null);
-  return String(data?.[appid]?.data?.name ?? "");
+/**
+ * A game's name and header picture from the Steam store ({ name, header }: "" when the store doesn't
+ * know them), kept for a day. Newer games keep their picture under a folder named by a hash
+ * (…/apps/<id>/<hash>/header.jpg), which only the store says: the page's usual address misses those.
+ */
+function storeInfo(appid, ctx) {
+  return cached(ctx, `store/${appid}`, async () => {
+    const response = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=basic`);
+    if (!response.ok) return null;
+    const data = (await response.json().catch(() => null))?.[appid]?.data;
+    return { name: String(data?.name ?? ""), header: /^https:\/\//.test(data?.header_image ?? "") ? data.header_image : "" };
+  }, DAY).then((info) => info ?? { name: "", header: "" });
+}
+
+// --- /art: a game's header picture, when the usual address has none -----------------------------
+
+async function art(url, ctx, cors) {
+  const appid = Number(url.searchParams.get("appid"));
+  if (!Number.isInteger(appid) || appid <= 0) return reply({ error: "No game in the request." }, 400, cors);
+  const { header } = await storeInfo(appid, ctx);
+  return reply({ appid, header }, 200, { ...cors, "Cache-Control": "public, max-age=86400" });
 }
 
 // --- /wishlist: wishlisted games on sale, and how easy their achievements are ------------------------
@@ -403,18 +430,23 @@ async function board(env, work) {
 
 async function scoreboard(url, env, ctx, cors) {
   const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit")) || 100));
+  // &country=DE: only the players whose Steam profile shows that country (ranks counted among them).
+  const country = /^[A-Z]{2}$/i.test(url.searchParams.get("country") ?? "") ? url.searchParams.get("country").toUpperCase() : "";
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
   try {
+    const it = () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global"));
     // Kept for a minute: everyone opening the scoreboard costs the database one read a minute.
-    const players = await cached(ctx, `scoreboard/${SCORE_RULES}/${limit}`, () =>
-      env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).top(limit), 60);
+    const [players, countries] = await Promise.all([
+      cached(ctx, `scoreboard/${SCORE_RULES}/${limit}/${country}`, () => it().top(limit, country), 60),
+      cached(ctx, `countries/${SCORE_RULES}`, () => it().countries(), 60),
+    ]);
     // &me=<steamid>: that player's place too (the page's "My profile"), also kept for a minute.
     const me = url.searchParams.get("me") ?? "";
     const standing = /^7656\d{13}$/.test(me)
-      ? await cached(ctx, `standing/${SCORE_RULES}/${me}`, async () =>
-        ({ player: await env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).standing(me) }), 60)
+      ? await cached(ctx, `standing/${SCORE_RULES}/${me}/${country}`, async () =>
+        ({ player: await it().standing(me, country) }), 60)
       : null;
-    return reply({ players, me: standing?.player ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
+    return reply({ players, me: standing?.player ?? null, countries }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
     console.error("scoreboard:", error);
     return reply({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, cors);
@@ -434,7 +466,7 @@ async function hidePlayer(url, env, cors, exempt) {
 
 /**
  * Every player's Hunt Score, in one Durable Object with SQLite storage (three small tables):
- *   players   steamid, name, avatar, level, score (null until counted), games, counted (Unix seconds), rules
+ *   players   steamid, name, avatar, level, country, score (null until counted), games, counted (Unix seconds), rules
  *   hidden    steamids taken off the scoreboard for good (they asked): never counted again
  *   counting  one row per count in progress: steamid, the appids still to come (a JSON list), the
  *             points so far, how many games in all, since (Unix seconds)
@@ -449,20 +481,25 @@ export class Scoreboard extends DurableObject {
       steamid TEXT PRIMARY KEY, name TEXT, avatar TEXT, level INTEGER,
       score INTEGER, games INTEGER, counted INTEGER, rules INTEGER)`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS players_by_score ON players (rules, score)");
+    // The profile's country (added later: older rows get it at their next lookup).
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('players') WHERE name = 'country'").toArray().length) {
+      this.sql.exec("ALTER TABLE players ADD COLUMN country TEXT");
+    }
     this.sql.exec("CREATE TABLE IF NOT EXISTS hidden (steamid TEXT PRIMARY KEY)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS counting (
       steamid TEXT PRIMARY KEY, pending TEXT, total INTEGER, games INTEGER, since INTEGER)`);
   }
 
   /** A player was looked up: start counting their games. Their last score stays until a new one is done. */
-  expect(steamid, { name, avatar, level, appids }) {
+  expect(steamid, { name, avatar, level, country = "", appids }) {
     const now = Math.floor(Date.now() / 1000);
     // Someone who asked to be left off: nothing about them is kept.
     if (this.sql.exec("SELECT 1 FROM hidden WHERE steamid = ?", steamid).toArray().length) return;
     this.sql.exec("DELETE FROM counting WHERE since < ?", now - TALLY_DAYS * 86400);   // abandoned counts
-    this.sql.exec(`INSERT INTO players (steamid, name, avatar, level) VALUES (?, ?, ?, ?)
-      ON CONFLICT (steamid) DO UPDATE SET name = excluded.name, avatar = excluded.avatar, level = excluded.level`,
-      steamid, name, avatar, Number.isInteger(level) ? level : null);
+    this.sql.exec(`INSERT INTO players (steamid, name, avatar, level, country) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (steamid) DO UPDATE SET name = excluded.name, avatar = excluded.avatar, level = excluded.level,
+        country = excluded.country`,
+      steamid, name, avatar, Number.isInteger(level) ? level : null, country || null);
     // Already counting (someone looked them up a moment ago, or a reload): keep what's in.
     const unique = [...new Set(appids)];
     this.sql.exec("INSERT OR IGNORE INTO counting (steamid, pending, total, games, since) VALUES (?, ?, 0, ?, ?)",
@@ -505,28 +542,43 @@ export class Scoreboard extends DurableObject {
    * players just above and below (`above`, `below`, each with its rank), or null when they have no
    * score yet (never looked up, still counting, or taken off).
    */
-  standing(steamid) {
-    const columns = "steamid, name, avatar, level, score, games, counted";
+  standing(steamid, country = "") {
+    const columns = "steamid, name, avatar, level, country, score, games, counted";
+    // With a country: the place among that country's players (null when the player isn't one of them).
+    const where = country ? "rules = ? AND country = ?" : "rules = ?";
+    const args = country ? [SCORE_RULES, country] : [SCORE_RULES];
     const row = this.sql.exec(`SELECT ${columns} FROM players
-      WHERE steamid = ? AND rules = ? AND score IS NOT NULL`, steamid, SCORE_RULES).toArray()[0];
+      WHERE steamid = ? AND ${where} AND score IS NOT NULL`, steamid, ...args).toArray()[0];
     if (!row) return null;
-    const higher = this.sql.exec("SELECT COUNT(*) AS n FROM players WHERE rules = ? AND score > ?",
-      SCORE_RULES, row.score).toArray()[0].n;
+    const higher = this.sql.exec(`SELECT COUNT(*) AS n FROM players WHERE ${where} AND score > ?`,
+      ...args, row.score).toArray()[0].n;
     const rank = higher + 1;
     // Equal scores count as below (they don't push the rank down), as in the list's order.
-    const above = this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND score > ?
-      ORDER BY score ASC LIMIT ?`, SCORE_RULES, row.score, NEIGHBOURS).toArray().reverse()
+    const above = this.sql.exec(`SELECT ${columns} FROM players WHERE ${where} AND score > ?
+      ORDER BY score ASC LIMIT ?`, ...args, row.score, NEIGHBOURS).toArray().reverse()
       .map((item, i, list) => ({ ...item, rank: rank - (list.length - i) }));
-    const below = this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND score <= ? AND steamid != ?
-      ORDER BY score DESC LIMIT ?`, SCORE_RULES, row.score, steamid, NEIGHBOURS).toArray()
+    const below = this.sql.exec(`SELECT ${columns} FROM players WHERE ${where} AND score <= ? AND steamid != ?
+      ORDER BY score DESC LIMIT ?`, ...args, row.score, steamid, NEIGHBOURS).toArray()
       .map((item, i) => ({ ...item, rank: rank + 1 + i }));
     return { ...row, rank, above, below };
   }
 
-  /** The highest scores (counted with the current rules), highest first. */
-  top(limit) {
-    return this.sql.exec(`SELECT steamid, name, avatar, level, score, games, counted FROM players
+  /** The highest scores (counted with the current rules), highest first; only one country's with `country`. */
+  top(limit, country = "") {
+    const columns = "steamid, name, avatar, level, country, score, games, counted";
+    if (country) {
+      return this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND country = ? AND score IS NOT NULL
+        ORDER BY score DESC LIMIT ?`, SCORE_RULES, country, limit).toArray();
+    }
+    return this.sql.exec(`SELECT ${columns} FROM players
       WHERE rules = ? AND score IS NOT NULL ORDER BY score DESC LIMIT ?`, SCORE_RULES, limit).toArray();
+  }
+
+  /** The countries on the scoreboard, most players first: [{ code, players }]. */
+  countries() {
+    return this.sql.exec(`SELECT country AS code, COUNT(*) AS players FROM players
+      WHERE rules = ? AND score IS NOT NULL AND country IS NOT NULL AND country != ''
+      GROUP BY country ORDER BY players DESC, country`, SCORE_RULES).toArray();
   }
 }
 
