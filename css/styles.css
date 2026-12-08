@@ -587,6 +587,11 @@ a.segmented-button { text-decoration: none; }
 .playtime-bar .bar-fill { background: var(--perfect-gradient); }
 .stat--perfect .stat-value { width: fit-content; background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
+.profile-loading { text-align: center; margin: 4rem auto; max-width: 30rem; }
+.profile-loading-title { margin: 0; font-size: 1.15rem; font-weight: 600; }
+.profile-loading-count { margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.profile-loading-note { margin: 0.75rem 0 0; min-height: 1.2em; color: var(--text-muted); font-size: 0.8125rem; }
+
 .status { text-align: center; }
 .status-text { margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.8125rem; }
 .status-text--warn { color: #ff9f3a; }

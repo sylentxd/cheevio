@@ -512,6 +512,43 @@
       return;
     }
 
+    if (player.checked < profile.games.length) showProfileLoading(input, profile);
+    else showLoadedProfile(input, profile);
+  }
+
+  /**
+   * While the games are being checked: the player's header and one loading panel, instead of
+   * numbers changing all over the page. When every game is in, the whole profile is shown at once.
+   */
+  function showProfileLoading(input, profile) {
+    const panel = make("section", "profile-loading");
+    const title = make("h2", "profile-loading-title", "Loading your profile with all of your games and progress");
+    const count = make("p", "profile-loading-count");
+    const bar = make("div");
+    const note = make("p", "profile-loading-note");
+    panel.append(title, count, bar, note);
+    app.replaceChildren(makePlayerHeader(profile), panel);
+
+    const update = () => {
+      if (!onPlayerPage()) return;
+      const total = profile.games.length;
+      if (player.checked >= total) {
+        onProgress = null;
+        showLoadedProfile(input, profile);
+        return;
+      }
+      count.textContent = `${format.number(player.checked)} of ${format.number(total)} games checked`;
+      bar.replaceChildren(makeProgressBar((player.checked / total) * 100, "bar--status"));
+      note.textContent = player.waitUntil > Date.now()
+        ? "Pausing for a minute to stay within the request limit, then carrying on by itself…"
+        : total > 1000 ? "A library this big can take a few minutes. Keep this page open." : "";
+    };
+    update();
+    onProgress = throttled(update);
+  }
+
+  /** The whole profile: stats, highlights, "Hunt next" and the games list. */
+  function showLoadedProfile(input, profile) {
     const shareButton = makeShareButton(() => shareCardForPlayer(profile));
     const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
     wrapped.textContent = `${wrappedYear()} Wrapped`;
