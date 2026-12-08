@@ -246,10 +246,13 @@ async function progress(url, env, ctx, cors, fresh = false) {
     if (!games.length) throw new Error("Steam answered for none of the games");
     if (!failed.length) await cached(ctx, key, async () => ({ games, failed }), PLAYER_SECONDS, true);
   }
-  // The Hunt Score: these games' points, counted here from Steam's own answers.
-  ctx.waitUntil(board(env, (it) => it.tally(steamid, games.map((item) => ({
-    appid: item.appid, points: gamePoints(item.achievements),
-  })))));
+  // The Hunt Score: these games' points, counted here from Steam's own answers. A game Steam won't
+  // answer for (even after a retry) counts 0, as on the page: else one such game, and some always
+  // fail, would keep the player off the scoreboard for good.
+  ctx.waitUntil(board(env, (it) => it.tally(steamid, [
+    ...games.map((item) => ({ appid: item.appid, points: gamePoints(item.achievements) })),
+    ...failed.map((appid) => ({ appid, points: 0 })),
+  ])));
   return reply({ games, failed }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
