@@ -619,6 +619,20 @@ a.segmented-button { text-decoration: none; }
 .profile-loading-note { margin: 0.75rem 0 0; min-height: 1.2em; color: var(--text-muted); font-size: 0.8125rem; }
 
 .status { text-align: center; }
+/* "N games couldn't be loaded", opening to the list of them. */
+.failed-games summary { cursor: pointer; list-style: none; }
+.failed-games summary::-webkit-details-marker { display: none; }
+.failed-games summary::after { content: " Which ones? ▾"; color: var(--text-muted); }
+.failed-games[open] summary::after { content: " ▴"; }
+.failed-games-list {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem 1rem;
+  max-width: 40rem; margin: 0.75rem auto 0; padding: 0; list-style: none; font-size: 0.8125rem;
+}
+.failed-games-list a { color: var(--text-soft); }
+.failed-games-more { color: var(--text-muted); }
+
+/* "Show 100 more" under a long games list. */
+.games-more { display: block; margin: 1rem auto 0; }
 .status-text { margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.8125rem; }
 .status-text--warn { color: #ff9f3a; }
 
