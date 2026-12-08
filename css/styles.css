@@ -1156,7 +1156,7 @@ a.segmented-button { text-decoration: none; }
 .board-row--2 .board-score { font-size: 1.2rem; }
 .board-row--3 { padding-top: 0.65rem; padding-bottom: 0.65rem; }
 .board-row--3 .board-score { font-size: 1.1rem; }
-.board-list > li:nth-child(3) { margin-bottom: 0.6rem; }   /* a little space after the top 3 */
+.board-list:not(.board-list--me) > li:nth-child(3) { margin-bottom: 0.6rem; }   /* a little space after the top 3 */
 
 /* "My profile" on the scoreboard: a crimson row (a top-3 row keeps its medal) with a "You" tag. */
 .board-row--me:not(.board-row--top) {
@@ -1170,6 +1170,7 @@ a.segmented-button { text-decoration: none; }
   margin-left: 0.5rem; padding: 0.1rem 0.45rem; border-radius: 999px; vertical-align: 0.1em;
   background: var(--brand); color: #fff; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
 }
+.board-list--me { margin-top: 0.4rem; }
 .board-gap { margin: 0.4rem 0; color: var(--text-muted); text-align: center; letter-spacing: 0.3em; }
 .board-mine, .board-mine-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.875rem; }
 .board-mine a { color: var(--text-soft); }

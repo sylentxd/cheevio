@@ -369,6 +369,7 @@ async function wishlist(url, env, ctx, cors) {
 const SCORE = { base: 10, perTenfold: 20, rarest: 0.1, unknown: 10, perfectBonus: 0.25 };
 const SCORE_RULES = 1;            // bump when SCORE changes: older scores are counted again on the next visit
 const TALLY_DAYS = 2;             // an unfinished count is dropped after this many days
+const NEIGHBOURS = 2;             // players shown just above and below "me" on the scoreboard
 
 function achievementPoints(percent) {
   if (percent == null || !Number.isFinite(percent)) return SCORE.unknown;
@@ -500,16 +501,26 @@ export class Scoreboard extends DurableObject {
   }
 
   /**
-   * One player's place: their row and `rank` (1 + how many score higher), or null when they have
-   * no score yet (never looked up, still counting, or taken off).
+   * One player's place: their row and `rank` (1 + how many score higher), with up to NEIGHBOURS
+   * players just above and below (`above`, `below`, each with its rank), or null when they have no
+   * score yet (never looked up, still counting, or taken off).
    */
   standing(steamid) {
-    const row = this.sql.exec(`SELECT steamid, name, avatar, level, score, games, counted FROM players
+    const columns = "steamid, name, avatar, level, score, games, counted";
+    const row = this.sql.exec(`SELECT ${columns} FROM players
       WHERE steamid = ? AND rules = ? AND score IS NOT NULL`, steamid, SCORE_RULES).toArray()[0];
     if (!row) return null;
     const higher = this.sql.exec("SELECT COUNT(*) AS n FROM players WHERE rules = ? AND score > ?",
       SCORE_RULES, row.score).toArray()[0].n;
-    return { ...row, rank: higher + 1 };
+    const rank = higher + 1;
+    // Equal scores count as below (they don't push the rank down), as in the list's order.
+    const above = this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND score > ?
+      ORDER BY score ASC LIMIT ?`, SCORE_RULES, row.score, NEIGHBOURS).toArray().reverse()
+      .map((item, i, list) => ({ ...item, rank: rank - (list.length - i) }));
+    const below = this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND score <= ? AND steamid != ?
+      ORDER BY score DESC LIMIT ?`, SCORE_RULES, row.score, steamid, NEIGHBOURS).toArray()
+      .map((item, i) => ({ ...item, rank: rank + 1 + i }));
+    return { ...row, rank, above, below };
   }
 
   /** The highest scores (counted with the current rules), highest first. */

@@ -1872,10 +1872,17 @@
       const inTop = index >= 0;
       if (inTop) me = { ...players[index], rank: index + 1 };   // from the list itself (also with an older helper)
       if (me && !inTop) {
-        const below = make("ol", "board-list board-list--me");
-        below.start = me.rank;
-        below.appendChild(makeBoardRow(me, me.rank, true));
-        shown.push(make("p", "board-gap", "⋯"), below);
+        // Me with the players just around me (those not already in the list above).
+        const around = [
+          ...(me.above ?? []).filter((entry) => entry.rank > players.length).map((entry) => [entry, false]),
+          [me, true],
+          ...(me.below ?? []).map((entry) => [entry, false]),
+        ];
+        const near = make("ol", "board-list board-list--me");
+        for (const [entry, isMe] of around) near.appendChild(makeBoardRow(entry, entry.rank, isMe));
+        // "⋯" only when there's a gap between the list and these.
+        if (around[0][0].rank > players.length + 1) shown.push(make("p", "board-gap", "⋯"));
+        shown.push(near);
       }
       intro.appendChild(makeMyPlace(mine, me, inTop));
     } else {
