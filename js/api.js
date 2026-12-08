@@ -36,9 +36,14 @@
    */
   const profile = (input, { fresh = false } = {}) => request("/profile", freshly({ profile: input }, fresh));
 
-  /** [{ appid, achievements: [{ id, name, description, achieved, time, percent }] }] for up to BATCH games. */
-  const progress = async (steamid, appids, { fresh = false } = {}) =>
-    (await request("/progress", freshly({ steamid, appids: appids.join(",") }, fresh))).games ?? [];
+  /**
+   * { games: [{ appid, achievements: [{ id, name, description, achieved, time, percent }] }], failed: [appid, …] }
+   * for up to BATCH games: `failed` are the ones Steam wouldn't answer for this time.
+   */
+  const progress = async (steamid, appids, { fresh = false } = {}) => {
+    const data = await request("/progress", freshly({ steamid, appids: appids.join(",") }, fresh));
+    return { games: data.games ?? [], failed: data.failed ?? [] };
+  };
 
   /** { name, achievements: [{ id, name, description, icon, iconGray, hidden, percent }] } for one game. */
   const game = async (appid) => {
@@ -46,8 +51,14 @@
     return { name: data.name ?? null, achievements: data.achievements ?? [] };
   };
 
-  /** [{ steamid, name, avatar, level, score, games, counted }], highest score first. */
-  const scoreboard = async (limit = 100) => (await request("/scoreboard", { limit })).players ?? [];
+  /**
+   * { players: [{ steamid, name, avatar, level, score, games, counted }] (highest score first),
+   *   me: the same for `me` (a SteamID64) with its `rank`, or null when it has no score yet }.
+   */
+  const scoreboard = async (limit = 100, me = "") => {
+    const data = await request("/scoreboard", me ? { limit, me } : { limit });
+    return { players: data.players ?? [], me: data.me ?? null };
+  };
 
   /**
    * Of `deals` (app ids, best first), the ones on the player's Steam wishlist:

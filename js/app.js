@@ -9,8 +9,8 @@
    A player's games are checked in the background, 10 at a time (most recently played first), and
    the overview fills in as they arrive. Going from a game back to the player reuses what is loaded.
    Once loaded, a player's stats are saved in this browser (js/store.js): the next visit shows them
-   at once, and Steam is only asked again with "Refresh", at most every REFRESH_COOLDOWN (not for the
-   owner and VIPs, whom the helper recognises by IP). */
+   at once, and Steam is only asked again with "Refresh", at most every refreshCooldown() (2 to 10
+   minutes by library size; not for the owner and VIPs, whom the helper recognises by IP). */
 
 (() => {
   "use strict";
@@ -30,7 +30,15 @@
   const RECENT_MAX = 5;
   const SAVED_MAX = 5;
   const FREE_KEY = "cheevio.free";       // whether the helper last said this visitor has no cooldown
-  const REFRESH_COOLDOWN = 5 * 60;      // seconds between refreshes of one profile
+  // Seconds between refreshes of one profile, by library size: a big one costs many more Steam calls.
+  // The helper keeps its answers for the shortest of these (PLAYER_SECONDS in worker/cheevio.js).
+  const REFRESH_COOLDOWNS = [
+    { games: 1000, seconds: 10 * 60 },   // 1,000 games or more
+    { games: 300, seconds: 5 * 60 },     // 300 to 999
+    { games: 0, seconds: 2 * 60 },       // fewer than 300
+  ];
+  const refreshCooldown = (profile) =>
+    REFRESH_COOLDOWNS.find(({ games }) => (profile?.games.length ?? 0) >= games).seconds;
   const STEAM_PRIVACY_URL = "https://steamcommunity.com/my/edit/settings";
 
   /** Everything known about the player being looked at. */
@@ -45,6 +53,8 @@
     outForToday: false,   // the helper's daily cap is reached: the rest waits until tomorrow
     run: 0,               // which background load is current (a new player stops the old one)
     savedAt: 0,           // when the stats on screen were loaded from Steam (Unix seconds); 0 while loading
+    fullAt: 0,            // when every game was last loaded (a quick refresh only loads the ones played since)
+    loadStart: null,      // { at, checked } when the current load began: for "about 3 minutes left"
   };
 
   /** A timer of the view on screen (the Refresh countdown); stopped when the view changes. */
@@ -118,6 +128,11 @@
     const key = profileKey(input).toLowerCase();
     if (!fresh && player.input === key && player.loading) return player.loading;
 
+    // Refresh of the player on screen: what's loaded now is the base for a quick refresh.
+    const before = fresh && player.input === key && player.profile && player.savedAt
+      ? { profile: player.profile, progress: player.progress, failed: player.failed, fullAt: player.fullAt }
+      : null;
+
     player.input = key;
     player.profile = null;
     player.progress = new Map();
@@ -126,6 +141,7 @@
     player.waitUntil = 0;
     player.outForToday = false;
     player.savedAt = 0;
+    player.fullAt = 0;
     const run = ++player.run;
 
     player.loading = (async () => {
@@ -136,6 +152,17 @@
         player.progress = new Map(saved.progress);
         player.failed = new Set(saved.failed);
         player.outForToday = Boolean(saved.outForToday);
+        player.fullAt = saved.fullAt ?? saved.savedAt ?? 0;   // records from before quick refreshes: every load was full
+        if (saved.complete === false) {
+          // A load left halfway (the tab was closed): carry on with the games still to check.
+          player.fullAt = saved.fullAt ?? 0;
+          player.outForToday = false;   // maybe a new day: the helper says again if it isn't
+          const todo = saved.profile.games.filter((game) => !player.progress.has(game.appid) && !player.failed.has(game.appid));
+          player.checked = saved.profile.games.length - todo.length;
+          loadProgress(saved.profile, run, { games: todo, full: saved.full })
+            .then(() => saveLoaded(key, run, saved.full));
+          return saved.profile;
+        }
         player.checked = saved.profile.games.length;
         player.savedAt = saved.savedAt;
         return saved.profile;
@@ -146,7 +173,24 @@
       if (typeof profile.free === "boolean") memory.set(FREE_KEY, profile.free);
       if (profile.public && profile.games.length) {
         memory.set(LAST_KEY, { input: profileKey(input), name: profile.name, avatar: profile.avatar });
-        loadProgress(profile, run, fresh).then(() => saveLoaded(key, run));
+        const quick = before?.profile.steamid === profile.steamid && !fullRefreshDue(before.fullAt);
+        let todo = profile.games;
+        if (quick) {
+          // Only the games that can have changed: played since, new, or not loaded last time.
+          const old = new Map(before.profile.games.map((game) => [game.appid, game]));
+          todo = profile.games.filter((game) => {
+            const was = old.get(game.appid);
+            return !was || !before.progress.has(game.appid) || before.failed.has(game.appid)
+              || was.playtime !== game.playtime || was.lastPlayed !== game.lastPlayed;
+          });
+          const kept = new Set(todo.map((game) => game.appid));
+          for (const game of profile.games) {
+            if (!kept.has(game.appid)) player.progress.set(game.appid, before.progress.get(game.appid));
+          }
+          player.fullAt = before.fullAt;
+          player.checked = profile.games.length - todo.length;
+        }
+        loadProgress(profile, run, { games: todo, fresh, full: !quick }).then(() => saveLoaded(key, run, !quick));
       } else {
         player.savedAt = Math.floor(Date.now() / 1000);
       }
@@ -156,30 +200,56 @@
     return player.loading;
   }
 
-  /** Save what was just loaded in this browser (when it's still the player on screen). */
-  async function saveLoaded(key, run) {
+  /**
+   * Whether the next Refresh reloads every game: the first of the day does (it updates the rarities
+   * and the Hunt Score, which needs all games), later ones only the games played since.
+   */
+  const fullRefreshDue = (fullAt) => !fullAt || new Date(fullAt * 1000).toDateString() !== new Date().toDateString();
+
+  /** The record saved in this browser for the player on screen. */
+  const savedRecord = (key, extra) => ({
+    key,
+    profile: player.profile,
+    progress: [...player.progress],
+    failed: [...player.failed],
+    outForToday: player.outForToday,
+    ...extra,
+  });
+
+  /** Save what was just loaded in this browser (when it's still the player on screen). `full`: every game was loaded. */
+  async function saveLoaded(key, run, full = true) {
     if (run !== player.run) return;
     player.savedAt = Math.floor(Date.now() / 1000);
+    if (full) player.fullAt = player.savedAt;
     onProgress?.();
-    await store.put({
-      key,
-      profile: player.profile,
-      progress: [...player.progress],
-      failed: [...player.failed],
-      outForToday: player.outForToday,
-      savedAt: player.savedAt,
-    });
+    await store.put(savedRecord(key, { savedAt: player.savedAt, fullAt: player.fullAt, complete: true }));
   }
 
-  /** Seconds until this profile may be refreshed again: 0 when it may (always 0 for the owner and VIPs). */
+  /** Save a load halfway, so closing the tab doesn't lose it: the next visit carries on from here. */
+  function savePartial(key, run, full) {
+    if (run !== player.run || !player.profile) return;
+    store.put(savedRecord(key, { savedAt: 0, fullAt: player.fullAt, complete: false, full }));
+  }
+
+  /**
+   * Seconds until this profile may be refreshed again: 0 when it may (always 0 for the owner and VIPs).
+   * A quick refresh (only the games played since) has the shortest cooldown; the day's full one, by library size.
+   */
   function refreshWait() {
     if (memory.get(FREE_KEY, false) || !player.savedAt) return 0;
-    return Math.max(0, player.savedAt + REFRESH_COOLDOWN - Math.floor(Date.now() / 1000));
+    return Math.max(0, player.savedAt + nextRefreshCooldown() - Math.floor(Date.now() / 1000));
   }
+  const nextRefreshCooldown = () =>
+    (fullRefreshDue(player.fullAt) ? refreshCooldown(player.profile) : REFRESH_COOLDOWNS.at(-1).seconds);
 
-  /** Every game's achievements, CONCURRENT requests at a time, most recently played first. */
-  async function loadProgress(profile, run, fresh = false) {
-    const order = [...profile.games].sort((a, b) => b.lastPlayed - a.lastPlayed || b.playtime - a.playtime);
+  const PARTIAL_SAVE_MS = 15000;   // a load in progress is saved this often
+
+  /** These games' achievements (all of them by default), CONCURRENT requests at a time, most recently played first. */
+  async function loadProgress(profile, run, { games = profile.games, fresh = false, full = true } = {}) {
+    const key = player.input;
+    player.loadStart = { at: Date.now(), checked: player.checked };   // for the time left
+    let lastSave = Date.now();
+    const order = [...games].sort((a, b) => b.lastPlayed - a.lastPlayed || b.playtime - a.playtime);
     const batches = [];
     for (let i = 0; i < order.length; i += api.BATCH) batches.push(order.slice(i, i + api.BATCH).map((g) => g.appid));
 
@@ -198,12 +268,17 @@
         const answer = await fetchBatch(profile.steamid, batch, fresh);
         if (run !== player.run) return;
         if (answer) {
-          for (const game of answer) player.progress.set(game.appid, game.achievements);
+          for (const game of answer.games) player.progress.set(game.appid, game.achievements);
+          for (const appid of answer.failed) player.failed.add(appid);
         } else {
           for (const appid of batch) player.failed.add(appid);
         }
         player.checked += batch.length;
         onProgress?.();
+        if (batches.length && Date.now() - lastSave > PARTIAL_SAVE_MS) {
+          lastSave = Date.now();
+          savePartial(key, run, full);
+        }
       }
     };
     await Promise.all(Array.from({ length: CONCURRENT }, worker));
@@ -257,11 +332,20 @@
 
   /** Re-run `render` at most once per animation frame (progress arrives in quick bursts). */
   function throttled(render) {
+    // A big library redraws thousands of rows: leave at least 4× the last redraw's time between
+    // two, so the page stays responsive while its games load (a small one still redraws every frame).
     let queued = false;
+    let readyAt = 0;
     return () => {
       if (queued) return;
       queued = true;
-      requestAnimationFrame(() => { queued = false; render(); });
+      setTimeout(() => requestAnimationFrame(() => {
+        queued = false;
+        const start = performance.now();
+        render();
+        const took = performance.now() - start;
+        readyAt = performance.now() + Math.min(4 * took, 5000);
+      }), Math.max(0, readyAt - performance.now()));
     };
   }
 
@@ -342,8 +426,12 @@
 
   function makeTagline() {
     const tagline = make("p", "hero-tagline");
-    tagline.append(make("strong", "hero-tagline-lead", "Achievement hunting, on your own terms."),
-      "No boundaries on how you play. No limits on what you pursue. Just games, achievements, and the freedom to make every completion your own.");
+    // The closing line on its own, centred, in the brand gradient.
+    tagline.append(
+      make("strong", "hero-tagline-lead", "Achievement hunting, on your own terms."),
+      "No boundaries on how you play. No limits on what you pursue. Just games, achievements, and the freedom to make every completion your own.",
+      make("span", "hero-tagline-rules", "Your library, your rules."),
+    );
     return tagline;
   }
 
@@ -509,6 +597,95 @@
       return;
     }
 
+    if (player.checked < profile.games.length) {
+      showPlayerLoading(profile, makePlayerHeader(profile), onPlayerPage, () => showLoadedProfile(input, profile));
+    } else {
+      showLoadedProfile(input, profile);
+    }
+  }
+
+  // The Cheevio mark (assets/mark.svg) drawn inline, so its parts can move: the ring turns around
+  // the trophy, which glows softly (css/styles.css, .loader-mark).
+  const LOADER_MARK = '<svg viewBox="0 0 100 100" width="72" height="72" aria-hidden="true">'
+    + '<defs><mask id="loader-cuts" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">'
+    + '<rect width="100" height="100" fill="#fff"/><rect x="0" y="46" width="100" height="8" fill="#000"/>'
+    + '<rect x="46" y="0" width="8" height="100" fill="#000"/></mask></defs>'
+    + '<g class="loader-ring"><circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" stroke-width="24" mask="url(#loader-cuts)"/></g>'
+    + '<g class="loader-trophy">'
+    + '<path d="M40 38.5C32 38.5 32 48 43.5 48.5M60 38.5C68 38.5 68 48 56.5 48.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>'
+    + '<path fill="currentColor" d="M39 36h22a11 15 0 0 1-22 0Z"/><path fill="currentColor" d="M47.5 50h5l1 6h-7Z"/>'
+    + '<rect fill="currentColor" x="44" y="56" width="12" height="3"/><rect fill="currentColor" x="41" y="59" width="18" height="4"/>'
+    + '</g></svg>';
+
+  /** "About 3 minutes left", from how fast this load has gone so far; "" while too early to tell. */
+  function timeLeft(done, todo) {
+    const elapsed = Date.now() - (player.loadStart?.at ?? Date.now());
+    if (done <= 0 || elapsed < 5000) return "";
+    const seconds = ((todo - done) * elapsed) / done / 1000;
+    if (seconds < 60) return "Less than a minute left.";
+    const minutes = Math.ceil(seconds / 60);
+    return `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left.`;
+  }
+
+  /**
+   * While the games are being checked: `header` and one loading panel, instead of numbers changing
+   * all over the page. When every game is in, `done()` shows the whole page at once. `current()`
+   * says whether the visitor is still on that page.
+   */
+  const LOADING_LEAVE_MS = 1300;   // the hold on the full bar plus the fade (css/styles.css: .profile-loading--done)
+  function showPlayerLoading(profile, header, current, done) {
+    const panel = make("section", "profile-loading");
+    const mark = make("div", "loader-mark");
+    mark.innerHTML = LOADER_MARK;   // our own SVG
+    // A quick refresh or a load carried on from last time checks only some of the games.
+    const partly = (player.loadStart?.checked ?? 0) > 0;
+    const title = make("h2", "profile-loading-title", partly ? "Updating profile" : "Loading profile");
+    const count = make("p", "profile-loading-count");
+    const bar = makeProgressBar(0, "bar--status bar--loading");   // built once, so its fill slides
+    const note = make("p", "profile-loading-note");
+    panel.append(mark, title, count, bar, note);
+    app.replaceChildren(header, panel);
+
+    // When every game is in: the bar fills, the panel holds a moment and fades away, then the page fades in.
+    const finish = () => {
+      count.replaceChildren(make("span", "profile-loading-percent", "100%"), " · all games checked");
+      note.textContent = "";
+      bar.setAttribute("aria-valuenow", "100");
+      bar.querySelector(".bar-fill").style.width = "100%";
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
+      panel.classList.add("profile-loading--done");
+      setTimeout(() => { if (current()) done(); }, LOADING_LEAVE_MS);
+    };
+
+    const update = () => {
+      if (!current()) return;
+      const total = profile.games.length;
+      if (player.checked >= total) {
+        onProgress = null;
+        finish();
+        return;
+      }
+      const start = player.loadStart?.checked ?? 0;
+      const todo = total - start;
+      const checked = player.checked - start;
+      const percent = Math.floor((checked / todo) * 100);   // never 100% before it's done
+      count.replaceChildren(make("span", "profile-loading-percent", `${percent}%`),
+        ` · ${format.number(checked)} of ${format.number(todo)} games ${start ? "updated" : "checked"}`);
+      bar.setAttribute("aria-valuenow", String(percent));
+      bar.querySelector(".bar-fill").style.width = `${(checked / todo) * 100}%`;
+      const left = timeLeft(checked, todo);
+      note.textContent = player.waitUntil > Date.now()
+        ? "Taking a short break so Steam doesn't get overwhelmed. Loading continues in a minute…"
+        : left && !left.startsWith("Less")
+          ? `${left} You can leave and come back: what's loaded so far is kept.`
+          : left;
+    };
+    update();
+    onProgress = throttled(update);
+  }
+
+  /** The whole profile: stats, highlights, "Hunt next" and the games list. */
+  function showLoadedProfile(input, profile) {
     const shareButton = makeShareButton(() => shareCardForPlayer(profile));
     const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
     wrapped.textContent = `${wrappedYear()} Wrapped`;
@@ -626,7 +803,7 @@
 
   /**
    * "Updated 3 minutes ago · ↻ Refresh": loads the player again from Steam. Then it waits out
-   * REFRESH_COOLDOWN, counting down on the button ("Refresh in 4:32"), except for the owner and VIPs.
+   * refreshCooldown(), counting down on the button ("Refresh in 4:32"), except for the owner and VIPs.
    */
   // The icons before "Updated …": a clock, and a clock with a tick for a moment after it was updated.
   const CLOCK_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" '
@@ -663,9 +840,14 @@
       when.title = loading ? "" : format.date(player.savedAt);
       button.disabled = loading || wait > 0;
       button.textContent = wait > 0 ? `↻ Refresh in ${clock(wait)}` : "↻ Refresh";
+      const full = fullRefreshDue(player.fullAt);
       button.title = wait > 0
-        ? "Each profile can be refreshed every 5 minutes"
-        : "Load the latest from Steam";
+        ? (full
+          ? `The day's first refresh reloads every game: this profile can do that every ${refreshCooldown(player.profile) / 60} minutes (bigger libraries wait longer)`
+          : `Refreshes after the day's first one only check the games played since, every ${nextRefreshCooldown() / 60} minutes`)
+        : (full
+          ? "Reload every game from Steam (the day's first refresh; later ones only check the games played since)"
+          : "Check the games played since the last update");
     }
     return { box, update };
   }
@@ -964,54 +1146,39 @@
     };
   }
 
+  const FAILED_SHOWN = 50;   // failed games listed under the warning, at most
+
   function renderStatus(box, profile) {
     const total = profile.games.length;
     if (player.checked >= total) {
-      if (box.classList.contains("status--leaving")) return;   // already on its way out
-      if (box.querySelector(".bar")) {
-        // It was counting: show it full for a moment, then let it fade and fold away.
-        box.replaceChildren(make("p", "status-text", `All ${format.number(total)} games checked`), makeProgressBar(100, "bar--status"));
-        leave(box, () => renderStatus(box, profile));
-        return;
-      }
       box.replaceChildren();
       if (player.outForToday) {
         box.append(make("p", "status-text status-text--warn",
           `You've reached today's limit, so ${format.number(player.failed.size)} games couldn't be checked. Come back tomorrow and press Refresh for the rest.`));
       } else if (player.failed.size) {
-        box.append(make("p", "status-text status-text--warn",
-          `${format.number(player.failed.size)} games couldn't be loaded from Steam. Press Refresh to try them again.`));
+        // Which ones, on request: usually a few games Steam always errors for, not Cheevio.
+        const details = make("details", "failed-games");
+        const summary = make("summary", "status-text status-text--warn",
+          `${format.number(player.failed.size)} ${player.failed.size === 1 ? "game" : "games"} couldn't be loaded from Steam. Press Refresh to try again.`);
+        const names = profile.games.filter((game) => player.failed.has(game.appid))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        const list = make("ul", "failed-games-list");
+        for (const game of names.slice(0, FAILED_SHOWN)) {
+          const item = make("li");
+          item.appendChild(makeLink("", `https://store.steampowered.com/app/${game.appid}/`, game.name.trim() || `App ${game.appid}`));
+          list.appendChild(item);
+        }
+        if (names.length > FAILED_SHOWN) list.appendChild(make("li", "failed-games-more", `and ${format.number(names.length - FAILED_SHOWN)} more`));
+        details.append(summary, list);
+        box.append(details);
       }
       return;
     }
     const counted = `Checking your games: ${format.number(player.checked)} of ${format.number(total)}`;
     const text = make("p", "status-text", player.waitUntil > Date.now()
-      ? `${counted}. Pausing for a minute to stay within the request limit…`
+      ? `${counted}. Taking a short break so Steam doesn't get overwhelmed. Loading continues in a minute…`
       : `${counted}…`);
     box.replaceChildren(text, makeProgressBar((player.checked / total) * 100, "bar--status"));
-  }
-
-  /** Fades `box` out and folds its height to nothing (css/styles.css: .status--leaving), then calls `done`. */
-  const LEAVE_MS = 1300;   // the hold on the full bar, then the fade (the CSS transition's delay plus duration)
-  function leave(box, done) {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      box.replaceChildren();
-      done();
-      return;
-    }
-    box.classList.add("status--leaving");
-    box.style.height = `${box.offsetHeight}px`;   // measured with the class on, so the text's margin counts
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      box.style.height = "0px";
-      box.style.opacity = "0";
-    }));
-    setTimeout(() => {
-      box.replaceChildren();
-      box.classList.remove("status--leaving");
-      box.style.height = "";
-      box.style.opacity = "";
-      done();
-    }, LEAVE_MS);
   }
 
   /** Every unlocked achievement, with its game. */
@@ -1160,8 +1327,12 @@
       // The share of the other games that are smaller; equal ones share a rank (many have 0 h played).
       const values = games.map((game) => game[key]).sort((a, b) => a - b);
       for (const game of games) {
+        // The first value not smaller than this game's (a binary search: big libraries have thousands).
         let smaller = 0;
-        while (smaller < values.length && values[smaller] < game[key]) smaller++;
+        for (let high = values.length; smaller < high; ) {
+          const middle = (smaller + high) >> 1;
+          if (values[middle] < game[key]) smaller = middle + 1; else high = middle;
+        }
         ranks.get(game.appid)[key] = values.length > 1 ? smaller / (values.length - 1) : 0.5;
       }
     }
@@ -1323,6 +1494,8 @@
     name: (a, b) => a.name.localeCompare(b.name),
   };
 
+  const GAMES_PAGE = 100;   // games list rows shown at first, and added by "Show more"
+
   function makeGamesSection() {
     const settings = { filter: "all", sort: "completion", ...memory.get(LIST_KEY, {}), search: "" };
     if (!SORTERS[settings.sort]) settings.sort = "completion";
@@ -1341,7 +1514,7 @@
       const button = make("button", "segmented-button", label);
       button.type = "button";
       button.dataset.filter = id;
-      button.addEventListener("click", () => { settings.filter = id; save(); render(latest); });
+      button.addEventListener("click", () => { settings.filter = id; limit = GAMES_PAGE; save(); render(latest); });
       filterGroup.appendChild(button);
       return button;
     });
@@ -1350,7 +1523,7 @@
     search.type = "search";
     search.placeholder = "Find a game";
     search.setAttribute("aria-label", "Find a game");
-    search.addEventListener("input", () => { settings.search = search.value.trim().toLowerCase(); render(latest); });
+    search.addEventListener("input", () => { settings.search = search.value.trim().toLowerCase(); limit = GAMES_PAGE; render(latest); });
 
     const sort = make("select", "games-sort");
     sort.setAttribute("aria-label", "Sort by");
@@ -1360,13 +1533,18 @@
       sort.appendChild(option);
     }
     sort.value = settings.sort;
-    sort.addEventListener("change", () => { settings.sort = sort.value; save(); render(latest); });
+    sort.addEventListener("change", () => { settings.sort = sort.value; limit = GAMES_PAGE; save(); render(latest); });
 
     controls.append(filterGroup, search, sort);
     head.append(title, controls);
     const list = make("ol", "game-list");
     const empty = make("p", "games-empty");
-    section.append(head, list, empty);
+    // Big libraries: the first GAMES_PAGE rows, then more on request (thousands of rows at once is slow).
+    let limit = GAMES_PAGE;
+    const more = make("button", "button games-more");
+    more.type = "button";
+    more.addEventListener("click", () => { limit += GAMES_PAGE; render(latest); });
+    section.append(head, list, more, empty);   // a new filter, sort or search starts from GAMES_PAGE again
 
     function save() {
       memory.set(LIST_KEY, { filter: settings.filter, sort: settings.sort });
@@ -1395,13 +1573,17 @@
         .filter((game) => !settings.search || game.name.toLowerCase().includes(settings.search))
         .sort((a, b) => SORTERS[settings.sort](a, b) || a.name.localeCompare(b.name));
 
-      list.replaceChildren(...shown.map(makeGameRow));
+      list.replaceChildren(...shown.slice(0, limit).map(makeGameRow));
+      const hidden = shown.length - limit;
+      more.hidden = hidden <= 0;
+      more.textContent = `Show ${format.number(Math.min(GAMES_PAGE, hidden))} more (${format.number(hidden)} left)`;
       empty.textContent = shown.length ? "" : games.length ? "No games match." : "";
     }
 
     /** Show one filter (e.g. "perfect") and scroll the list into view. */
     function showFilter(id) {
       settings.filter = id;
+      limit = GAMES_PAGE;
       save();
       render(latest);
       const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1490,7 +1672,7 @@
     const [mine, info] = await Promise.all([
       player.progress.has(appid)
         ? player.progress.get(appid)
-        : api.progress(profile.steamid, [appid]).then((games) => games[0]?.achievements ?? []).catch(() => null),
+        : api.progress(profile.steamid, [appid]).then(({ games }) => games[0]?.achievements ?? []).catch(() => null),
       api.game(appid).catch(() => ({ achievements: [] })),
     ]);
     const schema = info.achievements;
@@ -1677,9 +1859,11 @@
   async function showBoard() {
     setTitle("Scoreboard");
     app.replaceChildren(makeLoading("Loading the scoreboard…"));
+    const mine = memory.get(MINE_KEY);   // "My profile" (the heart on the home page)
     let players;
+    let me;
     try {
-      players = await api.scoreboard(BOARD_SIZE);
+      ({ players, me } = await api.scoreboard(BOARD_SIZE, mine?.steamid));
     } catch (error) {
       app.replaceChildren(makeMessage("The scoreboard didn't load", error.message));
       return;
@@ -1699,8 +1883,55 @@
       return;
     }
     const list = make("ol", "board-list");
-    players.forEach((entry, i) => list.appendChild(makeBoardRow(entry, i + 1)));
-    app.replaceChildren(intro, list);
+    players.forEach((entry, i) => list.appendChild(makeBoardRow(entry, i + 1, entry.steamid === mine?.steamid)));
+    const shown = [intro, list];
+
+    // My place: highlighted in the list, or under it when past the top BOARD_SIZE, with a way to jump to it.
+    if (mine?.steamid) {
+      const index = players.findIndex((entry) => entry.steamid === mine.steamid);
+      const inTop = index >= 0;
+      if (inTop) me = { ...players[index], rank: index + 1 };   // from the list itself (also with an older helper)
+      if (me && !inTop) {
+        // Me with the players just around me (those not already in the list above).
+        const around = [
+          ...(me.above ?? []).filter((entry) => entry.rank > players.length).map((entry) => [entry, false]),
+          [me, true],
+          ...(me.below ?? []).map((entry) => [entry, false]),
+        ];
+        const near = make("ol", "board-list board-list--me");
+        for (const [entry, isMe] of around) near.appendChild(makeBoardRow(entry, entry.rank, isMe));
+        // "⋯" only when there's a gap between the list and these.
+        if (around[0][0].rank > players.length + 1) shown.push(make("p", "board-gap", "⋯"));
+        shown.push(near);
+      }
+      intro.appendChild(makeMyPlace(mine, me, inTop));
+    } else {
+      intro.appendChild(make("p", "board-mine-hint",
+        "Mark your own profile with the ♡ on the home page to see your place here."));
+    }
+    app.replaceChildren(...shown);
+  }
+
+  /** "You're #12 · Jump to me", or why you aren't on the scoreboard yet. */
+  function makeMyPlace(mine, me, inTop) {
+    const line = make("p", "board-mine");
+    if (!me) {
+      line.append(`${mine.name || "Your profile"} isn't on the scoreboard yet. `,
+        makeNavLink("", { u: mine.input }), " and let all its games load.");
+      line.querySelector("a").textContent = "Open it";
+      return line;
+    }
+    const jump = make("button", "button button--small board-jump", "Jump to me");
+    jump.type = "button";
+    jump.addEventListener("click", () => {
+      const row = document.querySelector(".board-row--me");
+      const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      row?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+      row?.focus({ preventScroll: true });
+    });
+    line.append("You're ", make("strong", "board-mine-rank", `#${format.number(me.rank)}`),
+      inTop ? "" : ` (outside the top ${BOARD_SIZE})`, " ", jump);
+    return line;
   }
 
   const PODIUM = 3;   // the first places get a trophy and a row in their medal's colour
@@ -1720,10 +1951,10 @@
   }
 
   /** One row: position (a trophy for the top 3), avatar, name and Steam level, the rank pill, the score. Opens the profile. */
-  function makeBoardRow(entry, position) {
+  function makeBoardRow(entry, position, isMe = false) {
     const row = make("li");
     const top = position <= PODIUM;
-    const link = makeNavLink(`board-row${top ? ` board-row--top board-row--${position}` : ""}`, { u: entry.steamid });
+    const link = makeNavLink(`board-row${top ? ` board-row--top board-row--${position}` : ""}${isMe ? " board-row--me" : ""}`, { u: entry.steamid });
     const pos = make("span", "board-pos", top ? "" : String(position));
     if (top) {
       pos.innerHTML = trophySvg(position);   // our own SVG, the number is an integer
@@ -1731,7 +1962,9 @@
     }
     link.append(pos, makeImage("board-avatar", entry.avatar));
     const who = make("span", "board-who");
-    who.append(make("span", "board-name", entry.name || "Steam player"));
+    const name = make("span", "board-name", entry.name || "Steam player");
+    if (isMe) name.appendChild(make("span", "board-you", "You"));
+    who.append(name);
     const meta = [];
     if (Number.isInteger(entry.level)) meta.push(`Lv ${entry.level}`);
     if (entry.games) meta.push(`${format.number(entry.games)} games`);
@@ -1845,6 +2078,14 @@
     setTitle(`${year} Wrapped · ${profile.name}`);
     if (!profile.public || !profile.games.length) {
       app.replaceChildren(makeBack(), makeMessage("Nothing to wrap", "Cheevio can only see public profiles with public game details."));
+      return;
+    }
+    if (player.checked < profile.games.length) {
+      const stillHere = () => {
+        const now = new URLSearchParams(location.search);
+        return now.has("wrapped") && !now.get("app") && (Number(now.get("wrapped")) || wrappedYear()) === year;
+      };
+      showPlayerLoading(profile, makeBack(), stillHere, () => showWrapped(input, year));
       return;
     }
 

@@ -22,7 +22,7 @@ You can use the same Steam Web API key as Dealium's wishlist helper.
 ## Limits per visitor (anti-abuse)
 
 The helper only answers Cheevio's own pages (`ALLOWED_ORIGINS`), and each visitor (IP address) may
-make at most **120 requests a minute**, of which **10 profile lookups**. Past that it answers
+make at most **300 requests a minute**, of which **10 profile lookups**. Past that it answers
 `429 Too Many Requests`, and the page waits a minute and carries on by itself.
 
 Cloudflare's **rate limiting bindings** count best, across all of Cloudflare. Deploying with
@@ -31,7 +31,7 @@ Wrangler sets them up from `wrangler.toml`. In the dashboard, add them under the
 
 | Variable name | Limit | Period |
 |---|---|---|
-| `RATE_LIMIT` | 120 | 60 seconds |
+| `RATE_LIMIT` | 300 | 60 seconds |
 | `PROFILE_LIMIT` | 10 | 60 seconds |
 
 Without them the helper still limits, with a count in its own memory. That is weaker (Cloudflare
@@ -40,7 +40,7 @@ visitor. To change the numbers, change `LIMITS` in `cheevio.js` and the bindings
 
 ### Daily cap
 
-Each visitor may also make at most **1,500 requests a day** (enough for a library of about 15,000
+Each visitor may also make at most **5,000 requests a day** (enough for a library of about 50,000
 games), of which **50 profile lookups**, counted from midnight UTC. Past that the page says to come
 back tomorrow. The numbers are `DAILY_LIMITS` in `cheevio.js`.
 
@@ -64,8 +64,9 @@ it isn't in this repo. Home addresses can change: if the limits come back, check
 ## Refresh, and VIPs
 
 Cheevio's page saves a player's stats in the visitor's browser and only asks again when they press
-**Refresh**, at most every 5 minutes per profile (the helper keeps answers for the same 5 minutes,
-`PLAYER_SECONDS`). You and your VIPs have no cooldown, and your refreshes skip the kept answers.
+**Refresh**, at most every 2 minutes per profile for libraries under 300 games, 5 minutes up to 999
+and 10 minutes from 1,000 games (`REFRESH_COOLDOWNS` in `js/app.js`). The helper keeps answers for
+the shortest of these, 2 minutes (`PLAYER_SECONDS`), so a refresh always gets fresh ones. You and your VIPs have no cooldown, and your refreshes skip the kept answers.
 
 VIPs are recognised by IP address, like you: put theirs in the `VIP_IPS` secret (several separated by
 commas). Unlike `EXEMPT_IPS`, they still have the request limits and can't hide players.

@@ -74,17 +74,18 @@ import { DurableObject } from "cloudflare:workers";
 
 const STEAM_API = "https://api.steampowered.com";
 const BATCH = 10;                 // games per /progress request (Cloudflare allows 50 outside calls per request)
-const PLAYER_SECONDS = 5 * 60;    // a player's answers are reused for 5 minutes (the page's Refresh cooldown)
+const PLAYER_SECONDS = 2 * 60;    // a player's answers are reused for 2 minutes (the page's shortest Refresh cooldown)
 const DAY = 24 * 3600;            // a game's names, icons and global percentages for a day
 
 // Requests per visitor per minute. A library of 1,000 games takes about 100 /progress requests,
-// so a big one loads in a minute or two; the page waits and carries on when it hits the limit.
-const LIMITS = { all: 120, profile: 10 };
+// so even a big one loads in a minute or two; the page waits and carries on when it hits the limit.
+const LIMITS = { all: 300, profile: 10 };
 
 // Requests per visitor per day (from midnight UTC). Each /progress request can make up to 20 calls
-// to Steam, and the Steam Web API key allows about 100,000 a day, so this keeps one visitor to a
-// fair share: 1,500 requests is enough for a library of about 15,000 games.
-const DAILY_LIMITS = { all: 1500, profile: 50 };
+// to Steam (about 10 once the day-long global percentages are kept), and the Steam Web API key
+// allows about 100,000 a day: 5,000 requests is enough for a library of about 50,000 games, or a
+// big library loaded a few times over.
+const DAILY_LIMITS = { all: 5000, profile: 50 };
 
 export default {
   async fetch(request, env, ctx) {
@@ -221,11 +222,15 @@ async function progress(url, env, ctx, cors, fresh = false) {
     return reply({ error: `Ask for 1 to ${BATCH} games at a time.` }, 400, cors);
   }
 
-  const games = await cached(ctx, `progress/${steamid}/${appids.join(",")}`, () =>
-    Promise.all(appids.map(async (appid) => {
+  // One game Steam won't answer for (some always error) mustn't sink the other nine: answer the
+  // games that worked and name the rest in `failed`. Only a complete answer is kept for reuse.
+  const key = `progress/${steamid}/${appids.join(",")}`;
+  let { games, failed } = (fresh ? null : await cached(ctx, key, async () => null, PLAYER_SECONDS)) ?? {};
+  if (!games) {
+    const settled = await Promise.allSettled(appids.map(async (appid) => {
       const [mine, percents] = await Promise.all([
         playerAchievements(steamid, appid, env),
-        globalPercents(appid, ctx),
+        globalPercents(appid, ctx).catch(() => ({})),
       ]);
       return {
         appid,
@@ -234,22 +239,38 @@ async function progress(url, env, ctx, cors, fresh = false) {
           percent: Number.isFinite(percents[item.id]) ? percents[item.id] : null,
         })),
       };
-    })), PLAYER_SECONDS, fresh);
-  // The Hunt Score: these games' points, counted here from Steam's own answers.
-  ctx.waitUntil(board(env, (it) => it.tally(steamid, games.map((item) => ({
-    appid: item.appid, points: gamePoints(item.achievements),
-  })))));
-  return reply({ games }, 200, { ...cors, "Cache-Control": "no-store" });
+    }));
+    games = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
+    failed = appids.filter((_, i) => settled[i].status === "rejected");
+    for (const item of settled) if (item.status === "rejected") console.warn(String(item.reason));
+    if (!games.length) throw new Error("Steam answered for none of the games");
+    if (!failed.length) await cached(ctx, key, async () => ({ games, failed }), PLAYER_SECONDS, true);
+  }
+  // The Hunt Score: these games' points, counted here from Steam's own answers. A game Steam won't
+  // answer for (even after a retry) counts 0, as on the page: else one such game, and some always
+  // fail, would keep the player off the scoreboard for good.
+  ctx.waitUntil(board(env, (it) => it.tally(steamid, [
+    ...games.map((item) => ({ appid: item.appid, points: gamePoints(item.achievements) })),
+    ...failed.map((appid) => ({ appid, points: 0 })),
+  ])));
+  return reply({ games, failed }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 /** A player's achievements in one game (with English names); [] when the game has none. */
-async function playerAchievements(steamid, appid, env) {
+async function playerAchievements(steamid, appid, env, retry = true) {
   const response = await fetch(`${STEAM_API}/ISteamUserStats/GetPlayerAchievements/v1/?` + new URLSearchParams({
     key: env.STEAM_API_KEY, steamid, appid: String(appid), l: "english",
   }));
   // Steam answers 400 for "this game has no stats" and 403 for a private profile: both mean "nothing to show".
   if (response.status === 400 || response.status === 403) return [];
-  if (!response.ok) throw new Error(`GetPlayerAchievements ${appid}: HTTP ${response.status}`);
+  if (!response.ok) {
+    // Steam stumbles now and then under load (429, 5xx): one more try after a moment.
+    if (retry) {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      return playerAchievements(steamid, appid, env, false);
+    }
+    throw new Error(`GetPlayerAchievements ${appid}: HTTP ${response.status}`);
+  }
   const list = (await response.json())?.playerstats?.achievements ?? [];
   return list.map((item) => ({
     id: String(item.apiname),
@@ -348,6 +369,7 @@ async function wishlist(url, env, ctx, cors) {
 const SCORE = { base: 10, perTenfold: 20, rarest: 0.1, unknown: 10, perfectBonus: 0.25 };
 const SCORE_RULES = 1;            // bump when SCORE changes: older scores are counted again on the next visit
 const TALLY_DAYS = 2;             // an unfinished count is dropped after this many days
+const NEIGHBOURS = 2;             // players shown just above and below "me" on the scoreboard
 
 function achievementPoints(percent) {
   if (percent == null || !Number.isFinite(percent)) return SCORE.unknown;
@@ -386,7 +408,13 @@ async function scoreboard(url, env, ctx, cors) {
     // Kept for a minute: everyone opening the scoreboard costs the database one read a minute.
     const players = await cached(ctx, `scoreboard/${SCORE_RULES}/${limit}`, () =>
       env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).top(limit), 60);
-    return reply({ players }, 200, { ...cors, "Cache-Control": "no-store" });
+    // &me=<steamid>: that player's place too (the page's "My profile"), also kept for a minute.
+    const me = url.searchParams.get("me") ?? "";
+    const standing = /^7656\d{13}$/.test(me)
+      ? await cached(ctx, `standing/${SCORE_RULES}/${me}`, async () =>
+        ({ player: await env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).standing(me) }), 60)
+      : null;
+    return reply({ players, me: standing?.player ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
     console.error("scoreboard:", error);
     return reply({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, cors);
@@ -470,6 +498,29 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("INSERT OR IGNORE INTO hidden (steamid) VALUES (?)", steamid);
     this.sql.exec("DELETE FROM players WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
+  }
+
+  /**
+   * One player's place: their row and `rank` (1 + how many score higher), with up to NEIGHBOURS
+   * players just above and below (`above`, `below`, each with its rank), or null when they have no
+   * score yet (never looked up, still counting, or taken off).
+   */
+  standing(steamid) {
+    const columns = "steamid, name, avatar, level, score, games, counted";
+    const row = this.sql.exec(`SELECT ${columns} FROM players
+      WHERE steamid = ? AND rules = ? AND score IS NOT NULL`, steamid, SCORE_RULES).toArray()[0];
+    if (!row) return null;
+    const higher = this.sql.exec("SELECT COUNT(*) AS n FROM players WHERE rules = ? AND score > ?",
+      SCORE_RULES, row.score).toArray()[0].n;
+    const rank = higher + 1;
+    // Equal scores count as below (they don't push the rank down), as in the list's order.
+    const above = this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND score > ?
+      ORDER BY score ASC LIMIT ?`, SCORE_RULES, row.score, NEIGHBOURS).toArray().reverse()
+      .map((item, i, list) => ({ ...item, rank: rank - (list.length - i) }));
+    const below = this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND score <= ? AND steamid != ?
+      ORDER BY score DESC LIMIT ?`, SCORE_RULES, row.score, steamid, NEIGHBOURS).toArray()
+      .map((item, i) => ({ ...item, rank: rank + 1 + i }));
+    return { ...row, rank, above, below };
   }
 
   /** The highest scores (counted with the current rules), highest first. */

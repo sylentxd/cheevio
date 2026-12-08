@@ -271,8 +271,19 @@ a.segmented-button { text-decoration: none; }
 }
 .hero-title { margin: 0; width: min(100%, 30rem); }
 .hero-lockup { display: block; width: 100%; height: auto; }
-.hero-tagline { max-width: 32rem; margin: 1.25rem 0 2rem; color: var(--text-muted); font-size: 0.95rem; line-height: 1.6; }
+/* As wide as the hero, so the sentence takes two even lines (no word left alone on a third). */
+.hero-tagline { max-width: 38rem; margin: 1.25rem 0 2rem; color: var(--text-muted); font-size: 0.95rem; line-height: 1.6; text-wrap: balance; }
 .hero-tagline-lead { display: block; margin-bottom: 0.35rem; color: var(--text); font-size: 1.15rem; font-weight: 600; }
+.hero-tagline-rules {
+  display: block;
+  width: fit-content;   /* the gradient spans the words, not the whole line */
+  margin: 0.35rem auto 0;
+  font-weight: 700;
+  background: linear-gradient(to right, var(--brand), #ff5c86);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
 .search--big { width: 100%; }
 .search--big input { padding: 0.8rem 1.2rem; font-size: 0.95rem; }
 .search--big .button { padding: 0.8rem 1.3rem; font-size: 0.875rem; }
@@ -587,14 +598,50 @@ a.segmented-button { text-decoration: none; }
 .playtime-bar .bar-fill { background: var(--perfect-gradient); }
 .stat--perfect .stat-value { width: fit-content; background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
+.profile-loading { text-align: center; margin: 4rem auto; max-width: 30rem; }
+.profile-loading-title { margin: 0; font-size: 1.15rem; font-weight: 600; }
+
+/* The loading mark: the logo's ring turns around its trophy, which glows softly. */
+.loader-mark { display: flex; justify-content: center; margin-bottom: 1.25rem; color: var(--brand); }
+.loader-mark svg { overflow: visible; }
+.loader-ring { transform-box: view-box; transform-origin: 50% 50%; animation: loader-spin 1.6s cubic-bezier(0.6, 0, 0.4, 1) infinite; }
+.loader-trophy { transform-box: view-box; transform-origin: 50% 50%; animation: loader-glow 1.6s ease-in-out infinite; }
+@keyframes loader-spin { to { transform: rotate(90deg); } }
+@keyframes loader-glow { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.6; transform: scale(0.92); } }
+@media (prefers-reduced-motion: reduce) {
+  .loader-ring { animation: none; }
+  .loader-trophy { animation: loader-fade 2.4s ease-in-out infinite; }
+}
+@keyframes loader-fade { 50% { opacity: 0.5; } }
+.profile-loading-count { margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.profile-loading-percent { color: var(--text); font-weight: 700; }
+.bar--loading .bar-fill { background: linear-gradient(to right, var(--brand), #ff5c86); }   /* as on Wrapped */
+.profile-loading-note { margin: 0.75rem 0 0; min-height: 1.2em; color: var(--text-muted); font-size: 0.8125rem; }
+
 .status { text-align: center; }
-/* When every game is checked: the full bar stays a moment, then fades and folds away (js/app.js: leave()). */
-.status--leaving { overflow: hidden; transition: opacity 0.8s ease 0.5s, height 0.8s ease 0.5s; }
+/* When every game is checked: the full bar stays a moment, then the loading panel fades away
+   (js/app.js: showPlayerLoading(), LOADING_LEAVE_MS) and the profile fades in. */
+.profile-loading--done { opacity: 0; transition: opacity 0.8s ease 0.5s; }
 
 /* A profile fading in once it has loaded (js/app.js: fadeIn()). */
 .fade-in { animation: fade-in 0.6s ease both; }
 @keyframes fade-in { from { opacity: 0; transform: translateY(0.4rem); } }
 @media (prefers-reduced-motion: reduce) { .fade-in { animation: none; } }
+
+/* "N games couldn't be loaded", opening to the list of them. */
+.failed-games summary { cursor: pointer; list-style: none; }
+.failed-games summary::-webkit-details-marker { display: none; }
+.failed-games summary::after { content: " Which ones? ▾"; color: var(--text-muted); }
+.failed-games[open] summary::after { content: " ▴"; }
+.failed-games-list {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem 1rem;
+  max-width: 40rem; margin: 0.75rem auto 0; padding: 0; list-style: none; font-size: 0.8125rem;
+}
+.failed-games-list a { color: var(--text-soft); }
+.failed-games-more { color: var(--text-muted); }
+
+/* "Show 100 more" under a long games list. */
+.games-more { display: block; margin: 1rem auto 0; }
 .status-text { margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.8125rem; }
 .status-text--warn { color: #ff9f3a; }
 
@@ -1118,7 +1165,26 @@ a.segmented-button { text-decoration: none; }
 .board-row--2 .board-score { font-size: 1.2rem; }
 .board-row--3 { padding-top: 0.65rem; padding-bottom: 0.65rem; }
 .board-row--3 .board-score { font-size: 1.1rem; }
-.board-list > li:nth-child(3) { margin-bottom: 0.6rem; }   /* a little space after the top 3 */
+.board-list:not(.board-list--me) > li:nth-child(3) { margin-bottom: 0.6rem; }   /* a little space after the top 3 */
+
+/* "My profile" on the scoreboard: a crimson row (a top-3 row keeps its medal) with a "You" tag. */
+.board-row--me:not(.board-row--top) {
+  border-color: rgba(170, 0, 48, 0.6);
+  background: linear-gradient(90deg, rgba(170, 0, 48, 0.2), rgba(170, 0, 48, 0.03) 65%), var(--panel);
+  box-shadow: inset 4px 0 0 var(--brand);
+}
+.board-row--me:not(.board-row--top):hover, .board-row--me:not(.board-row--top):focus-visible { border-color: var(--brand); }
+.board-row--me:not(.board-row--top) .board-pos { color: var(--text); }
+.board-you {
+  margin-left: 0.5rem; padding: 0.1rem 0.45rem; border-radius: 999px; vertical-align: 0.1em;
+  background: var(--brand); color: #fff; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.board-list--me { margin-top: 0.4rem; }
+.board-gap { margin: 0.4rem 0; color: var(--text-muted); text-align: center; letter-spacing: 0.3em; }
+.board-mine, .board-mine-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.875rem; }
+.board-mine a { color: var(--text-soft); }
+.board-mine-rank { color: var(--text); font-size: 1rem; }
+.board-jump { margin-left: 0.4rem; }
 .board-avatar { width: 2.5rem; height: 2.5rem; border-radius: 0.4rem; background: #111; }
 .board-who { display: grid; gap: 0.1rem; min-width: 0; }
 .board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.95rem; }
