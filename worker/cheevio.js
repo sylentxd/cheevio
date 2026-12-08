@@ -53,7 +53,7 @@
      GET /scoreboard?limit=100[&country=DE][&me=7656…]
        200 { "players": [{ "steamid", "name", "avatar", "level", "country", "score", "games", "counted" }, …],
              "me": that player's place (with "rank", "above", "below") or null,
-             "countries": [{ "code", "players" }, …], "total": players on the board (sylent.eu shows it) }
+             "countries": [{ "code", "players" }, …], "total": players on the board, "latest": when the last was counted (sylent.eu shows both) }
            The Hunt Scores counted so far, highest first (at most 500; kept for a minute). Every
            public profile looked up on Cheevio is listed once all its games are counted, unless the
            owner hid it. With &country, only that country's players, ranked among themselves;
@@ -507,7 +507,7 @@ async function scoreboard(url, env, ctx, cors) {
       ? await cached(ctx, `standing/${SCORE_RULES}/${me}/${country}`, async () =>
         ({ player: await it().standing(me, country) }), 60)
       : null;
-    return reply({ players, me: standing?.player ?? null, countries, total: total?.players ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
+    return reply({ players, me: standing?.player ?? null, countries, total: total?.players ?? null, latest: total?.latest ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
     console.error("scoreboard:", error);
     return reply({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, cors);
@@ -635,9 +635,10 @@ export class Scoreboard extends DurableObject {
       WHERE rules = ? AND score IS NOT NULL ORDER BY score DESC LIMIT ?`, SCORE_RULES, limit).toArray();
   }
 
-  /** How many players are on the scoreboard: { players } (sylent.eu shows it under Cheevio). */
+  /** How many players are on the scoreboard, and when the last was counted: { players, latest } (for sylent.eu). */
   total() {
-    return this.sql.exec("SELECT COUNT(*) AS players FROM players WHERE rules = ? AND score IS NOT NULL", SCORE_RULES).one();
+    return this.sql.exec("SELECT COUNT(*) AS players, MAX(counted) AS latest FROM players WHERE rules = ? AND score IS NOT NULL",
+      SCORE_RULES).one();
   }
 
   /** The countries on the scoreboard, most players first: [{ code, players }]. */
