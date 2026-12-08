@@ -1334,6 +1334,38 @@ a.segmented-button { text-decoration: none; }
 .hero-board { display: inline-block; margin-top: 1rem; color: var(--text-soft); font-size: 0.875rem; text-decoration: none; }
 .hero-board:hover, .hero-board:focus-visible { color: var(--text); outline: none; }
 
+/* Profile lookups left today: under the big search, and in the top bar after the small one. */
+.lookups {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: help;
+}
+.lookups[hidden] { display: none; }
+.lookups::before {
+  content: "";
+  display: inline-block;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-right: 0.45rem;
+  border-radius: 50%;
+  background: #4ade80;
+  vertical-align: 0.05em;
+}
+.lookups--out { color: #ff6b6b; }
+.lookups--out::before { background: #ff6b6b; }
+.lookups--home { margin-top: 0.75rem; }
+/* On the home page the line under the big search says it already. */
+.search--off ~ .lookups--top { visibility: hidden; }
+/* Narrow screens: the top bar's count gets its own row (none on the home page, which has its own). */
+@media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; row-gap: 0.6rem; }
+  .lookups--top { width: 100%; text-align: right; }
+  .search--off ~ .lookups--top { display: none; }
+}
+
 
 /* 9. Small screens --------------------------------------------------------- */
 

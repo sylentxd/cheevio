@@ -168,6 +168,7 @@
         return saved.profile;
       }
       const profile = await api.profile(input, { fresh });
+      if (profile.lookups) setLookups(profile.lookups);
       if (run !== player.run) return profile;
       player.profile = profile;
       if (typeof profile.free === "boolean") memory.set(FREE_KEY, profile.free);
@@ -250,6 +251,7 @@
     player.loadStart = { at: Date.now(), checked: player.checked };   // for the time left
     let lastSave = Date.now();
     const order = [...games].sort((a, b) => b.lastPlayed - a.lastPlayed || b.playtime - a.playtime);
+    const lastPlayed = new Map(profile.games.map((g) => [g.appid, g.lastPlayed]));
     const batches = [];
     for (let i = 0; i < order.length; i += api.BATCH) batches.push(order.slice(i, i + api.BATCH).map((g) => g.appid));
 
@@ -265,7 +267,7 @@
           return;
         }
         const batch = batches.shift();
-        const answer = await fetchBatch(profile.steamid, batch, fresh);
+        const answer = await fetchBatch(profile.steamid, batch, fresh, lastPlayed);
         if (run !== player.run) return;
         if (answer) {
           for (const game of answer.games) player.progress.set(game.appid, game.achievements);
@@ -288,11 +290,12 @@
    * One /progress request, tried a second time after a short wait. When the helper says "too many
    * requests" (its limit per visitor), wait as long as it asks and carry on: that isn't a failure.
    */
-  async function fetchBatch(steamid, appids, fresh = false) {
+  async function fetchBatch(steamid, appids, fresh = false, lastPlayed = new Map()) {
+    const played = appids.map((appid) => lastPlayed.get(appid) ?? 0);
     let failures = 0;
     for (let waits = 0; waits < 10 && failures < 2; ) {
       try {
-        return await api.progress(steamid, appids, { fresh });
+        return await api.progress(steamid, appids, { fresh, played });
       } catch (error) {
         if (error.status === 429 && error.retryAfter > 120) {
           // The daily cap, not the limit per minute: no point waiting for hours.
@@ -475,6 +478,7 @@
       </button>`;
     wireSearch(form);
     hero.appendChild(form);
+    hero.appendChild(makeLookups("lookups--home"));
 
     const recent = makeRecent();
     hero.appendChild(recent);
@@ -490,7 +494,79 @@
 
     if (!api.enabled) hero.appendChild(make("p", "hero-note hero-note--warn", "Cheevio's Steam helper is not set up yet (js/config.js)."));
     app.replaceChildren(hero);
+    renderLookups();
     if (!recent.childElementCount) form.elements.profile.focus();
+  }
+
+  // --- Profile lookups left today ----------------------------------------------------------------------
+
+  /**
+   * The helper lets each visitor look up a few different profiles a day (the owner and VIPs: no limit).
+   * { used, limit }, or null while unknown or unlimited: then nothing is shown.
+   */
+  let lookups = null;
+
+  function setLookups(answer) {
+    lookups = answer && !answer.unlimited && Number.isFinite(answer.limit) ? answer : null;
+    renderLookups();
+  }
+
+  const lookupsOut = () => Boolean(lookups && lookups.used >= lookups.limit);
+
+  /** When the day's count starts over (midnight UTC), in the visitor's own time: "1:00 AM". */
+  function lookupsResetTime() {
+    const now = new Date();
+    const midnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+    return midnight.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
+  function lookupsText() {
+    const left = Math.max(0, lookups.limit - lookups.used);
+    if (!left) return `Out of profile loads · more at ${lookupsResetTime()}`;
+    return `${left} of ${lookups.limit} profile loads left today`;
+  }
+
+  /** Fill every place the count is shown: the top bar and the home page. */
+  function renderLookups() {
+    for (const element of document.querySelectorAll("[data-lookups]")) {
+      element.hidden = !lookups;
+      if (!lookups) continue;
+      element.textContent = lookupsText();
+      element.classList.toggle("lookups--out", lookups.used >= lookups.limit);
+      element.title = "Opening a new profile or pressing Refresh uses one. Going back to a profile you've " +
+        `already opened today is free. You get ${lookups.limit} again at ${lookupsResetTime()}.`;
+    }
+  }
+
+  function makeLookups(className) {
+    const element = make("p", `lookups ${className}`);
+    element.dataset.lookups = "";
+    element.hidden = true;
+    return element;
+  }
+
+  async function fetchLookups() {
+    if (!api.enabled) return;
+    try {
+      const answer = await api.quota();
+      if (!lookups) setLookups(answer);   // a lookup that answered first has the newer count
+    } catch {
+      // Not worth a message: the count shows up after the next lookup.
+    }
+  }
+
+  function showProfileError(error) {
+    if (error.status === 429 && error.lookups) {
+      setLookups(error.lookups);
+      setTitle("That's all for today");
+      app.replaceChildren(makeMessage("That's all for today",
+        `You've used your ${error.lookups.limit} profile loads for today. Cheevio shares Steam's limits between ` +
+        "everyone, so this keeps it working for all. Profiles you've already opened today still work. " +
+        `You get ${error.lookups.limit} new ones at ${lookupsResetTime()}.`));
+      return;
+    }
+    setTitle("Profile not found");
+    app.replaceChildren(makeMessage(error.status === 404 ? "No such Steam profile" : "Something went wrong", error.message));
   }
 
   // --- Recent profiles, and "My profile" ----------------------------------------------------------------
@@ -596,8 +672,7 @@
     try {
       profile = await loadPlayer(input);
     } catch (error) {
-      setTitle("Profile not found");
-      app.replaceChildren(makeMessage(error.status === 404 ? "No such Steam profile" : "Something went wrong", error.message));
+      showProfileError(error);
       return;
     }
     if (!onPlayerPage()) return;   // the visitor moved on meanwhile
@@ -844,7 +919,7 @@
     button.type = "button";
     box.append(when, button);
     button.addEventListener("click", () => {
-      if (refreshWait() || !player.savedAt) return;
+      if (refreshWait() || !player.savedAt || lookupsOut()) return;
       loadPlayer(input, { fresh: true });
       showProfile(input);   // shows the load as it happens (it picks up the load just started)
     });
@@ -858,10 +933,13 @@
       if (shownIcon !== iconNow) icon.innerHTML = shownIcon = iconNow;   // our own SVG; only when it changes
       when.classList.toggle("refresh-when--now", justNow);
       when.title = loading ? "" : format.date(player.savedAt);
-      button.disabled = loading || wait > 0;
+      const out = lookupsOut();
+      button.disabled = loading || wait > 0 || out;
       button.textContent = wait > 0 ? `↻ Refresh in ${clock(wait)}` : "↻ Refresh";
       const full = fullRefreshDue(player.fullAt);
-      button.title = wait > 0
+      button.title = out
+        ? `Out of profile loads for today: each Refresh uses one. More at ${lookupsResetTime()}`
+        : wait > 0
         ? (full
           ? `The day's first refresh reloads every game: this profile can do that every ${refreshCooldown(player.profile) / 60} minutes (bigger libraries wait longer)`
           : `Refreshes after the day's first one only check the games played since, every ${nextRefreshCooldown() / 60} minutes`)
@@ -1746,8 +1824,7 @@
     try {
       profile = await loadPlayer(input);
     } catch (error) {
-      setTitle("Profile not found");
-      app.replaceChildren(makeMessage("No such Steam profile", error.message));
+      showProfileError(error);
       return;
     }
     const owned = profile.games.find((item) => item.appid === appid);
@@ -1759,7 +1836,7 @@
     const [mine, info] = await Promise.all([
       player.progress.has(appid)
         ? player.progress.get(appid)
-        : api.progress(profile.steamid, [appid]).then(({ games }) => games[0]?.achievements ?? []).catch(() => null),
+        : api.progress(profile.steamid, [appid], { played: [game.lastPlayed] }).then(({ games }) => games[0]?.achievements ?? []).catch(() => null),
       api.game(appid).catch(() => ({ achievements: [] })),
     ]);
     const schema = info.achievements;
@@ -2292,8 +2369,7 @@
     try {
       profile = await loadPlayer(input);
     } catch (error) {
-      setTitle("Profile not found");
-      app.replaceChildren(makeMessage(error.status === 404 ? "No such Steam profile" : "Something went wrong", error.message));
+      showProfileError(error);
       return;
     }
     const params = new URLSearchParams(location.search);
@@ -2502,4 +2578,5 @@
 
   wireSearch(topSearch);
   route();
+  fetchLookups();
 })();

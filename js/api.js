@@ -20,6 +20,7 @@
     if (!response.ok) {
       const error = new Error(data?.error || "Steam did not answer. Try again in a minute.");
       error.status = response.status;
+      if (data?.lookups) error.lookups = data.lookups;   // the daily profile lookups, when those ran out
       // 429: too many requests; Retry-After says how many seconds to wait.
       if (response.status === 429) error.retryAfter = Number(response.headers.get("Retry-After")) || 60;
       throw error;
@@ -34,14 +35,22 @@
    * { steamid, name, avatar, url, public, level, games: [{ appid, name, icon, playtime, lastPlayed }],
    *   free }: free is true when this visitor (the owner or a VIP) has no Refresh cooldown.
    */
-  const profile = (input, { fresh = false } = {}) => request("/profile", freshly({ profile: input }, fresh));
+  // fresh: the Refresh button, which uses one of the day's lookups (&refresh=1) every time.
+  const profile = (input, { fresh = false } = {}) =>
+    request("/profile", freshly(fresh ? { profile: input, refresh: "1" } : { profile: input }, fresh));
 
   /**
    * { games: [{ appid, achievements: [{ id, name, description, achieved, time, percent }] }], failed: [appid, …] }
    * for up to BATCH games: `failed` are the ones Steam wouldn't answer for this time.
    */
-  const progress = async (steamid, appids, { fresh = false } = {}) => {
-    const data = await request("/progress", freshly({ steamid, appids: appids.join(",") }, fresh));
+  /**
+   * played: when each game was last played (same order as appids). The helper keeps a player's
+   * achievements for a game until that changes, so it only asks Steam about games played since.
+   */
+  const progress = async (steamid, appids, { fresh = false, played = [] } = {}) => {
+    const query = { steamid, appids: appids.join(",") };
+    if (played.length === appids.length) query.played = played.map((at) => at || 0).join(",");
+    const data = await request("/progress", freshly(query, fresh));
     return { games: data.games ?? [], failed: data.failed ?? [] };
   };
 
@@ -75,5 +84,8 @@
   /** A game's header picture from the Steam store ("" when none): for the newer games whose picture isn't at the usual address. */
   const art = async (appid) => String((await request("/art", { appid }))?.header ?? "");
 
-  window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art };
+  /** { used, limit } profile lookups today for this visitor, or { unlimited: true }. */
+  const quota = () => request("/quota", {});
+
+  window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota };
 })();

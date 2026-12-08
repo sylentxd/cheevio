@@ -6,21 +6,32 @@
 
      GET /profile?profile=<profile link, custom name or 17-digit id>
        200 { "steamid", "name", "avatar", "url", "public": true|false, "level", "country",
-             "games": [{ "appid", "name", "icon", "playtime", "lastPlayed" }, …], "free": true|false }
+             "games": [{ "appid", "name", "icon", "playtime", "lastPlayed" }, …], "free": true|false,
+             "lookups": { "used", "limit" } | null }
            Every owned game that has Steam stats (most have achievements). "public" is false when
            the profile is private; "games" is empty when the profile's game details are private.
            "free": this visitor has no Refresh cooldown on Cheevio's page (the owner and VIPs).
            "country": the country on the Steam profile ("DE"), "" when none is shown.
+           "lookups": this visitor's profile lookups today (null for the owner). Each visitor gets
+           DAILY_LIMITS.profiles a day: opening a profile not opened today uses one, and so does
+           every Refresh (&refresh=1), of any profile; opening one again otherwise doesn't. Past
+           the limit: 429 with the same "lookups".
+
+     GET /quota
+       200 { "used", "limit" } | { "unlimited": true }   this visitor's profile lookups today (not counted).
 
      &fresh=1 on /profile and /progress: skip the answers kept for PLAYER_SECONDS and ask Steam
            again. Only for the owner (EXEMPT_IPS) and VIPs (VIP_IPS); ignored for everyone else.
 
-     GET /progress?steamid=7656…&appids=440,570,…      (at most BATCH app ids per request)
+     GET /progress?steamid=7656…&appids=440,570,…[&played=1733500000,0,…]      (at most BATCH app ids per request)
        200 { "games": [{ "appid", "achievements": [
              { "id", "name", "description", "achieved", "time", "percent" }, … ] }, …] }
            The player's achievements in each game, with the share of all players who have each
            (percent, global). "time" is when it was unlocked (Unix seconds, 0 when unknown).
            A game without achievements comes back with an empty list.
+           &played: each game's last-played time (from /profile's "lastPlayed", in the same order).
+           The player's achievements in a game are kept for KEPT_ACHIEVEMENTS_DAYS under that time,
+           so Steam is asked again only for games played since (achievements only change by playing).
 
      GET /game?appid=440
        200 { "appid", "name", "achievements": [{ "id", "name", "description", "icon", "iconGray", "hidden",
@@ -63,8 +74,9 @@
    address) gets at most LIMITS.all requests a minute, of which LIMITS.profile may be profile lookups.
    The counting uses Cloudflare's rate limiting bindings RATE_LIMIT and PROFILE_LIMIT when they are
    set up (see wrangler.toml), and a simpler count kept in the Worker's memory when they are not.
-   On top of that, a daily cap per visitor (DAILY_LIMITS, counted from midnight UTC) is kept by the
-   DailyCounter Durable Object (binding DAILY_LIMIT). Without that binding there is no daily cap.
+   On top of that, a daily cap per visitor (DAILY_LIMITS, counted from midnight UTC: requests, and
+   different profiles looked up) is kept by the DailyCounter Durable Object (binding DAILY_LIMIT),
+   which forgets everything at midnight. Without that binding there is no daily cap.
    Addresses in the EXEMPT_IPS secret (separated by commas) skip both limits: for the owner.
    Addresses in the VIP_IPS secret (the owner's friends) keep the limits but, like the owner, have no
    Refresh cooldown on the page and may ask for fresh answers (&fresh=1).
@@ -93,7 +105,12 @@ const LIMITS = { all: 300, profile: 10 };
 // to Steam (about 10 once the day-long global percentages are kept), and the Steam Web API key
 // allows about 100,000 a day: 5,000 requests is enough for a library of about 50,000 games, or a
 // big library loaded a few times over.
-const DAILY_LIMITS = { all: 5000, profile: 50 };
+const DAILY_LIMITS = { all: 2500, profiles: 10 };
+
+// A player's achievements in one game are kept this long (per Cloudflare data centre), filed under when
+// the game was last played: achievements only change by playing, so until the game is played again
+// (its last-played time changes) a new load of that player asks Steam nothing for it.
+const KEPT_ACHIEVEMENTS_DAYS = 30;
 
 export default {
   async fetch(request, env, ctx) {
@@ -117,12 +134,13 @@ export default {
       return reply({ error: "Too many requests. Wait a minute and try again." }, 429,
         { ...cors, "Retry-After": "60", "Access-Control-Expose-Headers": "Retry-After" });
     }
-    if (!exempt && !(await allowedToday(env.DAILY_LIMIT, visitor, url.pathname === "/profile"))) {
+    if (!exempt && !(await allowedToday(env.DAILY_LIMIT, visitor))) {
       return reply({ error: "You've reached today's limit. Come back tomorrow." }, 429,
         { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
     }
     try {
-      if (url.pathname === "/profile") return await profile(url, env, ctx, cors, { free, fresh });
+      if (url.pathname === "/profile") return await profile(url, env, ctx, cors, { free, fresh, visitor, exempt });
+      if (url.pathname === "/quota") return await quota(env, cors, visitor, exempt);
       if (url.pathname === "/progress") return await progress(url, env, ctx, cors, fresh);
       if (url.pathname === "/game") return await game(url, env, ctx, cors);
       if (url.pathname === "/art") return await art(url, ctx, cors);
@@ -139,12 +157,24 @@ export default {
 
 // --- /profile -------------------------------------------------------------------------------------
 
-async function profile(url, env, ctx, cors, { free, fresh }) {
+async function profile(url, env, ctx, cors, { free, fresh, visitor, exempt }) {
   const input = (url.searchParams.get("profile") ?? "").trim().slice(0, 200);
   if (!input) return reply({ error: "Paste a Steam profile link." }, 400, cors);
 
   const steamid = await resolveSteamId(input, env);
   if (!steamid) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
+
+  // DAILY_LIMITS.profiles lookups a day per visitor (the owner: no limit): a profile not opened
+  // today, or any Refresh. Opening one already opened today again (a reload) doesn't count.
+  const refresh = url.searchParams.has("refresh");
+  const lookups = exempt ? null : await lookupToday(env.DAILY_LIMIT, visitor, steamid, refresh);
+  if (lookups && !lookups.allowed) {
+    return reply({
+      error: `You've used your ${lookups.limit} profile loads for today. Profiles you've already opened today `
+        + "still work; you get new ones at midnight UTC.",
+      lookups: { used: lookups.used, limit: lookups.limit },
+    }, 429, { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
+  }
 
   const answer = await cached(ctx, `profile/${steamid}`, async () => {
     const [summary, games, level] = await Promise.all([
@@ -160,7 +190,22 @@ async function profile(url, env, ctx, cors, { free, fresh }) {
       appids: answer.games.map((item) => item.appid),
     })));
   }
-  return reply({ ...answer, free }, 200, { ...cors, "Cache-Control": "no-store" });
+  return reply({ ...answer, free, lookups: lookups && { used: lookups.used, limit: lookups.limit } },
+    200, { ...cors, "Cache-Control": "no-store" });
+}
+
+/** How many profile lookups this visitor has used today: { used, limit }, or { unlimited: true } for the owner. */
+async function quota(env, cors, visitor, exempt) {
+  let answer = { unlimited: true };
+  if (!exempt && env.DAILY_LIMIT) {
+    try {
+      answer = await env.DAILY_LIMIT.get(env.DAILY_LIMIT.idFromName(visitor)).quota(DAILY_LIMITS.profiles);
+    } catch (error) {
+      console.error("quota:", error);
+      answer = { used: 0, limit: DAILY_LIMITS.profiles };
+    }
+  }
+  return reply(answer, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 /** The 17-digit account id from a profile link, a custom name or the id itself; null when there is none. */
@@ -228,11 +273,16 @@ async function ownedGames(steamid, env) {
 async function progress(url, env, ctx, cors, fresh = false) {
   const steamid = url.searchParams.get("steamid") ?? "";
   if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "No Steam account in the request." }, 400, cors);
-  const appids = [...new Set((url.searchParams.get("appids") ?? "").split(",").map(Number))]
-    .filter((appid) => Number.isInteger(appid) && appid > 0);
+  const asked = (url.searchParams.get("appids") ?? "").split(",").map(Number);
+  const appids = [...new Set(asked)].filter((appid) => Number.isInteger(appid) && appid > 0);
   if (!appids.length || appids.length > BATCH) {
     return reply({ error: `Ask for 1 to ${BATCH} games at a time.` }, 400, cors);
   }
+  // &played=<Unix seconds, one per appid>: when each game was last played (Steam's own figure, from
+  // /profile). Steam is asked again only for a game played since its achievements were kept.
+  const playedList = (url.searchParams.get("played") ?? "").split(",");
+  const played = new Map(asked.map((appid, i) => [appid, Number(playedList[i])])
+    .filter(([, time]) => Number.isInteger(time) && time >= 0));
 
   // One game Steam won't answer for (some always error) mustn't sink the other nine: answer the
   // games that worked and name the rest in `failed`. Only a complete answer is kept for reuse.
@@ -240,10 +290,20 @@ async function progress(url, env, ctx, cors, fresh = false) {
   let { games, failed } = (fresh ? null : await cached(ctx, key, async () => null, PLAYER_SECONDS)) ?? {};
   if (!games) {
     const settled = await Promise.allSettled(appids.map(async (appid) => {
-      const [mine, percents] = await Promise.all([
-        playerAchievements(steamid, appid, env),
+      const kept = `mine/${steamid}/${appid}/${played.get(appid)}`;
+      const fetchMine = () => playerAchievements(steamid, appid, env);
+      let [mine, percents] = await Promise.all([
+        played.has(appid) ? cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, fresh) : fetchMine(),
         globalPercents(appid, ctx).catch(() => ({})),
       ]);
+      // A game that added achievements (an update or DLC) since they were kept: its global list
+      // (refreshed daily) names ones the kept copy lacks. Ask Steam again and keep the new answer.
+      if (played.has(appid) && !fresh) {
+        const known = new Set(mine.map((item) => item.id));
+        if (Object.keys(percents).some((id) => !known.has(id))) {
+          mine = await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, true);
+        }
+      }
       return {
         appid,
         achievements: mine.map((item) => ({
@@ -623,11 +683,11 @@ function secondsUntilMidnight() {
  * Whether this visitor still has requests left today (and counts this one). Each visitor has their
  * own DailyCounter. Without the DAILY_LIMIT binding, or when it fails, the request is let through.
  */
-async function allowedToday(namespace, visitor, isProfile) {
+async function allowedToday(namespace, visitor) {
   if (!namespace) return true;
   try {
     const counter = namespace.get(namespace.idFromName(visitor));
-    return await counter.take(isProfile, DAILY_LIMITS);
+    return await counter.take(DAILY_LIMITS.all);
   } catch (error) {
     console.error("daily cap:", error);
     return true;
@@ -635,22 +695,62 @@ async function allowedToday(namespace, visitor, isProfile) {
 }
 
 /**
- * One visitor's requests today: { day: "2026-12-06", all, profile }. The record deletes itself at
- * midnight UTC (an alarm), so nothing is kept about anyone for longer than a day.
+ * Whether this visitor may open `steamid` today: { allowed, used, limit }. A profile already opened
+ * today is always allowed (and not counted again). Null without the binding or when it fails (let through).
+ */
+async function lookupToday(namespace, visitor, steamid, refresh = false) {
+  if (!namespace) return null;
+  try {
+    return await namespace.get(namespace.idFromName(visitor)).lookup(steamid, DAILY_LIMITS.profiles, refresh);
+  } catch (error) {
+    console.error("daily lookups:", error);
+    return null;
+  }
+}
+
+/**
+ * One visitor's day: { day: "2026-12-06", all (requests), profiles (the steamids looked up) }. The
+ * record deletes itself at midnight UTC (an alarm), so nothing is kept about anyone for longer than a day.
  */
 export class DailyCounter extends DurableObject {
-  async take(isProfile, limits) {
+  /** Today's record (a new one, and the midnight alarm, on a new day). */
+  async today() {
     const day = new Date().toISOString().slice(0, 10);
-    let today = await this.ctx.storage.get("today");
-    if (!today || today.day !== day) {
-      today = { day, all: 0, profile: 0 };
-      await this.ctx.storage.setAlarm(Date.now() + secondsUntilMidnight() * 1000);
-    }
-    if (today.all >= limits.all || (isProfile && today.profile >= limits.profile)) return false;
+    const today = await this.ctx.storage.get("today");
+    if (today?.day === day) return { profiles: [], ...today };   // used: the lookups counted
+    await this.ctx.storage.setAlarm(Date.now() + secondsUntilMidnight() * 1000);
+    return { day, all: 0, profiles: [] };
+  }
+
+  /** Counts one request; false when the visitor has used `limit` today. */
+  async take(limit) {
+    const today = await this.today();
+    if (today.all >= limit) return false;
     today.all++;
-    if (isProfile) today.profile++;
     await this.ctx.storage.put("today", today);
     return true;
+  }
+
+  /**
+   * Counts a profile lookup: { allowed, used, limit }. A profile not opened today counts, and so does
+   * every refresh; opening one already opened today again doesn't.
+   */
+  async lookup(steamid, limit, refresh = false) {
+    const today = await this.today();
+    const used = today.used ?? today.profiles.length;   // records from before refreshes counted
+    const seen = today.profiles.includes(steamid);
+    if (seen && !refresh) return { allowed: true, used, limit };
+    if (used >= limit) return { allowed: false, used, limit };
+    if (!seen) today.profiles.push(steamid);
+    today.used = used + 1;
+    await this.ctx.storage.put("today", today);
+    return { allowed: true, used: today.used, limit };
+  }
+
+  /** The lookups used today, without counting one: { used, limit }. */
+  async quota(limit) {
+    const today = await this.today();
+    return { used: today.used ?? today.profiles.length, limit };
   }
 
   async alarm() {
