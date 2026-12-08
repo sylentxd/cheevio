@@ -631,7 +631,7 @@
     mark.innerHTML = LOADER_MARK;   // our own SVG
     // A quick refresh or a load carried on from last time checks only some of the games.
     const partly = (player.loadStart?.checked ?? 0) > 0;
-    const title = make("h2", "profile-loading-title", partly ? "Updating your profile" : "Loading your profile");
+    const title = make("h2", "profile-loading-title", partly ? "Updating profile" : "Loading profile");
     const count = make("p", "profile-loading-count");
     const bar = makeProgressBar(0, "bar--status bar--loading");   // built once, so its fill slides
     const note = make("p", "profile-loading-note");
