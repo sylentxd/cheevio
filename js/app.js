@@ -198,7 +198,8 @@
         const answer = await fetchBatch(profile.steamid, batch, fresh);
         if (run !== player.run) return;
         if (answer) {
-          for (const game of answer) player.progress.set(game.appid, game.achievements);
+          for (const game of answer.games) player.progress.set(game.appid, game.achievements);
+          for (const appid of answer.failed) player.failed.add(appid);
         } else {
           for (const appid of batch) player.failed.add(appid);
         }
@@ -257,11 +258,20 @@
 
   /** Re-run `render` at most once per animation frame (progress arrives in quick bursts). */
   function throttled(render) {
+    // A big library redraws thousands of rows: leave at least 4× the last redraw's time between
+    // two, so the page stays responsive while its games load (a small one still redraws every frame).
     let queued = false;
+    let readyAt = 0;
     return () => {
       if (queued) return;
       queued = true;
-      requestAnimationFrame(() => { queued = false; render(); });
+      setTimeout(() => requestAnimationFrame(() => {
+        queued = false;
+        const start = performance.now();
+        render();
+        const took = performance.now() - start;
+        readyAt = performance.now() + Math.min(4 * took, 5000);
+      }), Math.max(0, readyAt - performance.now()));
     };
   }
 
@@ -1122,8 +1132,12 @@
       // The share of the other games that are smaller; equal ones share a rank (many have 0 h played).
       const values = games.map((game) => game[key]).sort((a, b) => a - b);
       for (const game of games) {
+        // The first value not smaller than this game's (a binary search: big libraries have thousands).
         let smaller = 0;
-        while (smaller < values.length && values[smaller] < game[key]) smaller++;
+        for (let high = values.length; smaller < high; ) {
+          const middle = (smaller + high) >> 1;
+          if (values[middle] < game[key]) smaller = middle + 1; else high = middle;
+        }
         ranks.get(game.appid)[key] = values.length > 1 ? smaller / (values.length - 1) : 0.5;
       }
     }
@@ -1452,7 +1466,7 @@
     const [mine, info] = await Promise.all([
       player.progress.has(appid)
         ? player.progress.get(appid)
-        : api.progress(profile.steamid, [appid]).then((games) => games[0]?.achievements ?? []).catch(() => null),
+        : api.progress(profile.steamid, [appid]).then(({ games }) => games[0]?.achievements ?? []).catch(() => null),
       api.game(appid).catch(() => ({ achievements: [] })),
     ]);
     const schema = info.achievements;

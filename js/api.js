@@ -36,9 +36,14 @@
    */
   const profile = (input, { fresh = false } = {}) => request("/profile", freshly({ profile: input }, fresh));
 
-  /** [{ appid, achievements: [{ id, name, description, achieved, time, percent }] }] for up to BATCH games. */
-  const progress = async (steamid, appids, { fresh = false } = {}) =>
-    (await request("/progress", freshly({ steamid, appids: appids.join(",") }, fresh))).games ?? [];
+  /**
+   * { games: [{ appid, achievements: [{ id, name, description, achieved, time, percent }] }], failed: [appid, …] }
+   * for up to BATCH games: `failed` are the ones Steam wouldn't answer for this time.
+   */
+  const progress = async (steamid, appids, { fresh = false } = {}) => {
+    const data = await request("/progress", freshly({ steamid, appids: appids.join(",") }, fresh));
+    return { games: data.games ?? [], failed: data.failed ?? [] };
+  };
 
   /** { name, achievements: [{ id, name, description, icon, iconGray, hidden, percent }] } for one game. */
   const game = async (appid) => {

@@ -78,13 +78,14 @@ const PLAYER_SECONDS = 5 * 60;    // a player's answers are reused for 5 minutes
 const DAY = 24 * 3600;            // a game's names, icons and global percentages for a day
 
 // Requests per visitor per minute. A library of 1,000 games takes about 100 /progress requests,
-// so a big one loads in a minute or two; the page waits and carries on when it hits the limit.
-const LIMITS = { all: 120, profile: 10 };
+// so even a big one loads in a minute or two; the page waits and carries on when it hits the limit.
+const LIMITS = { all: 300, profile: 10 };
 
 // Requests per visitor per day (from midnight UTC). Each /progress request can make up to 20 calls
-// to Steam, and the Steam Web API key allows about 100,000 a day, so this keeps one visitor to a
-// fair share: 1,500 requests is enough for a library of about 15,000 games.
-const DAILY_LIMITS = { all: 1500, profile: 50 };
+// to Steam (about 10 once the day-long global percentages are kept), and the Steam Web API key
+// allows about 100,000 a day: 5,000 requests is enough for a library of about 50,000 games, or a
+// big library loaded a few times over.
+const DAILY_LIMITS = { all: 5000, profile: 50 };
 
 export default {
   async fetch(request, env, ctx) {
@@ -221,11 +222,15 @@ async function progress(url, env, ctx, cors, fresh = false) {
     return reply({ error: `Ask for 1 to ${BATCH} games at a time.` }, 400, cors);
   }
 
-  const games = await cached(ctx, `progress/${steamid}/${appids.join(",")}`, () =>
-    Promise.all(appids.map(async (appid) => {
+  // One game Steam won't answer for (some always error) mustn't sink the other nine: answer the
+  // games that worked and name the rest in `failed`. Only a complete answer is kept for reuse.
+  const key = `progress/${steamid}/${appids.join(",")}`;
+  let { games, failed } = (fresh ? null : await cached(ctx, key, async () => null, PLAYER_SECONDS)) ?? {};
+  if (!games) {
+    const settled = await Promise.allSettled(appids.map(async (appid) => {
       const [mine, percents] = await Promise.all([
         playerAchievements(steamid, appid, env),
-        globalPercents(appid, ctx),
+        globalPercents(appid, ctx).catch(() => ({})),
       ]);
       return {
         appid,
@@ -234,22 +239,35 @@ async function progress(url, env, ctx, cors, fresh = false) {
           percent: Number.isFinite(percents[item.id]) ? percents[item.id] : null,
         })),
       };
-    })), PLAYER_SECONDS, fresh);
+    }));
+    games = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
+    failed = appids.filter((_, i) => settled[i].status === "rejected");
+    for (const item of settled) if (item.status === "rejected") console.warn(String(item.reason));
+    if (!games.length) throw new Error("Steam answered for none of the games");
+    if (!failed.length) await cached(ctx, key, async () => ({ games, failed }), PLAYER_SECONDS, true);
+  }
   // The Hunt Score: these games' points, counted here from Steam's own answers.
   ctx.waitUntil(board(env, (it) => it.tally(steamid, games.map((item) => ({
     appid: item.appid, points: gamePoints(item.achievements),
   })))));
-  return reply({ games }, 200, { ...cors, "Cache-Control": "no-store" });
+  return reply({ games, failed }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 /** A player's achievements in one game (with English names); [] when the game has none. */
-async function playerAchievements(steamid, appid, env) {
+async function playerAchievements(steamid, appid, env, retry = true) {
   const response = await fetch(`${STEAM_API}/ISteamUserStats/GetPlayerAchievements/v1/?` + new URLSearchParams({
     key: env.STEAM_API_KEY, steamid, appid: String(appid), l: "english",
   }));
   // Steam answers 400 for "this game has no stats" and 403 for a private profile: both mean "nothing to show".
   if (response.status === 400 || response.status === 403) return [];
-  if (!response.ok) throw new Error(`GetPlayerAchievements ${appid}: HTTP ${response.status}`);
+  if (!response.ok) {
+    // Steam stumbles now and then under load (429, 5xx): one more try after a moment.
+    if (retry) {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      return playerAchievements(steamid, appid, env, false);
+    }
+    throw new Error(`GetPlayerAchievements ${appid}: HTTP ${response.status}`);
+  }
   const list = (await response.json())?.playerstats?.achievements ?? [];
   return list.map((item) => ({
     id: String(item.apiname),
