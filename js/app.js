@@ -2113,8 +2113,8 @@
     intro.append(titleRow);
     const about = make("p", "board-about");
     about.append(country
-      ? `Every public Steam profile from ${countryName(country)} looked up on Cheevio, ranked by Hunt Score once all its games are counted.`
-      : "Every public Steam profile looked up on Cheevio, ranked by Hunt Score once all its games are counted.");
+      ? `Public Steam profiles from ${countryName(country)} looked up on Cheevio, ranked by Hunt Score once all their games are counted.`
+      : "Public Steam profiles looked up on Cheevio, ranked by Hunt Score once all their games are counted.");
     intro.appendChild(about);
 
     if (!players.length) {

@@ -1279,7 +1279,7 @@ a.segmented-button { text-decoration: none; }
 .board-country-count { color: var(--text-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .board-country .flag { cursor: inherit; }
 .board-title { margin: 0 0 0.5rem; font-size: 1.75rem; font-weight: 600; }
-.board-about { margin: 0; max-width: 46rem; color: var(--text-muted); font-size: 0.875rem; line-height: 1.5; }
+.board-about { margin: 0; color: var(--text-muted); font-size: 0.875rem; line-height: 1.5; }
 .board-about a { color: var(--text-soft); }
 /* The title: a crimson trophy tile beside a big "Scoreboard", and under it where (globe or flag, name)
    and how many hunters. */
