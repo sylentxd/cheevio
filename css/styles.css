@@ -121,7 +121,9 @@ img.is-broken { visibility: hidden; }
 
 /* Footer bar, as on Dealium: two groups of links with "Made by Sylent with ♥" exactly in the middle. */
 .site-footer {
-  width: min(100%, var(--content-width));
+  /* The whole window's width (less Dealium's 1.5rem edge: the body already has 1.25rem), so
+     "Report an issue" sits in the same place as on Dealium; the links stay centred. */
+  width: calc(100% - 0.5rem);
   margin-top: 2rem;
   padding: 1rem 0 1.5rem;
   display: grid;
