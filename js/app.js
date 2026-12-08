@@ -547,7 +547,7 @@
     mark.innerHTML = LOADER_MARK;   // our own SVG
     const title = make("h2", "profile-loading-title", "Loading your profile");
     const count = make("p", "profile-loading-count");
-    const bar = make("div");
+    const bar = makeProgressBar(0, "bar--status bar--loading");   // built once, so its fill slides
     const note = make("p", "profile-loading-note");
     panel.append(mark, title, count, bar, note);
     app.replaceChildren(makePlayerHeader(profile), panel);
@@ -560,8 +560,11 @@
         showLoadedProfile(input, profile);
         return;
       }
-      count.textContent = `${format.number(player.checked)} of ${format.number(total)} games checked`;
-      bar.replaceChildren(makeProgressBar((player.checked / total) * 100, "bar--status"));
+      const percent = Math.floor((player.checked / total) * 100);   // never 100% before it's done
+      count.replaceChildren(make("span", "profile-loading-percent", `${percent}%`),
+        ` · ${format.number(player.checked)} of ${format.number(total)} games checked`);
+      bar.setAttribute("aria-valuenow", String(percent));
+      bar.querySelector(".bar-fill").style.width = `${(player.checked / total) * 100}%`;
       note.textContent = player.waitUntil > Date.now()
         ? "Taking a short break so Steam doesn't get overwhelmed. Loading continues in a minute…"
         : total > 1000 ? "A library this big can take a few minutes. Keep this page open." : "";

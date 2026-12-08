@@ -603,6 +603,8 @@ a.segmented-button { text-decoration: none; }
 }
 @keyframes loader-fade { 50% { opacity: 0.5; } }
 .profile-loading-count { margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.profile-loading-percent { color: var(--text); font-weight: 700; }
+.bar--loading .bar-fill { background: linear-gradient(to right, var(--brand), #ff5c86); }   /* as on Wrapped */
 .profile-loading-note { margin: 0.75rem 0 0; min-height: 1.2em; color: var(--text-muted); font-size: 0.8125rem; }
 
 .status { text-align: center; }
