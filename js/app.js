@@ -304,6 +304,13 @@
     return makeLink(`button${primary ? " button--primary" : ""}`, href, text);
   }
 
+  /** Lets what was just put in `element` fade in (css/styles.css: .fade-in) instead of popping up. */
+  function fadeIn(element) {
+    element.classList.remove("fade-in");
+    void element.offsetWidth;   // so the animation starts again
+    element.classList.add("fade-in");
+  }
+
   function makeLoading(text = "Loading…") {
     return make("p", "loading", text);
   }
@@ -516,6 +523,7 @@
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
     app.replaceChildren(header, stats, status, highlights, nearly, hunt.section, games.section);
+    fadeIn(app);
 
     const render = () => {
       const summaries = profile.games.map(summarize);
@@ -959,6 +967,13 @@
   function renderStatus(box, profile) {
     const total = profile.games.length;
     if (player.checked >= total) {
+      if (box.classList.contains("status--leaving")) return;   // already on its way out
+      if (box.querySelector(".bar")) {
+        // It was counting: show it full for a moment, then let it fade and fold away.
+        box.replaceChildren(make("p", "status-text", `All ${format.number(total)} games checked`), makeProgressBar(100, "bar--status"));
+        leave(box, () => renderStatus(box, profile));
+        return;
+      }
       box.replaceChildren();
       if (player.outForToday) {
         box.append(make("p", "status-text status-text--warn",
@@ -974,6 +989,29 @@
       ? `${counted}. Pausing for a minute to stay within the request limit…`
       : `${counted}…`);
     box.replaceChildren(text, makeProgressBar((player.checked / total) * 100, "bar--status"));
+  }
+
+  /** Fades `box` out and folds its height to nothing (css/styles.css: .status--leaving), then calls `done`. */
+  const LEAVE_MS = 1300;   // the hold on the full bar, then the fade (the CSS transition's delay plus duration)
+  function leave(box, done) {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      box.replaceChildren();
+      done();
+      return;
+    }
+    box.classList.add("status--leaving");
+    box.style.height = `${box.offsetHeight}px`;   // measured with the class on, so the text's margin counts
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      box.style.height = "0px";
+      box.style.opacity = "0";
+    }));
+    setTimeout(() => {
+      box.replaceChildren();
+      box.classList.remove("status--leaving");
+      box.style.height = "";
+      box.style.opacity = "";
+      done();
+    }, LEAVE_MS);
   }
 
   /** Every unlocked achievement, with its game. */

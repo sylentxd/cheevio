@@ -588,6 +588,13 @@ a.segmented-button { text-decoration: none; }
 .stat--perfect .stat-value { width: fit-content; background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
 .status { text-align: center; }
+/* When every game is checked: the full bar stays a moment, then fades and folds away (js/app.js: leave()). */
+.status--leaving { overflow: hidden; transition: opacity 0.8s ease 0.5s, height 0.8s ease 0.5s; }
+
+/* A profile fading in once it has loaded (js/app.js: fadeIn()). */
+.fade-in { animation: fade-in 0.6s ease both; }
+@keyframes fade-in { from { opacity: 0; transform: translateY(0.4rem); } }
+@media (prefers-reduced-motion: reduce) { .fade-in { animation: none; } }
 .status-text { margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.8125rem; }
 .status-text--warn { color: #ff9f3a; }
 
