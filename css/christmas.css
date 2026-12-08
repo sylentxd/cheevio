@@ -19,8 +19,8 @@ html.christmas::after,
 html.christmas body::before {
   content: "";
   position: fixed;
-  left: 0;
-  right: 0;
+  left: calc(var(--tile) / -24);   /* a little wider than the screen: the sway never shows an edge */
+  right: calc(var(--tile) / -24);
   z-index: -1;
   pointer-events: none;
   background-repeat: repeat;
@@ -57,9 +57,18 @@ html.christmas::after {                /* near: few bigger flakes, fastest */
   opacity: 0.8;
 }
 
+/* Straight down by exactly one tile, swaying gently left and right on the way (a sine, in 8 steps).
+   It ends where it started sideways, so the loop is seamless: no jump when it starts again. */
 @keyframes christmas-snow {
-  from { transform: translate3d(0, 0, 0); }
-  to   { transform: translate3d(calc(var(--tile) / 8), var(--tile), 0); }
+  0% { transform: translate3d(0, 0, 0); }
+  12.5% { transform: translate3d(calc(var(--tile) * 0.707 / 24), calc(var(--tile) * 0.125), 0); }
+  25% { transform: translate3d(calc(var(--tile) * 1.0 / 24), calc(var(--tile) * 0.25), 0); }
+  37.5% { transform: translate3d(calc(var(--tile) * 0.707 / 24), calc(var(--tile) * 0.375), 0); }
+  50% { transform: translate3d(0, calc(var(--tile) * 0.5), 0); }
+  62.5% { transform: translate3d(calc(var(--tile) * -0.707 / 24), calc(var(--tile) * 0.625), 0); }
+  75% { transform: translate3d(calc(var(--tile) * -1.0 / 24), calc(var(--tile) * 0.75), 0); }
+  87.5% { transform: translate3d(calc(var(--tile) * -0.707 / 24), calc(var(--tile) * 0.875), 0); }
+  100% { transform: translate3d(0, var(--tile), 0); }
 }
 
 /* Settled snow: a soft, barely-grey drift along the bottom of the screen. */
