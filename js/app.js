@@ -1651,6 +1651,12 @@
     ["rarest", "Rarest first"],
     ["common", "Most common first"],
   ];
+  const GAME_FILTERS = [
+    ["all", "All"],
+    ["unlocked", "Unlocked"],
+    ["locked", "Locked"],
+    ["hidden", "Hidden"],
+  ];
 
   async function showGame(input, appid) {
     app.replaceChildren(makeLoading());
@@ -1726,6 +1732,35 @@
     return back;
   }
 
+  /**
+   * Roughly what share of the game's players have as many achievements as this player (`unlocked`),
+   * from Steam's global unlock rates: players mostly unlock the common ones first, so about as many
+   * players have `unlocked` or more as have the unlocked-th most common achievement. (Steam counts
+   * everyone who owns the game, so the share is of owners.) Null when it can't be told.
+   */
+  function shareWithAsMany(list, unlocked) {
+    if (!list?.length || !unlocked) return null;
+    const rates = list.map((item) => item.percent).filter(Number.isFinite).sort((a, b) => b - a);
+    if (rates.length < list.length * 0.8) return null;   // too many rates unknown to say
+    return rates[Math.min(unlocked, rates.length) - 1];
+  }
+
+  /** "Top ~4% of players" under a game's numbers; null when it can't be told. */
+  function makeGameRank(list, unlocked, total) {
+    const share = shareWithAsMany(list, unlocked);
+    if (share == null) return null;
+    const line = make("p", "game-rank");
+    if (share <= 50) {
+      line.append(make("strong", "", `Top ~${format.percent(Math.max(share, 0.1)).replace("<", "")}`), " of players");
+    } else {
+      line.append("Ahead of ", make("strong", "", `~${Math.round(100 - share)}%`), " of players");
+    }
+    line.title = unlocked >= total
+      ? `About ${format.percent(share)} of the game's owners have every achievement, going by Steam's rarest one.`
+      : `An estimate from Steam's global unlock rates: about ${format.percent(share)} of the game's owners have ${format.number(unlocked)} or more achievements.`;
+    return line;
+  }
+
   function makeGameHeader(profile, game, { note = "" } = {}) {
     const header = make("header", "game");
     header.appendChild(makeImage("game-art", headerImage(game.appid)));
@@ -1749,6 +1784,8 @@
       if (points.bonus) pointsLine.append(make("span", "game-points-bonus", ` · +${format.number(points.bonus)} perfect bonus`));
       pointsLine.title = `Hunt Score points from this game. ${SCORE_RULES}`;
       info.append(numbers, makeProgressBar(game.completion, "bar--big"), pointsLine);
+      const rank = makeGameRank(player.progress.get(game.appid), game.unlocked, game.total);
+      if (rank) info.appendChild(rank);
     } else {
       info.appendChild(make("p", "game-numbers", note || "This game has no achievements."));
     }
@@ -1769,19 +1806,50 @@
     let sortBy = memory.get("cheevio.gameSort", "unlocked");
     if (!GAME_SORTS.some(([id]) => id === sortBy)) sortBy = "unlocked";
 
+    // Show (all, unlocked, locked, hidden), a search over names and descriptions, and the sort, as on
+    // the games list. A filter with nothing in it isn't offered (a game not owned has nothing unlocked).
+    let show = "all";
+    let query = "";
+    const counts = {
+      all: achievements.length,
+      unlocked: achievements.filter((item) => item.achieved).length,
+      locked: achievements.filter((item) => !item.achieved).length,
+      hidden: achievements.filter((item) => item.hidden).length,
+    };
+    const shows = { all: () => true, unlocked: (item) => item.achieved, locked: (item) => !item.achieved, hidden: (item) => item.hidden };
+
     const head = make("div", "games-head");
-    head.appendChild(make("h2", "section-title", `Achievements (${achievements.length})`));
+    const title = make("h2", "section-title");
+    const controls = make("div", "games-controls");
     const group = make("div", "segmented");
     group.setAttribute("role", "group");
-    group.setAttribute("aria-label", "Sort");
-    const buttons = GAME_SORTS.map(([id, label]) => {
-      const button = make("button", "segmented-button", label);
+    group.setAttribute("aria-label", "Show");
+    const showButtons = GAME_FILTERS.filter(([id]) => id === "all" || counts[id]).map(([id, label]) => {
+      const button = make("button", "segmented-button", `${label} ${format.number(counts[id])}`);
       button.type = "button";
-      button.addEventListener("click", () => { sortBy = id; memory.set("cheevio.gameSort", id); render(); });
+      button.addEventListener("click", () => { show = id; render(); });
       group.appendChild(button);
       return [id, button];
     });
-    head.appendChild(group);
+    if (showButtons.length > 2) controls.appendChild(group);   // "All" and one other would show the same list
+
+    const search = make("input", "games-search");
+    search.type = "search";
+    search.placeholder = "Find an achievement";
+    search.setAttribute("aria-label", "Find an achievement");
+    search.addEventListener("input", () => { query = search.value.trim().toLowerCase(); render(); });
+
+    const sort = make("select", "games-sort");
+    sort.setAttribute("aria-label", "Sort");
+    for (const [id, label] of GAME_SORTS) {
+      const option = make("option", "", label);
+      option.value = id;
+      sort.appendChild(option);
+    }
+    sort.value = sortBy;
+    sort.addEventListener("change", () => { sortBy = sort.value; memory.set("cheevio.gameSort", sortBy); render(); });
+    controls.append(search, sort);
+    head.append(title, controls);
 
     const legend = make("p", "legend");
     for (const tier of RARITIES) {
@@ -1791,12 +1859,18 @@
     }
 
     const list = make("ol", "achievement-list");
-    section.append(head, legend, list);
+    const empty = make("p", "games-empty");
+    section.append(head, legend, list, empty);
 
     const byPercent = (a, b) => (b.percent ?? -1) - (a.percent ?? -1);
     function render() {
-      for (const [id, button] of buttons) button.setAttribute("aria-pressed", String(id === sortBy));
-      const sorted = [...achievements];
+      for (const [id, button] of showButtons) button.setAttribute("aria-pressed", String(id === show));
+      const sorted = achievements.filter((item) => shows[show](item)
+        && (!query || `${item.name} ${item.description ?? ""}`.toLowerCase().includes(query)));
+      title.textContent = sorted.length === achievements.length
+        ? `Achievements (${format.number(achievements.length)})`
+        : `Achievements (${format.number(sorted.length)} of ${format.number(achievements.length)})`;
+      empty.textContent = sorted.length ? "" : "No achievements match.";
       if (sortBy === "rarest") sorted.sort((a, b) => -byPercent(a, b));
       else if (sortBy === "common") sorted.sort(byPercent);
       else {

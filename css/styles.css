@@ -896,6 +896,9 @@ a.segmented-button { text-decoration: none; }
 .game-points { margin: 0.6rem 0 0; color: var(--text-muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; cursor: help; }
 .game-points strong { color: var(--text); font-weight: 600; }
 .game-points-bonus { color: var(--perfect); }
+/* "Top ~4% of players": an estimate from Steam's global rates (js/app.js: makeGameRank). */
+.game-rank { margin: 0.35rem 0 0; color: var(--text-muted); font-size: 0.8rem; cursor: help; }
+.game-rank strong { color: var(--legendary); font-weight: 600; }
 .game-numbers strong { color: var(--text); font-weight: 600; }
 .game-numbers .game-perfect { background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .game-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.25rem 0 0; }
