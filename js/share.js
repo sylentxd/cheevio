@@ -21,7 +21,7 @@
   const HEIGHT = 630;
   const PAD = 64;
   const FONT = '"Geom", system-ui, "Segoe UI", Helvetica, Arial, sans-serif';
-  const PERFECT_FILL = ["#5390d9", "#9d7cf2"];   // --perfect-gradient in css/styles.css
+  const PERFECT_FILL = ["#aa0030", "#ff5c86"];   // --perfect-gradient in css/styles.css
   const COLOURS = { bg: "#000000", panel: "#0a0a0a", line: "#1f1f1f", text: "#f2f2f2", soft: "#a8a8a8", muted: "#6b6b6b", brand: "#aa0030" };
 
   /**

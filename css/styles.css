@@ -29,11 +29,11 @@
   --footer-credit: #5f5f5f;
   --footer-separator: #262626;
 
-  --perfect: #5390d9;     /* perfect games: every achievement unlocked */
+  --perfect: #ff5c86;     /* perfect games: every achievement unlocked (the light end of the gradient) */
   --brand: #aa0030;       /* crimson: the logo's "O" */
   --progress: #09bc8a;    /* games in progress: progress bars, percentages */
   /* The same two as gradients: each starts on its exact colour above. */
-  --perfect-gradient: linear-gradient(90deg, #5390d9, #9d7cf2);
+  --perfect-gradient: linear-gradient(90deg, #aa0030, #ff5c86);   /* as "Your library, your rules." */
   --progress-gradient: linear-gradient(90deg, #09bc8a, #6ee0c0);
 
   /* Rarity, by the share of players who have an achievement. */
@@ -609,7 +609,7 @@ a.segmented-button { text-decoration: none; }
   cursor: pointer;
   transition: border-color 0.2s, background 0.2s;
 }
-.stat--link:hover, .stat--link:focus-visible { border-color: rgba(83, 144, 217, 0.6); background: var(--panel-hover); outline: none; }
+.stat--link:hover, .stat--link:focus-visible { border-color: rgba(255, 92, 134, 0.6); background: var(--panel-hover); outline: none; }
 .games { scroll-margin-top: 1rem; }
 .stat-value { font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat-label { color: var(--text-muted); font-size: 0.78rem; }
@@ -896,7 +896,7 @@ a.segmented-button { text-decoration: none; }
   text-decoration: none;
   transition: border-color 0.2s, transform 0.2s;
 }
-.spotlight-card:hover, .spotlight-card:focus-visible { border-color: rgba(83, 144, 217, 0.6); transform: translateY(-2px); outline: none; }
+.spotlight-card:hover, .spotlight-card:focus-visible { border-color: rgba(255, 92, 134, 0.6); transform: translateY(-2px); outline: none; }
 .spotlight-art { position: relative; }
 .spotlight-image { display: block; width: 100%; aspect-ratio: 460 / 215; object-fit: cover; background: #111; }
 .spotlight-art .perfect-star {
@@ -953,7 +953,7 @@ a.segmented-button { text-decoration: none; }
   transition: border-color 0.2s, background 0.2s;
 }
 .game-row:hover, .game-row:focus-visible { border-color: var(--line-hover); background: var(--panel-hover); outline: none; }
-.game-row--perfect { border-color: rgba(83, 144, 217, 0.35); }
+.game-row--perfect { border-color: rgba(255, 92, 134, 0.35); }
 .game-row-icon { width: 2.5rem; height: 2.5rem; border-radius: 0.3rem; background: #111; }
 .game-row-main { display: grid; gap: 0.45rem; min-width: 0; }
 .game-row-top { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; min-width: 0; }
@@ -1343,7 +1343,7 @@ a.segmented-button { text-decoration: none; }
   padding: 0.15rem 0.7rem;
   border-radius: 999px;
   background: var(--perfect-gradient);
-  box-shadow: 0 0 12px rgba(157, 124, 242, 0.45);
+  box-shadow: 0 0 12px rgba(255, 92, 134, 0.45);
   color: #fff;
   font-size: 0.78rem;
   font-weight: 800;

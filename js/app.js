@@ -1134,7 +1134,7 @@
     `cheevio-${String(name || "player").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "player"}${extra}.png`;
 
   // --perfect-gradient from css/styles.css, for the canvas.
-  const PERFECT_GRADIENT = ["#5390d9", "#9d7cf2"];
+  const PERFECT_GRADIENT = ["#aa0030", "#ff5c86"];
 
   const playerCard = (profile) => ({
     name: profile.name,
