@@ -540,7 +540,7 @@
       count.textContent = `${format.number(player.checked)} of ${format.number(total)} games checked`;
       bar.replaceChildren(makeProgressBar((player.checked / total) * 100, "bar--status"));
       note.textContent = player.waitUntil > Date.now()
-        ? "Pausing for a minute to stay within the request limit, then carrying on by itself…"
+        ? "Taking a short break so Steam doesn't get overwhelmed. Loading continues in a minute…"
         : total > 1000 ? "A library this big can take a few minutes. Keep this page open." : "";
     };
     update();
@@ -1018,7 +1018,7 @@
     }
     const counted = `Checking your games: ${format.number(player.checked)} of ${format.number(total)}`;
     const text = make("p", "status-text", player.waitUntil > Date.now()
-      ? `${counted}. Pausing for a minute to stay within the request limit…`
+      ? `${counted}. Taking a short break so Steam doesn't get overwhelmed. Loading continues in a minute…`
       : `${counted}…`);
     box.replaceChildren(text, makeProgressBar((player.checked / total) * 100, "bar--status"));
   }
