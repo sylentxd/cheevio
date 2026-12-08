@@ -601,13 +601,17 @@ a.segmented-button { text-decoration: none; }
 .profile-loading { text-align: center; margin: 4rem auto; max-width: 30rem; }
 .profile-loading-title { margin: 0; font-size: 1.15rem; font-weight: 600; }
 
-/* The loading mark: the logo's ring turns around its trophy, which glows softly. */
+/* The loading mark: the logo's ring turns around its trophy, which spins on its stand in step with it, glowing softly. */
 .loader-mark { display: flex; justify-content: center; margin-bottom: 1.25rem; color: var(--brand); }
 .loader-mark svg { overflow: visible; }
 .loader-ring { transform-box: view-box; transform-origin: 50% 50%; animation: loader-spin 1.6s cubic-bezier(0.6, 0, 0.4, 1) infinite; }
-.loader-trophy { transform-box: view-box; transform-origin: 50% 50%; animation: loader-glow 1.6s ease-in-out infinite; }
+.loader-trophy { transform-box: view-box; transform-origin: 50% 50%; animation: loader-turn 1.6s cubic-bezier(0.6, 0, 0.4, 1) infinite; }
 @keyframes loader-spin { to { transform: rotate(90deg); } }
-@keyframes loader-glow { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.6; transform: scale(0.92); } }
+@keyframes loader-turn {
+  0%   { opacity: 1;   transform: rotateY(0deg); }
+  50%  { opacity: 0.7; }
+  100% { opacity: 1;   transform: rotateY(360deg); }
+}
 @media (prefers-reduced-motion: reduce) {
   .loader-ring { animation: none; }
   .loader-trophy { animation: loader-fade 2.4s ease-in-out infinite; }
