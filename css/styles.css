@@ -1222,7 +1222,7 @@ a.segmented-button { text-decoration: none; }
 /* Scoreboard (?board). */
 .board-intro { margin: 1rem 0 1.5rem; }
 /* The title with the country picker beside it ("Global" or one country). */
-.board-title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; }
+.board-title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; margin-bottom: 1.1rem; }
 .board-title-row .board-title { margin: 0; }
 /* The country menu: a pill button with the flag, opening a list of countries (each with its flag and players). */
 .board-country { position: relative; }
@@ -1281,7 +1281,35 @@ a.segmented-button { text-decoration: none; }
 .board-title { margin: 0 0 0.5rem; font-size: 1.75rem; font-weight: 600; }
 .board-about { margin: 0; max-width: 46rem; color: var(--text-muted); font-size: 0.875rem; line-height: 1.5; }
 .board-about a { color: var(--text-soft); }
-.board-discord { color: var(--text-soft); font-weight: 500; }
+/* The title: a crimson trophy tile beside a big "Scoreboard", and under it where (globe or flag, name)
+   and how many hunters. */
+.board-heading { display: flex; align-items: center; gap: 1rem; min-width: 0; }
+.board-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 3.75rem;
+  height: 3.75rem;
+  border: 1px solid rgba(224, 32, 79, 0.45);
+  border-radius: 1rem;
+  background: radial-gradient(circle at 50% 30%, rgba(224, 32, 79, 0.3), rgba(170, 0, 48, 0.08) 70%);
+  box-shadow: 0 0.8rem 2rem -0.8rem rgba(224, 32, 79, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #e0204f;   /* Cheevio's crimson, as the logo's O */
+}
+.board-badge svg { width: 2.2rem; height: auto; filter: drop-shadow(0 0 0.5rem rgba(224, 32, 79, 0.5)); }
+.board-heading-text { display: grid; gap: 0.3rem; min-width: 0; }
+.board-heading .board-title {
+  margin: 0;
+  font-size: clamp(1.7rem, 1.3rem + 1.3vw, 2.15rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  color: var(--text);
+}
+.board-where { display: flex; align-items: center; gap: 0.45rem; margin: 0; color: var(--text-muted); font-size: 0.875rem; }
+.board-where-name { color: var(--text-soft); font-weight: 500; }
+.board-where-globe { font-size: 1rem; line-height: 1; }
+.board-where .flag { cursor: inherit; }
 .board-list { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
 .board-row {
   display: grid;

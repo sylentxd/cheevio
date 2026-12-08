@@ -2086,7 +2086,6 @@
   // --- Scoreboard ---------------------------------------------------------------------------------------
 
   const BOARD_SIZE = 100;
-  const OPT_OUT_URL = "https://steamcommunity.com/id/slntxd";   // where to ask to be taken off
 
   async function showBoard() {
     // ?board&country=DE: only that country's players (ranked among themselves); without it, everyone.
@@ -2098,8 +2097,9 @@
     let players;
     let me;
     let countries;
+    let total;
     try {
-      ({ players, me, countries } = await api.scoreboard(BOARD_SIZE, mine?.steamid, country));
+      ({ players, me, countries, total } = await api.scoreboard(BOARD_SIZE, mine?.steamid, country));
     } catch (error) {
       app.replaceChildren(makeMessage("The scoreboard didn't load", error.message));
       return;
@@ -2109,13 +2109,12 @@
 
     const intro = make("header", "board-intro");
     const titleRow = make("div", "board-title-row");
-    titleRow.append(make("h1", "board-title", country ? `Scoreboard · ${countryName(country)}` : "Scoreboard"),
-      makeCountryPicker(countries, country));
+    titleRow.append(makeBoardTitle(country, countries, total), makeCountryPicker(countries, country));
     intro.append(titleRow);
     const about = make("p", "board-about");
-    about.append("Every public Steam profile looked up on Cheevio, ranked by Hunt Score once all its games are counted. "
-      + "Want to be taken off? ", makeLink("", OPT_OUT_URL, "Message me on Steam ↗"), " or on Discord: ",
-      make("strong", "board-discord", "@sylentxd"), ".");
+    about.append(country
+      ? `Every public Steam profile from ${countryName(country)} looked up on Cheevio, ranked by Hunt Score once all its games are counted.`
+      : "Every public Steam profile looked up on Cheevio, ranked by Hunt Score once all its games are counted.");
     intro.appendChild(about);
 
     if (!players.length) {
@@ -2153,6 +2152,28 @@
         "Mark your own profile with the ♡ on the home page to see your place here."));
     }
     app.replaceChildren(...shown);
+  }
+
+  /**
+   * The scoreboard's title, the same for everyone and for one country: a crimson trophy beside a big
+   * "Scoreboard", with the globe or the country's flag, its name and how many hunters it has under it.
+   */
+  function makeBoardTitle(country, countries, total) {
+    const heading = make("div", "board-heading");
+    const badge = make("span", "board-badge");
+    badge.innerHTML = trophySvg("");
+    const text = make("div", "board-heading-text");
+    text.appendChild(make("h1", "board-title", "Scoreboard"));
+    const where = make("p", "board-where");
+    const flag = country ? makeFlag(country, "board-where-flag") : null;
+    if (flag) { flag.alt = ""; flag.removeAttribute("title"); where.appendChild(flag); }
+    if (!country) where.appendChild(make("span", "board-where-globe", "🌍"));
+    where.appendChild(make("span", "board-where-name", country ? countryName(country) : "Global"));
+    const players = country ? (countries ?? []).find((entry) => entry.code === country)?.players : total;
+    if (players) where.append(` · ${format.number(players)} ${players === 1 ? "hunter" : "hunters"}`);
+    text.appendChild(where);
+    heading.append(badge, text);
+    return heading;
   }
 
   /**

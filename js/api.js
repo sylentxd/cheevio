@@ -63,7 +63,7 @@
   /**
    * { players: [{ steamid, name, avatar, level, country, score, games, counted }] (highest score first),
    *   me: the same for `me` (a SteamID64) with its `rank`, or null when it has no score yet,
-   *   countries: [{ code, players }] on the scoreboard }. With `country` ("DE"): only that country's
+   *   countries: [{ code, players }] on the scoreboard, total: everyone on it (null from an older helper) }. With `country` ("DE"): only that country's
    *   players, ranked among themselves.
    */
   const scoreboard = async (limit = 100, me = "", country = "") => {
@@ -71,7 +71,7 @@
     if (me) params.me = me;
     if (country) params.country = country;
     const data = await request("/scoreboard", params);
-    return { players: data.players ?? [], me: data.me ?? null, countries: data.countries ?? [] };
+    return { players: data.players ?? [], me: data.me ?? null, countries: data.countries ?? [], total: data.total ?? null };
   };
 
   /**
