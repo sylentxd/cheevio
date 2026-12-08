@@ -524,17 +524,32 @@
     else showLoadedProfile(input, profile);
   }
 
+  // The Cheevio mark (assets/mark.svg) drawn inline, so its parts can move: the ring turns around
+  // the trophy, which glows softly (css/styles.css, .loader-mark).
+  const LOADER_MARK = '<svg viewBox="0 0 100 100" width="72" height="72" aria-hidden="true">'
+    + '<defs><mask id="loader-cuts" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">'
+    + '<rect width="100" height="100" fill="#fff"/><rect x="0" y="46" width="100" height="8" fill="#000"/>'
+    + '<rect x="46" y="0" width="8" height="100" fill="#000"/></mask></defs>'
+    + '<g class="loader-ring"><circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" stroke-width="24" mask="url(#loader-cuts)"/></g>'
+    + '<g class="loader-trophy">'
+    + '<path d="M40 38.5C32 38.5 32 48 43.5 48.5M60 38.5C68 38.5 68 48 56.5 48.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>'
+    + '<path fill="currentColor" d="M39 36h22a11 15 0 0 1-22 0Z"/><path fill="currentColor" d="M47.5 50h5l1 6h-7Z"/>'
+    + '<rect fill="currentColor" x="44" y="56" width="12" height="3"/><rect fill="currentColor" x="41" y="59" width="18" height="4"/>'
+    + '</g></svg>';
+
   /**
    * While the games are being checked: the player's header and one loading panel, instead of
    * numbers changing all over the page. When every game is in, the whole profile is shown at once.
    */
   function showProfileLoading(input, profile) {
     const panel = make("section", "profile-loading");
-    const title = make("h2", "profile-loading-title", "Loading your profile with all of your games and progress");
+    const mark = make("div", "loader-mark");
+    mark.innerHTML = LOADER_MARK;   // our own SVG
+    const title = make("h2", "profile-loading-title", "Loading your profile");
     const count = make("p", "profile-loading-count");
     const bar = make("div");
     const note = make("p", "profile-loading-note");
-    panel.append(title, count, bar, note);
+    panel.append(mark, title, count, bar, note);
     app.replaceChildren(makePlayerHeader(profile), panel);
 
     const update = () => {

@@ -589,6 +589,19 @@ a.segmented-button { text-decoration: none; }
 
 .profile-loading { text-align: center; margin: 4rem auto; max-width: 30rem; }
 .profile-loading-title { margin: 0; font-size: 1.15rem; font-weight: 600; }
+
+/* The loading mark: the logo's ring turns around its trophy, which glows softly. */
+.loader-mark { display: flex; justify-content: center; margin-bottom: 1.25rem; color: var(--brand); }
+.loader-mark svg { overflow: visible; }
+.loader-ring { transform-box: view-box; transform-origin: 50% 50%; animation: loader-spin 1.6s cubic-bezier(0.6, 0, 0.4, 1) infinite; }
+.loader-trophy { transform-box: view-box; transform-origin: 50% 50%; animation: loader-glow 1.6s ease-in-out infinite; }
+@keyframes loader-spin { to { transform: rotate(90deg); } }
+@keyframes loader-glow { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.6; transform: scale(0.92); } }
+@media (prefers-reduced-motion: reduce) {
+  .loader-ring { animation: none; }
+  .loader-trophy { animation: loader-fade 2.4s ease-in-out infinite; }
+}
+@keyframes loader-fade { 50% { opacity: 0.5; } }
 .profile-loading-count { margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .profile-loading-note { margin: 0.75rem 0 0; min-height: 1.2em; color: var(--text-muted); font-size: 0.8125rem; }
 
