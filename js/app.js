@@ -353,8 +353,12 @@
 
   function makeTagline() {
     const tagline = make("p", "hero-tagline");
-    tagline.append(make("strong", "hero-tagline-lead", "Achievement hunting, on your own terms."),
-      "No boundaries on how you play. No limits on what you pursue. Just games, achievements, and the freedom to make every completion your own.");
+    // The closing line on its own, centred, in the brand gradient.
+    tagline.append(
+      make("strong", "hero-tagline-lead", "Achievement hunting, on your own terms."),
+      "No boundaries on how you play. No limits on what you pursue. Just games, achievements, and the freedom to make every completion your own.",
+      make("span", "hero-tagline-rules", "Your library, your rules."),
+    );
     return tagline;
   }
 

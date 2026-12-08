@@ -271,8 +271,19 @@ a.segmented-button { text-decoration: none; }
 }
 .hero-title { margin: 0; width: min(100%, 30rem); }
 .hero-lockup { display: block; width: 100%; height: auto; }
-.hero-tagline { max-width: 32rem; margin: 1.25rem 0 2rem; color: var(--text-muted); font-size: 0.95rem; line-height: 1.6; }
+/* As wide as the hero, so the sentence takes two even lines (no word left alone on a third). */
+.hero-tagline { max-width: 38rem; margin: 1.25rem 0 2rem; color: var(--text-muted); font-size: 0.95rem; line-height: 1.6; text-wrap: balance; }
 .hero-tagline-lead { display: block; margin-bottom: 0.35rem; color: var(--text); font-size: 1.15rem; font-weight: 600; }
+.hero-tagline-rules {
+  display: block;
+  width: fit-content;   /* the gradient spans the words, not the whole line */
+  margin: 0.35rem auto 0;
+  font-weight: 700;
+  background: linear-gradient(to right, var(--brand), #ff5c86);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
 .search--big { width: 100%; }
 .search--big input { padding: 0.8rem 1.2rem; font-size: 0.95rem; }
 .search--big .button { padding: 0.8rem 1.3rem; font-size: 0.875rem; }
