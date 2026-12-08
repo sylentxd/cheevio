@@ -479,6 +479,22 @@ a.segmented-button { text-decoration: none; }
   font-variant-numeric: tabular-nums;
   cursor: default;
 }
+/* The country on the Steam profile, before the level: its flag and code ("SK") in a quiet pill. */
+.country-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0.65rem 0.15rem 0.5rem;
+  border: 2px solid var(--line-hover);
+  border-radius: 999px;
+  color: var(--text-soft);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: default;
+}
+.country-badge .flag { cursor: inherit; }
 /* Hunt Score (js/score.js) next to the level: the rank's name in its colour, then the points. */
 .score-badge {
   flex: none;
@@ -818,7 +834,7 @@ a.segmented-button { text-decoration: none; }
 .button--small { padding: 0.35rem 0.85rem; font-size: 0.75rem; }
 
 
-/* Country flags (flagcdn.com pictures): beside a name on the scoreboard, bigger after the profile's name. */
+/* Country flags (flagcdn.com pictures): in the country pill, on a profile and on the scoreboard. */
 .flag {
   display: inline-block;
   width: 1.15rem;
@@ -829,7 +845,6 @@ a.segmented-button { text-decoration: none; }
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
   cursor: help;
 }
-.flag--big { width: 1.75rem; height: 1.2rem; vertical-align: middle; }
 
 /* Recently perfected: the last few perfect games as cards with their art, newest first. */
 .spotlight-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
@@ -1172,7 +1187,60 @@ a.segmented-button { text-decoration: none; }
 /* The title with the country picker beside it ("Global" or one country). */
 .board-title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; }
 .board-title-row .board-title { margin: 0; }
-.board-country { max-width: 16rem; }
+/* The country menu: a pill button with the flag, opening a list of countries (each with its flag and players). */
+.board-country { position: relative; }
+.board-country-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #000;
+  color: var(--text-soft);
+  font-size: 0.8125rem;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.2s, color 0.2s;
+}
+.board-country-button::-webkit-details-marker { display: none; }
+.board-country-button:hover, .board-country-button:focus-visible, .board-country[open] .board-country-button { border-color: var(--line-hover); color: var(--text); outline: none; }
+.board-country-caret { color: var(--text-muted); font-size: 0.7rem; }
+.board-country-globe { font-size: 0.95rem; line-height: 1; }
+.board-country-list {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  min-width: 14rem;
+  max-height: 20rem;
+  margin: 0;
+  padding: 0.35rem;
+  overflow-y: auto;
+  border: 1px solid var(--line-hover);
+  border-radius: 0.7rem;
+  background: #0a0a0a;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  list-style: none;
+  scrollbar-width: thin;
+}
+.board-country-option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.45rem;
+  color: var(--text-soft);
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+.board-country-option:hover, .board-country-option:focus-visible { background: #161616; color: var(--text); outline: none; }
+.board-country-option--on { color: var(--text); background: #121212; }
+.board-country-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-country-count { color: var(--text-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.board-country .flag { cursor: inherit; }
 .board-title { margin: 0 0 0.5rem; font-size: 1.75rem; font-weight: 600; }
 .board-about { margin: 0; max-width: 46rem; color: var(--text-muted); font-size: 0.875rem; line-height: 1.5; }
 .board-about a { color: var(--text-soft); }
@@ -1229,9 +1297,22 @@ a.segmented-button { text-decoration: none; }
 }
 .board-row--me:not(.board-row--top):hover, .board-row--me:not(.board-row--top):focus-visible { border-color: var(--brand); }
 .board-row--me:not(.board-row--top) .board-pos { color: var(--text); }
+/* "You" after the pills on your own row: bigger than they are, filled with the "perfect" blue to purple
+   (it stands out on the row's crimson and on the medals' colours). */
 .board-you {
-  margin-left: 0.5rem; padding: 0.1rem 0.45rem; border-radius: 999px; vertical-align: 0.1em;
-  background: var(--brand); color: #fff; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.7rem;
+  border-radius: 999px;
+  background: var(--perfect-gradient);
+  box-shadow: 0 0 12px rgba(157, 124, 242, 0.45);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 .board-list--me { margin-top: 0.4rem; }
 .board-gap { margin: 0.4rem 0; color: var(--text-muted); text-align: center; letter-spacing: 0.3em; }
@@ -1242,7 +1323,12 @@ a.segmented-button { text-decoration: none; }
 .board-avatar { width: 2.5rem; height: 2.5rem; border-radius: 0.4rem; background: #111; }
 .board-who { display: grid; gap: 0.1rem; min-width: 0; }
 .board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.95rem; }
-.board-name .flag { margin-right: 0.45rem; }
+.board-line { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.board-line .board-name { min-width: 0; }
+/* The country and level pills, smaller than on a profile. */
+.board-line .country-badge, .board-line .level-badge { padding: 0.05rem 0.45rem; border-width: 1.5px; font-size: 0.68rem; }
+.board-line .country-badge { gap: 0.3rem; padding-left: 0.35rem; }
+.board-line .flag { width: 0.95rem; height: 0.65rem; }
 .board-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 0.72rem; }
 .board-score { color: var(--rank-colour); font-size: 1.05rem; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 .hero-board { display: inline-block; margin-top: 1rem; color: var(--text-soft); font-size: 0.875rem; text-decoration: none; }

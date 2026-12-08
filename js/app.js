@@ -943,7 +943,18 @@
     return badge;
   }
 
-  /** Avatar, name, level and flairs; under them the Steam link and any `actions` (links, buttons). */
+  /** The country on the Steam profile as a pill: its flag and code ("SK"), the name on hover; null when there's none. */
+  function makeCountryBadge(code) {
+    const flag = makeFlag(code);
+    if (!flag) return null;
+    flag.removeAttribute("title");   // the pill says it
+    flag.alt = "";
+    const badge = make("span", "country-badge");
+    badge.append(flag, code);
+    badge.title = `Country on the Steam profile: ${countryName(code)}`;
+    return badge;
+  }
+
   // Country flags: pictures from flagcdn.com (Windows shows flag emoji as two letters), named on hover.
   const regionNames = (() => { try { return new Intl.DisplayNames(["en"], { type: "region" }); } catch { return null; } })();
   const countryName = (code) => { try { return regionNames?.of(code) ?? code; } catch { return code; } };
@@ -956,14 +967,16 @@
     return flag;
   }
 
+  /** Avatar, name, level, country and flairs; under them the Steam link and any `actions` (links, buttons). */
   function makePlayerHeader(profile, ...actions) {
     const header = make("header", "player");
     header.appendChild(makeImage("player-avatar", profile.avatar));
     const text = make("div", "player-text");
     const title = make("div", "player-title");
     title.append(make("h1", "player-name", profile.name || "Steam player"));
-    if (profile.country) title.appendChild(makeFlag(profile.country, "flag--big"));
-    // The Steam level always first, then flairs (Developer, VIP); the Hunt Score pill goes last.
+    // The country first, then the Steam level, then flairs (Developer, VIP); the Hunt Score pill goes last.
+    const country = makeCountryBadge(profile.country);
+    if (country) title.appendChild(country);
     if (Number.isInteger(profile.level)) title.appendChild(makeLevelBadge(profile.level));
     for (const flair of FLAIRS[profile.steamid] ?? []) title.appendChild(makeFlair(flair));
     text.appendChild(title);
@@ -2065,23 +2078,57 @@
     app.replaceChildren(...shown);
   }
 
-  /** "Global" or one country (with how many players each has on the scoreboard): changes the address. */
+  /**
+   * "Global" or one country, each with its flag and how many players it has on the scoreboard: a
+   * small menu of links (a plain <select> can't show pictures, and Windows shows flag emoji as letters).
+   */
   function makeCountryPicker(countries, current) {
-    const picker = make("select", "games-sort board-country");
-    picker.setAttribute("aria-label", "Country");
-    const global = make("option", "", "🌍 Global");
-    global.value = "";
-    picker.appendChild(global);
+    const menu = make("details", "board-country");
+    const summary = make("summary", "board-country-button");
+    summary.setAttribute("aria-label", `Country: ${current ? countryName(current) : "Global"}`);
+    const label = (code) => {
+      const flag = code ? makeFlag(code) : make("span", "board-country-globe", "🌍");
+      if (flag) flag.removeAttribute("title");
+      return [flag, make("span", "board-country-name", code ? countryName(code) : "Global")];
+    };
+    summary.append(...label(current), make("span", "board-country-caret", "▾"));
+
+    const list = make("ul", "board-country-list");
     const known = [...countries];
     if (current && !known.some((item) => item.code === current)) known.push({ code: current, players: 0 });
-    for (const { code, players } of known.sort((a, b) => countryName(a.code).localeCompare(countryName(b.code)))) {
-      const option = make("option", "", `${countryName(code)} (${format.number(players)})`);
-      option.value = code;
-      picker.appendChild(option);
+    const total = countries.reduce((sum, item) => sum + item.players, 0);
+    const entries = [{ code: "", players: null },
+      ...known.sort((a, b) => countryName(a.code).localeCompare(countryName(b.code)))];
+    for (const { code, players } of entries) {
+      const item = make("li");
+      const link = makeNavLink(`board-country-option${code === current ? " board-country-option--on" : ""}`,
+        code ? { board: "", country: code } : { board: "" });
+      if (code === current) link.setAttribute("aria-current", "true");
+      link.append(...label(code));
+      if (players != null) link.append(make("span", "board-country-count", format.number(players)));
+      else if (total) link.title = "Everyone on the scoreboard";
+      link.addEventListener("click", () => { menu.open = false; });
+      item.appendChild(link);
+      list.appendChild(item);
     }
-    picker.value = current;
-    picker.addEventListener("change", () => go(picker.value ? { board: "", country: picker.value } : { board: "" }));
-    return picker;
+    menu.append(summary, list);
+
+    // Closes on a click elsewhere or Escape (once it's off the page, it stops listening).
+    const close = (event) => {
+      if (!menu.isConnected) {
+        document.removeEventListener("click", close);
+        document.removeEventListener("keydown", close);
+        return;
+      }
+      if (!menu.open) return;
+      if (event.type === "keydown" ? event.key === "Escape" : !menu.contains(event.target)) {
+        menu.open = false;
+        if (event.type === "keydown") summary.focus();
+      }
+    };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", close);
+    return menu;
   }
 
   /** "You're #12 · Jump to me", or why you aren't on the scoreboard yet. */
@@ -2122,7 +2169,7 @@
     </svg>`;
   }
 
-  /** One row: position (a trophy for the top 3), avatar, name and Steam level, the rank pill, the score. Opens the profile. */
+  /** One row: position (a trophy for the top 3), avatar, name with country and level pills, the rank pill, the score. Opens the profile. */
   function makeBoardRow(entry, position, isMe = false) {
     const row = make("li");
     const top = position <= PODIUM;
@@ -2134,14 +2181,15 @@
     }
     link.append(pos, makeImage("board-avatar", entry.avatar));
     const who = make("span", "board-who");
-    const name = make("span", "board-name");
-    const flag = makeFlag(entry.country);
-    if (flag) name.appendChild(flag);
-    name.append(entry.name || "Steam player");
-    if (isMe) name.appendChild(make("span", "board-you", "You"));
-    who.append(name);
+    // The name, then the country and level pills (as on a profile); the name gives way when space is short.
+    const line = make("span", "board-line");
+    line.appendChild(make("span", "board-name", entry.name || "Steam player"));
+    const country = makeCountryBadge(entry.country);
+    if (country) line.appendChild(country);
+    if (Number.isInteger(entry.level)) line.appendChild(makeLevelBadge(entry.level));
+    if (isMe) line.appendChild(make("span", "board-you", "You"));   // last, so a long name never hides it
+    who.append(line);
     const meta = [];
-    if (Number.isInteger(entry.level)) meta.push(`Lv ${entry.level}`);
     if (entry.games) meta.push(`${format.number(entry.games)} games`);
     if (entry.counted) meta.push(`counted ${format.ago(entry.counted)}`);
     who.append(make("span", "board-meta", meta.join(" · ")));
