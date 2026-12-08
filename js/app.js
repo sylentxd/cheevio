@@ -1839,9 +1839,11 @@
   async function showBoard() {
     setTitle("Scoreboard");
     app.replaceChildren(makeLoading("Loading the scoreboard…"));
+    const mine = memory.get(MINE_KEY);   // "My profile" (the heart on the home page)
     let players;
+    let me;
     try {
-      players = await api.scoreboard(BOARD_SIZE);
+      ({ players, me } = await api.scoreboard(BOARD_SIZE, mine?.steamid));
     } catch (error) {
       app.replaceChildren(makeMessage("The scoreboard didn't load", error.message));
       return;
@@ -1861,8 +1863,48 @@
       return;
     }
     const list = make("ol", "board-list");
-    players.forEach((entry, i) => list.appendChild(makeBoardRow(entry, i + 1)));
-    app.replaceChildren(intro, list);
+    players.forEach((entry, i) => list.appendChild(makeBoardRow(entry, i + 1, entry.steamid === mine?.steamid)));
+    const shown = [intro, list];
+
+    // My place: highlighted in the list, or under it when past the top BOARD_SIZE, with a way to jump to it.
+    if (mine?.steamid) {
+      const index = players.findIndex((entry) => entry.steamid === mine.steamid);
+      const inTop = index >= 0;
+      if (inTop) me = { ...players[index], rank: index + 1 };   // from the list itself (also with an older helper)
+      if (me && !inTop) {
+        const below = make("ol", "board-list board-list--me");
+        below.start = me.rank;
+        below.appendChild(makeBoardRow(me, me.rank, true));
+        shown.push(make("p", "board-gap", "⋯"), below);
+      }
+      intro.appendChild(makeMyPlace(mine, me, inTop));
+    } else {
+      intro.appendChild(make("p", "board-mine-hint",
+        "Mark your own profile with the ♡ on the home page to see your place here."));
+    }
+    app.replaceChildren(...shown);
+  }
+
+  /** "You're #12 · Jump to me", or why you aren't on the scoreboard yet. */
+  function makeMyPlace(mine, me, inTop) {
+    const line = make("p", "board-mine");
+    if (!me) {
+      line.append(`${mine.name || "Your profile"} isn't on the scoreboard yet. `,
+        makeNavLink("", { u: mine.input }), " and let all its games load.");
+      line.querySelector("a").textContent = "Open it";
+      return line;
+    }
+    const jump = make("button", "button button--small board-jump", "Jump to me");
+    jump.type = "button";
+    jump.addEventListener("click", () => {
+      const row = document.querySelector(".board-row--me");
+      const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      row?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+      row?.focus({ preventScroll: true });
+    });
+    line.append("You're ", make("strong", "board-mine-rank", `#${format.number(me.rank)}`),
+      inTop ? "" : ` (outside the top ${BOARD_SIZE})`, " ", jump);
+    return line;
   }
 
   const PODIUM = 3;   // the first places get a trophy and a row in their medal's colour
@@ -1882,10 +1924,10 @@
   }
 
   /** One row: position (a trophy for the top 3), avatar, name and Steam level, the rank pill, the score. Opens the profile. */
-  function makeBoardRow(entry, position) {
+  function makeBoardRow(entry, position, isMe = false) {
     const row = make("li");
     const top = position <= PODIUM;
-    const link = makeNavLink(`board-row${top ? ` board-row--top board-row--${position}` : ""}`, { u: entry.steamid });
+    const link = makeNavLink(`board-row${top ? ` board-row--top board-row--${position}` : ""}${isMe ? " board-row--me" : ""}`, { u: entry.steamid });
     const pos = make("span", "board-pos", top ? "" : String(position));
     if (top) {
       pos.innerHTML = trophySvg(position);   // our own SVG, the number is an integer
@@ -1893,7 +1935,9 @@
     }
     link.append(pos, makeImage("board-avatar", entry.avatar));
     const who = make("span", "board-who");
-    who.append(make("span", "board-name", entry.name || "Steam player"));
+    const name = make("span", "board-name", entry.name || "Steam player");
+    if (isMe) name.appendChild(make("span", "board-you", "You"));
+    who.append(name);
     const meta = [];
     if (Number.isInteger(entry.level)) meta.push(`Lv ${entry.level}`);
     if (entry.games) meta.push(`${format.number(entry.games)} games`);

@@ -51,8 +51,14 @@
     return { name: data.name ?? null, achievements: data.achievements ?? [] };
   };
 
-  /** [{ steamid, name, avatar, level, score, games, counted }], highest score first. */
-  const scoreboard = async (limit = 100) => (await request("/scoreboard", { limit })).players ?? [];
+  /**
+   * { players: [{ steamid, name, avatar, level, score, games, counted }] (highest score first),
+   *   me: the same for `me` (a SteamID64) with its `rank`, or null when it has no score yet }.
+   */
+  const scoreboard = async (limit = 100, me = "") => {
+    const data = await request("/scoreboard", me ? { limit, me } : { limit });
+    return { players: data.players ?? [], me: data.me ?? null };
+  };
 
   /**
    * Of `deals` (app ids, best first), the ones on the player's Steam wishlist:

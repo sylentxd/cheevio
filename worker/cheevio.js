@@ -407,7 +407,13 @@ async function scoreboard(url, env, ctx, cors) {
     // Kept for a minute: everyone opening the scoreboard costs the database one read a minute.
     const players = await cached(ctx, `scoreboard/${SCORE_RULES}/${limit}`, () =>
       env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).top(limit), 60);
-    return reply({ players }, 200, { ...cors, "Cache-Control": "no-store" });
+    // &me=<steamid>: that player's place too (the page's "My profile"), also kept for a minute.
+    const me = url.searchParams.get("me") ?? "";
+    const standing = /^7656\d{13}$/.test(me)
+      ? await cached(ctx, `standing/${SCORE_RULES}/${me}`, async () =>
+        ({ player: await env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).standing(me) }), 60)
+      : null;
+    return reply({ players, me: standing?.player ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
     console.error("scoreboard:", error);
     return reply({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, cors);
@@ -491,6 +497,19 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("INSERT OR IGNORE INTO hidden (steamid) VALUES (?)", steamid);
     this.sql.exec("DELETE FROM players WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
+  }
+
+  /**
+   * One player's place: their row and `rank` (1 + how many score higher), or null when they have
+   * no score yet (never looked up, still counting, or taken off).
+   */
+  standing(steamid) {
+    const row = this.sql.exec(`SELECT steamid, name, avatar, level, score, games, counted FROM players
+      WHERE steamid = ? AND rules = ? AND score IS NOT NULL`, steamid, SCORE_RULES).toArray()[0];
+    if (!row) return null;
+    const higher = this.sql.exec("SELECT COUNT(*) AS n FROM players WHERE rules = ? AND score > ?",
+      SCORE_RULES, row.score).toArray()[0].n;
+    return { ...row, rank: higher + 1 };
   }
 
   /** The highest scores (counted with the current rules), highest first. */
