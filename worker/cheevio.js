@@ -53,7 +53,7 @@
      GET /scoreboard?limit=100[&country=DE][&me=7656…]
        200 { "players": [{ "steamid", "name", "avatar", "level", "country", "score", "games", "counted" }, …],
              "me": that player's place (with "rank", "above", "below") or null,
-             "countries": [{ "code", "players" }, …] }
+             "countries": [{ "code", "players" }, …], "total": players on the board (sylent.eu shows it) }
            The Hunt Scores counted so far, highest first (at most 500; kept for a minute). Every
            public profile looked up on Cheevio is listed once all its games are counted, unless the
            owner hid it. With &country, only that country's players, ranked among themselves;
@@ -87,7 +87,7 @@
    js/score.js: SCORE below); once every game is in, the total is the player's score. No extra calls
    to Steam. A count left unfinished (the page closed, the daily cap) is dropped after two days.
 
-   Setup: see worker/README.md. The API key is the STEAM_API_KEY secret; ALLOWED_ORIGINS lists the
+   Setup: npx wrangler deploy in this folder. The API key is the STEAM_API_KEY secret; ALLOWED_ORIGINS lists the
    sites that may use the Worker. */
 
 import { DurableObject } from "cloudflare:workers";
@@ -496,9 +496,10 @@ async function scoreboard(url, env, ctx, cors) {
   try {
     const it = () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global"));
     // Kept for a minute: everyone opening the scoreboard costs the database one read a minute.
-    const [players, countries] = await Promise.all([
+    const [players, countries, total] = await Promise.all([
       cached(ctx, `scoreboard/${SCORE_RULES}/${limit}/${country}`, () => it().top(limit, country), 60),
       cached(ctx, `countries/${SCORE_RULES}`, () => it().countries(), 60),
+      cached(ctx, `total/${SCORE_RULES}`, () => it().total(), 60),
     ]);
     // &me=<steamid>: that player's place too (the page's "My profile"), also kept for a minute.
     const me = url.searchParams.get("me") ?? "";
@@ -506,7 +507,7 @@ async function scoreboard(url, env, ctx, cors) {
       ? await cached(ctx, `standing/${SCORE_RULES}/${me}/${country}`, async () =>
         ({ player: await it().standing(me, country) }), 60)
       : null;
-    return reply({ players, me: standing?.player ?? null, countries }, 200, { ...cors, "Cache-Control": "no-store" });
+    return reply({ players, me: standing?.player ?? null, countries, total: total?.players ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
     console.error("scoreboard:", error);
     return reply({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, cors);
@@ -632,6 +633,11 @@ export class Scoreboard extends DurableObject {
     }
     return this.sql.exec(`SELECT ${columns} FROM players
       WHERE rules = ? AND score IS NOT NULL ORDER BY score DESC LIMIT ?`, SCORE_RULES, limit).toArray();
+  }
+
+  /** How many players are on the scoreboard: { players } (sylent.eu shows it under Cheevio). */
+  total() {
+    return this.sql.exec("SELECT COUNT(*) AS players FROM players WHERE rules = ? AND score IS NOT NULL", SCORE_RULES).one();
   }
 
   /** The countries on the scoreboard, most players first: [{ code, players }]. */
