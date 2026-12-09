@@ -1757,3 +1757,97 @@ a.segmented-button { text-decoration: none; }
   font-style: italic;
 }
 .why-sources-report { margin: 0; color: var(--text-muted); font-size: 0.78rem; text-align: center; }
+
+/* 11. Ranks (?ranks) -------------------------------------------------------- */
+/* Shares the Why page's intro and headings (.why-intro, .why-heading). */
+.ranks { width: min(100%, 48rem); margin: 0 auto; padding: 2.5rem 0 3rem; }
+.ranks .why-heading { margin-top: 3rem; margin-bottom: 1.5rem; }
+
+/* Your rank: My profile's card, ringed in its rank's colour. */
+.ranks-you { display: flex; justify-content: center; }
+.ranks-you-note { margin: 0; color: var(--text-muted); font-size: 0.88rem; text-align: center; }
+.ranks-you-card {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: min(100%, 30rem);
+  padding: 1rem 1.25rem;
+  border: 1px solid color-mix(in srgb, var(--rank-colour, var(--line-hover)) 55%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--rank-colour, transparent) 8%, var(--panel));
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.2s;
+}
+.ranks-you-card:hover, .ranks-you-card:focus-visible { border-color: var(--rank-colour, var(--line-hover)); outline: none; }
+.ranks-you-avatar { flex: none; width: 3.5rem; height: 3.5rem; border-radius: 10px; background: #111; }
+.ranks-you-text { display: grid; justify-items: start; gap: 0.4rem; min-width: 0; flex: 1; }
+.ranks-you-name { font-weight: 600; }
+.ranks-you-next { color: var(--text-soft); font-size: 0.82rem; }
+.ranks-you-card .score-badge { cursor: inherit; }
+.ranks-you-bar { width: 100%; }
+.ranks-you-bar .bar-fill { background: var(--rank-colour); }
+
+/* The points scale: one column per share of players, as tall as its points, in its rarity's colour. */
+.ranks-scale {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: end;
+  gap: 0.6rem;
+  height: 12rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ranks-step { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 0.4rem; height: 100%; cursor: help; }
+.ranks-step-column { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 0.35rem; min-height: 0; }
+.ranks-step-points { color: var(--text); font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ranks-step-bar {
+  flex: none;
+  width: 100%;
+  border-radius: 6px 6px 2px 2px;
+  background: linear-gradient(to top, color-mix(in srgb, currentColor 35%, transparent), currentColor);
+  box-shadow: 0 0 18px -6px currentColor;
+}
+.ranks-step-share { color: var(--text-muted); font-size: 0.75rem; text-align: center; white-space: nowrap; }
+.ranks-scale-note { margin: 0.9rem 0 0; color: var(--text-muted); font-size: 0.78rem; text-align: center; }
+
+.ranks-rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; margin: 1.75rem 0 0; padding: 0; list-style: none; }
+.ranks-rule { padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 12px; background: #0a0a0a; }
+.ranks-rule-title { margin: 0 0 0.35rem; font-size: 0.95rem; }
+.ranks-rule-text { margin: 0; color: var(--text-soft); font-size: 0.85rem; line-height: 1.55; }
+
+/* The ladder, top rank first: icon and name in the rank's colour, its points on the right. */
+.ranks-list { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.ranks-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1.1rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--rank-colour);
+  border-radius: 10px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rank-colour) 10%, transparent), transparent 60%);
+}
+.ranks-row-name { display: inline-flex; align-items: center; gap: 0.65rem; color: var(--rank-colour); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.85rem; }
+.ranks-row-icon { display: inline-flex; color: var(--rank-colour); }
+.ranks-row-icon svg { width: 1.35rem; height: 1.35rem; }
+.ranks-row-range { grid-column: 2; color: var(--text-soft); font-size: 0.85rem; font-variant-numeric: tabular-nums; text-align: right; }
+.ranks-row--you { border-color: var(--rank-colour); box-shadow: 0 0 22px -8px var(--rank-colour); }
+.ranks-row-you {
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: var(--rank-colour);
+  color: #000;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 760px) {
+  .ranks-rules { grid-template-columns: minmax(0, 1fr); }
+  .ranks-scale { gap: 0.3rem; height: 10rem; }
+  .ranks-step-share { font-size: 0.65rem; white-space: normal; }
+}

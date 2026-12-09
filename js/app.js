@@ -6,6 +6,7 @@
      ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
      ./?why                    why Cheevio: what it does differently from other achievement sites
+     ./?ranks                  the Hunt Score explained, every rank, and where "My profile" stands
 
    A player's games are checked in the background, 10 at a time (most recently played first), and
    the overview fills in as they arrive. Going from a game back to the player reuses what is loaded.
@@ -93,7 +94,7 @@
     onProgress = null;
     clearInterval(viewTimer);
     // Invisible (not removed) on the home page, so the top bar is the same height on every page.
-    topSearch.classList.toggle("search--off", !input && !params.has("board") && !params.has("why"));
+    topSearch.classList.toggle("search--off", !input && !params.has("board") && !params.has("why") && !params.has("ranks"));
     // The top bar's link to this page (?board, ?why) is marked, so you can see where you are.
     for (const link of document.querySelectorAll(".topbar-nav")) {
       const [page] = new URL(link.href).searchParams.keys();
@@ -103,6 +104,7 @@
     placeSlider();
     if (params.has("board")) return showBoard();
     if (params.has("why")) return showWhy();
+    if (params.has("ranks")) return showRanks();
     if (!input) return showHome();
     if (Number.isInteger(appid) && appid > 0) return showGame(input, appid);
     if (params.has("wrapped")) return showWrapped(input, Number(params.get("wrapped")) || wrappedYear());
@@ -754,6 +756,135 @@
     fitFaq();
     document.fonts?.ready.then(fitFaq);
     window.addEventListener("resize", fitFaq);
+  }
+
+  // --- Ranks ------------------------------------------------------------------------------------------
+
+  // Shares of players to show the points scale with (the points themselves come from js/score.js).
+  const RANK_EXAMPLES = [100, 50, 20, 10, 5, 1, 0.1];
+
+  /** A rank's icon in its colour (js/score.js's own SVG). */
+  function makeRankIcon(rank, className = "score-icon") {
+    const icon = make("span", className);
+    icon.innerHTML = rank.icon;
+    return icon;
+  }
+
+  function showRanks() {
+    setTitle("Ranks");
+    const page = make("article", "ranks");
+    const top = score.RANKS[score.RANKS.length - 1];
+
+    const intro = make("header", "why-intro");
+    intro.append(
+      make("p", "why-kicker", "Hunt Score"),
+      make("h1", "why-title", `From ${score.RANKS[0].name} to ${top.name}.`),
+      make("p", "why-lead", "Every achievement you unlock is worth points, and the rarer it is, the more. "
+        + "Perfect a game and it's worth a quarter more. Your total sets your rank."),
+    );
+
+    // "My profile" (the heart on the home page): its counted score, from the scoreboard. Filled in below.
+    const yours = make("section", "ranks-you");
+
+    // How points work: the scale, by rarity, then the bonus and the rest.
+    const how = make("section", "ranks-how");
+    how.appendChild(make("h2", "why-heading", "How points work"));
+    const scale = make("ol", "ranks-scale");
+    const most = score.points(score.SCORE.rarest);
+    for (const percent of RANK_EXAMPLES) {
+      const value = score.points(percent);
+      const tier = rarity(percent);
+      const step = make("li", `ranks-step${tier ? ` rarity--${tier.id}` : ""}`);
+      const bar = make("span", "ranks-step-bar");
+      bar.style.height = `${Math.round((value / most) * 80)}%`;   // room left above for the points
+      const column = make("span", "ranks-step-column");   // the points sit on top of the bar
+      column.append(make("span", "ranks-step-points", `${value}`), bar);
+      step.append(column, make("span", "ranks-step-share", percent >= 1 ? `${percent}%` : `${percent}% or rarer`));
+      step.title = `${tier ? `${tier.label}: ` : ""}an achievement ${percent}% of players have is worth ${value} points`;
+      scale.appendChild(step);
+    }
+    const scaleNote = make("p", "ranks-scale-note", "Points per achievement, by the share of the game's players who have it.");
+    const rules = make("ul", "ranks-rules");
+    const rule = (title, text) => {
+      const item = make("li", "ranks-rule");
+      item.append(make("h3", "ranks-rule-title", title), make("p", "ranks-rule-text", text));
+      return item;
+    };
+    rules.append(
+      rule("Rarer is worth more", `${score.SCORE.base} points if everyone has it, ${score.SCORE.perTenfold} more for every ten times rarer, `
+        + `up to ${most} from ${score.SCORE.rarest}%. A single freak achievement can't outweigh years of hunting.`),
+      rule("Perfect games count extra", `Unlock every achievement in a game and that game's points go up by ${Math.round(score.SCORE.perfectBonus * 100)}%.`),
+      rule("Rarity from Steam", "How rare an achievement is comes from Steam: the share of everyone who owns the game. "
+        + `When Steam doesn't say, it's worth ${score.SCORE.unknown}.`),
+    );
+    how.append(scale, scaleNote, rules);
+
+    // The ladder, top rank first.
+    const ladder = make("section", "ranks-ladder");
+    ladder.appendChild(make("h2", "why-heading", "The ranks"));
+    const list = make("ol", "ranks-list");
+    const rows = new Map();
+    for (const [index, rank] of [...score.RANKS.entries()].reverse()) {
+      const next = score.RANKS[index + 1];
+      const row = make("li", "ranks-row");
+      row.style.setProperty("--rank-colour", rank.colour);
+      const name = make("span", "ranks-row-name");
+      name.append(makeRankIcon(rank, "ranks-row-icon"), make("span", "", rank.name));
+      const range = next
+        ? `${format.number(rank.min)} – ${format.number(next.min - 1)} pts`
+        : `${format.number(rank.min)} pts and up`;
+      row.append(name, make("span", "ranks-row-range", range));
+      rows.set(rank.name, row);
+      list.appendChild(row);
+    }
+    ladder.appendChild(list);
+
+    page.append(intro, yours, how, ladder);
+    app.replaceChildren(page);
+    fillYourRank(yours, rows);
+  }
+
+  /** "Your rank": My profile's counted score, its rank and the way to the next; or how to get one. */
+  async function fillYourRank(box, rows) {
+    const mine = memory.get(MINE_KEY);
+    if (!mine?.steamid) {
+      box.append(make("p", "ranks-you-note",
+        "Look up your Steam profile and mark it as yours with the ♥ on the home page to see your rank here."));
+      return;
+    }
+    let me = null;
+    try {
+      ({ me } = await api.scoreboard(1, mine.steamid));
+    } catch {
+      return;   // the ladder still says everything; no need for an error here
+    }
+    if (!box.isConnected) return;   // moved on meanwhile
+    const link = makeNavLink("ranks-you-card", { u: mine.input });
+    if (mine.avatar) link.appendChild(makeImage("ranks-you-avatar", mine.avatar));
+    const text = make("span", "ranks-you-text");
+    text.appendChild(make("span", "ranks-you-name", mine.name || "Your profile"));
+    if (!me) {
+      text.appendChild(make("span", "ranks-you-next", "Your rank appears once all your games are counted: open your profile to count them."));
+      link.appendChild(text);
+      box.appendChild(link);
+      return;
+    }
+    const current = score.rank(me.score);
+    link.style.setProperty("--rank-colour", current.colour);
+    const pill = make("span", "score-badge");
+    pill.append(makeRankIcon(current), make("span", "score-rank", current.name), make("span", "score-value", format.number(me.score)));
+    text.appendChild(pill);
+    text.appendChild(make("span", "ranks-you-next", current.next
+      ? `${format.number(current.next.min - me.score)} pts to ${current.next.name}`
+      : "The top rank. Nothing left to climb."));
+    if (current.next) text.appendChild(makeProgressBar(current.progress * 100, "ranks-you-bar"));
+    link.appendChild(text);
+    box.appendChild(link);
+    const row = rows.get(current.name);
+    if (row) {
+      row.classList.add("ranks-row--you");
+      row.querySelector(".ranks-row-name").appendChild(make("span", "ranks-row-you", "You"));   // next to the name
+    }
   }
 
   // --- Profile lookups left today ----------------------------------------------------------------------
