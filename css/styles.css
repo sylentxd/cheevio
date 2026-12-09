@@ -775,14 +775,16 @@ a.segmented-button { text-decoration: none; }
 .nearly-text { display: grid; gap: 0.1rem; min-width: 0; }
 .nearly-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
 .nearly-left { width: fit-content; background: var(--progress-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.nearly-missing { display: grid; gap: 0.3rem; margin: 0; padding: 0; list-style: none; }
+.nearly-missing { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .nearly-missing-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: baseline;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
   gap: 0.5rem;
   font-size: 0.78rem;
 }
+/* Its picture, small, in its rarity frame (the frame classes come from the game page's list). */
+.nearly-missing-icon { width: 1.5rem; height: 1.5rem; margin-left: 2px; border-radius: 0.2rem; background: #111; opacity: 0.8; }
 .nearly-missing-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft); }
 /* "Guide": a small pill link to each achievement's guides on Steam. */
 .nearly-guide {
@@ -1044,11 +1046,14 @@ a.segmented-button { text-decoration: none; }
 .achievement-icon--rare { box-shadow: 0 0 0 2px var(--rare); }
 .achievement-icon--epic { box-shadow: 0 0 0 2px var(--epic), 0 0 10px -2px var(--epic); }
 .achievement-icon--legendary { box-shadow: 0 0 0 2px var(--legendary), 0 0 12px -1px var(--legendary); }
-.achievement--unlocked .achievement-icon--legendary { animation: legendary-frame 2.4s ease-in-out infinite; }
+.achievement--unlocked .achievement-icon--legendary,
+.wrapped-feature-picture.achievement-icon--legendary { animation: legendary-frame 2.4s ease-in-out infinite; }
 @keyframes legendary-frame {
   50% { box-shadow: 0 0 0 2px var(--legendary), 0 0 20px 2px color-mix(in srgb, var(--legendary) 70%, transparent); }
 }
-@media (prefers-reduced-motion: reduce) { .achievement--unlocked .achievement-icon--legendary { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .achievement--unlocked .achievement-icon--legendary, .wrapped-feature-picture.achievement-icon--legendary { animation: none; }
+}
 .achievement-text { display: grid; gap: 0.15rem; min-width: 0; }
 .achievement-name { font-size: 0.9rem; }
 .achievement:not(.achievement--unlocked) .achievement-name { color: var(--text-soft); }
@@ -1177,6 +1182,10 @@ a.segmented-button { text-decoration: none; }
 }
 .wrapped-feature:hover, .wrapped-feature:focus-visible { border-color: var(--line-hover); outline: none; }
 .wrapped-feature-art { width: 100%; aspect-ratio: 460 / 215; border-radius: 0.35rem; object-fit: cover; background: #111; }
+/* The game's art, with the rarest unlock's framed picture on its corner. */
+.wrapped-feature-media { position: relative; display: block; }
+.wrapped-feature-media .wrapped-feature-art { display: block; }
+.wrapped-feature-picture { position: absolute; right: -0.45rem; bottom: -0.45rem; width: 2.4rem; height: 2.4rem; border-radius: 0.3rem; background: #111; }
 .wrapped-feature-text { display: grid; gap: 0.15rem; min-width: 0; padding-right: 3rem; }
 .wrapped-feature-label { color: var(--text-muted); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 .wrapped-feature-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; font-weight: 500; }

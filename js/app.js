@@ -16,7 +16,7 @@
 (() => {
   "use strict";
   const {
-    make, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share, score, store,
+    make, safeUrl, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share, score, store,
   } = window.cheevio;
 
   const app = document.getElementById("app");
@@ -577,7 +577,7 @@
   ];
   // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
   const WHY_SHOT_SIZES = {
-    profile: [2112, 1251], closest: [1423, 490], hidden: [2112, 1412], wrapped: [2112, 1318],
+    profile: [2112, 1251], closest: [1423, 546], hidden: [2112, 1412], wrapped: [2112, 1318],
     "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1078, 199], country: [1784, 1420],
   };
 
@@ -1712,6 +1712,34 @@
   const MISSING_SHOWN = 3;    // missing achievements listed per game
 
   /** Games at NEARLY_FROM% or more but not perfect, fewest achievements left first, with what's missing. */
+  // Each game's achievement list (names, pictures, how rare), asked of the helper once per visit:
+  // the game page, "Closest to perfect" and Wrapped share it. A failed answer is asked again next time.
+  const gameLists = new Map();
+  function gameList(appid) {
+    if (!gameLists.has(appid)) {
+      gameLists.set(appid, api.game(appid).catch((error) => { gameLists.delete(appid); throw error; }));
+    }
+    return gameLists.get(appid);
+  }
+
+  /**
+   * An achievement's picture in its rarity frame (css: .achievement-icon--legendary …), greyed while
+   * locked as on the game page. The progress lists have no pictures, so it arrives with the game's list.
+   */
+  // fallback: shown until then (and kept if the list can't be had), e.g. the game's icon.
+  function makeFramedPicture(className, appid, achievement, fallback = "") {
+    const tier = rarity(achievement.percent);
+    const image = makeImage(`${className}${tier ? ` achievement-icon--${tier.id}` : ""}`, fallback);
+    gameList(appid).then((info) => {
+      const found = info.achievements.find((item) => item.id === achievement.id);
+      const src = achievement.achieved ? found?.icon : (found?.iconGray || found?.icon);
+      if (!src) return;
+      image.classList.remove("is-broken");   // the fallback may have failed
+      image.src = safeUrl(src);
+    }).catch(() => {});
+    return image;
+  }
+
   function renderNearlyPerfect(box, summaries) {
     const close = summaries
       .filter((game) => game.loaded && game.total && game.completion >= NEARLY_FROM && game.unlocked < game.total)
@@ -1760,7 +1788,8 @@
       const row = make("li", "nearly-missing-row");
       const guide = makeLink("nearly-guide", steamGuideUrl(game.appid, achievement.name), "Guide");
       guide.title = `Guides for "${achievement.name}" on Steam`;
-      row.append(make("span", "nearly-missing-name", achievement.name), makeRarity(achievement.percent), guide);
+      row.append(makeFramedPicture("nearly-missing-icon", game.appid, achievement),
+        make("span", "nearly-missing-name", achievement.name), makeRarity(achievement.percent), guide);
       rows.appendChild(row);
     }
     if (missing.length > MISSING_SHOWN) {
@@ -1947,7 +1976,7 @@
   function makeMiniAchievement(item, showWhen) {
     const row = make("li");
     const link = makeNavLink("mini", { u: player.input, app: item.game.appid });
-    link.appendChild(makeImage("mini-icon", item.game.icon));
+    link.appendChild(makeFramedPicture("mini-icon", item.game.appid, item, item.game.icon));
     const text = make("span", "mini-text");
     text.append(make("span", "mini-name", item.name), make("span", "mini-game", item.game.name));
     link.appendChild(text);
@@ -2179,7 +2208,7 @@
       player.progress.has(appid)
         ? player.progress.get(appid)
         : api.progress(profile.steamid, [appid], { played: [game.lastPlayed] }).then(({ games }) => games[0]?.achievements ?? []).catch(() => null),
-      api.game(appid).catch(() => ({ achievements: [] })),
+      gameList(appid).catch(() => ({ achievements: [] })),
     ]);
     const schema = info.achievements;
     if (Number(new URLSearchParams(location.search).get("app")) !== appid) return;   // moved on meanwhile
@@ -2203,7 +2232,7 @@
   async function showUnownedGame(profile, appid) {
     let info;
     try {
-      info = await api.game(appid);
+      info = await gameList(appid);
     } catch (error) {
       app.replaceChildren(makeBack(), makeMessage("Couldn't load this game", error.message));
       return;
@@ -2822,7 +2851,8 @@
     const rarest = numbers.unlocks.filter((item) => item.percent != null).sort((a, b) => a.percent - b.percent)[0];
     if (rarest) {
       features.appendChild(makeWrappedFeature("Rarest unlock", rarest.game, rarest.name,
-        `${rarest.game.name} · ${format.date(rarest.time)}`, makeRarity(rarest.percent)));
+        `${rarest.game.name} · ${format.date(rarest.time)}`, makeRarity(rarest.percent),
+        makeFramedPicture("wrapped-feature-picture", rarest.game.appid, rarest)));
     }
     const top = numbers.games[0];
     features.appendChild(makeWrappedFeature("Game of the year", top.game, top.game.name,
@@ -2859,9 +2889,13 @@
     return change;
   }
 
-  function makeWrappedFeature(label, game, title, subtitle, badge) {
+  // picture: an achievement's framed picture, set on the corner of the game's art.
+  function makeWrappedFeature(label, game, title, subtitle, badge, picture = null) {
     const card = makeNavLink("wrapped-feature", { u: player.input, app: game.appid });
-    card.appendChild(makeArt("wrapped-feature-art", game.appid, game.name));
+    const media = make("span", "wrapped-feature-media");
+    media.appendChild(makeArt("wrapped-feature-art", game.appid, game.name));
+    if (picture) media.appendChild(picture);
+    card.appendChild(media);
     const text = make("span", "wrapped-feature-text");
     text.append(make("span", "wrapped-feature-label", label), make("span", "wrapped-feature-title", title),
       make("span", "wrapped-feature-sub", subtitle));
