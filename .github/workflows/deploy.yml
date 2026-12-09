@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the whole history: the version counts the commits
 
       - uses: actions/configure-pages@v5
 
@@ -37,6 +39,15 @@ jobs:
           cp -r index.html CNAME css js _site/
           mkdir _site/assets
           find assets -type f ! -name "*.psd" -exec cp --parents {} _site/ \;
+
+      # The version in the bottom-left corner (js/version.js), stamped into its script tag:
+      # <commit date, UTC><short hash><number of commits>, all together. Needs the whole history (fetch-depth: 0).
+      - name: Stamp the version
+        run: |
+          VERSION="$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d)$(git rev-parse HEAD | cut -c1-7)$(git rev-list --count HEAD)"
+          echo "$VERSION"
+          find _site -name "*.html" -print0 | xargs -0 sed -i -E 's#(src="[^"]*js/version\.js[^"]*" data-repo="[^"]+")#\1 data-version="'"$VERSION"'"#'
+          grep -rl "data-version=\"$VERSION\"" _site --include=*.html
 
       # GitHub Pages lets browsers keep every file for 10 minutes. Stamping the page with this run's
       # id, and its CSS and JS links with ?v=<id>, means a new page never runs old CSS or JS, and

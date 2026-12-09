@@ -156,6 +156,8 @@ img.is-broken { visibility: hidden; }
 }
 .footer-credit:hover,
 .footer-credit:focus-visible { color: var(--text); outline: none; text-decoration: underline; text-underline-offset: 0.2em; }
+/* The version (js/version.js): always in the bottom-left corner of the window, never in the way. */
+.site-version { position: fixed; left: 0.5rem; bottom: 0.5rem; z-index: 1000; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(4px); color: #6b6b6b; font-size: 0.6875rem; font-variant-numeric: tabular-nums; line-height: 1.4; pointer-events: none; user-select: none; }
 /* "Report an issue": a pill centred under "Made by Sylent" (the same on every site). */
 .footer-credit { grid-row: 1; grid-column: 2; }   /* in the middle column, whatever else the footer has */
 .footer-report {
