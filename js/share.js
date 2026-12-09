@@ -6,7 +6,7 @@
    cheevio.share.show({
      kicker: "Steam achievements",              // under the name
      name, avatar, level, levelColour,          // the player
-     score: { value, rank, colour, icon } | null,   // the Hunt Score pill, drawn in place of the kicker
+     score: { value } | null,                   // the Hunt Score pill, drawn in place of the kicker
      stats: [["1,234", "Achievements", colour?], …],   // up to four; colour: "#hex" or ["#from", "#to"]
      highlight: { label, title, subtitle, value, colour, image } | null,
      playtime: { total: "1,234 h", perfect: "321 h", share: "26%", fraction: 0.26 } | null,   // when no highlight
@@ -93,72 +93,30 @@
     return gradient;
   }
 
-  /** The Hunt Score pill under the name, like the page's: [claws] XII | Rank  123,456 Hunt Score. */
-  function drawScorePill(ctx, { value, rank, numeral = "", colour }, icon, x, y, maxWidth) {
+  /** The Hunt Score pill under the name, like the page's: 123,456 Hunt Score. */
+  function drawScorePill(ctx, { value }, x, y, maxWidth) {
     const h = 44;
-    const padX = 18;
-    const iconH = icon ? 22 : 0;   // the claw marks: wider than tall
-    const iconSize = icon ? Math.round(iconH * (icon.naturalWidth / icon.naturalHeight || 1)) : 0;
-    const gapIcon = icon ? 10 : 0;
-    ctx.font = `400 13px ${FONT}`;   // small and raised, like a ™
-    const numeralW = numeral ? ctx.measureText(numeral).width + 4 : 0;
-    ctx.font = `400 21px ${FONT}`;
-    const dividerW = numeral ? ctx.measureText("|  ").width + 10 : 0;
+    const padX = 20;
     ctx.font = `600 23px ${FONT}`;
-    const rankW = ctx.measureText(rank).width;
     const valueW = ctx.measureText(value).width;
     ctx.font = `400 21px ${FONT}`;
     const unit = " Hunt Score";
-    const unitW = ctx.measureText(unit).width;
-    const gapValue = 16;
-    const width = Math.min(maxWidth, padX + iconSize + gapIcon + numeralW + dividerW + rankW + gapValue + valueW + unitW + padX);
+    const width = Math.min(maxWidth, padX + valueW + ctx.measureText(unit).width + padX);
 
     roundRect(ctx, x, y, width, h, h / 2);
-    ctx.save();
-    ctx.globalAlpha = 0.14;
-    ctx.fillStyle = colour;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
     ctx.fill();
-    ctx.restore();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = colour;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
     ctx.stroke();
 
-    let cx = x + padX;
     const baseline = y + h / 2 + 8;
-    if (icon) {
-      ctx.drawImage(icon, cx, y + (h - iconH) / 2, iconSize, iconH);
-      cx += iconSize + gapIcon;
-    }
-    if (numeral) {
-      ctx.font = `400 13px ${FONT}`;
-      ctx.fillStyle = colour;
-      ctx.fillText(numeral, cx, baseline - 11);
-      cx += numeralW + 10;
-      ctx.font = `400 21px ${FONT}`;
-      ctx.globalAlpha = 0.55;
-      ctx.fillText("|", cx, baseline - 1);
-      ctx.globalAlpha = 1;
-      cx += dividerW - 10;
-    }
     ctx.font = `600 23px ${FONT}`;
-    ctx.fillStyle = colour;
-    ctx.fillText(rank, cx, baseline);
-    cx += rankW + gapValue;
     ctx.fillStyle = COLOURS.text;
-    ctx.fillText(value, cx, baseline);
-    cx += valueW;
+    ctx.fillText(value, x + padX, baseline);
     ctx.font = `400 21px ${FONT}`;
     ctx.fillStyle = COLOURS.soft;
-    ctx.fillText(unit, cx, baseline);
-  }
-
-  /** The rank's claw marks (an SVG drawn in currentColor) as a picture in the rank's colour. */
-  function rankIconUrl(score) {
-    if (!score?.icon) return "";
-    const svg = score.icon.replace(/currentColor/g, score.colour)
-      .replace(/width="([\d.]+)" height="([\d.]+)"/, (_, w, h) => `width="${w * 4}" height="${h * 4}"`)
-      .replace(/^<svg(?![^>]*xmlns)/, '<svg xmlns="http://www.w3.org/2000/svg"');   // needed as a picture on its own
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    ctx.fillText(unit, x + padX + valueW, baseline);
   }
 
   function draw(card, images) {
@@ -201,7 +159,7 @@
       ctx.fillStyle = COLOURS.text;
       ctx.fillText(label, pillX + 15, PAD + 50);
     }
-    if (card.score) drawScorePill(ctx, card.score, images.rankIcon, textX, PAD + 76, nameMax);
+    if (card.score) drawScorePill(ctx, card.score, textX, PAD + 76, nameMax);
     else {
       ctx.font = `400 26px ${FONT}`;
       ctx.fillStyle = COLOURS.soft;
@@ -347,13 +305,12 @@
       await Promise.all([`600 54px ${FONT}`, `600 64px ${FONT}`, `400 22px ${FONT}`, `500 30px ${FONT}`]
         .map((font) => document.fonts?.load(font).catch(() => null)));
     } catch { /* no web font: the fallback fonts will do */ }
-    const [avatar, highlight, logo, rankIcon] = await Promise.all([
+    const [avatar, highlight, logo] = await Promise.all([
       loadImage(card.avatar), loadImage(card.highlight?.image), loadImage("assets/cheevio-lockup.png"),
-      loadImage(rankIconUrl(card.score)),
     ]);
-    // With every picture; if one won't let the image be exported, with only Cheevio's own (logo,
-    // rank icon); then with no pictures at all. Each failure goes to the console, to see what went wrong.
-    const attempts = [{ avatar, highlight, logo, rankIcon }, { logo, rankIcon }, { logo }, {}];
+    // With every picture; if one won't let the image be exported, with only Cheevio's own (the
+    // logo); then with no pictures at all. Each failure goes to the console, to see what went wrong.
+    const attempts = [{ avatar, highlight, logo }, { logo }, {}];
     let failure;
     for (const images of attempts) {
       try {

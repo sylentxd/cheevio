@@ -6,7 +6,7 @@
      ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
      ./?why                    why Cheevio: what it does differently from other achievement sites
-     ./?ranks                  the Hunt Score explained, every rank, and where "My profile" stands
+     ./?hunt-score             the Hunt Score explained: how many points an achievement is worth
 
    A player's games are checked in the background, 10 at a time (most recently played first), and
    the overview fills in as they arrive. Going from a game back to the player reuses what is loaded.
@@ -94,7 +94,7 @@
     onProgress = null;
     clearInterval(viewTimer);
     // Invisible (not removed) on the home page, so the top bar is the same height on every page.
-    topSearch.classList.toggle("search--off", !input && !params.has("board") && !params.has("why") && !params.has("ranks"));
+    topSearch.classList.toggle("search--off", !input && !params.has("board") && !params.has("why") && !params.has("hunt-score"));
     // The top bar's link to this page (?board, ?why) is marked, so you can see where you are.
     for (const link of document.querySelectorAll(".topbar-nav")) {
       const [page] = new URL(link.href).searchParams.keys();
@@ -104,7 +104,11 @@
     placeSlider();
     if (params.has("board")) return showBoard();
     if (params.has("why")) return showWhy();
-    if (params.has("ranks")) return showRanks();
+    if (params.has("hunt-score")) return showHuntScore();
+    if (params.has("ranks")) {   // the old address, from when there were ranks
+      history.replaceState(null, "", "?hunt-score");
+      return route();
+    }
     if (!input) return showHome();
     if (Number.isInteger(appid) && appid > 0) return showGame(input, appid);
     if (params.get("vs")) return showCompare(input, params.get("vs"));
@@ -576,7 +580,7 @@
     ["closest", "Know what to hunt next", "The games you're closest to perfecting, with the achievements still missing and a guide for each one."],
     ["hidden", "No spoilers", "Hidden achievements stay blurred until you click them, so you only see the surprise when you want to."],
     ["wrapped", "Your year, wrapped", "Every year in achievements: your rarest unlock, game of the year, longest streak and more, ready to share."],
-    ["hunt-score", "Hunt Score & ranks", "Every achievement is worth more the rarer it is, with a bonus for every perfect game. Climb from Prey to Extinction itself."],
+    ["hunt-score", "Hunt Score", "Every achievement is worth more the rarer it is, with a bonus for every perfect game. One number for your whole hunt."],
     ["share", "Share images", "Your profile or your Wrapped as a picture, in one click."],
     ["wishlist", "Wishlist deals", "Games on your wishlist that are on sale, and how hard they are to complete."],
     ["country", "Country boards", "See where you rank among the hunters of your own country."],
@@ -584,7 +588,7 @@
   // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
   const WHY_SHOT_SIZES = {
     profile: [2112, 1251], closest: [1424, 542], hidden: [2112, 1412], wrapped: [2112, 1318],
-    "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1078, 199], country: [1864, 1659],
+    "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1078, 199], country: [1864, 1274],
   };
 
   // One row per site: [site, flags or bans players, rarity from, ads, paid tier, without an
@@ -762,56 +766,48 @@
     window.addEventListener("resize", fitFaq);
   }
 
-  // --- Ranks ------------------------------------------------------------------------------------------
+  // --- Hunt Score explained (?hunt-score) ----------------------------------------------------------------
 
   // Shares of players to show the points scale with (the points themselves come from js/score.js).
-  const RANK_EXAMPLES = [100, 50, 20, 10, 5, 1, 0.1];
+  const SCORE_EXAMPLES = [100, 50, 20, 10, 5, 1, 0.1];
 
-  /** A rank's icon in its colour: claw marks (js/score.js's own SVG), then its numeral, I to XXX. */
-  function makeRankIcon(rank, className = "score-icon") {
-    const icon = make("span", className);
-    icon.innerHTML = rank.icon;
-    icon.appendChild(make("span", "rank-numeral", rank.numeral));
-    return icon;
-  }
-
-  function showRanks() {
-    setTitle("Ranks");
-    const page = make("article", "ranks");
-    const top = score.RANKS[score.RANKS.length - 1];
+  function showHuntScore() {
+    setTitle("Hunt Score");
+    const page = make("article", "points");
 
     const intro = make("header", "why-intro");
     intro.append(
       make("p", "why-kicker", "Hunt Score"),
-      make("h1", "why-title", `From ${score.RANKS[0].name} to ${top.name} itself.`),
+      make("h1", "why-title", "Every achievement counts."),
       make("p", "why-lead", "Hunt your way up the ladder."),
     );
 
-    // A worked example from the demo profile. Filled in below, with "You" on My profile's rank.
-    const yours = make("section", "ranks-you");
+    // A worked example from the demo profile.
+    const example = make("section", "points-example");
+    example.appendChild(makeScoreDemo());
 
     // How points work: the scale, by rarity, then the bonus and the rest.
-    const how = make("section", "ranks-how");
+    const how = make("section", "points-how");
     how.appendChild(make("h2", "why-heading", "How points work"));
-    const scale = make("ol", "ranks-scale");
+    const scale = make("ol", "points-scale");
     const most = score.points(score.SCORE.rarest);
-    for (const percent of RANK_EXAMPLES) {
+    for (const percent of SCORE_EXAMPLES) {
       const value = score.points(percent);
       const tier = rarity(percent);
-      const step = make("li", `ranks-step${tier ? ` rarity--${tier.id}` : ""}`);
-      const bar = make("span", "ranks-step-bar");
+      const step = make("li", `points-step${tier ? ` rarity--${tier.id}` : ""}`);
+      const bar = make("span", "points-step-bar");
       bar.style.height = `${Math.round((value / most) * 80)}%`;   // room left above for the points
-      const column = make("span", "ranks-step-column");   // the points sit on top of the bar
-      column.append(make("span", "ranks-step-points", `${value}`), bar);
-      step.append(column, make("span", "ranks-step-share", percent >= 1 ? `${percent}%` : `${percent}% or rarer`));
+      const column = make("span", "points-step-column");   // the points sit on top of the bar
+      column.append(make("span", "points-step-points", `${value}`), bar);
+      step.append(column, make("span", "points-step-share", percent >= 1 ? `${percent}%` : `${percent}% or rarer`));
       step.title = `${tier ? `${tier.label}: ` : ""}an achievement ${percent}% of players have is worth ${value} points`;
       scale.appendChild(step);
     }
-    const scaleNote = make("p", "ranks-scale-note", "Points per achievement, by the share of the game's players who have it.");
-    const rules = make("ul", "ranks-rules");
+    const scaleNote = make("p", "points-scale-note", "Points per achievement, by the share of the game's players who have it.");
+    const rules = make("ul", "points-rules");
     const rule = (title, text) => {
-      const item = make("li", "ranks-rule");
-      item.append(make("h3", "ranks-rule-title", title), make("p", "ranks-rule-text", text));
+      const item = make("li", "points-rule");
+      item.append(make("h3", "points-rule-title", title), make("p", "points-rule-text", text));
       return item;
     };
     rules.append(
@@ -823,68 +819,26 @@
     );
     how.append(scale, scaleNote, rules);
 
-    // The ladder, top rank first.
-    const ladder = make("section", "ranks-ladder");
-    ladder.appendChild(make("h2", "why-heading", "The ranks"));
-    const list = make("ol", "ranks-list");
-    const rows = new Map();
-    for (const [index, rank] of [...score.RANKS.entries()].reverse()) {
-      const next = score.RANKS[index + 1];
-      const row = make("li", "ranks-row");
-      row.style.setProperty("--rank-colour", rank.colour);
-      const name = make("span", "ranks-row-name");
-      name.append(makeRankIcon(rank, "ranks-row-icon"), make("span", "", rank.name));
-      const range = next
-        ? `${format.number(rank.min)} – ${format.number(next.min - 1)} pts`
-        : `${format.number(rank.min)} pts and up`;
-      const main = make("span", "ranks-row-main");
-      main.append(name, make("span", "ranks-row-text", rank.text));
-      row.append(main, make("span", "ranks-row-range", range));
-      rows.set(rank.name, row);
-      list.appendChild(row);
-    }
-    ladder.appendChild(list);
-
-    page.append(intro, yours, how, ladder);
+    page.append(intro, example, how);
     app.replaceChildren(page);
-    fillYourRank(yours, rows);
   }
 
-  // The ranks page's worked example: one game from the demo profile (HoneyBadger07), its numbers explained in the picture.
+  // The Hunt Score page's worked example: one game from the demo profile (HoneyBadger07), its numbers explained in the picture.
   const DEMO_PICTURE = ["assets/why/hunt-score-explained.webp", 2112, 1095];
 
   /** A worked example from the demo profile: the explained screenshot. */
-  function makeRankDemo() {
-    const figure = make("figure", "ranks-demo");
+  function makeScoreDemo() {
+    const figure = make("figure", "points-demo");
     const [src, width, height] = DEMO_PICTURE;
-    const image = make("img", "ranks-demo-image");
+    const image = make("img", "points-demo-image");
     image.src = src;
     image.alt = "The Witcher 3: Wild Hunt — Remastered on the demo profile HoneyBadger07: 3,718 points from its achievements, "
       + "with a 744 perfect bonus for unlocking them all, and about 4.1% of its owners with every achievement. "
-      + "Every game's points together make the Hunt Score, which sets the rank.";
+      + "Every game's points together make the Hunt Score: the higher it is, the higher the player climbs on the scoreboard.";
     image.loading = "lazy";
     [image.width, image.height] = [width, height];
     figure.appendChild(image);
     return figure;
-  }
-
-  /** The demo for everyone; then, with My profile (the heart on the home page) counted, "You" on its rank in the ladder. */
-  async function fillYourRank(box, rows) {
-    box.append(makeRankDemo());
-    const mine = memory.get(MINE_KEY);
-    if (!mine?.steamid) return;
-    let me = null;
-    try {
-      ({ me } = await api.scoreboard(1, mine.steamid));
-    } catch {
-      return;   // the ladder still says everything; no need for an error here
-    }
-    if (!me || !box.isConnected) return;   // not counted yet, or moved on meanwhile
-    const row = rows.get(score.rank(me.score).name);
-    if (row) {
-      row.classList.add("ranks-row--you");
-      row.querySelector(".ranks-row-name").appendChild(make("span", "ranks-row-you", "You"));   // next to the name
-    }
   }
 
   // --- Profile lookups left today ----------------------------------------------------------------------
@@ -1410,18 +1364,15 @@
 
   // --- Hunt Score (js/score.js) -------------------------------------------------------------------------
 
-  /** The "Hunt Score" stat tile: the points in the rank's colour (like the pill; the rank's name is on the pill). */
+  /** The "Hunt Score" stat tile; the tooltip says how it's counted. */
   function makeScoreTile(summaries) {
     const total = summaries.reduce((sum, game) => {
       const list = player.progress.get(game.appid);
       return list ? sum + score.game(list).total : sum;
     }, 0);
-    const current = score.rank(total);
     const item = make("div", "stat stat--score");
-    item.style.setProperty("--rank-colour", current.colour);
     item.append(make("span", "stat-value", format.number(total)), make("span", "stat-label", "Hunt Score"));
-    const next = current.next ? `${format.number(current.next.min - total)} more to ${current.next.name}.` : "The top rank.";
-    item.title = `${next}\n\n${SCORE_RULES}`;
+    item.title = SCORE_RULES;
     return item;
   }
 
@@ -1441,18 +1392,12 @@
   const SCORE_RULES = "Each achievement is worth 10 points if everyone has it, up to 70 if 0.1% of players "
     + "or fewer do (20 more for every ten times rarer). A perfect game earns 25% on top.";
 
-  /** The rank's icon and name, then the points ("Feral 214,530"), ringed in the rank's colour; the tooltip says what's next and how it's counted. */
+  /** The points, then "Hunt Score" ("214,530 HUNT SCORE"); the tooltip says how it's counted. */
   function updateScoreBadge(badge, profile) {
     const total = playerScore(profile);
-    const current = score.rank(total);
     const done = player.checked >= profile.games.length;
-    badge.style.setProperty("--rank-colour", current.colour);
-    const icon = makeRankIcon(current);
-    badge.replaceChildren(icon, make("span", "score-rank", current.name), make("span", "score-value", format.number(total)));
-    const next = current.next
-      ? `${format.number(current.next.min - total)} more to ${current.next.name}.`
-      : "The top rank.";
-    badge.title = `Hunt Score: ${format.number(total)} (${current.name})${done ? "" : ", still counting"}. ${next}\n\n${SCORE_RULES}`;
+    badge.replaceChildren(make("span", "score-value", format.number(total)), make("span", "score-label", "Hunt Score"));
+    badge.title = `Hunt Score: ${format.number(total)}${done ? "" : ", still counting"}.\n\n${SCORE_RULES}`;
   }
 
   // Flairs shown after a player's name, by SteamID64 (so they follow the account, not its custom URL).
@@ -1610,11 +1555,10 @@
     const unlocked = summaries.reduce((sum, game) => sum + game.unlocked, 0);
     const average = started.length ? started.reduce((sum, game) => sum + game.completion, 0) / started.length : 0;
     const total = playerScore(profile);
-    const current = score.rank(total);
     return {
       ...playerCard(profile),
-      kicker: `${current.name} · ${format.number(total)} Hunt Score`,   // if the pill can't be drawn
-      score: { value: format.number(total), rank: current.name, numeral: current.numeral, colour: current.colour, icon: current.icon },
+      kicker: `${format.number(total)} Hunt Score`,   // if the pill can't be drawn
+      score: { value: format.number(total) },
       stats: [
         [format.number(perfect.length), "Perfect games", PERFECT_GRADIENT],
         [format.number(unlocked), "Achievements"],
@@ -2776,7 +2720,7 @@
     </svg>`;
   }
 
-  /** One row: position (a trophy for the top 3), avatar, name with country and level pills, the rank pill, the score. Opens the profile. */
+  /** One row: position (a trophy for the top 3), avatar, name with country and level pills, the Hunt Score. Opens the profile. */
   function makeBoardRow(entry, position, isMe = false) {
     const row = make("li");
     const top = position <= PODIUM;
@@ -2800,14 +2744,9 @@
     if (entry.games) meta.push(`${format.number(entry.games)} games`);
     if (entry.counted) meta.push(`counted ${format.ago(entry.counted)}`);
     who.append(make("span", "board-meta", meta.join(" · ")));
-    const current = score.rank(entry.score);
-    const pill = make("span", "score-badge board-rank");
-    pill.style.setProperty("--rank-colour", current.colour);
-    const icon = makeRankIcon(current);
-    pill.append(icon, make("span", "score-rank", current.name));
-    const points = make("span", "board-score", format.number(entry.score));
-    points.style.setProperty("--rank-colour", current.colour);
-    link.append(who, pill, points);
+    const points = make("span", "board-score");
+    points.append(make("span", "board-score-value", format.number(entry.score)), make("span", "board-score-label", "Hunt Score"));
+    link.append(who, points);
     row.appendChild(link);
     return row;
   }
@@ -2942,7 +2881,7 @@
     const [nameA, nameB] = sides.map((side) => side.profile.name || "Steam player");
     const page = make("section", "compare");
 
-    // Head to head: each player with their rank and Hunt Score, the one ahead marked.
+    // Head to head: each player with their Hunt Score, the one ahead marked.
     const head = make("div", "compare-head");
     const lead = a.score - b.score;
     head.append(
@@ -3052,16 +2991,12 @@
     return page;
   }
 
-  /** One side of the head to head: avatar, name, rank and Hunt Score; "Ahead by …" for the leader. */
+  /** One side of the head to head: avatar, name and Hunt Score; "Ahead by …" for the leader. */
   function makeCompareSide(side, total, ahead) {
     const box = makeNavLink(`compare-side${ahead ? " compare-side--ahead" : ""}`, { u: side.input });
-    const current = score.rank(total);
-    box.style.setProperty("--rank-colour", current.colour);
     box.appendChild(makeImage("compare-avatar", side.profile.avatar));
     box.appendChild(make("span", "compare-name", side.profile.name || "Steam player"));
-    const pill = make("span", "score-badge");
-    pill.append(makeRankIcon(current), make("span", "score-rank", current.name));
-    box.append(pill, make("span", "compare-score", format.number(total)));
+    box.append(make("span", "compare-score", format.number(total)), make("span", "compare-score-label", "Hunt Score"));
     box.appendChild(make("span", "compare-ahead", ahead ? `Ahead by ${format.number(ahead)}` : ""));
     return box;
   }
