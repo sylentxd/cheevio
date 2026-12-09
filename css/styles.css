@@ -775,8 +775,8 @@ a.segmented-button { text-decoration: none; }
 .nearly-card:hover, .nearly-card:focus-within { border-color: var(--line-hover); }
 .nearly-top { display: grid; gap: 0.65rem; text-decoration: none; outline: none; }
 .nearly-top:hover .nearly-name, .nearly-top:focus-visible .nearly-name { text-decoration: underline; text-underline-offset: 0.2em; }
-.nearly-head { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); align-items: center; gap: 0.75rem; }
-.nearly-icon { width: 2.25rem; height: 2.25rem; border-radius: 0.3rem; background: #111; }
+.nearly-head { display: grid; grid-template-columns: 4.8rem minmax(0, 1fr); align-items: center; gap: 0.75rem; }
+.nearly-icon { width: 4.8rem; height: 2.25rem; object-fit: cover; border-radius: 0.3rem; background: #111; }   /* the header's own shape, about 460 × 215 */
 .nearly-text { display: grid; gap: 0.1rem; min-width: 0; }
 .nearly-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
 .nearly-left { width: fit-content; background: var(--progress-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 0.75rem; font-variant-numeric: tabular-nums; }

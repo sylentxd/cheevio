@@ -579,8 +579,8 @@
   ];
   // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
   const WHY_SHOT_SIZES = {
-    profile: [2112, 1251], closest: [1423, 546], hidden: [2112, 1412], wrapped: [2112, 1318],
-    "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1078, 199], country: [1784, 1420],
+    profile: [2112, 1251], closest: [1424, 542], hidden: [2112, 1412], wrapped: [2112, 1318],
+    "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1078, 199], country: [1864, 1659],
   };
 
   // One row per site: [site, flags or bans players, rarity from, ads, paid tier, without an
@@ -1890,7 +1890,7 @@
     const item = make("li", "nearly-card");
     const top = makeNavLink("nearly-top", { u: player.input, app: game.appid });
     const head = make("span", "nearly-head");
-    head.appendChild(makeImage("nearly-icon", game.icon));
+    head.appendChild(makeArt("nearly-icon", game.appid));   // the wide header: Steam's square icon squashes the logo
     const text = make("span", "nearly-text");
     const left = game.total - game.unlocked;
     text.append(make("span", "nearly-name", game.name),
