@@ -783,7 +783,7 @@
       make("p", "why-lead", "Hunt your way up the ladder."),
     );
 
-    // "My profile" (the heart on the home page): its counted score, from the scoreboard. Filled in below.
+    // A worked example from the demo profile. Filled in below, with "You" on My profile's rank.
     const yours = make("section", "ranks-you");
 
     // How points work: the scale, by rarity, then the bonus and the rest.
@@ -833,7 +833,9 @@
       const range = next
         ? `${format.number(rank.min)} – ${format.number(next.min - 1)} pts`
         : `${format.number(rank.min)} pts and up`;
-      row.append(name, make("span", "ranks-row-range", range));
+      const main = make("span", "ranks-row-main");
+      main.append(name, make("span", "ranks-row-text", rank.text));
+      row.append(main, make("span", "ranks-row-range", range));
       rows.set(rank.name, row);
       list.appendChild(row);
     }
@@ -844,43 +846,37 @@
     fillYourRank(yours, rows);
   }
 
-  /** "Your rank": My profile's counted score, its rank and the way to the next; or how to get one. */
+  // The ranks page's worked example: one game from the demo profile (HoneyBadger07), its numbers explained in the picture.
+  const DEMO_PICTURE = ["assets/why/hunt-score-explained.webp", 2112, 1095];
+
+  /** A worked example from the demo profile: the explained screenshot. */
+  function makeRankDemo() {
+    const figure = make("figure", "ranks-demo");
+    const [src, width, height] = DEMO_PICTURE;
+    const image = make("img", "ranks-demo-image");
+    image.src = src;
+    image.alt = "The Witcher 3: Wild Hunt — Remastered on the demo profile HoneyBadger07: 3,718 points from its achievements, "
+      + "with a 744 perfect bonus for unlocking them all, and about 4.1% of its owners with every achievement. "
+      + "Every game's points together make the Hunt Score, which sets the rank.";
+    image.loading = "lazy";
+    [image.width, image.height] = [width, height];
+    figure.appendChild(image);
+    return figure;
+  }
+
+  /** The demo for everyone; then, with My profile (the heart on the home page) counted, "You" on its rank in the ladder. */
   async function fillYourRank(box, rows) {
+    box.append(makeRankDemo());
     const mine = memory.get(MINE_KEY);
-    if (!mine?.steamid) {
-      box.append(make("p", "ranks-you-note",
-        "Look up your Steam profile and mark it as yours with the ♥ on the home page to see your rank here."));
-      return;
-    }
+    if (!mine?.steamid) return;
     let me = null;
     try {
       ({ me } = await api.scoreboard(1, mine.steamid));
     } catch {
       return;   // the ladder still says everything; no need for an error here
     }
-    if (!box.isConnected) return;   // moved on meanwhile
-    const link = makeNavLink("ranks-you-card", { u: mine.input });
-    if (mine.avatar) link.appendChild(makeImage("ranks-you-avatar", mine.avatar));
-    const text = make("span", "ranks-you-text");
-    text.appendChild(make("span", "ranks-you-name", mine.name || "Your profile"));
-    if (!me) {
-      text.appendChild(make("span", "ranks-you-next", "Your rank appears once all your games are counted: open your profile to count them."));
-      link.appendChild(text);
-      box.appendChild(link);
-      return;
-    }
-    const current = score.rank(me.score);
-    link.style.setProperty("--rank-colour", current.colour);
-    const pill = make("span", "score-badge");
-    pill.append(makeRankIcon(current), make("span", "score-rank", current.name), make("span", "score-value", format.number(me.score)));
-    text.appendChild(pill);
-    text.appendChild(make("span", "ranks-you-next", current.next
-      ? `${format.number(current.next.min - me.score)} pts to ${current.next.name}`
-      : "The top rank. Nothing left to climb."));
-    if (current.next) text.appendChild(makeProgressBar(current.progress * 100, "ranks-you-bar"));
-    link.appendChild(text);
-    box.appendChild(link);
-    const row = rows.get(current.name);
+    if (!me || !box.isConnected) return;   // not counted yet, or moved on meanwhile
+    const row = rows.get(score.rank(me.score).name);
     if (row) {
       row.classList.add("ranks-row--you");
       row.querySelector(".ranks-row-name").appendChild(make("span", "ranks-row-you", "You"));   // next to the name
