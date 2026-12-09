@@ -144,7 +144,22 @@ window.cheevio = {};
   const headerImage = (appid) =>
     `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appid}/header.jpg`;
 
+  /**
+   * `data` with invisible control characters taken out of all its text. Steam's names sometimes
+   * carry one (a Witcher 3 achievement ends in U+0085), which fonts draw as a box.
+   * Tabs and line breaks stay.
+   */
+  const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
+  function printable(data) {
+    if (typeof data === "string") return data.replace(CONTROL, "");
+    if (Array.isArray(data)) return data.map(printable);
+    if (data && typeof data === "object") {
+      for (const key of Object.keys(data)) data[key] = printable(data[key]);
+    }
+    return data;
+  }
+
   Object.assign(window.cheevio, {
-    make, safeUrl, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage,
+    make, safeUrl, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, printable,
   });
 })();

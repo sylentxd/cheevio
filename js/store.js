@@ -47,8 +47,8 @@
   }
 
   const store = {
-    /** The saved record for `key`, or null. */
-    get: (key) => run("readonly", (players) => players.get(key), null),
+    /** The saved record for `key`, or null. Cleaned too: it may have been saved before api.js cleaned answers. */
+    get: async (key) => window.cheevio.printable(await run("readonly", (players) => players.get(key), null)),
     /** Save (or replace) a record. */
     put: (record) => run("readwrite", (players) => players.put(record), null),
   };

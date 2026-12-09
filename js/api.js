@@ -28,7 +28,7 @@
       if (response.status === 429 || response.status === 503) error.retryAfter = Number(response.headers.get("Retry-After")) || 60;
       throw error;
     }
-    return data;
+    return window.cheevio.printable(data);
   }
 
   // { fresh: true }: skip the helper's kept answers. It only does so for the owner and VIPs (by IP).
