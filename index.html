@@ -2,6 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- Content Security Policy: only Cheevio's own scripts run, whatever a game or profile name contains.
+       Pictures may come from anywhere on https (Steam uses many addresses); data only from these:
+       the Steam helper (CHEEVIO_API in js/config.js: change it here too), Dealium, GitHub (js/updating.js)
+       and Steam's picture servers (the share image downloads them). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' data: https://cheevio.marttinjx.workers.dev https://dealium.sylent.eu https://api.github.com https://*.steamstatic.com https://steamcdn-a.akamaihd.net https://media.steampowered.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- js/app.js changes the title to the player's or game's name once it is known. -->
   <title>Cheevio | Achievement hunting, on your own terms.</title>

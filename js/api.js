@@ -23,8 +23,9 @@
       if (data?.lookups) error.lookups = data.lookups;   // the daily profile lookups, when those ran out
       if (data?.big) error.big = true;                   // a big library's one full load a day is used up
       if (data?.blocked) error.blocked = true;           // blocked for spamming until midnight UTC
-      // 429: too many requests; Retry-After says how many seconds to wait.
-      if (response.status === 429) error.retryAfter = Number(response.headers.get("Retry-After")) || 60;
+      if (data?.steamDown) error.steamDown = true;       // Steam isn't answering: the helper paused asking it
+      // 429: too many requests, 503: Steam paused; Retry-After says how many seconds to wait.
+      if (response.status === 429 || response.status === 503) error.retryAfter = Number(response.headers.get("Retry-After")) || 60;
       throw error;
     }
     return data;

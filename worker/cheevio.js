@@ -192,6 +192,9 @@ export default {
     try {
       response = await answer(url, env, ctx, cors, { free, fresh, visitor, exempt });
     } catch (error) {
+      // Steam paused on purpose (an outage, or it refuses the key): say how long, without alarm.
+      const paused = error.outage || error.keyDown ? error : steamPaused();
+      if (paused) return steamPausedReply(paused, cors);
       console.error(error);
       return reply({ error: "Steam did not answer. Try again in a minute." }, 502, cors);
     } finally {
@@ -387,8 +390,13 @@ async function progress(url, env, ctx, cors, fresh = false) {
     failed = appids.filter((_, i) => settled[i].status === "rejected");
     // The site-wide guard stopped some: the page says Cheevio is busy today, not that Steam failed.
     busy = appids.filter((_, i) => settled[i].status === "rejected" && settled[i].reason?.busy);
-    for (const item of settled) if (item.status === "rejected" && !item.reason?.busy) console.warn(String(item.reason));
-    if (!games.length && !busy.length) throw new Error("Steam answered for none of the games");
+    const quiet = (reason) => reason?.busy || reason?.outage || reason?.keyDown;   // paused on purpose: logged once
+    for (const item of settled) if (item.status === "rejected" && !quiet(item.reason)) console.warn(String(item.reason));
+    if (!games.length && !busy.length) {
+      // Steam paused (see steamGate): throw that, so the page is told how long to wait.
+      const paused = settled.find((item) => item.reason?.keyDown || item.reason?.outage)?.reason;
+      throw paused ?? new Error("Steam answered for none of the games");
+    }
     if (!failed.length) await cached(ctx, key, async () => ({ games, failed }), PLAYER_SECONDS, true);
   }
   // The Hunt Score: these games' points, counted here from Steam's own answers. A game Steam won't
@@ -405,15 +413,16 @@ async function progress(url, env, ctx, cors, fresh = false) {
 async function playerAchievements(steamid, appid, env, retry = true) {
   // The site-wide guard: past the day's share, only what's kept answers (see STEAM_GUARD).
   if (steamBusy()) throw Object.assign(new Error("Steam's daily allowance is nearly used up"), { busy: true });
-  countSteamCall();
-  const response = await fetch(`${STEAM_API}/ISteamUserStats/GetPlayerAchievements/v1/?` + new URLSearchParams({
+  // Gated and counted: while Steam is paused (an outage, or it refuses the key) this throws without asking.
+  const response = await steamFetch(`${STEAM_API}/ISteamUserStats/GetPlayerAchievements/v1/?` + new URLSearchParams({
     key: env.STEAM_API_KEY, steamid, appid: String(appid), l: "english",
   }));
   // Steam answers 400 for "this game has no stats" and 403 for a private profile: both mean "nothing to show".
   if (response.status === 400 || response.status === 403) return [];
   if (!response.ok) {
-    // Steam stumbles now and then under load (429, 5xx): one more try after a moment.
-    if (retry) {
+    // Steam stumbles now and then under load (5xx): one more try after a moment. Not for 429 (the
+    // key's own limit: trying again only makes it worse); steamFetch skips it while Steam is paused.
+    if (retry && response.status !== 429) {
       await new Promise((resolve) => setTimeout(resolve, 700));
       return playerAchievements(steamid, appid, env, false);
     }
@@ -505,8 +514,7 @@ async function wishlist(url, env, ctx, cors) {
     .filter((appid) => Number.isInteger(appid) && appid > 0))].slice(0, WISHLIST_DEALS);
 
   const wished = new Set(await cached(ctx, `wishlist/${steamid}`, async () => {
-    countSteamCall();
-    const response = await fetch(`${STEAM_API}/IWishlistService/GetWishlist/v1/?` + new URLSearchParams({
+    const response = await steamFetch(`${STEAM_API}/IWishlistService/GetWishlist/v1/?` + new URLSearchParams({
       key: env.STEAM_API_KEY, steamid,
     }));
     if (!response.ok) return [];   // private or unknown: an empty wishlist
@@ -937,10 +945,89 @@ function flushSteamCalls(env, ctx) {
   }));
 }
 
+// --- Steam's health: an outage breaker, and a key Steam refuses ---------------------------------------
+
+// Outage: when Steam keeps failing (OUTAGE_ERRORS server errors or timeouts within OUTAGE_WINDOW_MS),
+// stop asking it for OUTAGE_PAUSE_MS instead of retrying into it: failed calls still use the key's
+// allowance. Bad key: when Steam refuses the key itself (401/403 on calls that only fail that way, or
+// 429: the key's own limit) KEY_ERRORS times within KEY_WINDOW_MS, stop for KEY_PAUSE_MS, then try
+// again. Both are this copy's memory: each copy finds out on its own within a few calls.
+const OUTAGE_ERRORS = 15;
+const OUTAGE_WINDOW_MS = 30 * 1000;
+const OUTAGE_PAUSE_MS = 60 * 1000;
+const KEY_ERRORS = 3;
+const KEY_WINDOW_MS = 5 * 60 * 1000;
+const KEY_PAUSE_MS = 10 * 60 * 1000;
+const steamHealth = { errors: [], keyErrors: [], outageUntil: 0, keyDownUntil: 0 };
+
+/** While Steam is paused: an error saying why (`outage` or `keyDown`); else null. */
+function steamPaused() {
+  const now = Date.now();
+  if (steamHealth.keyDownUntil > now) return Object.assign(new Error("Steam refuses the key for now"), { keyDown: true });
+  if (steamHealth.outageUntil > now) return Object.assign(new Error("Steam is having trouble"), { outage: true });
+  return null;
+}
+
+/** Throws (without calling Steam) while Steam is paused. */
+function steamGate() {
+  const paused = steamPaused();
+  if (paused) throw paused;
+}
+
+/**
+ * Notes how a call to Steam went: its HTTP status (0: no answer at all). `keyRefusal`: a 401/403 here
+ * can only mean the key (not a private profile, as GetPlayerAchievements' 403 does).
+ */
+function noteSteam(status, keyRefusal = false) {
+  const now = Date.now();
+  const recent = (list, window) => list.filter((at) => now - at < window);
+  if (status === 429 || status === 401 || (keyRefusal && status === 403)) {
+    steamHealth.keyErrors = [...recent(steamHealth.keyErrors, KEY_WINDOW_MS), now];
+    if (steamHealth.keyErrors.length >= KEY_ERRORS && steamHealth.keyDownUntil <= now) {
+      steamHealth.keyDownUntil = now + KEY_PAUSE_MS;
+      steamHealth.keyErrors = [];
+      console.error("Steam refuses the key: pausing Steam calls for", KEY_PAUSE_MS / 60000, "minutes");
+    }
+  } else if (status === 0 || status >= 500) {
+    steamHealth.errors = [...recent(steamHealth.errors, OUTAGE_WINDOW_MS), now];
+    if (steamHealth.errors.length >= OUTAGE_ERRORS && steamHealth.outageUntil <= now) {
+      steamHealth.outageUntil = now + OUTAGE_PAUSE_MS;
+      steamHealth.errors = [];
+      console.error("Steam keeps failing: pausing Steam calls for", OUTAGE_PAUSE_MS / 1000, "seconds");
+    }
+  }
+}
+
+/** The answer while Steam is paused: 503 with how long to wait (Retry-After). */
+function steamPausedReply(error, cors) {
+  const until = error.keyDown ? steamHealth.keyDownUntil : steamHealth.outageUntil;
+  const seconds = Math.max(5, Math.ceil((until - Date.now()) / 1000));
+  return reply({
+    error: "Steam isn't answering right now, so Cheevio is giving it a moment. Try again in a few minutes.",
+    steamDown: true,
+  }, 503, { ...cors, "Retry-After": String(seconds), "Access-Control-Expose-Headers": "Retry-After" });
+}
+
+/** fetch() for a call to Steam with the key: gated, counted, and its outcome noted. */
+async function steamFetch(url, keyRefusal = false) {
+  steamGate();
+  countSteamCall();
+  let response;
+  try {
+    response = await fetch(url);
+  } catch (error) {
+    noteSteam(0);
+    throw error;
+  }
+  noteSteam(response.status, keyRefusal);
+  return response;
+}
+
 /** GET a Steam Web API method and read its JSON. */
 async function steam(method, params) {
-  if (params.key) countSteamCall();
-  const response = await fetch(`${STEAM_API}/${method}/?${new URLSearchParams(params)}`);
+  const url = `${STEAM_API}/${method}/?${new URLSearchParams(params)}`;
+  // With the key: every method called this way answers 401/403 only for a bad key.
+  const response = params.key ? await steamFetch(url, true) : await fetch(url);
   if (!response.ok) throw new Error(`${method}: HTTP ${response.status}`);
   return response.json();
 }

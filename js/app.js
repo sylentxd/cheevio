@@ -50,7 +50,7 @@
     failed: new Set(),    // appids that could not be loaded
     checked: 0,           // games answered so far (with or without achievements)
     waitUntil: 0,         // while the helper's limit per visitor is reached: when to carry on
-    outForToday: false,   // the helper's daily cap is reached (true, or "big": a big library's daily load): the rest waits until tomorrow
+    outForToday: false,   // the helper's daily cap is reached (true; "big": a big library's daily load; "blocked": spam; "steam": Steam refuses for a while): the rest waits
     busy: false,          // the helper's site-wide guard held some games back today (Steam's allowance nearly used up)
     run: 0,               // which background load is current (a new player stops the old one)
     savedAt: 0,           // when the stats on screen were loaded from Steam (Unix seconds); 0 while loading
@@ -304,12 +304,18 @@
       try {
         return await api.progress(steamid, appids, { fresh, played });
       } catch (error) {
+        if (error.status === 503 && error.steamDown && error.retryAfter > 120) {
+          // Steam refuses Cheevio for a while: stop here, the rest comes with a Refresh later.
+          player.outForToday = "steam";
+          return null;
+        }
         if (error.status === 429 && error.retryAfter > 120) {
           // The daily cap, not the limit per minute: no point waiting for hours.
           player.outForToday = error.blocked ? "blocked" : error.big ? "big" : true;   // "big": this big library's load for today is used up
           return null;
         }
-        if (error.status === 429) {
+        if (error.status === 429 || (error.status === 503 && error.steamDown)) {
+          // The limit per minute, or Steam having a short wobble: wait as long as asked, then carry on.
           waits++;
           player.waitUntil = Date.now() + error.retryAfter * 1000;
           onProgress?.();
@@ -617,6 +623,13 @@
   }
 
   function showProfileError(error) {
+    if (error.status === 503 && error.steamDown) {
+      setTitle("Steam isn't answering");
+      app.replaceChildren(makeMessage("Steam isn't answering",
+        "Steam is having a moment, so Cheevio is giving it a break. Try again in a few minutes. "
+        + "Profiles you've opened before still show what was loaded."));
+      return;
+    }
     if (error.status === 429 && error.blocked) {
       setTitle("Paused for today");
       app.replaceChildren(makeMessage("Paused for today",
@@ -1347,7 +1360,9 @@
       box.replaceChildren();
       if (player.outForToday) {
         box.append(make("p", "status-text status-text--warn",
-          player.outForToday === "blocked"
+          player.outForToday === "steam"
+            ? `Steam isn't answering right now, so ${format.number(player.failed.size)} games are still to check. Press Refresh in a little while for the rest.`
+            : player.outForToday === "blocked"
             ? `Cheevio got far too many requests from your connection, so it's paused for you until ${lookupsResetTime()}. ${format.number(player.failed.size)} games are still to check: press Refresh after that.`
             : player.outForToday === "big"
             ? `What a library! Libraries of 1,000+ games load fully once a day, since every game is its own question to Steam. ${format.number(player.failed.size)} games are still to check: come back tomorrow and press Refresh for the rest.`
