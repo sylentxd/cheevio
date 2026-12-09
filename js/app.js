@@ -107,6 +107,7 @@
     if (params.has("ranks")) return showRanks();
     if (!input) return showHome();
     if (Number.isInteger(appid) && appid > 0) return showGame(input, appid);
+    if (params.get("vs")) return showCompare(input, params.get("vs"));
     if (params.has("wrapped")) return showWrapped(input, Number(params.get("wrapped")) || wrappedYear());
     return showProfile(input);
   }
@@ -367,8 +368,11 @@
   }
 
   /** One game of the player, with its numbers worked out (null fields while not loaded yet). */
-  function summarize(game) {
-    const list = player.progress.get(game.appid);
+  const summarize = (game) => summarizeFrom(player.progress, game);
+
+  /** The same for any player's achievements (`progress`: appid → achievements), as on Compare. */
+  function summarizeFrom(progress, game) {
+    const list = progress.get(game.appid);
     if (!list) return { ...game, loaded: false, total: 0, unlocked: 0, completion: 0, lastUnlock: 0, minutesPer: null };
     let unlocked = 0;
     let lastUnlock = 0;
@@ -1237,7 +1241,7 @@
     const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
     wrapped.textContent = `${wrappedYear()} Wrapped`;
     const refresh = makeRefresh(input);
-    const header = makePlayerHeader(profile, wrapped, shareButton, makeCopyLink(), refresh.box);
+    const header = makePlayerHeader(profile, wrapped, shareButton, makeCompareAction(input, profile), makeCopyLink(), refresh.box);
     const scoreBadge = make("span", "score-badge");
     header.querySelector(".player-title").appendChild(scoreBadge);   // last: after the level and the flairs
     const stats = make("section", "stats");
@@ -1422,10 +1426,13 @@
   }
 
   /** The player's Hunt Score from the games loaded so far. */
-  function playerScore(profile) {
+  const playerScore = (profile) => scoreOf(profile, player.progress);
+
+  /** Any player's Hunt Score from their achievements (`progress`: appid → achievements). */
+  function scoreOf(profile, progress) {
     let total = 0;
     for (const game of profile.games) {
-      const list = player.progress.get(game.appid);
+      const list = progress.get(game.appid);
       if (list) total += score.game(list).total;
     }
     return total;
@@ -1521,13 +1528,13 @@
   /** Whether the address still shows a player's overview (not a game or their Wrapped). */
   function onPlayerPage() {
     const params = new URLSearchParams(location.search);
-    return !params.get("app") && !params.has("wrapped");
+    return !params.get("app") && !params.has("wrapped") && !params.get("vs");
   }
 
   // --- Share image ------------------------------------------------------------------------------------
 
-  /** "Copy link": puts a link to this player's Cheevio page on the clipboard, and says so for a moment. */
-  function makeCopyLink() {
+  /** "Copy link": puts a link to this player's Cheevio page (or `address()`) on the clipboard, and says so for a moment. */
+  function makeCopyLink(address = () => `${location.origin}${location.pathname}?${new URLSearchParams({ u: player.input })}`) {
     const button = make("button", "player-action player-action--copy");
     button.type = "button";
     const label = make("span", "", "Copy link");
@@ -1539,7 +1546,7 @@
     button.title = "Copy a link to this page";
     let timer = 0;
     button.addEventListener("click", async () => {
-      const url = `${location.origin}${location.pathname}?${new URLSearchParams({ u: player.input })}`;
+      const url = address();
       let done = false;
       try {
         await navigator.clipboard.writeText(url);
@@ -2803,6 +2810,268 @@
     link.append(who, pill, points);
     row.appendChild(link);
     return row;
+  }
+
+  // --- Compare two players (?u=…&vs=…) ---------------------------------------------------------------------
+
+  const COMPARE_GAMES = 12;   // games in common shown before "Show all"
+  // Two arrows, one each way.
+  const COMPARE_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13"/></svg>';
+
+  /** "Compare" on a profile: opens a small form under the links, for a friend's profile (or "With me"). */
+  function makeCompareAction(input, profile) {
+    const button = make("button", "player-action player-action--compare");
+    button.type = "button";
+    button.innerHTML = COMPARE_ICON;   // our own SVG
+    button.append("Compare");
+    button.title = "Compare this profile with a friend's";
+    button.setAttribute("aria-expanded", "false");
+    button.addEventListener("click", () => {
+      const text = button.closest(".player-text");
+      const open = text.querySelector(".compare-form");
+      button.setAttribute("aria-expanded", String(!open));
+      if (open) return open.remove();
+      text.appendChild(makeCompareForm(input, profile));
+      text.querySelector(".compare-form input")?.focus();
+    });
+    return button;
+  }
+
+  function makeCompareForm(input, profile) {
+    const box = make("div", "compare-form");
+    const form = make("form", "search search--small compare-search");
+    form.setAttribute("role", "search");
+    const field = make("input");
+    Object.assign(field, { name: "friend", type: "text", autocomplete: "off", spellcheck: false, placeholder: "Friend's profile link or name" });
+    field.setAttribute("aria-label", "Friend's Steam profile link or custom name");
+    const submit = make("button", "button", "Compare");
+    submit.type = "submit";
+    form.append(field, submit);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const friend = profileKey(field.value);
+      if (!friend) return field.focus();
+      go({ u: profileKey(input), vs: friend });
+    });
+    box.appendChild(form);
+    // "With me": the visitor's own profile (the heart on the home page) on the left.
+    const mine = memory.get(MINE_KEY);
+    if (mine?.input && mine.steamid !== profile.steamid) {
+      const me = makeNavLink("compare-me", { u: mine.input, vs: profileKey(input) });
+      if (mine.avatar) me.appendChild(makeImage("compare-me-avatar", mine.avatar));
+      me.append("With me");
+      me.title = `Compare with ${mine.name || "your profile"}`;
+      box.appendChild(me);
+    }
+    return box;
+  }
+
+  /**
+   * Two players side by side: each is loaded in turn (as their own page would, so the second costs
+   * a lookup unless it was opened before), then their numbers and the games they both own.
+   */
+  async function showCompare(inputA, inputB) {
+    clearInterval(viewTimer);
+    onProgress = null;
+    topSearch.elements.profile.value = "";
+    setTitle("Compare");
+    const here = () => {
+      const params = new URLSearchParams(location.search);
+      return params.get("u") === inputA && params.get("vs") === inputB && !params.get("app");
+    };
+    const same = () => {
+      app.replaceChildren(makeMessage("That's the same profile", "Pick someone else to compare with."));
+    };
+    if (profileKey(inputA).toLowerCase() === profileKey(inputB).toLowerCase()) return same();
+
+    const sides = [];
+    for (const input of [inputA, inputB]) {
+      app.replaceChildren(makeLoading(sides.length ? "Looking up the second profile…" : "Looking up the first profile…"));
+      let profile;
+      try {
+        profile = await loadPlayer(input);
+      } catch (error) {
+        if (here()) showProfileError(error);
+        return;
+      }
+      if (!here()) return;
+      if (sides[0]?.profile.steamid === profile.steamid) return same();
+      if (!profile.public || !profile.games.length) {
+        app.replaceChildren(makePlayerHeader(profile), makeMessage(
+          !profile.public ? "This profile is private" : "No games to compare",
+          "Cheevio can only compare public Steam profiles whose game details are public too."));
+        return;
+      }
+      rememberProfile(profile);
+      if (player.checked < profile.games.length) {
+        await new Promise((resolve) => showPlayerLoading(profile, makePlayerHeader(profile), here, resolve));
+        if (!here()) return;
+      }
+      sides.push({ input: player.input, profile, progress: player.progress });
+    }
+    setTitle(`${sides[0].profile.name} vs ${sides[1].profile.name}`);
+    app.replaceChildren(makeComparePage(sides, inputA, inputB));
+    fadeIn(app);
+  }
+
+  /** One player's numbers for Compare. */
+  function compareNumbers({ profile, progress }) {
+    const summaries = profile.games.map((game) => summarizeFrom(progress, game)).filter((game) => game.loaded && game.total);
+    const started = summaries.filter((game) => game.unlocked);
+    let rarest = null;
+    for (const list of progress.values()) {
+      for (const item of list ?? []) {
+        if (item.achieved && Number.isFinite(item.percent) && (rarest == null || item.percent < rarest)) rarest = item.percent;
+      }
+    }
+    return {
+      games: new Map(summaries.map((game) => [game.appid, game])),
+      score: scoreOf(profile, progress),
+      perfect: summaries.filter((game) => game.unlocked === game.total).length,
+      achievements: summaries.reduce((sum, game) => sum + game.unlocked, 0),
+      average: started.length ? started.reduce((sum, game) => sum + game.completion, 0) / started.length : 0,
+      started: started.length,
+      playtime: profile.games.reduce((sum, game) => sum + (Number(game.playtime) || 0), 0),
+      rarest,
+    };
+  }
+
+  function makeComparePage(sides, inputA, inputB) {
+    const [a, b] = sides.map(compareNumbers);
+    const [nameA, nameB] = sides.map((side) => side.profile.name || "Steam player");
+    const page = make("section", "compare");
+
+    // Head to head: each player with their rank and Hunt Score, the one ahead marked.
+    const head = make("div", "compare-head");
+    const lead = a.score - b.score;
+    head.append(
+      makeCompareSide(sides[0], a.score, lead > 0 ? lead : 0),
+      make("span", "compare-vs", "vs"),
+      makeCompareSide(sides[1], b.score, lead < 0 ? -lead : 0),
+    );
+    const links = make("p", "player-links compare-links");
+    const swap = makeNavLink("player-action player-action--compare", { u: inputB, vs: inputA });
+    swap.innerHTML = COMPARE_ICON;   // our own SVG
+    swap.append("Swap sides");
+    links.append(swap, makeCopyLink(() => location.href));
+    page.append(head, links);
+
+    // The numbers, row by row: the better one lit up, a bar showing the split.
+    const rows = [
+      ["Hunt Score", a.score, b.score, format.number],
+      ["Perfect games", a.perfect, b.perfect, format.number],
+      ["Achievements", a.achievements, b.achievements, format.number],
+      ["Avg. completion", a.average, b.average, format.completion],
+      ["Games started", a.started, b.started, format.number],
+      ["Rarest achievement", a.rarest, b.rarest, (value) => (value == null ? "–" : format.percent(value)), true],
+      ["Time played", a.playtime, b.playtime, (value) => format.playtime(value) || "0 h"],
+    ];
+    let winsA = 0;
+    let winsB = 0;
+    const stats = make("div", "compare-stats");
+    for (const [label, left, right, show, lowerWins] of rows) {
+      const known = left != null && right != null;
+      const aWins = known && left !== right && (lowerWins ? left < right : left > right);
+      const bWins = known && left !== right && !aWins;
+      if (aWins) winsA++;
+      if (bWins) winsB++;
+      const row = make("div", "compare-row");
+      const middle = make("div", "compare-row-middle");
+      middle.appendChild(make("span", "compare-row-label", label));
+      // The split: each side's share (for "rarest", the rarer side gets the bigger share).
+      const weight = (value) => (lowerWins ? (value ? 1 / value : 0) : value || 0);
+      const sum = weight(left) + weight(right);
+      const split = make("div", "compare-split");
+      const leftPart = make("span", `compare-split-part compare-split-part--a${aWins ? " is-ahead" : ""}`);
+      const rightPart = make("span", `compare-split-part compare-split-part--b${bWins ? " is-ahead" : ""}`);
+      leftPart.style.flexGrow = String(sum ? weight(left) / sum : 0.5);
+      rightPart.style.flexGrow = String(sum ? weight(right) / sum : 0.5);
+      split.append(leftPart, rightPart);
+      middle.appendChild(split);
+      row.append(
+        make("span", `compare-value compare-value--a${aWins ? " is-ahead" : ""}`, show(left)),
+        middle,
+        make("span", `compare-value compare-value--b${bWins ? " is-ahead" : ""}`, show(right)),
+      );
+      stats.appendChild(row);
+    }
+    const verdict = winsA === winsB
+      ? `Dead even: ${winsA} each.`
+      : `${winsA > winsB ? nameA : nameB} leads ${Math.max(winsA, winsB)} of ${rows.length}.`;
+    page.append(make("h2", "compare-heading", verdict), stats);
+
+    // The games both own (with achievements), the ones both have started first.
+    const common = [...a.games.values()].filter((game) => b.games.has(game.appid))
+      .map((game) => ({ game, mine: game, theirs: b.games.get(game.appid) }));
+    const section = make("section", "compare-games");
+    section.appendChild(make("h2", "compare-heading", `${format.number(common.length)} games in common`));
+    if (!common.length) {
+      section.appendChild(make("p", "compare-note", "No games with achievements that you both own."));
+      page.appendChild(section);
+      return page;
+    }
+    const perfect = (game) => game.unlocked === game.total;
+    const both = common.filter((item) => perfect(item.mine) && perfect(item.theirs)).length;
+    const onlyA = common.filter((item) => perfect(item.mine) && !perfect(item.theirs)).length;
+    const onlyB = common.filter((item) => !perfect(item.mine) && perfect(item.theirs)).length;
+    section.appendChild(make("p", "compare-note",
+      `Perfect for both: ${format.number(both)} · only ${nameA}: ${format.number(onlyA)} · only ${nameB}: ${format.number(onlyB)}`));
+    const startedBoth = (item) => (item.mine.unlocked > 0) + (item.theirs.unlocked > 0);
+    common.sort((x, y) => startedBoth(y) - startedBoth(x)
+      || Math.max(y.mine.completion, y.theirs.completion) - Math.max(x.mine.completion, x.theirs.completion)
+      || x.game.name.localeCompare(y.game.name));
+
+    const list = make("div", "compare-list");
+    const labels = make("div", "compare-game compare-game--labels");
+    labels.append(make("span", ""), make("span", ""), make("span", "compare-who", nameA), make("span", "compare-who", nameB));
+    list.appendChild(labels);
+    const addRows = (items) => {
+      for (const { game, mine, theirs } of items) {
+        const row = make("div", "compare-game");
+        const link = makeNavLink("compare-game-name", { u: inputA, app: game.appid });
+        link.textContent = game.name;
+        row.append(makeArt("compare-game-art", game.appid), link,
+          makeCompareProgress(mine, mine.completion > theirs.completion),
+          makeCompareProgress(theirs, theirs.completion > mine.completion));
+        list.appendChild(row);
+      }
+    };
+    addRows(common.slice(0, COMPARE_GAMES));
+    section.appendChild(list);
+    if (common.length > COMPARE_GAMES) {
+      const more = make("button", "button compare-more", `Show all ${format.number(common.length)}`);
+      more.type = "button";
+      more.addEventListener("click", () => {
+        addRows(common.slice(COMPARE_GAMES));
+        more.remove();
+      });
+      section.appendChild(more);
+    }
+    page.appendChild(section);
+    return page;
+  }
+
+  /** One side of the head to head: avatar, name, rank and Hunt Score; "Ahead by …" for the leader. */
+  function makeCompareSide(side, total, ahead) {
+    const box = makeNavLink(`compare-side${ahead ? " compare-side--ahead" : ""}`, { u: side.input });
+    const current = score.rank(total);
+    box.style.setProperty("--rank-colour", current.colour);
+    box.appendChild(makeImage("compare-avatar", side.profile.avatar));
+    box.appendChild(make("span", "compare-name", side.profile.name || "Steam player"));
+    const pill = make("span", "score-badge");
+    pill.append(makeRankIcon(current), make("span", "score-rank", current.name));
+    box.append(pill, make("span", "compare-score", format.number(total)));
+    box.appendChild(make("span", "compare-ahead", ahead ? `Ahead by ${format.number(ahead)}` : ""));
+    return box;
+  }
+
+  /** A game's completion for one side: a small bar and the percent (lit up when ahead). */
+  function makeCompareProgress(game, ahead) {
+    const box = make("div", `compare-progress${ahead ? " is-ahead" : ""}`);
+    box.append(makeProgressBar(game.completion),
+      make("span", "compare-percent", `${format.completion(game.completion)} · ${game.unlocked}/${game.total}`));
+    return box;
   }
 
   // --- Wrapped: a player's year in review ----------------------------------------------------------------

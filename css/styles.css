@@ -1841,3 +1841,118 @@ a.segmented-button { text-decoration: none; }
   .ranks-scale { gap: 0.3rem; height: 10rem; }
   .ranks-step-share { font-size: 0.65rem; white-space: normal; }
 }
+
+/* 12. Compare (?u=…&vs=…) ---------------------------------------------------- */
+
+/* "Compare" on a profile, and the form it opens under the links. */
+.player-action--compare { display: inline-flex; align-items: center; gap: 0.35rem; }
+.player-action--compare svg { flex: none; width: 1.05em; height: 1.05em; }
+.compare-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-top: 0.7rem; }
+.compare-me {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.25rem 0.85rem 0.25rem 0.3rem;
+  border: 1px solid rgba(255, 92, 134, 0.5);
+  border-radius: 999px;
+  color: var(--text-soft);
+  font-size: 0.8125rem;
+  text-decoration: none;
+  transition: border-color 0.2s, color 0.2s;
+}
+.compare-me:hover, .compare-me:focus-visible { border-color: #ff5c86; color: var(--text); outline: none; }
+.compare-me-avatar { width: 1.5rem; height: 1.5rem; border-radius: 50%; background: #111; }
+
+/* The page: side A in pink, side B in cyan. */
+.compare { --side-a: #ff5c86; --side-b: #38bdf8; margin-top: 1.5rem; }
+.compare-head { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 1rem; }
+.compare-side {
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  padding: 1.4rem 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: var(--panel);
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+  transition: border-color 0.2s, background 0.2s;
+}
+.compare-side:hover, .compare-side:focus-visible { border-color: var(--line-hover); background: var(--panel-hover); outline: none; }
+.compare-side--ahead { border-color: color-mix(in srgb, var(--rank-colour) 55%, transparent); box-shadow: 0 0 28px -10px var(--rank-colour); }
+.compare-avatar { width: 4.5rem; height: 4.5rem; border-radius: 0.6rem; background: #111; }
+.compare-side:first-child .compare-avatar { box-shadow: 0 0 0 2px var(--side-a); }
+.compare-side:last-child .compare-avatar { box-shadow: 0 0 0 2px var(--side-b); }
+.compare-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.2rem; font-weight: 600; }
+.compare-score { color: var(--rank-colour); font-size: 1.9rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.compare-ahead { min-height: 1.1em; color: var(--text-soft); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.compare-vs { color: var(--text-muted); font-size: 1.1rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.compare-links { justify-content: center; margin-top: 0.9rem; }
+
+.compare-heading { margin: 2.25rem 0 0.9rem; font-size: 1.15rem; font-weight: 600; }
+.compare-note { margin: -0.4rem 0 1rem; color: var(--text-muted); font-size: 0.85rem; }
+
+/* Row by row: A's value, the label over a split bar, B's value. */
+.compare-stats { display: grid; gap: 0.4rem; }
+.compare-row {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) minmax(0, 2fr) minmax(5rem, 1fr);
+  align-items: center;
+  gap: 1rem;
+  padding: 0.7rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--panel);
+}
+.compare-value { color: var(--text-soft); font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.compare-value--b { text-align: right; }
+.compare-value--a.is-ahead { color: var(--side-a); }
+.compare-value--b.is-ahead { color: var(--side-b); }
+.compare-row-middle { display: grid; gap: 0.4rem; justify-items: center; }
+.compare-row-label { color: var(--text-muted); font-size: 0.78rem; }
+.compare-split { display: flex; gap: 2px; width: 100%; height: 0.35rem; }
+.compare-split-part { min-width: 2px; border-radius: 999px; opacity: 0.35; transition: flex-grow 0.4s ease; }
+.compare-split-part--a { background: var(--side-a); }
+.compare-split-part--b { background: var(--side-b); }
+.compare-split-part.is-ahead { opacity: 1; }
+
+/* The games both own: art, name, then each side's completion. */
+.compare-list { display: grid; gap: 0.35rem; }
+.compare-game {
+  display: grid;
+  grid-template-columns: 4.8rem minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 1rem 0.5rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--panel);
+}
+.compare-game--labels { padding-top: 0; padding-bottom: 0; border: 0; background: none; }
+.compare-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--side-a); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.compare-who:last-child { color: var(--side-b); }
+.compare-game-art { width: 4.8rem; height: 2.25rem; border-radius: 0.35rem; object-fit: cover; background: #111; }
+.compare-game-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 0.9rem; text-decoration: none; }
+.compare-game-name:hover, .compare-game-name:focus-visible { text-decoration: underline; outline: none; }
+.compare-progress { display: grid; gap: 0.3rem; }
+.compare-percent { color: var(--text-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.compare-progress:nth-child(3) .bar-fill { background: var(--side-a); }
+.compare-progress:nth-child(4) .bar-fill { background: var(--side-b); }
+.compare-progress:nth-child(3).is-ahead .compare-percent { color: var(--side-a); }
+.compare-progress:nth-child(4).is-ahead .compare-percent { color: var(--side-b); }
+.compare-more { display: block; margin: 1rem auto 0; }
+
+@media (max-width: 760px) {
+  .compare-head { gap: 0.5rem; }
+  .compare-side { padding: 1rem 0.5rem 0.8rem; }
+  .compare-avatar { width: 3.25rem; height: 3.25rem; }
+  .compare-name { font-size: 1rem; }
+  .compare-score { font-size: 1.4rem; }
+  .compare-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 0.6rem; padding: 0.6rem 0.75rem; }
+  .compare-value { font-size: 0.95rem; }
+  .compare-game { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.4rem 0.75rem; padding: 0.6rem 0.75rem; }
+  .compare-game-art { display: none; }
+  .compare-game-name { grid-column: 1 / -1; }
+  .compare-game--labels > span:nth-child(-n+2) { display: none; }
+}
