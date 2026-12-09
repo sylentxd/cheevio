@@ -330,13 +330,13 @@
   }
 
   /**
-   * One /progress request, tried a second time after a short wait. When the helper says "too many
-   * requests" (its limit per visitor), wait as long as it asks and carry on: that isn't a failure.
+   * One /progress request, tried up to three times with a short wait between. When the helper says
+   * "too many requests" (its limit per visitor), wait as long as it asks and carry on: that isn't a failure.
    */
   async function fetchBatch(steamid, appids, fresh = false, lastPlayed = new Map()) {
     const played = appids.map((appid) => lastPlayed.get(appid) ?? 0);
     let failures = 0;
-    for (let waits = 0; waits < 10 && failures < 2; ) {
+    for (let waits = 0; waits < 10 && failures < 3; ) {
       try {
         return await api.progress(steamid, appids, { fresh, played });
       } catch (error) {

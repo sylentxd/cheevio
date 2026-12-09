@@ -3,6 +3,11 @@ name = "cheevio"
 main = "cheevio.js"
 compatibility_date = "2026-12-01"
 
+# Workers Logs (free plan included): each request's path, CPU time and outcome in the dashboard,
+# to see which requests run past the CPU time limit (outcome "exceededCpu").
+[observability]
+enabled = true
+
 [vars]
 # The sites that may use the helper, separated by commas (no slash at the end).
 # "null" is a page opened by double-click from your computer.

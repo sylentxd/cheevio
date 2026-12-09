@@ -104,8 +104,8 @@ const LIMITS = { all: 300, profile: 10 };
 
 // Requests per visitor per day (from midnight UTC). Each /progress request can make up to 10 calls
 // to Steam with the key (the global percentages need none), and the key allows about 100,000 a day:
-// 750 requests is about 7,500 games, under a tenth of that at most.
-const DAILY_LIMITS = { all: 750, profiles: 10 };
+// 2,500 requests is about 25,000 games, a quarter of that at most.
+const DAILY_LIMITS = { all: 2500, profiles: 5 };
 
 // A big library (BIG_LIBRARY games with achievements or more) can be loaded in full once a day per
 // visitor: its /progress requests are capped at one full load plus a margin for quick refreshes,
@@ -243,30 +243,39 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, exempt }) {
     }, 429, { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
   }
 
-  const answer = await cached(ctx, `profile/${steamid}`, async () => {
+  // Kept as text (with its number of games beside it, the note) and sent back unread: a big library's
+  // answer is hundreds of KB of JSON, and reading and writing it again on every reload costs more CPU
+  // time than Cloudflare's free plan allows.
+  let fromSteam = null;   // the answer, when it was just asked of Steam (not kept from earlier)
+  const answer = await cachedText(ctx, `profile2/${steamid}`, async () => {
     const [summary, games, level] = await Promise.all([
       playerSummary(steamid, env), ownedGames(steamid, env), steamLevel(steamid, env),
     ]);
-    return summary ? { steamid, ...summary, level, games } : null;
+    if (!summary) return null;
+    fromSteam = { steamid, ...summary, level, games };
+    return { text: JSON.stringify(fromSteam), note: String(games.length) };
   }, PLAYER_SECONDS, fresh);
   if (!answer) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
+  const gameCount = Number(answer.note) || 0;
   // A big library: tell this visitor's counter its size, so its loads count towards bigAllowance().
-  if (!exempt && env.DAILY_LIMIT && answer.games.length >= BIG_LIBRARY) {
+  if (!exempt && env.DAILY_LIMIT && gameCount >= BIG_LIBRARY) {
     try {
-      await env.DAILY_LIMIT.get(env.DAILY_LIMIT.idFromName(visitor)).noteSize(steamid, answer.games.length);
+      await env.DAILY_LIMIT.get(env.DAILY_LIMIT.idFromName(visitor)).noteSize(steamid, gameCount);
     } catch (error) {
       console.error("daily big library:", error);
     }
   }
-  if (answer.public && answer.games.length) {
-    // The Hunt Score: start counting this player's games (the /progress answers fill it in).
+  if (fromSteam?.public && fromSteam.games.length) {
+    // The Hunt Score: start counting this player's games (the /progress answers fill it in). Only for
+    // an answer new from Steam: a kept one was counted when it was new, PLAYER_SECONDS ago at most.
     ctx.waitUntil(board(env, (it) => it.expect(steamid, {
-      name: answer.name, avatar: answer.avatar, level: answer.level, country: answer.country ?? "",
-      appids: answer.games.map((item) => item.appid),
+      name: fromSteam.name, avatar: fromSteam.avatar, level: fromSteam.level, country: fromSteam.country ?? "",
+      appids: fromSteam.games.map((item) => item.appid),
     })));
   }
-  return reply({ ...answer, free, lookups: lookups && { used: lookups.used, limit: lookups.limit } },
-    200, { ...cors, "Cache-Control": "no-store" });
+  // This visitor's fields, put in front of the kept answer's: {"free":…,"lookups":…, + "steamid":…}
+  const mine = JSON.stringify({ free, lookups: lookups && { used: lookups.used, limit: lookups.limit } });
+  return replyText(`${mine.slice(0, -1)},${answer.text.slice(1)}`, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 /** How many profile lookups this visitor has used today: { used, limit }, or { unlimited: true } for the owner. */
@@ -361,10 +370,10 @@ async function progress(url, env, ctx, cors, fresh = false) {
 
   // One game Steam won't answer for (some always error) mustn't sink the other nine: answer the
   // games that worked and name the rest in `failed`. Only a complete answer is kept for reuse.
-  const key = `progress/${steamid}/${appids.join(",")}`;
-  let busy = [];   // games the site-wide guard didn't ask Steam about (see STEAM_GUARD)
-  let { games, failed } = (fresh ? null : await cached(ctx, key, async () => null, PLAYER_SECONDS)) ?? {};
-  if (!games) {
+  // It's kept as text, with each game's Hunt Score points beside it (the note), and sent back
+  // unread: reading and writing it again would cost CPU time for nothing.
+  const key = `progress2/${steamid}/${appids.join(",")}`;
+  const answer = await cachedText(ctx, key, async () => {
     const settled = await Promise.allSettled(appids.map(async (appid) => {
       const kept = `mine/${steamid}/${appid}/${played.get(appid)}`;
       const fetchMine = () => playerAchievements(steamid, appid, env);
@@ -388,10 +397,10 @@ async function progress(url, env, ctx, cors, fresh = false) {
         })),
       };
     }));
-    games = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
-    failed = appids.filter((_, i) => settled[i].status === "rejected");
+    const games = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
+    const failed = appids.filter((_, i) => settled[i].status === "rejected");
     // The site-wide guard stopped some: the page says Cheevio is busy today, not that Steam failed.
-    busy = appids.filter((_, i) => settled[i].status === "rejected" && settled[i].reason?.busy);
+    const busy = appids.filter((_, i) => settled[i].status === "rejected" && settled[i].reason?.busy);
     const quiet = (reason) => reason?.busy || reason?.outage || reason?.keyDown;   // paused on purpose: logged once
     for (const item of settled) if (item.status === "rejected" && !quiet(item.reason)) console.warn(String(item.reason));
     if (!games.length && !busy.length) {
@@ -399,16 +408,24 @@ async function progress(url, env, ctx, cors, fresh = false) {
       const paused = settled.find((item) => item.reason?.keyDown || item.reason?.outage)?.reason;
       throw paused ?? new Error("Steam answered for none of the games");
     }
-    if (!failed.length) await cached(ctx, key, async () => ({ games, failed }), PLAYER_SECONDS, true);
+    // The Hunt Score: these games' points, counted here from Steam's own answers. A game Steam won't
+    // answer for (even after a retry) counts 0, as on the page: else one such game, and some always
+    // fail, would keep the player off the scoreboard for good.
+    const points = [
+      ...games.map((item) => [item.appid, gamePoints(item.achievements)]),
+      ...failed.filter((appid) => !busy.includes(appid)).map((appid) => [appid, 0]),   // not the guard's: those come later
+    ];
+    return {
+      text: JSON.stringify({ games, failed, busy: busy.length > 0 }),
+      note: JSON.stringify(points),
+      keep: !failed.length,
+    };
+  }, PLAYER_SECONDS, fresh);
+  const points = JSON.parse(answer.note || "[]");
+  if (points.length) {
+    ctx.waitUntil(board(env, (it) => it.tally(steamid, points.map(([appid, value]) => ({ appid, points: value })))));
   }
-  // The Hunt Score: these games' points, counted here from Steam's own answers. A game Steam won't
-  // answer for (even after a retry) counts 0, as on the page: else one such game, and some always
-  // fail, would keep the player off the scoreboard for good.
-  ctx.waitUntil(board(env, (it) => it.tally(steamid, [
-    ...games.map((item) => ({ appid: item.appid, points: gamePoints(item.achievements) })),
-    ...failed.filter((appid) => !busy.includes(appid)).map((appid) => ({ appid, points: 0 })),   // not the guard's: those come later
-  ])));
-  return reply({ games, failed, busy: busy.length > 0 }, 200, { ...cors, "Cache-Control": "no-store" });
+  return replyText(answer.text, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 /** A player's achievements in one game (with English names); [] when the game has none. */
@@ -1049,6 +1066,25 @@ async function cached(ctx, key, make, seconds, fresh = false) {
   return value;
 }
 
+/**
+ * Like cached(), for a big answer: kept as text and handed back unread, so a reuse costs no CPU time
+ * reading and writing JSON. `make` returns { text, note?, keep? } or null: `note` is a short text
+ * kept beside it (in a header), `keep: false` answers without keeping. Returns { text, note }.
+ */
+async function cachedText(ctx, key, make, seconds, fresh = false) {
+  const cache = caches.default;
+  const cacheKey = new Request(`https://cheevio.cache/${key}`);
+  const hit = fresh ? null : await cache.match(cacheKey);
+  if (hit) return { text: await hit.text(), note: hit.headers.get("X-Note") ?? "" };
+  const made = await make();
+  if (made && made.keep !== false) {
+    ctx.waitUntil(cache.put(cacheKey, new Response(made.text, {
+      headers: { "Cache-Control": `max-age=${seconds}`, "X-Note": made.note ?? "" },
+    })));
+  }
+  return made && { text: made.text, note: made.note ?? "" };
+}
+
 /** A setting with several values separated by commas → a list ("a, b" → ["a", "b"]). */
 const list = (setting) => String(setting ?? "").split(",").map((item) => item.trim()).filter(Boolean);
 
@@ -1062,7 +1098,12 @@ function corsHeaders(request, env) {
 }
 
 function reply(body, status, headers) {
-  return new Response(JSON.stringify(body), {
+  return replyText(JSON.stringify(body), status, headers);
+}
+
+/** An answer that is JSON text already. */
+function replyText(text, status, headers) {
+  return new Response(text, {
     status,
     headers: { ...headers, "Content-Type": "application/json; charset=utf-8" },
   });
