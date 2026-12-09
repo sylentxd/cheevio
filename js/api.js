@@ -21,6 +21,8 @@
       const error = new Error(data?.error || "Steam did not answer. Try again in a minute.");
       error.status = response.status;
       if (data?.lookups) error.lookups = data.lookups;   // the daily profile lookups, when those ran out
+      if (data?.big) error.big = true;                   // a big library's one full load a day is used up
+      if (data?.blocked) error.blocked = true;           // blocked for spamming until midnight UTC
       // 429: too many requests; Retry-After says how many seconds to wait.
       if (response.status === 429) error.retryAfter = Number(response.headers.get("Retry-After")) || 60;
       throw error;
@@ -51,7 +53,7 @@
     const query = { steamid, appids: appids.join(",") };
     if (played.length === appids.length) query.played = played.map((at) => at || 0).join(",");
     const data = await request("/progress", freshly(query, fresh));
-    return { games: data.games ?? [], failed: data.failed ?? [] };
+    return { games: data.games ?? [], failed: data.failed ?? [], busy: Boolean(data.busy) };   // busy: the site-wide guard held some back
   };
 
   /** { name, achievements: [{ id, name, description, icon, iconGray, hidden, percent }] } for one game. */

@@ -50,7 +50,8 @@
     failed: new Set(),    // appids that could not be loaded
     checked: 0,           // games answered so far (with or without achievements)
     waitUntil: 0,         // while the helper's limit per visitor is reached: when to carry on
-    outForToday: false,   // the helper's daily cap is reached: the rest waits until tomorrow
+    outForToday: false,   // the helper's daily cap is reached (true, or "big": a big library's daily load): the rest waits until tomorrow
+    busy: false,          // the helper's site-wide guard held some games back today (Steam's allowance nearly used up)
     run: 0,               // which background load is current (a new player stops the old one)
     savedAt: 0,           // when the stats on screen were loaded from Steam (Unix seconds); 0 while loading
     fullAt: 0,            // when every game was last loaded (a quick refresh only loads the ones played since)
@@ -140,6 +141,7 @@
     player.checked = 0;
     player.waitUntil = 0;
     player.outForToday = false;
+    player.busy = false;
     player.savedAt = 0;
     player.fullAt = 0;
     const run = ++player.run;
@@ -151,7 +153,8 @@
         player.profile = saved.profile;
         player.progress = new Map(saved.progress);
         player.failed = new Set(saved.failed);
-        player.outForToday = Boolean(saved.outForToday);
+        player.outForToday = saved.outForToday || false;
+        player.busy = Boolean(saved.busy);
         player.fullAt = saved.fullAt ?? saved.savedAt ?? 0;   // records from before quick refreshes: every load was full
         if (saved.complete === false) {
           // A load left halfway (the tab was closed): carry on with the games still to check.
@@ -205,7 +208,9 @@
    * Whether the next Refresh reloads every game: the first of the day does (it updates the rarities
    * and the Hunt Score, which needs all games), later ones only the games played since.
    */
-  const fullRefreshDue = (fullAt) => !fullAt || new Date(fullAt * 1000).toDateString() !== new Date().toDateString();
+  // By the UTC date, as the helper's daily limits: a new day here is always a new day there too.
+  const utcDay = (date) => date.toISOString().slice(0, 10);
+  const fullRefreshDue = (fullAt) => !fullAt || utcDay(new Date(fullAt * 1000)) !== utcDay(new Date());
 
   /** The record saved in this browser for the player on screen. */
   const savedRecord = (key, extra) => ({
@@ -214,6 +219,7 @@
     progress: [...player.progress],
     failed: [...player.failed],
     outForToday: player.outForToday,
+    busy: player.busy,
     ...extra,
   });
 
@@ -272,6 +278,7 @@
         if (answer) {
           for (const game of answer.games) player.progress.set(game.appid, game.achievements);
           for (const appid of answer.failed) player.failed.add(appid);
+          if (answer.busy) player.busy = true;   // the site-wide guard: Cheevio is busy for today
         } else {
           for (const appid of batch) player.failed.add(appid);
         }
@@ -299,7 +306,7 @@
       } catch (error) {
         if (error.status === 429 && error.retryAfter > 120) {
           // The daily cap, not the limit per minute: no point waiting for hours.
-          player.outForToday = true;
+          player.outForToday = error.blocked ? "blocked" : error.big ? "big" : true;   // "big": this big library's load for today is used up
           return null;
         }
         if (error.status === 429) {
@@ -513,6 +520,10 @@
 
   const lookupsOut = () => Boolean(lookups && lookups.used >= lookups.limit);
 
+  // Huge libraries have their own, smaller allowance (BIG_LIBRARY in worker/cheevio.js), whatever lookups are left.
+  const BIG_LIBRARY_NOTE = "Libraries of 1,000+ games load fully once a day, so there's enough for everyone. "
+    + "Refresh still picks up what you've played since.";
+
   /** When the day's count starts over (midnight UTC), in the visitor's own time: "1:00 AM". */
   function lookupsResetTime() {
     const now = new Date();
@@ -522,8 +533,8 @@
 
   function lookupsText() {
     const left = Math.max(0, lookups.limit - lookups.used);
-    if (!left) return `Out of profile loads · more at ${lookupsResetTime()}`;
-    return `${left} of ${lookups.limit} profile loads left today`;
+    if (!left) return `Out of lookups · more at ${lookupsResetTime()}`;
+    return `${left} of ${lookups.limit} lookups left today`;
   }
 
   /** Fill every place the count is shown: the top bar and the home page. */
@@ -531,12 +542,62 @@
     for (const element of document.querySelectorAll("[data-lookups]")) {
       element.hidden = !lookups;
       if (!lookups) continue;
-      element.textContent = lookupsText();
+      if (!element.querySelector(".lookups-text")) buildLookups(element);
+      element.querySelector(".lookups-text").textContent = lookupsText();
+      element.querySelector(".lookups-help-panel").replaceChildren(...lookupsHelp());
       element.classList.toggle("lookups--out", lookups.used >= lookups.limit);
-      element.title = "Opening a new profile or pressing Refresh uses one. Going back to a profile you've " +
-        `already opened today is free. You get ${lookups.limit} again at ${lookupsResetTime()}.`;
     }
   }
+
+  /** "Why only a few?": what the lookups are, and why there's a limit at all. */
+  function lookupsHelp() {
+    const item = (text) => make("li", "", text);
+    const list = make("ul", "lookups-help-list");
+    list.append(
+      item(`A new profile or a Refresh uses one. ${lookups.limit} a day, new ones at ${lookupsResetTime()}.`),
+      item("Reopening a profile from today is free."),
+      item(BIG_LIBRARY_NOTE),
+    );
+    return [
+      make("strong", "lookups-help-title", "Why is there a limit?"),
+      make("p", "", "Cheevio asks Steam for every game and achievement it shows. Steam only allows so many of "
+        + "those questions a day, shared by everyone using Cheevio, so each person gets a fair share."),
+      list,
+    ];
+  }
+
+  /** The count, a "?" button, and the explanation it opens (closed by clicking elsewhere or Esc). */
+  function buildLookups(element) {
+    const help = make("button", "lookups-help", "?");
+    help.type = "button";
+    help.setAttribute("aria-label", "Why is there a limit on lookups?");
+    help.setAttribute("aria-expanded", "false");
+    const panel = make("span", "lookups-help-panel");
+    panel.hidden = true;
+    panel.setAttribute("role", "note");
+    const toggle = (open) => {
+      panel.hidden = !open;
+      help.setAttribute("aria-expanded", String(open));
+    };
+    help.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const open = panel.hidden;
+      closeLookupsHelp();   // only one open at a time
+      toggle(open);
+    });
+    panel.addEventListener("click", (event) => event.stopPropagation());
+    element.replaceChildren(make("span", "lookups-text"), help, panel);
+  }
+
+  // Any open lookups explanation closes on a click elsewhere or Esc (one listener for all of them).
+  function closeLookupsHelp() {
+    for (const panel of document.querySelectorAll(".lookups-help-panel:not([hidden])")) {
+      panel.hidden = true;
+      panel.parentElement.querySelector(".lookups-help")?.setAttribute("aria-expanded", "false");
+    }
+  }
+  document.addEventListener("click", closeLookupsHelp);
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeLookupsHelp(); });
 
   function makeLookups(className) {
     const element = make("p", `lookups ${className}`);
@@ -556,13 +617,21 @@
   }
 
   function showProfileError(error) {
+    if (error.status === 429 && error.blocked) {
+      setTitle("Paused for today");
+      app.replaceChildren(makeMessage("Paused for today",
+        `Cheevio got far too many requests from your connection, so it's paused for you until ${lookupsResetTime()}. `
+        + "Profiles you've already opened still show what was loaded."));
+      return;
+    }
     if (error.status === 429 && error.lookups) {
       setLookups(error.lookups);
       setTitle("That's all for today");
       app.replaceChildren(makeMessage("That's all for today",
-        `You've used your ${error.lookups.limit} profile loads for today. Cheevio shares Steam's limits between ` +
+        `You've used your ${error.lookups.limit} lookups for today. Cheevio shares Steam's limits between ` +
         "everyone, so this keeps it working for all. Profiles you've already opened today still work. " +
-        `You get ${error.lookups.limit} new ones at ${lookupsResetTime()}.`));
+        `You get ${error.lookups.limit} new ones at ${lookupsResetTime()}.`,
+        make("p", "message-note", BIG_LIBRARY_NOTE)));
       return;
     }
     setTitle("Profile not found");
@@ -938,7 +1007,7 @@
       button.textContent = wait > 0 ? `↻ Refresh in ${clock(wait)}` : "↻ Refresh";
       const full = fullRefreshDue(player.fullAt);
       button.title = out
-        ? `Out of profile loads for today: each Refresh uses one. More at ${lookupsResetTime()}`
+        ? `Out of lookups for today: each Refresh uses one. More at ${lookupsResetTime()}`
         : wait > 0
         ? (full
           ? `The day's first refresh reloads every game: this profile can do that every ${refreshCooldown(player.profile) / 60} minutes (bigger libraries wait longer)`
@@ -1278,7 +1347,15 @@
       box.replaceChildren();
       if (player.outForToday) {
         box.append(make("p", "status-text status-text--warn",
-          `You've reached today's limit, so ${format.number(player.failed.size)} games couldn't be checked. Come back tomorrow and press Refresh for the rest.`));
+          player.outForToday === "blocked"
+            ? `Cheevio got far too many requests from your connection, so it's paused for you until ${lookupsResetTime()}. ${format.number(player.failed.size)} games are still to check: press Refresh after that.`
+            : player.outForToday === "big"
+            ? `What a library! Libraries of 1,000+ games load fully once a day, since every game is its own question to Steam. ${format.number(player.failed.size)} games are still to check: come back tomorrow and press Refresh for the rest.`
+            : `You've reached today's limit, so ${format.number(player.failed.size)} games couldn't be checked. Come back tomorrow and press Refresh for the rest.`));
+      } else if (player.busy && player.failed.size) {
+        // The site-wide guard (STEAM_GUARD in worker/cheevio.js): not this visitor's doing.
+        box.append(make("p", "status-text status-text--warn",
+          `Cheevio's busy today! ${format.number(player.failed.size)} games will load after ${lookupsResetTime()}: just press Refresh then.`));
       } else if (player.failed.size) {
         // Which ones, on request: usually a few games Steam always errors for, not Cheevio.
         const details = make("details", "failed-games");

@@ -294,6 +294,7 @@ a.segmented-button { text-decoration: none; }
 .message { max-width: 34rem; margin: 3rem auto; text-align: center; }
 .message-title { margin: 0 0 0.75rem; font-size: 1.4rem; font-weight: 600; }
 .message-text { margin: 0 0 1.5rem; color: var(--text-soft); font-size: 0.9rem; line-height: 1.55; }
+.message-note { margin: 0 0 1.5rem; color: var(--text-muted); font-size: 0.8125rem; line-height: 1.5; }
 
 
 /* 4. Home ---------------------------------------------------------------- */
@@ -1401,13 +1402,59 @@ a.segmented-button { text-decoration: none; }
 
 /* Profile lookups left today: under the big search, and in the top bar after the small one. */
 .lookups {
+  position: relative;   /* the "?" explanation opens under it */
   margin: 0;
   color: var(--text-muted);
   font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  cursor: help;
 }
+/* The "?" after the count, and the explanation it opens. */
+.lookups-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-left: 0.4rem;
+  padding: 0;
+  border: 1px solid var(--line-hover);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: 0.05em;
+  cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+}
+.lookups-help:hover, .lookups-help:focus-visible, .lookups-help[aria-expanded="true"] { border-color: var(--text-soft); color: var(--text); outline: none; }
+.lookups-help-panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 20;
+  display: block;
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line-hover);
+  border-radius: 0.6rem;
+  background: var(--panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  color: var(--text-soft);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+}
+.lookups-help-panel[hidden] { display: none; }
+.lookups-help-panel p { margin: 0.35rem 0 0.5rem; }
+.lookups-help-title { color: var(--text); font-size: 0.85rem; }
+.lookups-help-list { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.35rem; }
+/* Under the home page's big search: centred under the count. */
+.lookups--home .lookups-help-panel { right: auto; left: 50%; transform: translateX(-50%); }
 .lookups[hidden] { display: none; }
 .lookups::before {
   content: "";

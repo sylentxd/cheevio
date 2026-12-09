@@ -101,11 +101,39 @@ const DAY = 24 * 3600;            // a game's names, icons and global percentage
 // so even a big one loads in a minute or two; the page waits and carries on when it hits the limit.
 const LIMITS = { all: 300, profile: 10 };
 
-// Requests per visitor per day (from midnight UTC). Each /progress request can make up to 20 calls
-// to Steam (about 10 once the day-long global percentages are kept), and the Steam Web API key
-// allows about 100,000 a day: 5,000 requests is enough for a library of about 50,000 games, or a
-// big library loaded a few times over.
-const DAILY_LIMITS = { all: 2500, profiles: 10 };
+// Requests per visitor per day (from midnight UTC). Each /progress request can make up to 10 calls
+// to Steam with the key (the global percentages need none), and the key allows about 100,000 a day:
+// 750 requests is about 7,500 games, under a tenth of that at most.
+const DAILY_LIMITS = { all: 750, profiles: 10 };
+
+// A big library (BIG_LIBRARY games with achievements or more) can be loaded in full once a day per
+// visitor: its /progress requests are capped at one full load plus a margin for quick refreshes,
+// game pages and retries. Smaller libraries only have DAILY_LIMITS, so they can be loaded freely.
+const BIG_LIBRARY = 1000;
+const bigAllowance = (games) => Math.ceil(Math.ceil(games / BATCH) * 1.2) + 30;
+
+// Spam: strikes per visitor per day, for requests Cheevio's own page doesn't make: asking on past the
+// per-minute limit, malformed requests, an address the helper doesn't have, a request not from
+// Cheevio's pages. (Past the day's limit or lookups is no strike: those are refused anyway, at no
+// cost.) The page collects at most a few a day; at SPAM_STRIKES the visitor is blocked until
+// midnight UTC. `blocked` (visitor → when the block ends, ms) is this copy's memory of it.
+const SPAM_STRIKES = 40;
+const blocked = new Map();
+
+/** The answer to a blocked visitor: try again after midnight UTC. */
+function blockedReply(cors) {
+  return reply({
+    error: "Cheevio got far too many requests from your connection, so it's paused for you until midnight UTC.",
+    blocked: true,
+  }, 429, { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
+}
+
+/** Block `visitor` for the rest of the day (in memory too) and answer so. */
+function block(visitor, cors) {
+  if (blocked.size > 10000) blocked.clear();   // keep the memory small
+  blocked.set(visitor, Date.now() + secondsUntilMidnight() * 1000);
+  return blockedReply(cors);
+}
 
 // A player's achievements in one game are kept this long (per Cloudflare data centre), filed under when
 // the game was last played: achievements only change by playing, so until the game is played again
@@ -122,38 +150,72 @@ export default {
     const exempt = list(env.EXEMPT_IPS).includes(visitor);   // no limits for these addresses (the owner's)
     const free = exempt || list(env.VIP_IPS).includes(visitor);   // no Refresh cooldown: the owner and VIPs
     const fresh = free && url.searchParams.has("fresh");       // skip the kept answers
+    // Blocked for spamming (see SPAM_STRIKES): known in this copy's memory, so no database call per request.
+    if (!exempt && (blocked.get(visitor) ?? 0) > Date.now()) return blockedReply(cors);
+    // A strike towards a spam block, counted after answering (a refusal Cheevio's own page doesn't cause,
+    // or stops after); the visitor's next request finds the block.
+    const strike = () => {
+      if (exempt) return;
+      ctx.waitUntil(strikeToday(env.DAILY_LIMIT, visitor).then((now) => { if (now) block(visitor, cors); }));
+    };
     // The owner may open /scoreboard and /scoreboard/hide straight in the browser (no Cheevio page around it).
     const ownerReading = exempt && url.pathname.startsWith("/scoreboard");
     if (!cors["Access-Control-Allow-Origin"] && !ownerReading) {
+      strike();
       return reply({ error: "This helper only answers Cheevio's own pages." }, 403, cors);
     }
     if (!env.STEAM_API_KEY) return reply({ error: "The helper has no Steam API key." }, 502, cors);
     const limited = !exempt && (!(await allowed(env.RATE_LIMIT, `all:${visitor}`, LIMITS.all))
       || (url.pathname === "/profile" && !(await allowed(env.PROFILE_LIMIT, `profile:${visitor}`, LIMITS.profile))));
     if (limited) {
+      // Cheevio's page waits when told to; carrying on regardless is spam, and enough of it blocks the day.
+      if (await strikeToday(env.DAILY_LIMIT, visitor)) return block(visitor, cors);
       return reply({ error: "Too many requests. Wait a minute and try again." }, 429,
         { ...cors, "Retry-After": "60", "Access-Control-Expose-Headers": "Retry-After" });
     }
-    if (!exempt && !(await allowedToday(env.DAILY_LIMIT, visitor))) {
-      return reply({ error: "You've reached today's limit. Come back tomorrow." }, 429,
-        { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
+    // A /progress request also counts towards its player's big-library allowance (when that applies).
+    const player = url.pathname === "/progress" && /^7656\d{13}$/.test(url.searchParams.get("steamid") ?? "")
+      ? url.searchParams.get("steamid") : "";
+    const today = exempt ? true : await allowedToday(env.DAILY_LIMIT, visitor, player);
+    if (today === "blocked") return block(visitor, cors);
+    if (today !== true) {
+      const big = today === "big";
+      return reply({
+        error: big
+          ? "What a library! Libraries of 1,000+ games load fully once a day, since every game is its own question to Steam. "
+            + "Come back tomorrow for the rest."
+          : "You've reached today's limit. Come back tomorrow.",
+        big,
+      }, 429, { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
     }
+    let response;
     try {
-      if (url.pathname === "/profile") return await profile(url, env, ctx, cors, { free, fresh, visitor, exempt });
-      if (url.pathname === "/quota") return await quota(env, cors, visitor, exempt);
-      if (url.pathname === "/progress") return await progress(url, env, ctx, cors, fresh);
-      if (url.pathname === "/game") return await game(url, env, ctx, cors);
-      if (url.pathname === "/art") return await art(url, ctx, cors);
-      if (url.pathname === "/wishlist") return await wishlist(url, env, ctx, cors);
-      if (url.pathname === "/scoreboard") return await scoreboard(url, env, ctx, cors);
-      if (url.pathname === "/scoreboard/hide") return await hidePlayer(url, env, cors, exempt);
-      return reply({ error: "Not found." }, 404, cors);
+      response = await answer(url, env, ctx, cors, { free, fresh, visitor, exempt });
     } catch (error) {
       console.error(error);
       return reply({ error: "Steam did not answer. Try again in a minute." }, 502, cors);
+    } finally {
+      flushSteamCalls(env, ctx);   // the site-wide count of Steam calls, now and then
     }
+    // Strikes: a request Cheevio's page never makes (400: malformed; an address the helper doesn't have).
+    const unknown = response.status === 404 && response.headers.get("X-Cheevio-Unknown") === "1";
+    if (response.status === 400 || unknown) strike();
+    return response;
   },
 };
+
+/** The answer for one request that passed the limits. */
+async function answer(url, env, ctx, cors, { free, fresh, visitor, exempt }) {
+  if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, fresh, visitor, exempt });
+  if (url.pathname === "/quota") return quota(env, cors, visitor, exempt);
+  if (url.pathname === "/progress") return progress(url, env, ctx, cors, fresh);
+  if (url.pathname === "/game") return game(url, env, ctx, cors);
+  if (url.pathname === "/art") return art(url, ctx, cors);
+  if (url.pathname === "/wishlist") return wishlist(url, env, ctx, cors);
+  if (url.pathname === "/scoreboard") return scoreboard(url, env, ctx, cors);
+  if (url.pathname === "/scoreboard/hide") return hidePlayer(url, env, cors, exempt);
+  return reply({ error: "Not found." }, 404, { ...cors, "X-Cheevio-Unknown": "1" });
+}
 
 // --- /profile -------------------------------------------------------------------------------------
 
@@ -170,7 +232,7 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, exempt }) {
   const lookups = exempt ? null : await lookupToday(env.DAILY_LIMIT, visitor, steamid, refresh);
   if (lookups && !lookups.allowed) {
     return reply({
-      error: `You've used your ${lookups.limit} profile loads for today. Profiles you've already opened today `
+      error: `You've used your ${lookups.limit} lookups for today. Profiles you've already opened today `
         + "still work; you get new ones at midnight UTC.",
       lookups: { used: lookups.used, limit: lookups.limit },
     }, 429, { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
@@ -183,6 +245,14 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, exempt }) {
     return summary ? { steamid, ...summary, level, games } : null;
   }, PLAYER_SECONDS, fresh);
   if (!answer) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
+  // A big library: tell this visitor's counter its size, so its loads count towards bigAllowance().
+  if (!exempt && env.DAILY_LIMIT && answer.games.length >= BIG_LIBRARY) {
+    try {
+      await env.DAILY_LIMIT.get(env.DAILY_LIMIT.idFromName(visitor)).noteSize(steamid, answer.games.length);
+    } catch (error) {
+      console.error("daily big library:", error);
+    }
+  }
   if (answer.public && answer.games.length) {
     // The Hunt Score: start counting this player's games (the /progress answers fill it in).
     ctx.waitUntil(board(env, (it) => it.expect(steamid, {
@@ -287,6 +357,7 @@ async function progress(url, env, ctx, cors, fresh = false) {
   // One game Steam won't answer for (some always error) mustn't sink the other nine: answer the
   // games that worked and name the rest in `failed`. Only a complete answer is kept for reuse.
   const key = `progress/${steamid}/${appids.join(",")}`;
+  let busy = [];   // games the site-wide guard didn't ask Steam about (see STEAM_GUARD)
   let { games, failed } = (fresh ? null : await cached(ctx, key, async () => null, PLAYER_SECONDS)) ?? {};
   if (!games) {
     const settled = await Promise.allSettled(appids.map(async (appid) => {
@@ -298,7 +369,7 @@ async function progress(url, env, ctx, cors, fresh = false) {
       ]);
       // A game that added achievements (an update or DLC) since they were kept: its global list
       // (refreshed daily) names ones the kept copy lacks. Ask Steam again and keep the new answer.
-      if (played.has(appid) && !fresh) {
+      if (played.has(appid) && !fresh && !steamBusy()) {   // (not while the site-wide guard holds: keep the kept copy)
         const known = new Set(mine.map((item) => item.id));
         if (Object.keys(percents).some((id) => !known.has(id))) {
           mine = await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, true);
@@ -314,8 +385,10 @@ async function progress(url, env, ctx, cors, fresh = false) {
     }));
     games = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
     failed = appids.filter((_, i) => settled[i].status === "rejected");
-    for (const item of settled) if (item.status === "rejected") console.warn(String(item.reason));
-    if (!games.length) throw new Error("Steam answered for none of the games");
+    // The site-wide guard stopped some: the page says Cheevio is busy today, not that Steam failed.
+    busy = appids.filter((_, i) => settled[i].status === "rejected" && settled[i].reason?.busy);
+    for (const item of settled) if (item.status === "rejected" && !item.reason?.busy) console.warn(String(item.reason));
+    if (!games.length && !busy.length) throw new Error("Steam answered for none of the games");
     if (!failed.length) await cached(ctx, key, async () => ({ games, failed }), PLAYER_SECONDS, true);
   }
   // The Hunt Score: these games' points, counted here from Steam's own answers. A game Steam won't
@@ -323,13 +396,16 @@ async function progress(url, env, ctx, cors, fresh = false) {
   // fail, would keep the player off the scoreboard for good.
   ctx.waitUntil(board(env, (it) => it.tally(steamid, [
     ...games.map((item) => ({ appid: item.appid, points: gamePoints(item.achievements) })),
-    ...failed.map((appid) => ({ appid, points: 0 })),
+    ...failed.filter((appid) => !busy.includes(appid)).map((appid) => ({ appid, points: 0 })),   // not the guard's: those come later
   ])));
-  return reply({ games, failed }, 200, { ...cors, "Cache-Control": "no-store" });
+  return reply({ games, failed, busy: busy.length > 0 }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 /** A player's achievements in one game (with English names); [] when the game has none. */
 async function playerAchievements(steamid, appid, env, retry = true) {
+  // The site-wide guard: past the day's share, only what's kept answers (see STEAM_GUARD).
+  if (steamBusy()) throw Object.assign(new Error("Steam's daily allowance is nearly used up"), { busy: true });
+  countSteamCall();
   const response = await fetch(`${STEAM_API}/ISteamUserStats/GetPlayerAchievements/v1/?` + new URLSearchParams({
     key: env.STEAM_API_KEY, steamid, appid: String(appid), l: "english",
   }));
@@ -429,6 +505,7 @@ async function wishlist(url, env, ctx, cors) {
     .filter((appid) => Number.isInteger(appid) && appid > 0))].slice(0, WISHLIST_DEALS);
 
   const wished = new Set(await cached(ctx, `wishlist/${steamid}`, async () => {
+    countSteamCall();
     const response = await fetch(`${STEAM_API}/IWishlistService/GetWishlist/v1/?` + new URLSearchParams({
       key: env.STEAM_API_KEY, steamid,
     }));
@@ -549,6 +626,16 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS hidden (steamid TEXT PRIMARY KEY)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS counting (
       steamid TEXT PRIMARY KEY, pending TEXT, total INTEGER, games INTEGER, since INTEGER)`);
+    // The site-wide guard: the Steam key's calls per UTC day (see STEAM_GUARD).
+    this.sql.exec("CREATE TABLE IF NOT EXISTS steam_calls (day TEXT PRIMARY KEY, calls INTEGER)");
+  }
+
+  /** Adds `calls` to `day`'s Steam calls; the day's total so far. */
+  addSteamCalls(day, calls) {
+    this.sql.exec(`INSERT INTO steam_calls (day, calls) VALUES (?, ?)
+      ON CONFLICT (day) DO UPDATE SET calls = calls + excluded.calls`, day, calls);
+    this.sql.exec("DELETE FROM steam_calls WHERE day < ?", day);   // older days: not needed any more
+    return this.sql.exec("SELECT calls FROM steam_calls WHERE day = ?", day).toArray()[0]?.calls ?? calls;
   }
 
   /** A player was looked up: start counting their games. Their last score stays until a new one is done. */
@@ -690,11 +777,26 @@ function secondsUntilMidnight() {
  * Whether this visitor still has requests left today (and counts this one). Each visitor has their
  * own DailyCounter. Without the DAILY_LIMIT binding, or when it fails, the request is let through.
  */
-async function allowedToday(namespace, visitor) {
+/** Counts one request refused by the per-minute limit: true when that makes the visitor blocked for the day. */
+async function strikeToday(namespace, visitor) {
+  if (!namespace) return false;
+  try {
+    return await namespace.get(namespace.idFromName(visitor)).strike(SPAM_STRIKES);
+  } catch (error) {
+    console.error("daily strikes:", error);
+    return false;
+  }
+}
+
+/**
+ * true when this request may go ahead; false past the daily limit, "big" past a big library's
+ * allowance, "blocked" when the visitor is blocked for spamming today.
+ */
+async function allowedToday(namespace, visitor, player = "") {
   if (!namespace) return true;
   try {
     const counter = namespace.get(namespace.idFromName(visitor));
-    return await counter.take(DAILY_LIMITS.all);
+    return await counter.take(DAILY_LIMITS.all, player);
   } catch (error) {
     console.error("daily cap:", error);
     return true;
@@ -729,13 +831,41 @@ export class DailyCounter extends DurableObject {
     return { day, all: 0, profiles: [] };
   }
 
-  /** Counts one request; false when the visitor has used `limit` today. */
-  async take(limit) {
+  /**
+   * Counts one request: true, false when the visitor has used `limit` today, or "big" when `player`
+   * (a /progress request's) is a big library whose allowance for today is used up.
+   */
+  async take(limit, player = "") {
     const today = await this.today();
+    if (today.blocked) return "blocked";
     if (today.all >= limit) return false;
+    const size = player ? today.sizes?.[player] ?? 0 : 0;
+    if (size >= BIG_LIBRARY) {
+      const used = today.loads?.[player] ?? 0;
+      if (used >= bigAllowance(size)) return "big";
+      today.loads = { ...today.loads, [player]: used + 1 };
+    }
     today.all++;
     await this.ctx.storage.put("today", today);
     return true;
+  }
+
+  /** One request refused by the per-minute limit; `limit` of them today blocks the visitor. True when blocked. */
+  async strike(limit) {
+    const today = await this.today();
+    if (today.blocked) return true;
+    today.strikes = (today.strikes ?? 0) + 1;
+    if (today.strikes >= limit) today.blocked = true;
+    await this.ctx.storage.put("today", today);
+    return Boolean(today.blocked);
+  }
+
+  /** A big library was looked up: remember its size for today, for take(). */
+  async noteSize(steamid, games) {
+    const today = await this.today();
+    if (today.sizes?.[steamid] === games) return;
+    today.sizes = { ...today.sizes, [steamid]: games };
+    await this.ctx.storage.put("today", today);
   }
 
   /**
@@ -767,8 +897,49 @@ export class DailyCounter extends DurableObject {
 
 // --- Shared ---------------------------------------------------------------------------------------
 
+// --- Site-wide guard: the Steam key's calls for the whole day -----------------------------------------
+
+// The key allows about STEAM_DAILY_CALLS a day for everyone together. Past STEAM_GUARD of them (counted
+// by UTC day), Steam isn't asked about games' achievements any more until midnight UTC: what's kept
+// still answers (profiles opened recently, quick refreshes), the rest waits. Profile lookups and game
+// pages still go ahead: they're a few calls each.
+const STEAM_DAILY_CALLS = 100000;
+const STEAM_GUARD = Math.floor(STEAM_DAILY_CALLS * 0.95);
+
+// The day's calls are counted in this copy's memory and added to the Scoreboard's total now and then
+// (FLUSH_CALLS calls or FLUSH_MS, whichever first): one database write per batch, not per call. The
+// total that comes back tells this copy where the whole site stands.
+const FLUSH_CALLS = 50;
+const FLUSH_MS = 20000;
+const steamCalls = { day: "", pending: 0, total: 0, flushedAt: 0 };
+
+const utcToday = () => new Date().toISOString().slice(0, 10);
+
+/** One call to Steam with the key. */
+function countSteamCall() {
+  const day = utcToday();
+  if (steamCalls.day !== day) Object.assign(steamCalls, { day, pending: 0, total: 0, flushedAt: 0 });
+  steamCalls.pending++;
+}
+
+/** Whether the day's calls are past STEAM_GUARD, as far as this copy knows. */
+const steamBusy = () => steamCalls.day === utcToday() && steamCalls.total + steamCalls.pending >= STEAM_GUARD;
+
+/** Adds this copy's counted calls to the site's total when due (in the background, after answering). */
+function flushSteamCalls(env, ctx) {
+  if (!env.SCOREBOARD || !steamCalls.pending) return;
+  if (steamCalls.pending < FLUSH_CALLS && Date.now() - steamCalls.flushedAt < FLUSH_MS) return;
+  const { day, pending } = steamCalls;
+  steamCalls.pending = 0;
+  steamCalls.flushedAt = Date.now();
+  ctx.waitUntil(board(env, (it) => it.addSteamCalls(day, pending)).then((total) => {
+    if (Number.isFinite(total) && steamCalls.day === day) steamCalls.total = total;
+  }));
+}
+
 /** GET a Steam Web API method and read its JSON. */
 async function steam(method, params) {
+  if (params.key) countSteamCall();
   const response = await fetch(`${STEAM_API}/${method}/?${new URLSearchParams(params)}`);
   if (!response.ok) throw new Error(`${method}: HTTP ${response.status}`);
   return response.json();
