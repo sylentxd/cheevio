@@ -93,12 +93,17 @@
     return gradient;
   }
 
-  /** The Hunt Score pill under the name, like the page's: [icon] Rank  123,456 Hunt Score. */
-  function drawScorePill(ctx, { value, rank, colour }, icon, x, y, maxWidth) {
+  /** The Hunt Score pill under the name, like the page's: [claws] XII | Rank  123,456 Hunt Score. */
+  function drawScorePill(ctx, { value, rank, numeral = "", colour }, icon, x, y, maxWidth) {
     const h = 44;
     const padX = 18;
-    const iconSize = icon ? 24 : 0;
+    const iconH = icon ? 22 : 0;   // the claw marks: wider than tall
+    const iconSize = icon ? Math.round(iconH * (icon.naturalWidth / icon.naturalHeight || 1)) : 0;
     const gapIcon = icon ? 10 : 0;
+    ctx.font = `400 13px ${FONT}`;   // small and raised, like a ™
+    const numeralW = numeral ? ctx.measureText(numeral).width + 4 : 0;
+    ctx.font = `400 21px ${FONT}`;
+    const dividerW = numeral ? ctx.measureText("|  ").width + 10 : 0;
     ctx.font = `600 23px ${FONT}`;
     const rankW = ctx.measureText(rank).width;
     const valueW = ctx.measureText(value).width;
@@ -106,7 +111,7 @@
     const unit = " Hunt Score";
     const unitW = ctx.measureText(unit).width;
     const gapValue = 16;
-    const width = Math.min(maxWidth, padX + iconSize + gapIcon + rankW + gapValue + valueW + unitW + padX);
+    const width = Math.min(maxWidth, padX + iconSize + gapIcon + numeralW + dividerW + rankW + gapValue + valueW + unitW + padX);
 
     roundRect(ctx, x, y, width, h, h / 2);
     ctx.save();
@@ -121,8 +126,19 @@
     let cx = x + padX;
     const baseline = y + h / 2 + 8;
     if (icon) {
-      ctx.drawImage(icon, cx, y + (h - iconSize) / 2, iconSize, iconSize);
+      ctx.drawImage(icon, cx, y + (h - iconH) / 2, iconSize, iconH);
       cx += iconSize + gapIcon;
+    }
+    if (numeral) {
+      ctx.font = `400 13px ${FONT}`;
+      ctx.fillStyle = colour;
+      ctx.fillText(numeral, cx, baseline - 11);
+      cx += numeralW + 10;
+      ctx.font = `400 21px ${FONT}`;
+      ctx.globalAlpha = 0.55;
+      ctx.fillText("|", cx, baseline - 1);
+      ctx.globalAlpha = 1;
+      cx += dividerW - 10;
     }
     ctx.font = `600 23px ${FONT}`;
     ctx.fillStyle = colour;
@@ -136,11 +152,11 @@
     ctx.fillText(unit, cx, baseline);
   }
 
-  /** The rank's SVG icon (it draws in currentColor) as a picture in the rank's colour. */
+  /** The rank's claw marks (an SVG drawn in currentColor) as a picture in the rank's colour. */
   function rankIconUrl(score) {
     if (!score?.icon) return "";
     const svg = score.icon.replace(/currentColor/g, score.colour)
-      .replace(/width="16" height="16"/, 'width="64" height="64"')
+      .replace(/width="([\d.]+)" height="([\d.]+)"/, (_, w, h) => `width="${w * 4}" height="${h * 4}"`)
       .replace(/^<svg(?![^>]*xmlns)/, '<svg xmlns="http://www.w3.org/2000/svg"');   // needed as a picture on its own
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   }

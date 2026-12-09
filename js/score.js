@@ -6,9 +6,13 @@
                                   50% → 16, 10% → 30, 1% → 50, 0.1% or rarer → 70 (the most).
                                   Rarity unknown → 10.
      Perfect bonus                every achievement of a game unlocked: that game's points +25%.
-     Rank                         the total, named (from hunted to hunter): Prey, Bloodhound,
-                                  Stalker, Nightstalker, Untamed, Feral, Ravenous, Relentless,
-                                  Alpha, Apex Predator.
+     Icon                         three claw marks, then the rank's place on the ladder as a Roman
+                                  numeral: I for Prey, XXX for Extinction.
+     Rank                         the total, named (from hunted to hunter): Prey, Wanderer, Stray,
+                                  Outcast, Scavenger, Lurker, Prowler, Tracker, Hunter, Feral, Primal,
+                                  Savage, Merciless, Bloodthirsty, Bloodsoaked, Devourer, Relentless,
+                                  Ruthless, Vicious, Alpha, Ascendant, Apex Predator, Tyrant, Behemoth,
+                                  Titan, Colossus, Chimera, Abyssal, Eternal, Extinction.
 
    The scale is logarithmic so a single freak achievement (0.01% in a game nobody plays) can't
    outweigh years of hunting, and capped at 0.1% for the same reason. Every number is in SCORE and
@@ -25,58 +29,57 @@
     perfectBonus: 0.25,  // share added to a perfect game's points
   };
 
-  // Each rank's icon: a small SVG (16 × 16, drawn in the rank's colour), Cheevio's own drawings.
-  const svg = (body) =>
-    `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor">${body}</svg>`;
-  const line = (d) => `<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>`;
-  const ICONS = {
-    // A hoofprint: the hunted.
-    prey: svg('<path d="M6.4 2.6C4.6 4.6 3.4 7.9 3.8 11c.2 1.7 2.4 2 3 .4.8-2.4.5-5.8-.4-8.8z"/>'
-      + '<path d="M9.6 2.6c1.8 2 3 5.3 2.6 8.4-.2 1.7-2.4 2-3 .4-.8-2.4-.5-5.8.4-8.8z"/>'),
-    // A scent trail: three wavy lines.
-    bloodhound: svg(line("M2 4.5c1.5-1.4 2.5-1.4 4 0s2.5 1.4 4 0 2.5-1.4 4 0")
-      + line("M2 8.5c1.5-1.4 2.5-1.4 4 0s2.5 1.4 4 0 2.5-1.4 4 0")
-      + line("M2 12.5c1.5-1.4 2.5-1.4 4 0s2.5 1.4 4 0 2.5-1.4 4 0")),
-    // A watching eye.
-    stalker: svg('<path d="M8 3.5C4.4 3.5 1.8 6.4 1 8c.8 1.6 3.4 4.5 7 4.5s6.2-2.9 7-4.5c-.8-1.6-3.4-4.5-7-4.5zm0 1.5'
-      + 'c2.4 0 4.3 1.7 5.2 3-.9 1.3-2.8 3-5.2 3S3.7 9.3 2.8 8C3.7 6.7 5.6 5 8 5z"/><circle cx="8" cy="8" r="1.9"/>'),
-    // A crescent moon and a star: hunting by night.
-    nightstalker: svg('<path d="M9.6 1.8A6.4 6.4 0 1 0 14.4 11 5.2 5.2 0 0 1 9.6 1.8z"/>'
-      + '<path d="M12.6 2.2l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/>'),
-    // Three claw marks.
-    untamed: svg('<path d="M3.6 2.2c1.6 3.4 1.5 7.3-.5 11.4l1 .5c2.3-4.4 2.4-8.6.5-12.3z"/>'
-      + '<path d="M7.6 1.6c1.7 3.8 1.6 8-.4 12.6l1 .4c2.3-4.8 2.4-9.4.4-13.4z"/>'
-      + '<path d="M11.6 2.2c1.6 3.4 1.5 7.3-.5 11.4l1 .5c2.3-4.4 2.4-8.6.5-12.3z"/>'),
-    // A bite mark: two staggered rows of teeth.
-    feral: svg('<path d="M1.6 3h2.8L3 7.2z"/><path d="M5.2 2.6h2.8L6.6 7z"/><path d="M8.8 2.6h2.8L10.2 7z"/>'
-      + '<path d="M12.4 3h2.8l-1.4 4.2z"/>'
-      + '<path d="M3.4 13h2.8L4.8 8.8z"/><path d="M7 13.4h2.8L8.4 9z"/><path d="M10.6 13h2.8L12 8.8z"/>'),
-    // Bared fangs under a jaw line: hungry.
-    ravenous: svg('<path d="M1.5 3h13v1.6h-13z"/><path d="M3.4 4.6h3.4L5.1 12.8z"/><path d="M9.2 4.6h3.4l-1.7 8.2z"/>'
-      + '<path d="M7.2 4.6h1.6L8 7.4z"/>'),
-    // A double chevron: charging on, never stopping.
-    relentless: svg('<path d="M1.5 2.8 6.7 8l-5.2 5.2V10.4L4 8 1.5 5.6z"/><path d="M8 2.8 13.2 8 8 13.2V10.4L10.5 8 8 5.6z"/>'),
-    // A paw print: leader of the pack.
-    alpha: svg('<ellipse cx="8" cy="11" rx="3.2" ry="2.7"/><ellipse cx="3.3" cy="7" rx="1.3" ry="1.6"/>'
-      + '<ellipse cx="6.1" cy="4.4" rx="1.3" ry="1.7"/><ellipse cx="9.9" cy="4.4" rx="1.3" ry="1.7"/>'
-      + '<ellipse cx="12.7" cy="7" rx="1.3" ry="1.6"/>'),
-    // A crown of fangs: the top of the food chain.
-    apex: svg('<path d="M1.6 4.2 4.4 8.4 6 3.2 8 9 10 3.2l1.6 5.2 2.8-4.2-1 8.6H2.6z"/><path d="M2.6 13.6h10.8V15H2.6z"/>'),
-  };
-
-  /** From `min` points up: the rank's name, colour and icon. From hunted to hunter. */
+  /** From `min` points up: the rank's name and colour. From hunted to hunter. */
   const RANKS = [
-    { min: 0, name: "Prey", colour: "#8a8a8a", icon: ICONS.prey },
-    { min: 10000, name: "Bloodhound", colour: "#c49a6c", icon: ICONS.bloodhound },
-    { min: 25000, name: "Stalker", colour: "#4cd964", icon: ICONS.stalker },
-    { min: 50000, name: "Nightstalker", colour: "#818cf8", icon: ICONS.nightstalker },
-    { min: 85000, name: "Untamed", colour: "#60a5fa", icon: ICONS.untamed },
-    { min: 130000, name: "Feral", colour: "#c084fc", icon: ICONS.feral },
-    { min: 200000, name: "Ravenous", colour: "#fb923c", icon: ICONS.ravenous },
-    { min: 300000, name: "Relentless", colour: "#ef4444", icon: ICONS.relentless },
-    { min: 500000, name: "Alpha", colour: "#f5c542", icon: ICONS.alpha },
-    { min: 1000000, name: "Apex Predator", colour: "#ff5c86", icon: ICONS.apex },
+    { min: 0, name: "Prey", colour: "#8a8a8a" },
+    { min: 1000, name: "Wanderer", colour: "#a8a29e" },
+    { min: 2500, name: "Stray", colour: "#94a3b8" },
+    { min: 5000, name: "Outcast", colour: "#b08d7a" },
+    { min: 7500, name: "Scavenger", colour: "#c49a6c" },
+    { min: 10000, name: "Lurker", colour: "#a3b18a" },
+    { min: 12500, name: "Prowler", colour: "#7dd3a8" },
+    { min: 17500, name: "Tracker", colour: "#4cd964" },
+    { min: 25000, name: "Hunter", colour: "#2dd4bf" },
+    { min: 50000, name: "Feral", colour: "#60a5fa" },
+    { min: 75000, name: "Primal", colour: "#818cf8" },
+    { min: 100000, name: "Savage", colour: "#c084fc" },
+    { min: 150000, name: "Merciless", colour: "#f472b6" },
+    { min: 200000, name: "Bloodthirsty", colour: "#f87171" },
+    { min: 250000, name: "Bloodsoaked", colour: "#dc2626" },
+    { min: 300000, name: "Devourer", colour: "#fb923c" },
+    { min: 350000, name: "Relentless", colour: "#ef4444" },
+    { min: 400000, name: "Ruthless", colour: "#cbd5e1" },
+    { min: 450000, name: "Vicious", colour: "#a3e635" },
+    { min: 500000, name: "Alpha", colour: "#f5c542" },
+    { min: 750000, name: "Ascendant", colour: "#38bdf8" },
+    { min: 1000000, name: "Apex Predator", colour: "#ff5c86" },
+    { min: 1500000, name: "Tyrant", colour: "#a78bfa" },
+    { min: 2000000, name: "Behemoth", colour: "#22d3ee" },
+    { min: 2750000, name: "Titan", colour: "#d6a35c" },
+    { min: 3750000, name: "Colossus", colour: "#a5b4fc" },
+    { min: 5000000, name: "Chimera", colour: "#e879f9" },
+    { min: 6500000, name: "Abyssal", colour: "#4f7cff" },
+    { min: 8000000, name: "Eternal", colour: "#fde68a" },
+    { min: 10000000, name: "Extinction", colour: "#f8fafc" },
   ];
+
+  // Each rank's icon: three claw marks in its colour, and its place on the ladder as a Roman numeral
+  // next to them, I for Prey to XXX for Extinction.
+  const CLAW = "M5.2 .5C4.3 4.6 2.9 9.2.9 13.7c-.1.3.3.5.5.2C4 10 5.8 5.6 7 1.1c.2-.7-1.6-1.1-1.8-.6z";
+  const CLAWS = `<svg viewBox="0 0 17.2 14.5" width="17.2" height="14.5" aria-hidden="true" fill="currentColor">`
+    + [0, 5, 10].map((x) => `<path transform="translate(${x} 0)" d="${CLAW}"/>`).join("") + "</svg>";
+  /** 1 → "I", 30 → "XXX". */
+  function roman(number) {
+    let out = "";
+    for (const [value, letters] of [[10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]]) {
+      while (number >= value) { out += letters; number -= value; }
+    }
+    return out;
+  }
+  RANKS.forEach((rank, index) => {
+    rank.icon = CLAWS;
+    rank.numeral = roman(index + 1);
+  });
 
   /** Points for one achievement, by the share of players who have it. */
   function points(percent) {

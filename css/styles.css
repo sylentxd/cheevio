@@ -569,8 +569,13 @@ a.segmented-button { text-decoration: none; }
 }
 .score-badge:empty { display: none; }
 .score-rank { color: var(--rank-colour); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.72rem; }
-.score-icon { display: inline-flex; color: var(--rank-colour); }
-.score-icon svg { width: 1.05em; height: 1.05em; }
+.score-icon { display: inline-flex; align-items: center; gap: 0.25em; color: var(--rank-colour); }
+.score-icon svg { width: auto; height: 0.85em; }   /* the claw marks, wider than tall */
+/* The rank's place on the ladder, I to XXX, after its claw marks. */
+/* Small and raised, like a ™ after the claw marks. */
+.rank-numeral { align-self: flex-start; margin-top: -0.2em; font-size: 0.55rem; font-weight: 400; letter-spacing: 0.06em; line-height: 1; }
+/* In the rank tag: [claws] XII | NAME. */
+.score-icon::after { content: "|"; margin: 0 0.1em 0 0.2em; opacity: 0.55; }
 .score-value { color: var(--text); font-weight: 600; }
 .player-links { margin: 0.4rem 0 0; font-size: 0.8125rem; }
 .player-links a { color: var(--text-muted); text-decoration: none; }
@@ -1762,6 +1767,7 @@ a.segmented-button { text-decoration: none; }
 /* Shares the Why page's intro and headings (.why-intro, .why-heading). */
 .ranks { width: min(100%, 48rem); margin: 0 auto; padding: 2.5rem 0 3rem; }
 .ranks .why-heading { margin-top: 3rem; margin-bottom: 1.5rem; }
+.ranks .why-title { max-width: none; }   /* "From Prey to Extinction itself." on one line */
 
 /* Your rank: My profile's card, ringed in its rank's colour. */
 .ranks-you { display: flex; justify-content: center; }
@@ -1831,8 +1837,9 @@ a.segmented-button { text-decoration: none; }
   background: linear-gradient(90deg, color-mix(in srgb, var(--rank-colour) 10%, transparent), transparent 60%);
 }
 .ranks-row-name { display: inline-flex; align-items: center; gap: 0.65rem; color: var(--rank-colour); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.85rem; }
-.ranks-row-icon { display: inline-flex; color: var(--rank-colour); }
-.ranks-row-icon svg { width: 1.35rem; height: 1.35rem; }
+.ranks-row-icon { display: inline-flex; align-items: center; gap: 0.2rem; width: 4.6rem; color: var(--rank-colour); }   /* room for XXVIII, so the names line up */
+.ranks-row-icon svg { flex: none; width: auto; height: 1.05rem; }
+.ranks-row-icon .rank-numeral { font-size: 0.62rem; }
 .ranks-row-range { grid-column: 2; color: var(--text-soft); font-size: 0.85rem; font-variant-numeric: tabular-nums; text-align: right; }
 .ranks-row--you { border-color: var(--rank-colour); box-shadow: 0 0 22px -8px var(--rank-colour); }
 .ranks-row-you {

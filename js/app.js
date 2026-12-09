@@ -572,7 +572,7 @@
     ["closest", "Know what to hunt next", "The games you're closest to perfecting, with the achievements still missing and a guide for each one."],
     ["hidden", "No spoilers", "Hidden achievements stay blurred until you click them, so you only see the surprise when you want to."],
     ["wrapped", "Your year, wrapped", "Every year in achievements: your rarest unlock, game of the year, longest streak and more, ready to share."],
-    ["hunt-score", "Hunt Score & ranks", "Every achievement is worth more the rarer it is, with a bonus for every perfect game. Climb from Prey to Apex Predator."],
+    ["hunt-score", "Hunt Score & ranks", "Every achievement is worth more the rarer it is, with a bonus for every perfect game. Climb from Prey to Extinction itself."],
     ["share", "Share images", "Your profile or your Wrapped as a picture, in one click."],
     ["wishlist", "Wishlist deals", "Games on your wishlist that are on sale, and how hard they are to complete."],
     ["country", "Country boards", "See where you rank among the hunters of your own country."],
@@ -763,10 +763,11 @@
   // Shares of players to show the points scale with (the points themselves come from js/score.js).
   const RANK_EXAMPLES = [100, 50, 20, 10, 5, 1, 0.1];
 
-  /** A rank's icon in its colour (js/score.js's own SVG). */
+  /** A rank's icon in its colour: claw marks (js/score.js's own SVG), then its numeral, I to XXX. */
   function makeRankIcon(rank, className = "score-icon") {
     const icon = make("span", className);
     icon.innerHTML = rank.icon;
+    icon.appendChild(make("span", "rank-numeral", rank.numeral));
     return icon;
   }
 
@@ -778,9 +779,8 @@
     const intro = make("header", "why-intro");
     intro.append(
       make("p", "why-kicker", "Hunt Score"),
-      make("h1", "why-title", `From ${score.RANKS[0].name} to ${top.name}.`),
-      make("p", "why-lead", "Every achievement you unlock is worth points, and the rarer it is, the more. "
-        + "Perfect a game and it's worth a quarter more. Your total sets your rank."),
+      make("h1", "why-title", `From ${score.RANKS[0].name} to ${top.name} itself.`),
+      make("p", "why-lead", "Hunt your way up the ladder."),
     );
 
     // "My profile" (the heart on the home page): its counted score, from the scoreboard. Filled in below.
@@ -1444,8 +1444,7 @@
     const current = score.rank(total);
     const done = player.checked >= profile.games.length;
     badge.style.setProperty("--rank-colour", current.colour);
-    const icon = make("span", "score-icon");
-    icon.innerHTML = current.icon;   // js/score.js's own SVG
+    const icon = makeRankIcon(current);
     badge.replaceChildren(icon, make("span", "score-rank", current.name), make("span", "score-value", format.number(total)));
     const next = current.next
       ? `${format.number(current.next.min - total)} more to ${current.next.name}.`
@@ -1612,7 +1611,7 @@
     return {
       ...playerCard(profile),
       kicker: `${current.name} · ${format.number(total)} Hunt Score`,   // if the pill can't be drawn
-      score: { value: format.number(total), rank: current.name, colour: current.colour, icon: current.icon },
+      score: { value: format.number(total), rank: current.name, numeral: current.numeral, colour: current.colour, icon: current.icon },
       stats: [
         [format.number(perfect.length), "Perfect games", PERFECT_GRADIENT],
         [format.number(unlocked), "Achievements"],
@@ -2801,8 +2800,7 @@
     const current = score.rank(entry.score);
     const pill = make("span", "score-badge board-rank");
     pill.style.setProperty("--rank-colour", current.colour);
-    const icon = make("span", "score-icon");
-    icon.innerHTML = current.icon;   // js/score.js's own SVG
+    const icon = makeRankIcon(current);
     pill.append(icon, make("span", "score-rank", current.name));
     const points = make("span", "board-score", format.number(entry.score));
     points.style.setProperty("--rank-colour", current.colour);
