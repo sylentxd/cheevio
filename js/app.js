@@ -5,6 +5,7 @@
      ./?u=<profile>&app=<id>   one game: every achievement, unlocked or not, with how rare it is
      ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
+     ./?why                    why Cheevio: what it does differently from other achievement sites
 
    A player's games are checked in the background, 10 at a time (most recently played first), and
    the overview fills in as they arrive. Going from a game back to the player reuses what is loaded.
@@ -92,8 +93,9 @@
     onProgress = null;
     clearInterval(viewTimer);
     // Invisible (not removed) on the home page, so the top bar is the same height on every page.
-    topSearch.classList.toggle("search--off", !input && !params.has("board"));
+    topSearch.classList.toggle("search--off", !input && !params.has("board") && !params.has("why"));
     if (params.has("board")) return showBoard();
+    if (params.has("why")) return showWhy();
     if (!input) return showHome();
     if (Number.isInteger(appid) && appid > 0) return showGame(input, appid);
     if (params.has("wrapped")) return showWrapped(input, Number(params.get("wrapped")) || wrappedYear());
@@ -496,9 +498,6 @@
     const recent = makeRecent();
     hero.appendChild(recent);
 
-    const board = makeNavLink("hero-board", { board: "" });
-    board.textContent = "See the scoreboard →";
-    hero.appendChild(board);
 
     const note = make("p", "hero-note");
     note.append("Your Steam profile and its game details need to be public: ");
@@ -509,6 +508,158 @@
     app.replaceChildren(hero);
     renderLookups();
     if (!recent.childElementCount) form.elements.profile.focus();
+  }
+
+  // --- Why Cheevio ------------------------------------------------------------------------------------
+
+  // What Cheevio does differently. What it says of Cheevio is what the code does; what it says of other
+  // sites comes from their own pages, checked December 2026: if either changes, change this.
+  const whyIcon = (body) => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" `
+    + `stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+
+  const WHY_PROMISES = [
+    [whyIcon('<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>'),
+      "Unobtainables count too", "Servers shut down, or an achievement that's broken? If you unlock it another way, Cheevio won't flag or ban your profile for it."],
+    [whyIcon('<path d="M12 4v16M8 20h8M4 7h16"/><path d="M7 7l-3 7a3 3 0 0 0 6 0zM17 7l-3 7a3 3 0 0 0 6 0z"/>'),
+      "Same rules for everyone", "The Hunt Score is one formula for every player: how many achievements you have and how rare they are."],
+    [whyIcon('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/>'),
+      "No account, no sign-in", "Paste a profile link and go. Cheevio never asks for your Steam login or any personal details."],
+    [whyIcon('<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12"/><path d="M12 8C10 4 6 4 6 6.5S12 8 12 8zM12 8c2-4 6-4 6-1.5S12 8 12 8z"/>'),
+      "Free, without ads", "No paywall, no paid tier, no ads. If support ever comes, it'll be voluntary, any amount, and nothing gets locked."],
+    [whyIcon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+      "Your stats stay with you", "Loaded profiles are saved in your own browser, not in an account on someone else's server."],
+    [whyIcon('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5" opacity=".5"/>'),
+      "Big libraries welcome", "4,000 games? Cheevio loads them all, and keeps what it has when Steam needs a break."],
+  ];
+
+  // Screenshots (assets/why/), from a demo profile: [picture, title, text].
+  const WHY_SHOTS = [
+    ["profile", "Your whole hunt at a glance", "Perfect games, completion, playtime and your Hunt Score, with the games you perfected last up front."],
+    ["closest", "Know what to hunt next", "The games you're closest to perfecting, with the achievements still missing and a guide for each one."],
+    ["hidden", "No spoilers", "Hidden achievements stay blurred until you click them, so you only see the surprise when you want to."],
+    ["wrapped", "Your year, wrapped", "Every year in achievements: your rarest unlock, game of the year, longest streak and more, ready to share."],
+    ["hunt-score", "Hunt Score & ranks", "Every achievement is worth more the rarer it is, with a bonus for every perfect game. Climb from Prey to Apex Predator."],
+    ["share", "Share images", "Your profile or your Wrapped as a picture, in one click."],
+    ["wishlist", "Wishlist deals", "Games on your wishlist that are on sale, and how hard they are to complete."],
+    ["country", "Country boards", "See where you rank among the hunters of your own country."],
+  ];
+
+  // One row per site: [site, flags or bans players, rarity from, ads, paid tier, without an
+  // account]. "–": their own pages don't say. Notes under it: WHY_NOTES.
+  const WHY_COLUMNS = ["Can flag or ban you", "Rarity based on", "Ads", "Paid tier", "Use it without an account"];
+  const WHY_COMPARE = [
+    ["Cheevio", "No, never", "Every Steam player", "None", "None. Maybe voluntary support one day: any amount, nothing locked", "Yes"],
+    ["Steam Hunters", "Yes", "Its own players (by default)", "–", "Supporter perks, from $1 a month", "Sign in once to add yourself"],
+    ["Exophase", "Yes", "Its own players", "Yes, Premium removes them", "Premium, $12 a year", "Account needed"],
+    ["MetaGamerScore", "Yes", "–", "Yes, Patreon removes them", "Patreon, from $3 a month", "Account needed"],
+    ["AStats", "Yes", "–", "–", "–", "Most features"],
+    ["TrueSteamAchievements", "–", "Its own players", "Yes, Pro removes them", "Pro subscription", "Account needed"],
+    ["Completionist.me", "Not for now", "–", "–", "Patreon and donations", "Sign in for some stats"],
+  ];
+  // Under the table: [mark, text]. The mark is shown in a small badge.
+  const WHY_NOTES = [
+    ["i", "Rarity from a site's own players changes with who uses that site. Cheevio uses Steam's own numbers, from everyone who owns the game."],
+    ["–", "Not stated on their own pages."],
+  ];
+
+  function showWhy() {
+    setTitle("Why Cheevio?");
+    const page = make("article", "why");
+
+    const intro = make("header", "why-intro");
+    intro.append(
+      make("p", "why-kicker", "Why Cheevio?"),
+      make("h1", "why-title", "Achievement hunting without the gatekeeping."),
+      make("p", "why-lead", "If your profile is public, your hunt counts, the same as everyone else's. "
+        + "No sign-up, no paywall, no one deciding who gets to be on the board."),
+    );
+
+    const promises = make("ul", "why-promises");
+    for (const [icon, title, text] of WHY_PROMISES) {
+      const item = make("li", "why-promise");
+      const mark = make("span", "why-promise-icon");
+      mark.innerHTML = icon;
+      item.append(mark, make("h2", "why-promise-title", title), make("p", "why-promise-text", text));
+      promises.appendChild(item);
+    }
+
+    // A screenshot: it grows a little on hover (CSS), to see it better.
+    const picture = (file, alt, className) => {
+      const image = make("img", className);
+      image.src = `assets/why/${file}.webp`;
+      image.alt = alt;
+      image.loading = "lazy";
+      return image;
+    };
+
+    const shots = make("section", "why-shots");
+    shots.appendChild(make("h2", "section-title", "See it in action"));
+    for (const [file, title, text] of WHY_SHOTS) {
+      const row = make("figure", "why-shot");
+      const caption = make("figcaption", "why-shot-text");
+      caption.append(make("h3", "why-shot-title", title), make("p", "why-shot-copy", text));
+      row.append(picture(file, title, "why-shot-image"), caption);
+      shots.appendChild(row);
+    }
+    shots.appendChild(make("p", "why-note", "Screenshots from a demo profile."));
+
+    const compare = make("section", "why-compare");
+    compare.append(
+      make("h2", "why-compare-title", "How Cheevio compares"),
+      make("p", "why-compare-text", "Other trackers are great at what they do. Here's where Cheevio does things differently."),
+    );
+    const scroller = make("div", "why-table-wrap");
+    const table = make("table", "why-table");
+    const head = make("tr");
+    head.appendChild(make("th", "", ""));
+    for (const column of WHY_COLUMNS) {
+      const cell = make("th", "", column);
+      cell.scope = "col";
+      head.appendChild(cell);
+    }
+    const thead = make("thead");
+    thead.appendChild(head);
+    const body = make("tbody");
+    for (const [site, ...answers] of WHY_COMPARE) {
+      const row = make("tr", site === "Cheevio" ? "why-cheevio" : "");
+      const label = make("th", "", site);
+      label.scope = "row";
+      row.appendChild(label);
+      for (const answer of answers) row.appendChild(make("td", "", answer));
+      body.appendChild(row);
+    }
+    table.append(thead, body);
+    scroller.appendChild(table);
+    compare.appendChild(scroller);
+
+    // The legend, then where to say if something changed.
+    const notes = make("div", "why-notes");
+    const legend = make("ul", "why-legend");
+    for (const [mark, text] of WHY_NOTES) {
+      const item = make("li", "why-legend-item");
+      item.append(make("span", "why-legend-mark", mark), make("span", "", text));
+      legend.appendChild(item);
+    }
+    const report = make("p", "why-sources-report");
+    report.textContent = "Checked December 2026";
+    notes.append(legend, report);
+    compare.appendChild(notes);
+
+    // The way in: the home page's "Hunt!" button, bigger, under a last nudge.
+    const start = make("section", "why-go");
+    const home = makeNavLink("button button--hunt why-go-button", {});
+    home.innerHTML = `<span class="hunt-go-text">Start hunting →</span>
+      <span class="hunt-go-spark hunt-go-spark--1" aria-hidden="true">✦</span>
+      <span class="hunt-go-spark hunt-go-spark--2" aria-hidden="true">✦</span>
+      <span class="hunt-go-spark hunt-go-spark--3" aria-hidden="true">✦</span>`;
+    start.append(
+      make("h2", "why-go-title", "Your hunt is waiting."),
+      make("p", "why-go-text", "Paste your Steam profile and see your Hunt Score in seconds. Free, no sign-up."),
+      home,
+    );
+
+    page.append(intro, promises, shots, compare, start);
+    app.replaceChildren(page);
   }
 
   // --- Profile lookups left today ----------------------------------------------------------------------

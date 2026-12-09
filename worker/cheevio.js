@@ -77,7 +77,8 @@
    On top of that, a daily cap per visitor (DAILY_LIMITS, counted from midnight UTC: requests, and
    different profiles looked up) is kept by the DailyCounter Durable Object (binding DAILY_LIMIT),
    which forgets everything at midnight. Without that binding there is no daily cap.
-   Addresses in the EXEMPT_IPS secret (separated by commas) skip both limits: for the owner.
+   Addresses in the EXEMPT_IPS secret (separated by commas) skip both limits: for the owner. TEST_IPS
+   (also a secret) works the same, for the owner's test machines: remove it with wrangler secret delete TEST_IPS.
    Addresses in the VIP_IPS secret (the owner's friends) keep the limits but, like the owner, have no
    Refresh cooldown on the page and may ask for fresh answers (&fresh=1).
 
@@ -147,7 +148,8 @@ export default {
     if (request.method !== "GET") return reply({ error: "Only GET is supported." }, 405, cors);
     const url = new URL(request.url);
     const visitor = request.headers.get("CF-Connecting-IP") ?? "unknown";
-    const exempt = list(env.EXEMPT_IPS).includes(visitor);   // no limits for these addresses (the owner's)
+    // No limits for these addresses: the owner's (EXEMPT_IPS), and the owner's test machines (TEST_IPS).
+    const exempt = [...list(env.EXEMPT_IPS), ...list(env.TEST_IPS)].includes(visitor);
     const free = exempt || list(env.VIP_IPS).includes(visitor);   // no Refresh cooldown: the owner and VIPs
     const fresh = free && url.searchParams.has("fresh");       // skip the kept answers
     // Blocked for spamming (see SPAM_STRIKES): known in this copy's memory, so no database call per request.

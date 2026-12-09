@@ -1397,8 +1397,6 @@ a.segmented-button { text-decoration: none; }
 .board-line .flag { width: 0.95rem; height: 0.65rem; }
 .board-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 0.72rem; }
 .board-score { color: var(--rank-colour); font-size: 1.05rem; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
-.hero-board { display: inline-block; margin-top: 1rem; color: var(--text-soft); font-size: 0.875rem; text-decoration: none; }
-.hero-board:hover, .hero-board:focus-visible { color: var(--text); outline: none; }
 
 /* Profile lookups left today: under the big search, and in the top bar after the small one. */
 .lookups {
@@ -1529,3 +1527,158 @@ a.segmented-button { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .bar-fill { transition: none; }
 }
+
+
+/* 10. Why Cheevio (?why) ---------------------------------------------------- */
+
+/* Two links in the top bar: only the last one pushes the search to the right. */
+.topbar-nav:has(+ .topbar-nav) { margin-right: 0; }
+.topbar-nav + .topbar-nav { margin-left: 0; }
+.topbar-nav[href="?why"] { white-space: nowrap; }
+
+.why { width: min(100%, 56rem); margin: 0 auto; padding: 2.5rem 0 3rem; }
+.why-intro { text-align: center; margin-bottom: 2.5rem; }
+.why-kicker { margin: 0 0 0.6rem; color: var(--brand); font-size: 0.78rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+.why-title {
+  margin: 0 auto 1rem;
+  max-width: 34rem;
+  font-size: clamp(1.75rem, 5vw, 2.6rem);
+  font-weight: 700;
+  line-height: 1.15;
+  text-wrap: balance;
+  background: linear-gradient(to right, var(--text), #ff5c86);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.why-lead { margin: 0 auto; max-width: 36rem; color: var(--text-soft); font-size: 1rem; line-height: 1.6; text-wrap: balance; }
+
+/* The six promises, each with its icon in a crimson badge. */
+.why-promises { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; }
+.why-promise { padding: 1.2rem; border: 1px solid var(--line); border-radius: 12px; background: #0a0a0a; transition: border-color 0.2s, transform 0.2s; }
+.why-promise:hover { border-color: var(--line-hover); transform: translateY(-2px); }
+.why-promise-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-bottom: 0.85rem;
+  border-radius: 10px;
+  color: #ff5c86;
+  background: color-mix(in srgb, var(--brand) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand) 40%, transparent);
+}
+.why-promise-title { margin: 0 0 0.4rem; color: var(--text); font-size: 1rem; font-weight: 600; }
+.why-promise-text { margin: 0; color: var(--text-muted); font-size: 0.85rem; line-height: 1.5; }
+
+/* Screenshots: picture and words side by side, alternating sides. */
+.why-shots { margin-top: 1rem; }
+.why-shot { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; gap: 2rem; margin: 0 0 2.5rem; }
+.why-shot:nth-of-type(even) .why-shot-image { order: 2; }
+.why-shot-image { width: 100%; height: auto; border: 1px solid var(--line-hover); border-radius: 12px; box-shadow: 0 18px 50px -20px color-mix(in srgb, var(--brand) 45%, transparent); }
+.why-shot-title { margin: 0 0 0.5rem; color: var(--text); font-size: 1.25rem; font-weight: 600; }
+.why-shot-copy { margin: 0; color: var(--text-soft); font-size: 0.92rem; line-height: 1.6; }
+
+.why-note { margin: 1rem 0 0; color: var(--text-muted); font-size: 0.75rem; line-height: 1.55; }
+.why-note p { margin: 0 0 0.25rem; }
+.why-note a { color: var(--text-soft); }
+
+/* The comparison: Cheevio's column lit, the table scrolls sideways on small screens. */
+.why-compare-title {
+  width: fit-content;
+  margin: 3.5rem auto 0.5rem;
+  font-size: clamp(1.5rem, 4vw, 2rem);
+  font-weight: 700;
+  text-align: center;
+  background: linear-gradient(to right, var(--text), #ff5c86);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.why-compare-text { margin: 0 0 1.5rem; color: var(--text-soft); font-size: 0.95rem; line-height: 1.6; text-align: center; }
+.why-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+.why-table { width: 100%; min-width: 46rem; border-collapse: collapse; font-size: 0.85rem; }
+.why-table th, .why-table td { padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--line); text-align: center; vertical-align: middle; }
+.why-table tr:last-child > * { border-bottom: 0; }
+.why-table thead th { color: var(--text); font-size: 0.75rem; font-weight: 600; }
+.why-table tbody th { color: var(--text); font-weight: 600; text-align: left; white-space: nowrap; }
+.why-table td { color: #d4d4d4; }
+/* Cheevio's own row, lit. */
+.why-table tr.why-cheevio > * { color: #fff; font-weight: 700; background: color-mix(in srgb, var(--brand) 14%, transparent); }
+.why-table tr.why-cheevio > th { color: #ff5c86; }
+
+/* The last nudge: a line or two, and the home page's "Hunt!" button, bigger. */
+.why-go {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 4rem 0 0;
+  padding: 3rem 1.5rem;
+  text-align: center;
+}
+.why-go-title {
+  margin: 0 0 0.6rem;
+  font-size: clamp(1.5rem, 4vw, 2rem);
+  font-weight: 700;
+  background: linear-gradient(to right, var(--text), #ff5c86);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.why-go-text { margin: 0 0 1.75rem; color: var(--text-soft); font-size: 0.95rem; }
+.why-go-button {
+  padding: 1rem 2.6rem;
+  font-size: 1.15rem;
+  text-decoration: none;
+  animation: hunt-go-glow 2.6s ease-in-out infinite, why-go-nudge 3.2s ease-in-out infinite;
+}
+.why-go-button:hover, .why-go-button:focus-visible { transform: translateY(-2px) scale(1.04); animation: hunt-go-glow 2.6s ease-in-out infinite; }
+/* A small hop every few seconds, to catch the eye. */
+@keyframes why-go-nudge {
+  0%, 80%, 100% { transform: translateY(0); }
+  86% { transform: translateY(-5px); }
+  92% { transform: translateY(0); }
+  96% { transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) { .why-go-button { animation: none; } }
+
+@media (max-width: 760px) {
+  .why-promises { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .why-shot { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .why-shot:nth-of-type(even) .why-shot-image { order: 0; }
+}
+@media (max-width: 520px) {
+  .why-promises { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .why-promise, .why-promise:hover { transition: none; transform: none; } }
+
+/* Screenshots grow a little on hover, towards the text beside them (they have room to the side). */
+.why-shot-image { position: relative; transform-origin: left center; transition: transform 0.25s ease, box-shadow 0.25s ease; }
+.why-shot:nth-of-type(even) .why-shot-image { transform-origin: right center; }
+@media (hover: hover) {
+  .why-shot-image:hover { z-index: 5; transform: scale(1.6); box-shadow: 0 24px 70px -10px rgba(0, 0, 0, 0.9); }
+}
+@media (prefers-reduced-motion: reduce) { .why-shot-image { transition: none; } }
+
+/* The comparison has many columns: wider than the rest of the page, as wide as the screen allows. */
+.why-compare { margin-inline: calc(50% - min(50vw - 1rem, 32rem)); }
+
+/* Under the comparison: the legend, and where to report something out of date. */
+.why-notes { display: grid; gap: 1.25rem; margin-top: 1.25rem; }
+.why-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.6rem 2rem; }
+.why-legend-item { display: flex; align-items: flex-start; gap: 0.6rem; max-width: 40rem; color: var(--text-soft); font-size: 0.82rem; line-height: 1.5; }
+.why-legend-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  margin-top: 0.05rem;
+  border: 1px solid var(--line-hover);
+  border-radius: 50%;
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-style: italic;
+}
+.why-sources-report { margin: 0; color: var(--text-muted); font-size: 0.78rem; text-align: center; }
