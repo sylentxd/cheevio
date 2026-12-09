@@ -9,9 +9,10 @@ compatibility_date = "2026-12-01"
 enabled = true
 
 [vars]
-# The sites that may use the helper, separated by commas (no slash at the end).
-# "null" is a page opened by double-click from your computer.
-ALLOWED_ORIGINS = "https://cheevio.sylent.eu,https://www.sylent.eu,https://sylent.eu,http://localhost:8000,null"
+# The sites that may use the helper, separated by commas (no slash at the end). Not "null": that's
+# also what any website's sandboxed frame sends, which would let every site use the helper. To test
+# on your computer, serve the folder (python -m http.server 8000) and open http://localhost:8000.
+ALLOWED_ORIGINS = "https://cheevio.sylent.eu,https://www.sylent.eu,https://sylent.eu,http://localhost:8000"
 
 # The Steam Web API key is a secret, not a setting here. Set it once with:
 #   npx wrangler secret put STEAM_API_KEY

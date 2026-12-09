@@ -468,7 +468,7 @@
       if (!address) return;   // none: makeImage's is-broken hides it
       image.addEventListener("error", () => image.classList.add("is-broken"), { once: true });
       image.classList.remove("is-broken");
-      image.src = address;
+      image.src = safeUrl(address);
     }, { once: true });
     return image;
   }

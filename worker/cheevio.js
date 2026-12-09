@@ -59,7 +59,7 @@
            owner hid it. With &country, only that country's players, ranked among themselves;
            "countries" lists every country on the scoreboard, most players first. See "Hunt Score" below.
 
-     GET /scoreboard/hide?steamid=7656…[&undo=1]       (only for EXEMPT_IPS: the owner)
+     GET /scoreboard/hide?steamid=7656…[&undo=1]       (only for EXEMPT_IPS, typed in the address bar: the owner)
        200 { "hidden": "7656…" } / { "shown": "7656…" }
            Take a player off the scoreboard for good (they asked to be), or put them back.
 
@@ -71,7 +71,7 @@
      502 { "error": "…" }  Steam did not answer
 
    Anti-abuse: only Cheevio's own pages (ALLOWED_ORIGINS) are answered, and each visitor (by IP
-   address) gets at most LIMITS.all requests a minute, of which LIMITS.profile may be profile lookups.
+   address; on IPv6, by /64 network) gets at most LIMITS.all requests a minute, of which LIMITS.profile may be profile lookups.
    The counting uses Cloudflare's rate limiting bindings RATE_LIMIT and PROFILE_LIMIT when they are
    set up (see wrangler.toml), and a simpler count kept in the Worker's memory when they are not.
    On top of that, a daily cap per visitor (DAILY_LIMITS, counted from midnight UTC: requests, and
@@ -114,8 +114,8 @@ const BIG_LIBRARY = 1000;
 const bigAllowance = (games) => Math.ceil(Math.ceil(games / BATCH) * 1.2) + 30;
 
 // Spam: strikes per visitor per day, for requests Cheevio's own page doesn't make: asking on past the
-// per-minute limit, malformed requests, an address the helper doesn't have, a request not from
-// Cheevio's pages. (Past the day's limit or lookups is no strike: those are refused anyway, at no
+// per-minute limit, malformed requests, an address the helper doesn't have. (Not a request from
+// another site: any site could send those from its visitors' browsers and get them blocked.) (Past the day's limit or lookups is no strike: those are refused anyway, at no
 // cost.) The page collects at most a few a day; at SPAM_STRIKES the visitor is blocked until
 // midnight UTC. `blocked` (visitor → when the block ends, ms) is this copy's memory of it.
 const SPAM_STRIKES = 40;
@@ -147,10 +147,13 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (request.method !== "GET") return reply({ error: "Only GET is supported." }, 405, cors);
     const url = new URL(request.url);
-    const visitor = request.headers.get("CF-Connecting-IP") ?? "unknown";
+    const address = request.headers.get("CF-Connecting-IP") ?? "unknown";
+    // Limits count per visitor: an IPv4 address, or an IPv6 /64 (one connection gets a whole /64, so
+    // counting single IPv6 addresses would let it hop past every limit).
+    const visitor = network(address);
     // No limits for these addresses: the owner's (EXEMPT_IPS), and the owner's test machines (TEST_IPS).
-    const exempt = [...list(env.EXEMPT_IPS), ...list(env.TEST_IPS)].includes(visitor);
-    const free = exempt || list(env.VIP_IPS).includes(visitor);   // no Refresh cooldown: the owner and VIPs
+    const exempt = [...list(env.EXEMPT_IPS), ...list(env.TEST_IPS)].includes(address);
+    const free = exempt || list(env.VIP_IPS).includes(address);   // no Refresh cooldown: the owner and VIPs
     const fresh = free && url.searchParams.has("fresh");       // skip the kept answers
     // Blocked for spamming (see SPAM_STRIKES): known in this copy's memory, so no database call per request.
     if (!exempt && (blocked.get(visitor) ?? 0) > Date.now()) return blockedReply(cors);
@@ -163,7 +166,8 @@ export default {
     // The owner may open /scoreboard and /scoreboard/hide straight in the browser (no Cheevio page around it).
     const ownerReading = exempt && url.pathname.startsWith("/scoreboard");
     if (!cors["Access-Control-Allow-Origin"] && !ownerReading) {
-      strike();
+      // Refused, but no strike: any other website can make its visitors' browsers ask this, and a
+      // strike would let it get them blocked from Cheevio.
       return reply({ error: "This helper only answers Cheevio's own pages." }, 403, cors);
     }
     if (!env.STEAM_API_KEY) return reply({ error: "The helper has no Steam API key." }, 502, cors);
@@ -192,7 +196,7 @@ export default {
     }
     let response;
     try {
-      response = await answer(url, env, ctx, cors, { free, fresh, visitor, exempt });
+      response = await answer(request, url, env, ctx, cors, { free, fresh, visitor, exempt });
     } catch (error) {
       // Steam paused on purpose (an outage, or it refuses the key): say how long, without alarm.
       const paused = error.outage || error.keyDown ? error : steamPaused();
@@ -210,7 +214,7 @@ export default {
 };
 
 /** The answer for one request that passed the limits. */
-async function answer(url, env, ctx, cors, { free, fresh, visitor, exempt }) {
+async function answer(request, url, env, ctx, cors, { free, fresh, visitor, exempt }) {
   if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, fresh, visitor, exempt });
   if (url.pathname === "/quota") return quota(env, cors, visitor, exempt);
   if (url.pathname === "/progress") return progress(url, env, ctx, cors, fresh);
@@ -218,7 +222,7 @@ async function answer(url, env, ctx, cors, { free, fresh, visitor, exempt }) {
   if (url.pathname === "/art") return art(url, ctx, cors);
   if (url.pathname === "/wishlist") return wishlist(url, env, ctx, cors);
   if (url.pathname === "/scoreboard") return scoreboard(url, env, ctx, cors);
-  if (url.pathname === "/scoreboard/hide") return hidePlayer(url, env, cors, exempt);
+  if (url.pathname === "/scoreboard/hide") return hidePlayer(url, env, cors, exempt && typedIn(request));
   return reply({ error: "Not found." }, 404, { ...cors, "X-Cheevio-Unknown": "1" });
 }
 
@@ -592,22 +596,31 @@ async function board(env, work) {
   }
 }
 
+// The scoreboard lists it keeps: any &limit is answered from the smallest one that holds it, so
+// changing the number can't make every request a new database read.
+const BOARD_SIZES = [100, 500];
+
 async function scoreboard(url, env, ctx, cors) {
-  const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit")) || 100));
+  const limit = Math.min(500, Math.max(1, Math.floor(Number(url.searchParams.get("limit"))) || 100));
+  const size = BOARD_SIZES.find((value) => value >= limit);
   // &country=DE: only the players whose Steam profile shows that country (ranks counted among them).
   const country = /^[A-Z]{2}$/i.test(url.searchParams.get("country") ?? "") ? url.searchParams.get("country").toUpperCase() : "";
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
   try {
     const it = () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global"));
     // Kept for a minute: everyone opening the scoreboard costs the database one read a minute.
-    const [players, countries, total] = await Promise.all([
-      cached(ctx, `scoreboard/${SCORE_RULES}/${limit}/${country}`, () => it().top(limit, country), 60),
+    const [countries, total] = await Promise.all([
       cached(ctx, `countries/${SCORE_RULES}`, () => it().countries(), 60),
       cached(ctx, `total/${SCORE_RULES}`, () => it().total(), 60),
     ]);
+    // A country nobody on the scoreboard is from: an empty list, without asking the database.
+    const known = !country || countries.some((item) => item.code === country);
+    const players = known
+      ? (await cached(ctx, `scoreboard/${SCORE_RULES}/${size}/${country}`, () => it().top(size, country), 60)).slice(0, limit)
+      : [];
     // &me=<steamid>: that player's place too (the page's "My profile"), also kept for a minute.
     const me = url.searchParams.get("me") ?? "";
-    const standing = /^7656\d{13}$/.test(me)
+    const standing = known && /^7656\d{13}$/.test(me)
       ? await cached(ctx, `standing/${SCORE_RULES}/${me}/${country}`, async () =>
         ({ player: await it().standing(me, country) }), 60)
       : null;
@@ -618,9 +631,18 @@ async function scoreboard(url, env, ctx, cors) {
   }
 }
 
+/**
+ * Whether the request was typed in the address bar (or sent by a tool such as curl), not made by a
+ * web page: a page the owner visits could otherwise hide players with a plain <img src="…/hide?…">.
+ */
+function typedIn(request) {
+  const site = request.headers.get("Sec-Fetch-Site");
+  return !site || site === "none";
+}
+
 /** The owner takes a player off the scoreboard for good (they asked to be), or puts them back (&undo=1). */
-async function hidePlayer(url, env, cors, exempt) {
-  if (!exempt) return reply({ error: "Not found." }, 404, cors);
+async function hidePlayer(url, env, cors, owner) {
+  if (!owner) return reply({ error: "Not found." }, 404, cors);
   const steamid = url.searchParams.get("steamid") ?? "";
   if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "Give ?steamid= (the 17-digit id)." }, 400, cors);
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
@@ -1083,6 +1105,20 @@ async function cachedText(ctx, key, make, seconds, fresh = false) {
     })));
   }
   return made && { text: made.text, note: made.note ?? "" };
+}
+
+/**
+ * The visitor a request is counted under: an IPv4 address as it is ("::ffff:1.2.3.4" → "1.2.3.4"),
+ * an IPv6 address as its /64 network ("2001:db8:1:2:3:4:5:6" → "2001:db8:1:2::/64").
+ */
+function network(address) {
+  if (address.includes(".")) return address.slice(address.lastIndexOf(":") + 1);   // IPv4 (also mapped into IPv6)
+  if (!address.includes(":")) return address;
+  const [head, tail = ""] = address.toLowerCase().split("::");
+  const front = head ? head.split(":") : [];
+  const back = tail ? tail.split(":") : [];
+  const groups = [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill("0"), ...back];
+  return `${groups.slice(0, 4).map((group) => (parseInt(group, 16) || 0).toString(16)).join(":")}::/64`;
 }
 
 /** A setting with several values separated by commas → a list ("a, b" → ["a", "b"]). */
