@@ -703,6 +703,7 @@
     faq.appendChild(make("h2", "why-heading", "Good to know"));
     for (const [question, answer, link] of WHY_FAQ) {
       const item = make("details", "why-faq-item");
+      item.name = "why-faq";   // one open at a time
       const text = make("p", "why-faq-answer", answer);
       if (link) text.appendChild(makeLink("", link[1], link[0]));
       item.append(make("summary", "why-faq-question", question), text);
@@ -734,6 +735,25 @@
     page.append(intro, promises, shots, compare, faq, start);
     app.replaceChildren(page);
     renderLookups();
+
+    // The questions keep room for their longest answer, so opening one doesn't push the page below down.
+    const fitFaq = () => {
+      if (!faq.isConnected) return window.removeEventListener("resize", fitFaq);
+      const items = [...faq.querySelectorAll(".why-faq-item")];
+      const open = items.map((item) => item.open);
+      faq.style.minHeight = "";
+      const height = () => faq.getBoundingClientRect().height;   // exact: whole pixels would leave a sliver
+      let tallest = height();
+      for (const item of items) {
+        for (const other of items) other.open = other === item;
+        tallest = Math.max(tallest, height());
+      }
+      items.forEach((item, i) => { item.open = open[i]; });
+      faq.style.minHeight = `${tallest}px`;
+    };
+    fitFaq();
+    document.fonts?.ready.then(fitFaq);
+    window.addEventListener("resize", fitFaq);
   }
 
   // --- Profile lookups left today ----------------------------------------------------------------------
