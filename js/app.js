@@ -94,6 +94,13 @@
     clearInterval(viewTimer);
     // Invisible (not removed) on the home page, so the top bar is the same height on every page.
     topSearch.classList.toggle("search--off", !input && !params.has("board") && !params.has("why"));
+    // The top bar's link to this page (?board, ?why) is marked, so you can see where you are.
+    for (const link of document.querySelectorAll(".topbar-nav")) {
+      const [page] = new URL(link.href).searchParams.keys();
+      if (page && params.has(page)) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    placeSlider();
     if (params.has("board")) return showBoard();
     if (params.has("why")) return showWhy();
     if (!input) return showHome();
@@ -101,6 +108,31 @@
     if (params.has("wrapped")) return showWrapped(input, Number(params.get("wrapped")) || wrappedYear());
     return showProfile(input);
   }
+
+  // The glowing line under the top bar's link to the page you're on (css: .topbar-slider). It glides
+  // from link to link; on a page without one it fades away, and it grows back in where it's needed.
+  const topSlider = document.querySelector(".topbar-slider");
+  function placeSlider() {
+    if (!topSlider) return;
+    const link = document.querySelector('.topbar-nav[aria-current="page"]');
+    const on = topSlider.classList.contains("topbar-slider--on");
+    if (!link) return topSlider.classList.remove("topbar-slider--on");
+    const place = () => {
+      topSlider.style.left = `${link.offsetLeft}px`;
+      topSlider.style.width = `${link.offsetWidth}px`;
+      topSlider.style.top = `${link.offsetTop + link.offsetHeight + 6}px`;
+    };
+    if (on) return place();
+    // Not shown yet: jump to the link unseen, then grow in there.
+    topSlider.style.transition = "none";
+    place();
+    void topSlider.offsetWidth;
+    topSlider.style.transition = "";
+    topSlider.classList.add("topbar-slider--on");
+  }
+  // The links move when the window's size changes, and once the font has loaded.
+  window.addEventListener("resize", placeSlider);
+  document.fonts?.ready.then(placeSlider);
 
   // Links inside Cheevio change the view without a reload (a new tab still works as usual).
   document.addEventListener("click", (event) => {
@@ -519,7 +551,7 @@
 
   const WHY_PROMISES = [
     [whyIcon('<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>'),
-      "Unobtainables count too", "Servers shut down, or an achievement that's broken? If you unlock it another way, Cheevio won't flag or ban your profile for it."],
+      "Your 100% is yours", "Shut-down servers or broken triggers won't hold your perfect games back. Cheevio never flags or bans profiles."],
     [whyIcon('<path d="M12 4v16M8 20h8M4 7h16"/><path d="M7 7l-3 7a3 3 0 0 0 6 0zM17 7l-3 7a3 3 0 0 0 6 0z"/>'),
       "Same rules for everyone", "The Hunt Score is one formula for every player: how many achievements you have and how rare they are."],
     [whyIcon('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/>'),
@@ -543,6 +575,11 @@
     ["wishlist", "Wishlist deals", "Games on your wishlist that are on sale, and how hard they are to complete."],
     ["country", "Country boards", "See where you rank among the hunters of your own country."],
   ];
+  // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
+  const WHY_SHOT_SIZES = {
+    profile: [2112, 1251], closest: [1423, 490], hidden: [2112, 1412], wrapped: [2112, 1318],
+    "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1078, 199], country: [1784, 1420],
+  };
 
   // One row per site: [site, flags or bans players, rarity from, ads, paid tier, without an
   // account]. "–": their own pages don't say. Notes under it: WHY_NOTES.
@@ -560,6 +597,20 @@
   const WHY_NOTES = [
     ["i", "Rarity from a site's own players changes with who uses that site. Cheevio uses Steam's own numbers, from everyone who owns the game."],
     ["–", "Not stated on their own pages."],
+  ];
+  // Questions people have before pasting their profile: [question, answer]. An answer may end in a
+  // link: [text, address]. Keep them true to what the site and worker/cheevio.js do.
+  const WHY_FAQ = [
+    ["Do you need my Steam login?",
+      "No. Cheevio only reads what Steam shows to everyone. It never asks for your password, and there's nothing to sign in to."],
+    ["Where does rarity come from?",
+      "From Steam itself: the share of everyone who owns a game that has each achievement. Not just the players who use Cheevio."],
+    ["Is my data stored anywhere?",
+      "Your loaded stats are saved in your own browser, so your profile opens instantly next time. Cheevio's helper keeps Steam's answers for up to 30 days, so it doesn't ask Steam again for games you haven't played since. Public profiles looked up on Cheevio get a place on the scoreboard. Rather not be on it? ",
+      ["Send a message", "https://www.sylent.eu/?site=Cheevio#contact"]],
+    ["What if my profile is private?",
+      "Cheevio can only see what Steam shows publicly. Set your profile and game details to Public in your ",
+      ["Steam privacy settings ↗", STEAM_PRIVACY_URL]],
   ];
 
   function showWhy() {
@@ -589,11 +640,13 @@
       image.src = `assets/why/${file}.webp`;
       image.alt = alt;
       image.loading = "lazy";
+      const size = WHY_SHOT_SIZES[file];
+      if (size) [image.width, image.height] = size;
       return image;
     };
 
     const shots = make("section", "why-shots");
-    shots.appendChild(make("h2", "section-title", "See it in action"));
+    shots.appendChild(make("h2", "why-heading", "See it in action"));
     for (const [file, title, text] of WHY_SHOTS) {
       const row = make("figure", "why-shot");
       const caption = make("figcaption", "why-shot-text");
@@ -605,8 +658,8 @@
 
     const compare = make("section", "why-compare");
     compare.append(
-      make("h2", "why-compare-title", "How Cheevio compares"),
-      make("p", "why-compare-text", "Other trackers are great at what they do. Here's where Cheevio does things differently."),
+      make("h2", "why-heading", "How Cheevio compares"),
+      make("p", "why-compare-text", "No ban hammer, no paywall, no sign-up. See for yourself."),
     );
     const scroller = make("div", "why-table-wrap");
     const table = make("table", "why-table");
@@ -645,21 +698,42 @@
     notes.append(legend, report);
     compare.appendChild(notes);
 
-    // The way in: the home page's "Hunt!" button, bigger, under a last nudge.
+    // Questions, each one opening on a click.
+    const faq = make("section", "why-faq");
+    faq.appendChild(make("h2", "why-heading", "Good to know"));
+    for (const [question, answer, link] of WHY_FAQ) {
+      const item = make("details", "why-faq-item");
+      const text = make("p", "why-faq-answer", answer);
+      if (link) text.appendChild(makeLink("", link[1], link[0]));
+      item.append(make("summary", "why-faq-question", question), text);
+      faq.appendChild(item);
+    }
+
+    // The way in: the home page's profile box, right here, with its "Hunt!" button bigger.
     const start = make("section", "why-go");
-    const home = makeNavLink("button button--hunt why-go-button", {});
-    home.innerHTML = `<span class="hunt-go-text">Start hunting →</span>
-      <span class="hunt-go-spark hunt-go-spark--1" aria-hidden="true">✦</span>
-      <span class="hunt-go-spark hunt-go-spark--2" aria-hidden="true">✦</span>
-      <span class="hunt-go-spark hunt-go-spark--3" aria-hidden="true">✦</span>`;
+    const form = make("form", "search search--big why-go-search");
+    form.setAttribute("role", "search");
+    form.innerHTML = `
+      <label class="sr-only" for="why-profile">Steam profile link or custom name</label>
+      <input id="why-profile" name="profile" type="text" autocomplete="off" spellcheck="false"
+             placeholder="Profile link, id/name or SteamID64">
+      <button class="button button--hunt why-go-button" type="submit" title="Show their achievements">
+        <span class="hunt-go-text">Start hunting →</span>
+        <span class="hunt-go-spark hunt-go-spark--1" aria-hidden="true">✦</span>
+        <span class="hunt-go-spark hunt-go-spark--2" aria-hidden="true">✦</span>
+        <span class="hunt-go-spark hunt-go-spark--3" aria-hidden="true">✦</span>
+      </button>`;
+    wireSearch(form);
     start.append(
       make("h2", "why-go-title", "Your hunt is waiting."),
       make("p", "why-go-text", "Paste your Steam profile and see your Hunt Score in seconds. Free, no sign-up."),
-      home,
+      form,
+      makeLookups("lookups--home"),
     );
 
-    page.append(intro, promises, shots, compare, start);
+    page.append(intro, promises, shots, compare, faq, start);
     app.replaceChildren(page);
+    renderLookups();
   }
 
   // --- Profile lookups left today ----------------------------------------------------------------------
@@ -2053,11 +2127,16 @@
     ["rarest", "Rarest first"],
     ["common", "Most common first"],
   ];
+  // [id, label, icon]: the icon is drawn in the button's text colour.
+  const filterIcon = (body) => `<svg class="segmented-button-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" `
+    + `stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
   const GAME_FILTERS = [
-    ["all", "All"],
-    ["unlocked", "Unlocked"],
-    ["locked", "Locked"],
-    ["hidden", "Hidden"],
+    ["all", "All", filterIcon('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/>'
+      + '<rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>')],
+    ["unlocked", "Unlocked", filterIcon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/>')],
+    ["locked", "Locked", filterIcon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>')],
+    ["hidden", "Hidden", filterIcon('<path d="M3 3l18 18"/><path d="M10.6 6.1A10 10 0 0 1 12 6c5 0 8.5 4 9.5 6a12.6 12.6 0 0 1-2.9 3.6"/>'
+      + '<path d="M6.6 7.6A12.4 12.4 0 0 0 2.5 12c1 2 4.5 6 9.5 6a9.7 9.7 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>')],
   ];
 
   async function showGame(input, appid) {
@@ -2225,8 +2304,10 @@
     const group = make("div", "segmented");
     group.setAttribute("role", "group");
     group.setAttribute("aria-label", "Show");
-    const showButtons = GAME_FILTERS.filter(([id]) => id === "all" || counts[id]).map(([id, label]) => {
-      const button = make("button", "segmented-button", `${label} ${format.number(counts[id])}`);
+    const showButtons = GAME_FILTERS.filter(([id]) => id === "all" || counts[id]).map(([id, label, icon]) => {
+      const button = make("button", "segmented-button");
+      button.innerHTML = icon;
+      button.append(`${label} ${format.number(counts[id])}`);
       button.type = "button";
       button.addEventListener("click", () => { show = id; render(); });
       group.appendChild(button);
@@ -2286,7 +2367,10 @@
 
   function makeAchievementRow(item) {
     const row = make("li", `achievement${item.achieved ? " achievement--unlocked" : ""}`);
-    row.appendChild(makeImage("achievement-icon", item.achieved ? item.icon : (item.iconGray || item.icon)));
+    // Framed in its rarity's colour (css: .achievement-icon--legendary …).
+    const tier = rarity(item.percent);
+    row.appendChild(makeImage(`achievement-icon${tier ? ` achievement-icon--${tier.id}` : ""}`,
+      item.achieved ? item.icon : (item.iconGray || item.icon)));
 
     const text = make("div", "achievement-text");
     text.append(make("span", "achievement-name", item.name),

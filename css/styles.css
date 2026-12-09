@@ -105,6 +105,25 @@ img.is-broken { visibility: hidden; }
 /* "Scoreboard" next to the logo. */
 .topbar-nav { margin-right: auto; margin-left: 0.5rem; color: var(--text-muted); font-size: 0.875rem; text-decoration: none; transition: color 0.2s; }
 .topbar-nav:hover, .topbar-nav:focus-visible { color: var(--text); outline: none; }
+/* The page you're on: bright, with one glowing line under it that glides from the page you left
+   (js/app.js places it). Coming from a page without one, it grows out from the middle. */
+.topbar-nav[aria-current="page"] { color: var(--text); }
+.topbar { position: relative; }
+.topbar-slider {
+  position: absolute;
+  left: 0;
+  width: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--brand), #ff5c86);
+  box-shadow: 0 0 8px #ff5c86;
+  opacity: 0;
+  transform: scaleX(0);
+  pointer-events: none;
+  transition: left 0.35s cubic-bezier(0.3, 0.9, 0.3, 1.1), width 0.35s, top 0.35s, opacity 0.2s, transform 0.3s;
+}
+.topbar-slider--on { opacity: 1; transform: scaleX(1); }
+@media (prefers-reduced-motion: reduce) { .topbar-slider { transition: none; } }
 
 /* The logo: "CHEEVI" in bold grey, the crimson mark as its "O" (sitting on the baseline, cap high). */
 .wordmark {
@@ -276,6 +295,7 @@ img.is-broken { visibility: hidden; }
 .segmented-button[aria-pressed="true"],
 .segmented-button[aria-current="page"] { color: var(--text); border-color: var(--line-hover); background: #141414; }
 a.segmented-button { text-decoration: none; }
+.segmented-button-icon { width: 1.05em; height: 1.05em; margin-right: 0.4em; vertical-align: -0.17em; }
 .button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .bar { position: relative; height: 0.35rem; border-radius: 999px; background: #1a1a1a; overflow: hidden; }
@@ -1017,6 +1037,18 @@ a.segmented-button { text-decoration: none; }
 }
 .achievement-icon { width: 3rem; height: 3rem; border-radius: 0.3rem; background: #111; }
 .achievement:not(.achievement--unlocked) .achievement-icon { opacity: 0.55; }
+/* A frame in the achievement's rarity colour, drawn outside the picture (dimmed with it while locked).
+   Epic glows softly; legendary's glow breathes. */
+.achievement-icon--common { box-shadow: 0 0 0 2px #3a3a3a; }
+.achievement-icon--uncommon { box-shadow: 0 0 0 2px var(--uncommon); }
+.achievement-icon--rare { box-shadow: 0 0 0 2px var(--rare); }
+.achievement-icon--epic { box-shadow: 0 0 0 2px var(--epic), 0 0 10px -2px var(--epic); }
+.achievement-icon--legendary { box-shadow: 0 0 0 2px var(--legendary), 0 0 12px -1px var(--legendary); }
+.achievement--unlocked .achievement-icon--legendary { animation: legendary-frame 2.4s ease-in-out infinite; }
+@keyframes legendary-frame {
+  50% { box-shadow: 0 0 0 2px var(--legendary), 0 0 20px 2px color-mix(in srgb, var(--legendary) 70%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .achievement--unlocked .achievement-icon--legendary { animation: none; } }
 .achievement-text { display: grid; gap: 0.15rem; min-width: 0; }
 .achievement-name { font-size: 0.9rem; }
 .achievement:not(.achievement--unlocked) .achievement-name { color: var(--text-soft); }
@@ -1573,18 +1605,20 @@ a.segmented-button { text-decoration: none; }
 
 /* Screenshots: picture and words side by side, alternating sides. */
 .why-shots { margin-top: 1rem; }
+.why-shots > .why-heading { margin-bottom: 2rem; }
 .why-shot { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; gap: 2rem; margin: 0 0 2.5rem; }
 .why-shot:nth-of-type(even) .why-shot-image { order: 2; }
 .why-shot-image { width: 100%; height: auto; border: 1px solid var(--line-hover); border-radius: 12px; box-shadow: 0 18px 50px -20px color-mix(in srgb, var(--brand) 45%, transparent); }
 .why-shot-title { margin: 0 0 0.5rem; color: var(--text); font-size: 1.25rem; font-weight: 600; }
 .why-shot-copy { margin: 0; color: var(--text-soft); font-size: 0.92rem; line-height: 1.6; }
 
-.why-note { margin: 1rem 0 0; color: var(--text-muted); font-size: 0.75rem; line-height: 1.55; }
+.why-note { margin: 1rem 0 0; color: var(--text-muted); font-size: 0.75rem; line-height: 1.55; text-align: center; }
 .why-note p { margin: 0 0 0.25rem; }
 .why-note a { color: var(--text-soft); }
 
 /* The comparison: Cheevio's column lit, the table scrolls sideways on small screens. */
-.why-compare-title {
+/* The big section headings: "See it in action", "How Cheevio compares". */
+.why-heading {
   width: fit-content;
   margin: 3.5rem auto 0.5rem;
   font-size: clamp(1.5rem, 4vw, 2rem);
@@ -1616,23 +1650,31 @@ a.segmented-button { text-decoration: none; }
   padding: 3rem 1.5rem;
   text-align: center;
 }
+/* Pink to the logo's crimson and back, twice as wide as the title, sliding by one full loop: no jump when it restarts. */
 .why-go-title {
-  margin: 0 0 0.6rem;
+  width: fit-content;
+  margin: 0 auto 0.6rem;
   font-size: clamp(1.5rem, 4vw, 2rem);
   font-weight: 700;
-  background: linear-gradient(to right, var(--text), #ff5c86);
+  background: linear-gradient(to right, #ff5c86, var(--brand), #ff5c86) 0 0 / 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  animation: why-go-shine 3s linear infinite;
 }
+@keyframes why-go-shine { to { background-position: 200% 0; } }
+@media (prefers-reduced-motion: reduce) { .why-go-title { animation: none; } }
 .why-go-text { margin: 0 0 1.75rem; color: var(--text-soft); font-size: 0.95rem; }
-.why-go-button {
-  padding: 1rem 2.6rem;
-  font-size: 1.15rem;
-  text-decoration: none;
+/* The home page's profile box, with its button a bit bigger and hopping now and then. */
+.why-go-search { width: min(100%, 36rem); }
+.why-go-search input { padding: 0.95rem 1.3rem; font-size: 1rem; }
+.why-go-search .why-go-button {
+  flex: none;
+  padding: 0.95rem 1.8rem;
+  font-size: 1.05rem;
   animation: hunt-go-glow 2.6s ease-in-out infinite, why-go-nudge 3.2s ease-in-out infinite;
 }
-.why-go-button:hover, .why-go-button:focus-visible { transform: translateY(-2px) scale(1.04); animation: hunt-go-glow 2.6s ease-in-out infinite; }
+.why-go-search .why-go-button:hover, .why-go-search .why-go-button:focus-visible { transform: translateY(-2px) scale(1.04); animation: hunt-go-glow 2.6s ease-in-out infinite; }
 /* A small hop every few seconds, to catch the eye. */
 @keyframes why-go-nudge {
   0%, 80%, 100% { transform: translateY(0); }
@@ -1640,7 +1682,8 @@ a.segmented-button { text-decoration: none; }
   92% { transform: translateY(0); }
   96% { transform: translateY(-2px); }
 }
-@media (prefers-reduced-motion: reduce) { .why-go-button { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .why-go-search .why-go-button { animation: none; } }
+@media (max-width: 520px) { .why-go-search { flex-direction: column; } }
 
 @media (max-width: 760px) {
   .why-promises { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1662,6 +1705,29 @@ a.segmented-button { text-decoration: none; }
 
 /* The comparison has many columns: wider than the rest of the page, as wide as the screen allows. */
 .why-compare { margin-inline: calc(50% - min(50vw - 1rem, 32rem)); }
+
+/* Good to know: questions that open on a click, a plus turning into a minus. */
+.why-faq { width: min(100%, 44rem); margin: 0 auto; }
+.why-faq > .why-heading { margin-bottom: 1.5rem; }
+.why-faq-item { border: 1px solid var(--line); border-radius: 12px; background: #0a0a0a; margin-bottom: 0.6rem; transition: border-color 0.2s; }
+.why-faq-item:hover, .why-faq-item[open] { border-color: var(--line-hover); }
+.why-faq-question {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.1rem;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.why-faq-question::-webkit-details-marker { display: none; }
+.why-faq-question::after { content: "+"; flex: none; color: #ff5c86; font-size: 1.3rem; font-weight: 400; line-height: 1; }
+.why-faq-item[open] > .why-faq-question::after { content: "−"; }
+.why-faq-question:focus-visible { outline: 2px solid #ff5c86; outline-offset: -2px; border-radius: 12px; }
+.why-faq-answer { margin: 0; padding: 0 1.1rem 1rem; color: var(--text-soft); font-size: 0.92rem; line-height: 1.6; }
+.why-faq-answer a { color: #ff5c86; }
 
 /* Under the comparison: the legend, and where to report something out of date. */
 .why-notes { display: grid; gap: 1.25rem; margin-top: 1.25rem; }

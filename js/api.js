@@ -57,10 +57,18 @@
     return { games: data.games ?? [], failed: data.failed ?? [], busy: Boolean(data.busy) };   // busy: the site-wide guard held some back
   };
 
+  // Steam's achievement lists still point their pictures at its old picture server, which no longer has
+  // some of them (Valheim's, for one). Its newer server has them all, under the same path.
+  const PICTURES = "https://shared.akamai.steamstatic.com/community_assets/images/apps/";
+  const newerPicture = (url) =>
+    typeof url === "string" ? url.replace(/^https?:\/\/[^/]+\/steamcommunity\/public\/images\/apps\//, PICTURES) : url;
+
   /** { name, achievements: [{ id, name, description, icon, iconGray, hidden, percent }] } for one game. */
   const game = async (appid) => {
     const data = await request("/game", { appid });
-    return { name: data.name ?? null, achievements: data.achievements ?? [] };
+    const achievements = (data.achievements ?? []).map((item) =>
+      ({ ...item, icon: newerPicture(item.icon), iconGray: newerPicture(item.iconGray) }));
+    return { name: data.name ?? null, achievements };
   };
 
   /**
