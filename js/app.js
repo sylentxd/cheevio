@@ -1935,7 +1935,11 @@
     const extrasLeft = perfect.filter((game) => game.unlocked < game.total).length;
     const perfectTile = tile(format.number(perfect.length), "Perfect games", "Show your perfect games", "stat--perfect");
     if (extrasLeft) {
-      perfectTile.querySelector(".stat-value").append(make("span", "stat-extra", ` (${format.number(extrasLeft)})`));
+      // A pill beside the number (outside it, so the number's gradient text doesn't clip it).
+      const value = perfectTile.querySelector(".stat-value");
+      const row = make("span", "stat-value-row");
+      value.replaceWith(row);
+      row.append(value, make("span", "stat-extra", `(${format.number(extrasLeft)})`));
       perfectTile.title = `Show your perfect games. Like Steam, a game counts once its base achievements are done; `
         + `${format.number(extrasLeft)} of them still have extra sets (DLC or bonus achievements) to finish.`;
     }
