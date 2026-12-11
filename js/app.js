@@ -239,9 +239,11 @@
     const key = profileKey(input).toLowerCase();
     if (!fresh && state.input === key && state.loading) return state.loading;
 
-    // Refresh of the player on screen: what's loaded now is the base for a quick refresh.
+    // Refresh of the player on screen: what's loaded now is the base for a quick refresh, and what
+    // stays on screen for any game Steam doesn't answer for this time (or for all, when the lookup fails).
     const before = fresh && state.input === key && state.profile && state.savedAt
-      ? { profile: state.profile, progress: state.progress, failed: state.failed, fullAt: state.fullAt }
+      ? { profile: state.profile, progress: state.progress, failed: state.failed, fullAt: state.fullAt,
+        savedAt: state.savedAt, outForToday: state.outForToday, busy: state.busy }
       : null;
 
     const run = ++state.run;
@@ -250,6 +252,7 @@
     Object.assign(state, {
       input: key, profile: null, progress: new Map(), failed: new Set(), checked: 0, waitUntil: 0,
       outForToday: false, busy: false, savedAt: 0, fullAt: 0, retrying: false, abort, inFlight: new Set(),
+      todo: new Set(), refreshFailed: "",
     });
     const stale = () => run !== state.run;
     // A load stopped by a limit (the daily cap, a big library's daily load, a block, Steam pausing):
@@ -301,8 +304,15 @@
         state.fullAt = savedFullAt(saved);
         state.outForToday = false;   // maybe a new day: the helper says again if it isn't
         state.busy = false;
-        if (wasStopped) state.failed = new Set();
-        const todo = saved.profile.games.filter((game) => !state.progress.has(game.appid) && !state.failed.has(game.appid));
+        // Still to check: the games the load hadn't got to (they may show older progress meanwhile),
+        // the ones stopped by the limit, and any without progress.
+        const pending = new Set(saved.todo ?? []);
+        if (wasStopped) {
+          for (const appid of saved.failed ?? []) pending.add(appid);
+          state.failed = new Set();
+        }
+        const todo = saved.profile.games.filter((game) => pending.has(game.appid)
+          || (!state.progress.has(game.appid) && !state.failed.has(game.appid)));
         state.checked = saved.profile.games.length - todo.length;
         // Carrying on after a limit doesn't make it a full load (it keeps the last full one's time).
         const full = wasStopped ? false : saved.full;
@@ -316,6 +326,16 @@
         profile = await api.profile(input, { fresh });
       } catch (error) {
         release();
+        // A Refresh Steam (or the helper) turned down: the profile stays as it was, with a note why.
+        if (before && !error.aborted && !stale()) {
+          if (error.lookups) setLookups(error.lookups);
+          Object.assign(state, {
+            profile: before.profile, progress: before.progress, failed: before.failed, fullAt: before.fullAt,
+            savedAt: before.savedAt, outForToday: before.outForToday, busy: before.busy,
+            checked: before.profile.games.length, refreshFailed: error.message,
+          });
+          return before.profile;
+        }
         throw error;
       }
       if (profile.lookups) setLookups(profile.lookups);
@@ -335,12 +355,15 @@
             return !was || !before.progress.has(game.appid) || before.failed.has(game.appid)
               || was.playtime !== game.playtime || was.lastPlayed !== game.lastPlayed;
           });
-          const kept = new Set(todo.map((game) => game.appid));
-          for (const game of profile.games) {
-            if (!kept.has(game.appid)) state.progress.set(game.appid, before.progress.get(game.appid));
-          }
           state.fullAt = before.fullAt;
           state.checked = profile.games.length - todo.length;
+        }
+        // Every game shows what it had until Steam answers for it: one Steam doesn't answer for (a
+        // limit, Cheevio busy for the day, Steam down) keeps its last progress instead of going blank.
+        if (before?.profile.steamid === profile.steamid) {
+          for (const game of profile.games) {
+            if (before.progress.has(game.appid)) state.progress.set(game.appid, before.progress.get(game.appid));
+          }
         }
         done(loadProgress(state, profile, run, { games: todo, fresh, full: !quick })
           .then(() => saveLoaded(state, key, run, !quick)));
@@ -379,6 +402,7 @@
     failed: [...state.failed],
     outForToday: state.outForToday,
     busy: state.busy,
+    todo: [...(state.todo ?? [])],   // games a load hadn't got to yet (they may show older progress)
     ...extra,
   });
 
@@ -447,9 +471,13 @@
       return batches;
     };
     const later = [];   // appids that failed in the first round
+    for (const game of games) state.todo?.add(game.appid);
 
     const giveUp = (appids) => {
-      for (const appid of appids) state.failed.add(appid);
+      for (const appid of appids) {
+        state.failed.add(appid);
+        state.todo?.delete(appid);
+      }
       state.checked += appids.length;
     };
 
@@ -472,7 +500,10 @@
         if (answer && took < 20000) state.requestMs = state.requestMs * 0.7 + took * 0.3;   // not one that waited out a break
         const missed = [];
         if (answer) {
-          for (const game of answer.games) state.progress.set(game.appid, game.achievements);
+          for (const game of answer.games) {
+            state.progress.set(game.appid, game.achievements);
+            state.todo?.delete(game.appid);
+          }
           missed.push(...answer.failed);
           if (answer.busy) state.busy = true;   // the site-wide guard: Cheevio is busy for today
         } else {
@@ -2103,23 +2134,32 @@
     const total = profile.games.length;
     if (player.checked >= total) {
       box.replaceChildren();
+      if (player.refreshFailed) {
+        box.append(make("p", "status-text status-text--warn",
+          `Couldn't refresh just now: ${player.refreshFailed} Showing what was loaded before.`));
+      }
+      // Games held back that still show their last progress (a refresh): "to update", not "to check".
+      const kept = [...player.failed].every((appid) => player.progress.has(appid));
+      const check = kept ? "update" : "check";
+      const held = (n) => `${format.number(n)} ${n === 1 ? "game" : "games"}`;
+      const showing = kept ? ` (${player.failed.size === 1 ? "it shows its" : "they show their"} last progress meanwhile)` : "";
       if (player.failed.size && (player.outForToday || player.busy) && player.outForToday !== "steam" && canRetry()) {
         // Held back yesterday (the daily cap or Cheevio being busy): a new day, so they can load now.
         box.append(make("p", "status-text status-text--warn",
-          `It's a new day: ${format.number(player.failed.size)} ${player.failed.size === 1 ? "game is" : "games are"} still to check.`));
+          `It's a new day: ${held(player.failed.size)} ${player.failed.size === 1 ? "is" : "are"} still to ${check}.`));
       } else if (player.outForToday) {
         box.append(make("p", "status-text status-text--warn",
           player.outForToday === "steam"
-            ? `Steam isn't answering right now, so ${format.number(player.failed.size)} games are still to check. Try again in a little while for the rest.`
+            ? `Steam isn't answering right now, so ${held(player.failed.size)} ${player.failed.size === 1 ? "is" : "are"} still to ${check}${showing}. Try again in a little while for the rest.`
             : player.outForToday === "blocked"
-            ? `Cheevio got far too many requests from your connection, so it's paused for you until ${lookupsResetTime()}. ${format.number(player.failed.size)} games are still to check: try again after that.`
+            ? `Cheevio got far too many requests from your connection, so it's paused for you until ${lookupsResetTime()}. ${held(player.failed.size)} ${player.failed.size === 1 ? "is" : "are"} still to ${check}${showing}: try again after that.`
             : player.outForToday === "big"
-            ? `What a library! Libraries of 1,000+ games load fully once a day, since every game is its own question to Steam. ${format.number(player.failed.size)} games are still to check: come back tomorrow and try again for the rest.`
-            : `You've reached today's limit, so ${format.number(player.failed.size)} games couldn't be checked. Come back tomorrow and try again for the rest.`));
+            ? `What a library! Libraries of 1,000+ games load fully once a day, since every game is its own question to Steam. ${held(player.failed.size)} ${player.failed.size === 1 ? "is" : "are"} still to ${check}${showing}: come back tomorrow and try again for the rest.`
+            : `You've reached today's limit, so ${held(player.failed.size)} couldn't be ${check}ed${showing}. Come back tomorrow and try again for the rest.`));
       } else if (player.busy && player.failed.size) {
         // The site-wide guard (STEAM_GUARD in worker/cheevio.js): not this visitor's doing.
         box.append(make("p", "status-text status-text--warn",
-          `Cheevio's busy today! ${format.number(player.failed.size)} games will load after ${lookupsResetTime()}: just try again then.`));
+          `Cheevio's busy today! ${held(player.failed.size)} will ${kept ? "update" : "load"} after ${lookupsResetTime()}${showing}: just try again then.`));
       } else if (player.failed.size) {
         // Which ones, on request: usually a few games Steam always errors for, not Cheevio.
         const details = make("details", "failed-games");
