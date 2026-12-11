@@ -317,7 +317,7 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, unlimited })
   const input = (url.searchParams.get("profile") ?? "").trim().slice(0, 200);
   if (!input) return reply({ error: "Paste a Steam profile link." }, 400, cors);
 
-  const steamid = await resolveSteamId(input, env);
+  const steamid = await resolveSteamId(input, env, ctx);
   if (!steamid) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
 
   // A new profile today waits its turn (LOOKUP_WAITS; the owner and VIPs: never). Reopening or
@@ -337,7 +337,7 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, unlimited })
   let fromSteam = null;   // the answer, when it was just asked of Steam (not kept from earlier)
   const answer = await cachedText(ctx, `profile2/${steamid}`, async () => {
     const [summary, games, level] = await Promise.all([
-      playerSummary(steamid, env), ownedGames(steamid, env), steamLevel(steamid, env),
+      playerSummary(steamid, env, ctx, fresh), ownedGames(steamid, env), steamLevel(steamid, env, ctx, fresh),
     ]);
     if (!summary) return null;
     fromSteam = { steamid, ...summary, level, games };
@@ -390,8 +390,15 @@ async function quota(env, ctx, cors, visitor, role) {
   return reply({ ...answer, fuel }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
+// How long the parts of a profile that rarely change are kept: a custom name's account, and the
+// name, avatar and country (a public profile's: a private one is asked again, in case it opened up),
+// and the Steam level. The owned games are always asked anew (PLAYER_SECONDS).
+const NAME_SECONDS = DAY;
+const SUMMARY_SECONDS = DAY;
+const LEVEL_SECONDS = DAY;
+
 /** The 17-digit account id from a profile link, a custom name or the id itself; null when there is none. */
-async function resolveSteamId(input, env) {
+async function resolveSteamId(input, env, ctx) {
   const text = input.trim().replace(/[?#].*$/, "").replace(/\/+$/, "");
 
   // A SteamID64, alone or as …/profiles/<id> (also "profiles/<id>" and with a page after it).
@@ -402,16 +409,23 @@ async function resolveSteamId(input, env) {
   const custom = text.match(/(?:^|\/)id\/([^/]+)/i)?.[1] ?? (/^[\w-]{2,32}$/.test(text) ? text : null);
   if (!custom) return null;
 
-  const data = await steam("ISteamUser/ResolveVanityURL/v1", { key: env.STEAM_API_KEY, vanityurl: custom });
-  return data?.response?.success === 1 ? String(data.response.steamid) : null;
+  // Kept for NAME_SECONDS (a name that isn't anyone's isn't kept: it may be taken any time).
+  const found = await cached(ctx, `vanity/${custom.toLowerCase()}`, async () => {
+    const data = await steam("ISteamUser/ResolveVanityURL/v1", { key: env.STEAM_API_KEY, vanityurl: custom });
+    return data?.response?.success === 1 ? { steamid: String(data.response.steamid) } : null;
+  }, NAME_SECONDS);
+  return found?.steamid ?? null;
 }
 
 /** Name, avatar and whether the profile is public; null when there is no such account. */
-async function playerSummary(steamid, env) {
+async function playerSummary(steamid, env, ctx, fresh = false) {
+  const key = `summary/${steamid}`;
+  const kept = fresh ? null : await cacheGet(key);
+  if (kept) return kept;
   const data = await steam("ISteamUser/GetPlayerSummaries/v2", { key: env.STEAM_API_KEY, steamids: steamid });
   const player = data?.response?.players?.[0];
   if (!player) return null;
-  return {
+  const summary = {
     name: String(player.personaname ?? ""),
     avatar: String(player.avatarfull ?? player.avatarmedium ?? ""),
     url: String(player.profileurl ?? `https://steamcommunity.com/profiles/${steamid}/`),
@@ -419,14 +433,20 @@ async function playerSummary(steamid, env) {
     // The country set on the Steam profile ("DE"); "" when none is set (or it's private).
     country: /^[A-Z]{2}$/i.test(player.loccountrycode ?? "") ? String(player.loccountrycode).toUpperCase() : "",
   };
+  // Only a public profile's is kept: a private one may open up any moment, and should show at once.
+  if (summary.public) ctx.waitUntil(cachePut(key, summary, SUMMARY_SECONDS));
+  return summary;
 }
 
-/** The account's Steam level; null when Steam won't say (e.g. a private profile). */
-async function steamLevel(steamid, env) {
+/** The account's Steam level; null when Steam won't say (e.g. a private profile). Kept for LEVEL_SECONDS. */
+async function steamLevel(steamid, env, ctx, fresh = false) {
   try {
-    const data = await steam("IPlayerService/GetSteamLevel/v1", { key: env.STEAM_API_KEY, steamid });
-    const level = data?.response?.player_level;
-    return Number.isInteger(level) ? level : null;
+    const kept = await cached(ctx, `level/${steamid}`, async () => {
+      const data = await steam("IPlayerService/GetSteamLevel/v1", { key: env.STEAM_API_KEY, steamid });
+      const level = data?.response?.player_level;
+      return Number.isInteger(level) ? { level } : null;   // unknown: not kept, asked again next time
+    }, LEVEL_SECONDS, fresh);
+    return kept?.level ?? null;
   } catch {
     return null;
   }
@@ -495,37 +515,51 @@ async function progress(url, env, ctx, cors, fresh = false) {
       // Never played: nothing can be unlocked, so no call with the key. The store's public list
       // (no key) says what there is to unlock; Steam is asked only when that list can't be had.
       const unplayed = neverPlayed(appid);
+      const keepable = played.has(appid) && !unplayed;
+      let asked = false;   // asked of Steam (with the key) in this request
+      let moved = false;   // found in the cache, kept before the store existed: moves into the store
       const fetchMine = async () => {
         if (unplayed) {
           const list = await gameAchievements(appid, ctx).catch(() => null);
           if (list) return list.map((item) => ({ id: item.id, name: item.name, description: item.description, achieved: false, time: 0 }));
         }
-        const mine = await playerAchievements(steamid, appid, env);
-        if (played.has(appid)) toStore.push([appid, String(stamp(appid)), mine]);
-        return mine;
+        asked = true;
+        return playerAchievements(steamid, appid, env);
       };
-      // Kept: in the player's store; else (kept before the store existed, or without it) in this
-      // data centre's cache, which then moves into the store; else asked of Steam.
+      // Kept ({ data, skip }): in the player's store; else (kept before the store existed, or
+      // without it) in this data centre's cache, which then moves into the store; else asked of Steam.
       const keptMine = async () => {
         if (stored[appid]) return stored[appid];
-        if (!store) return cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, fresh);
+        if (!store) return { data: await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, fresh), skip: [] };
         const old = fresh ? null : await cacheGet(kept);
-        if (old) { toStore.push([appid, String(stamp(appid)), old]); return old; }
-        return fetchMine();
+        if (old) { moved = true; return { data: old, skip: [] }; }
+        return { data: await fetchMine(), skip: [] };
       };
-      let [mine, percents, sets] = await Promise.all([
-        played.has(appid) && !unplayed ? keptMine() : fetchMine(),
+      let [copy, percents, sets] = await Promise.all([
+        keepable ? keptMine() : fetchMine().then((data) => ({ data, skip: [] })),
         globalPercents(appid, ctx).catch(() => ({})),
         gameSets(appid, ctx).catch(() => ({})),
       ]);
+      let mine = copy.data;
+      // The achievements in the game's global list that this answer lacks.
+      const missingFrom = (list) => {
+        const known = new Set(list.map((item) => item.id));
+        return Object.keys(percents).filter((id) => !known.has(id));
+      };
+      let missing = missingFrom(mine);
       // A game that added achievements (an update or DLC) since they were kept: its global list
-      // (refreshed daily) names ones the kept copy lacks. Ask Steam again and keep the new answer.
-      if (played.has(appid) && !unplayed && !fresh && !steamBusy()) {   // (not while the site-wide guard holds: keep the kept copy)
-        const known = new Set(mine.map((item) => item.id));
-        if (Object.keys(percents).some((id) => !known.has(id))) {
+      // (refreshed daily) names ones the kept copy lacks. Ask Steam again, once. Not for ones Steam's
+      // answer lacked already when it was asked (`skip`): some games' global list always has a few a
+      // player's answer doesn't, and asking again for those would cost a call on every load. Nor
+      // right after asking, nor while the site-wide guard holds (then the kept copy does).
+      if (keepable && !asked && !fresh && !steamBusy()) {
+        const skip = new Set(copy.skip ?? []);
+        if (missing.some((id) => !skip.has(id))) {
           mine = store ? await fetchMine() : await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, true);
+          missing = missingFrom(mine);
         }
       }
+      if (store && keepable && (asked || moved)) toStore.push([appid, String(stamp(appid)), mine, missing]);
       return {
         appid,
         achievements: mine.map((item) => ({
@@ -610,13 +644,16 @@ function globalPercents(appid, ctx) {
   }, DAY);
 }
 
+// Where the store's own list keeps achievement pictures (it gives only their file names).
+const ACHIEVEMENT_PICTURES = "https://shared.akamai.steamstatic.com/community_assets/images/apps/";
+
 /**
- * A game's achievements from the store's own list, kept for a day: [{ id, name, description, set,
- * archived }] ([] for a game without any). No key needed, so it doesn't use the key's daily
- * allowance; shared by every player of the game. Throws when Steam won't say.
+ * A game's achievements from the store's own list, kept for a day: [{ id, name, description, icon,
+ * iconGray, hidden, set, archived }] ([] for a game without any). No key needed, so it doesn't use
+ * the key's daily allowance; shared by every player of the game. Throws when Steam won't say.
  */
 function gameAchievements(appid, ctx) {
-  return cached(ctx, `achievements/${appid}`, async () => {
+  return cached(ctx, `achievements2/${appid}`, async () => {
     const response = await fetch(`${STEAM_API}/IPlayerService/GetGameAchievements/v1/?appid=${appid}&language=english`);
     if (!response.ok) throw new Error(`GetGameAchievements ${appid}: HTTP ${response.status}`);
     const data = await response.json().catch(() => null);
@@ -625,6 +662,9 @@ function gameAchievements(appid, ctx) {
       id: String(item.internal_name),
       name: String(item.localized_name ?? item.internal_name),
       description: String(item.localized_desc ?? ""),
+      icon: item.icon ? `${ACHIEVEMENT_PICTURES}${appid}/${item.icon}` : "",
+      iconGray: item.icon_gray ? `${ACHIEVEMENT_PICTURES}${appid}/${item.icon_gray}` : "",
+      hidden: item.hidden === true,
       set: Number(item.groupid) || 0,
       archived: item.archived === true,
     }));
@@ -651,7 +691,11 @@ async function game(url, env, ctx, cors) {
   const appid = Number(url.searchParams.get("appid"));
   if (!Number.isInteger(appid) || appid <= 0) return reply({ error: "No game in the request." }, 400, cors);
 
-  const achievements = await cached(ctx, `schema/${appid}`, async () => {
+  // From the store's own list (no key); only when Steam won't give that, from the game's schema (with the key).
+  const listed = await gameAchievements(appid, ctx).catch(() => null);
+  const achievements = listed
+    ? listed.map(({ id, name, description, icon, iconGray, hidden }) => ({ id, name, description, icon, iconGray, hidden }))
+    : await cached(ctx, `schema/${appid}`, async () => {
     const data = await steam("ISteamUserStats/GetSchemaForGame/v2", {
       key: env.STEAM_API_KEY, appid: String(appid), l: "english",
     });
@@ -1058,27 +1102,33 @@ export class AchievementStore extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS games (appid INTEGER PRIMARY KEY, stamp TEXT, data TEXT)");
+    // skip: the achievements of the game's global list that Steam's answer lacked when it was asked
+    // (added later: older rows have none).
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('games') WHERE name = 'skip'").toArray().length) {
+      this.sql.exec("ALTER TABLE games ADD COLUMN skip TEXT");
+    }
   }
 
-  /** The kept achievements of `wanted` ([[appid, stamp], …]) whose stamp still matches: { appid: achievements }. */
+  /** The kept achievements of `wanted` ([[appid, stamp], …]) whose stamp still matches: { appid: { data, skip } }. */
   async get(wanted) {
     await this.keep();
     const stamps = new Map(wanted.map(([appid, stamp]) => [Number(appid), String(stamp)]));
     if (!stamps.size) return {};
     const found = {};
-    for (const row of this.sql.exec("SELECT appid, stamp, data FROM games WHERE appid IN (SELECT value FROM json_each(?))",
+    for (const row of this.sql.exec("SELECT appid, stamp, data, skip FROM games WHERE appid IN (SELECT value FROM json_each(?))",
       JSON.stringify([...stamps.keys()]))) {
-      if (stamps.get(row.appid) === row.stamp) found[row.appid] = JSON.parse(row.data);
+      if (stamps.get(row.appid) === row.stamp) found[row.appid] = { data: JSON.parse(row.data), skip: row.skip ? JSON.parse(row.skip) : [] };
     }
     return found;
   }
 
-  /** Keep these games' achievements ([[appid, stamp, achievements], …]), replacing older ones. */
+  /** Keep these games' achievements ([[appid, stamp, achievements, skip], …]), replacing older ones. */
   async put(entries) {
     await this.keep();
-    for (const [appid, stamp, achievements] of entries) {
-      this.sql.exec("INSERT INTO games (appid, stamp, data) VALUES (?, ?, ?) ON CONFLICT (appid) DO UPDATE SET stamp = excluded.stamp, data = excluded.data",
-        Number(appid), String(stamp), JSON.stringify(achievements));
+    for (const [appid, stamp, achievements, skip = []] of entries) {
+      this.sql.exec(`INSERT INTO games (appid, stamp, data, skip) VALUES (?, ?, ?, ?)
+        ON CONFLICT (appid) DO UPDATE SET stamp = excluded.stamp, data = excluded.data, skip = excluded.skip`,
+        Number(appid), String(stamp), JSON.stringify(achievements), JSON.stringify(skip));
     }
   }
 
@@ -1423,6 +1473,13 @@ async function cached(ctx, key, make, seconds, fresh = false) {
     })));
   }
   return value;
+}
+
+/** Keep `value` in the Worker's cache for `seconds`. */
+function cachePut(key, value, seconds) {
+  return caches.default.put(new Request(`https://cheevio.cache/${key}`), new Response(JSON.stringify(value), {
+    headers: { "Cache-Control": `max-age=${seconds}` },
+  }));
 }
 
 /** A value from the Worker's cache, or null (nothing is made or kept). */
