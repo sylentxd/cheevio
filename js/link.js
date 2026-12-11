@@ -1,13 +1,46 @@
 /* Cheevio: link.js (for 404.html only)
    A personal link, cheevio.sylent.eu/<code>: the VIPs' and the owner's (see "Anti-abuse" in
-   worker/cheevio.js). GitHub Pages has no file there, so it shows 404.html, which runs this: a path
-   that looks like a code goes on to the home page as ?vip=<code>, where js/api.js remembers it and
-   takes it out of the address. Whether the code is real only the helper knows; the page then says.
-   Nothing secret is in here: the codes are the Worker's secrets. */
+   worker/cheevio.js). GitHub Pages has no file there, so it shows 404.html, which runs this. A path
+   that looks like a code is checked with the helper (/quota answers who it belongs to); a real one
+   is remembered in this browser, as js/api.js does with ?vip=, and the page says so. Anything else
+   stays "Page not found". Nothing secret is in here: the codes are the Worker's secrets. */
 
 (() => {
   "use strict";
-  const code = location.pathname.replace(/^\/+|\/+$/g, "");
+  const VIP_KEY = "cheevio.vip";     // as in js/api.js
+  const FREE_KEY = "cheevio.free";   // as in js/app.js: no Refresh cooldown
+  const API = String(window.CHEEVIO_API || "").replace(/\/+$/, "");
+
+  const box = document.getElementById("link");
+  const say = (title, text, ok = false) => {
+    document.getElementById("link-title").textContent = title;
+    document.getElementById("link-text").textContent = text;
+    box.classList.toggle("ok", ok);
+  };
+
   // Codes are letters, digits, "-" and "_", at least 12 long (a mistyped page name is not one).
-  if (/^[A-Za-z0-9_-]{12,100}$/.test(code)) location.replace(`/?vip=${encodeURIComponent(code)}`);
+  const code = decodeURIComponent(location.pathname).replace(/^\/+|\/+$/g, "");
+  if (!API || !/^[A-Za-z0-9_-]{12,100}$/.test(code)) return;
+  // The code isn't left in the address bar (or in this tab's history) once it's read.
+  history.replaceState(null, "", "/link");
+
+  say("Checking your link…", "One moment.");
+  fetch(`${API}/quota`, { headers: { "X-Cheevio-Vip": code } })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((answer) => {
+      if (!answer?.unlimited || !answer.role) {
+        say("This link doesn't work", "It isn't valid (any more). Ask for a new one.");
+        return;
+      }
+      try {
+        localStorage.setItem(VIP_KEY, JSON.stringify(code));
+        localStorage.setItem(FREE_KEY, "true");
+      } catch {
+        say("Couldn't save it", "This browser won't let Cheevio remember it (a private window?). Try a normal one.");
+        return;
+      }
+      if (answer.role === "owner") say("Done. Owner access is on!", "This browser now has no limits on Cheevio.", true);
+      else say("Done. You are now a VIP!", "No lookup limits and no Refresh waits on Cheevio, in this browser.", true);
+    })
+    .catch(() => say("Couldn't check your link", "Cheevio's helper didn't answer. Check your connection and open the link again."));
 })();
