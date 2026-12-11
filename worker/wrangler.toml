@@ -14,11 +14,19 @@ enabled = true
 # on your computer, serve the folder (python -m http.server 8000) and open http://localhost:8000.
 ALLOWED_ORIGINS = "https://cheevio.sylent.eu,https://www.sylent.eu,https://sylent.eu,http://localhost:8000"
 
+# The spending guard (see "Spending guard" in cheevio.js): the day of the month Workers Paid was
+# bought, when each billing cycle starts. Also set the CF_ACCOUNT_ID and CF_API_TOKEN secrets.
+BILLING_DAY = "11"
+
 # The Steam Web API key is a secret, not a setting here. Set it once with:
 #   npx wrangler secret put STEAM_API_KEY
 
 # Anti-abuse: requests per visitor (IP address) per minute, counted by Cloudflare.
 # The numbers must match LIMITS in cheevio.js. namespace_id is any number unique in your account.
+# The spending guard's check, every 15 minutes.
+[triggers]
+crons = ["*/15 * * * *"]
+
 [[ratelimits]]
 name = "RATE_LIMIT"
 namespace_id = "1101"
