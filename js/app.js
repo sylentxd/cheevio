@@ -1154,13 +1154,18 @@
   }
 
   function lookupsText() {
-    if (lookups.unlimited) return "Ready to hunt (∞)";
+    // By today's availability: "Ready to hunt", "Running low" under FUEL_LOW, and when it's used up
+    // "Paused until 1:00 AM" (profiles still open; new games load after the refill).
+    if (fuel === 0) return `Paused until ${lookupsResetTime()}`;
+    const low = fuel != null && fuel < FUEL_LOW;
+    const base = low ? "Running low" : "Ready to hunt";
+    if (lookups.unlimited) return `${base} (∞)`;
     const wait = lookupsWait();
     // "Ready to hunt (2/3)": free lookups left; "Ready to hunt in 4:12": a new profile's wait running.
-    if (wait) return `Ready to hunt in ${clock(wait)}`;
+    if (wait) return low ? `${base} · ${clock(wait)}` : `${base} in ${clock(wait)}`;
     const left = Math.max(0, lookups.free - lookups.used);
-    if (left) return `Ready to hunt (${left}/${lookups.free})`;
-    return "Ready to hunt";
+    if (left) return `${base} (${left}/${lookups.free})`;
+    return base;
   }
 
   /** Availability from the helper (or 0 once it says Cheevio is busy for the day). */
@@ -1231,7 +1236,11 @@
       const text = element.querySelector(".lookups-text");
       text.textContent = lookupsText();
       // How long the next new profile makes the one after it wait (none while free ones are left).
-      text.title = lookups.after && !lookupsOut() ? `Opening a new profile now starts a ${lookups.after} min wait before the next` : "";
+      text.title = fuel === 0
+        ? `Cheevio has used up today's Steam availability. Saved profiles still open; new games load after ${lookupsResetTime()}.`
+        : fuel != null && fuel < FUEL_LOW
+        ? `Availability is running low today (${fuel}% left): big libraries may have to finish loading after ${lookupsResetTime()}.`
+        : lookups.after && !lookupsOut() ? `Opening a new profile now starts a ${lookups.after} min wait before the next` : "";
       element.classList.toggle("lookups--out", lookupsOut());
       element.classList.toggle("lookups--fuel-low", fuel != null && fuel > 0 && fuel < FUEL_LOW);
       element.classList.toggle("lookups--fuel-empty", fuel === 0);
