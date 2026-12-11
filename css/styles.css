@@ -693,6 +693,67 @@ a.segmented-button { text-decoration: none; }
 .status-text { margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.8125rem; }
 .status-text--warn { color: #ff9f3a; }
 
+/* "Since your last visit" (js/app.js: renderSince): what's new, with confetti for a new perfect game. */
+.since-card {
+  position: relative;
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1rem;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid rgba(255, 92, 134, 0.35);
+  border-radius: 0.8rem;
+  background: linear-gradient(120deg, rgba(170, 0, 48, 0.16), rgba(7, 7, 7, 0.9) 60%);
+  animation: since-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes since-in { from { opacity: 0; transform: translateY(-0.4rem); } }
+.since-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.6rem; margin: 0; }
+.since-title { color: var(--text); font-size: 0.95rem; font-weight: 600; }
+.since-when { color: var(--text-muted); font-size: 0.8rem; }
+.since-numbers { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; color: var(--text-soft); font-size: 0.9rem; }
+.since-number strong { color: var(--progress); font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.since-number--perfect strong { background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.since-games { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.since-game {
+  display: inline-flex; align-items: center; max-width: 16rem;
+  padding: 0.3rem 0.7rem; border: 1px solid var(--line); border-radius: 999px; background: rgba(0, 0, 0, 0.4);
+  color: var(--text-soft); font-size: 0.8rem; text-decoration: none; transition: color 0.2s, border-color 0.2s;
+}
+.since-game:hover, .since-game:focus-visible { color: var(--text); border-color: var(--line-hover); outline: none; }
+.since-game .perfect-star { cursor: inherit; }
+.since-game-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.since-more { align-self: center; color: var(--text-muted); font-size: 0.78rem; }
+.confetti { position: absolute; left: 50%; top: 50%; pointer-events: none; }
+.confetti i {
+  position: absolute; width: 7px; height: 10px; border-radius: 1px; opacity: 0;
+  animation: confetti 1.4s cubic-bezier(0.15, 0.7, 0.3, 1) forwards;
+}
+@keyframes confetti {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 60px)) rotate(var(--r)); }
+}
+
+/* "Hunting calendar" (js/app.js: renderCalendar): the past year, a square a day. */
+.calendar-facts { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; margin: -0.3rem 0 0.9rem; color: var(--text-muted); font-size: 0.85rem; }
+.calendar-fact strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.calendar-scroll { overflow-x: auto; padding-bottom: 0.3rem; scrollbar-width: thin; }
+.calendar-inner { --cell: 0.95rem; --gap: 3px; width: max-content; margin: 0 auto; }
+.calendar-months, .calendar-grid { display: grid; grid-template-columns: repeat(53, var(--cell)); gap: var(--gap); }
+.calendar-months { margin-bottom: 0.3rem; color: var(--text-muted); font-size: 0.68rem; height: 0.9rem; }
+.calendar-month { white-space: nowrap; }
+.calendar-grid { grid-template-rows: repeat(7, var(--cell)); grid-auto-flow: column; }
+.calendar-day { display: inline-block; width: var(--cell, 0.75rem); height: var(--cell, 0.75rem); border-radius: 3px; background: #141414; }
+.calendar-day--1 { background: #4a0418; }
+.calendar-day--2 { background: #7a0628; }
+.calendar-day--3 { background: #c11a4a; }
+.calendar-day--4 { background: #ff5c86; }
+.calendar-grid .calendar-day:hover { outline: 1px solid var(--text-soft); outline-offset: 1px; }
+.calendar-legend { display: flex; align-items: center; justify-content: flex-end; gap: 3px; margin: 0.5rem 0 0; color: var(--text-muted); font-size: 0.7rem; }
+.calendar-legend .calendar-day { --cell: 0.7rem; }
+.calendar-legend .calendar-day:first-of-type { margin-left: 0.35rem; }
+.calendar-legend .calendar-day:last-of-type { margin-right: 0.35rem; }
+@media (prefers-reduced-motion: reduce) { .since-card { animation: none; } .confetti { display: none; } }
+
 .highlights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2rem; }
 .mini-list { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
 .mini {
@@ -1340,6 +1401,19 @@ a.segmented-button { text-decoration: none; }
 .board-country-count { color: var(--text-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .board-country .flag { cursor: inherit; }
 .board-title { margin: 0 0 0.5rem; font-size: 1.75rem; font-weight: 600; }
+/* Everyone · Friends · Steam group (js/app.js: makeBoardTabs). */
+.board-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 0.9rem; }
+.board-tab {
+  padding: 0.38rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  text-decoration: none;
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+.board-tab:hover, .board-tab:focus-visible { color: var(--text); border-color: var(--line-hover); outline: none; }
+.board-tab--on { color: var(--text); border-color: rgba(255, 92, 134, 0.55); background: rgba(170, 0, 48, 0.16); }
 .board-about { margin: 0; color: var(--text-muted); font-size: 0.875rem; line-height: 1.5; }
 .board-about a { color: var(--text-soft); }
 /* The title: a crimson trophy tile beside a big "Scoreboard", and under it where (globe or flag, name)

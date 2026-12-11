@@ -5,6 +5,7 @@
      ./?u=<profile>&app=<id>   one game: every achievement, unlocked or not, with how rare it is
      ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
+     ./?board&among=friends    only your Steam friends (of the ♡ profile); &among=group: Cheevio's Steam group
      ./?why                    why Cheevio: what it does differently from other achievement sites
      ./?hunt-score             the Hunt Score explained: how many points an achievement is worth
 
@@ -1588,20 +1589,24 @@
     header.querySelector(".player-title").appendChild(scoreBadge);   // last: after the level and the flairs
     const stats = make("section", "stats");
     const status = make("div", "status");
+    const since = make("section", "since");
     const spotlight = make("section", "spotlight");
     const highlights = make("div", "highlights");
+    const calendar = make("section", "calendar");
     const nearly = make("section", "nearly");
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
-    app.replaceChildren(header, stats, status, spotlight, highlights, nearly, hunt.section, games.section);
+    app.replaceChildren(header, stats, status, since, spotlight, highlights, calendar, nearly, hunt.section, games.section);
     fadeIn(app);
 
     const render = () => {
       const summaries = profile.games.map(summarize);
       renderStats(stats, summaries, () => games.showFilter("perfect"));
       renderStatus(status, profile);
+      renderSince(since, profile, summaries);
       renderSpotlight(spotlight, summaries);
       renderHighlights(highlights, profile);
+      renderCalendar(calendar, profile);
       renderNearlyPerfect(nearly, summaries);
       hunt.render(summaries);
       games.render(summaries);
@@ -2170,6 +2175,191 @@
       return part;
     };
     box.replaceChildren(column("Rarest unlocks", rarest, false), column("Recent unlocks", recent, true));
+  }
+
+  // --- Player: since your last visit -------------------------------------------------------------------
+
+  // What each profile looked like when it was last fully loaded here, to show what's new since:
+  // { steamid: { base, latest } }, each { at, games: { appid: unlocked } (games with any), perfect:
+  // [appid], failed: [appid] }. `latest` is the newest look; `base` the one before this visit (a look
+  // more than SEEN_VISIT_GAP after the last starts a new visit). At most SEEN_MAX profiles are kept.
+  const SEEN_KEY = "cheevio.seen";
+  const SEEN_MAX = 8;
+  const SEEN_VISIT_GAP = 6 * 3600;
+  const SINCE_GAMES_SHOWN = 4;
+  let sinceShown = null;   // { steamid, savedAt, gains }: worked out once per load, not per redraw
+
+  /** What's new since the last visit: once all the games are in, and only when something is. */
+  function renderSince(box, profile, summaries) {
+    if (player.checked < profile.games.length || !player.savedAt) return box.replaceChildren();
+    if (sinceShown?.steamid !== profile.steamid || sinceShown.savedAt !== player.savedAt) {
+      sinceShown = { steamid: profile.steamid, savedAt: player.savedAt, gains: noteSeen(profile.steamid, summaries) };
+    }
+    const gains = sinceShown.gains;
+    if (!gains || (!gains.achievements && !gains.perfect.length)) return box.replaceChildren();
+    if (box.dataset.shown === `${profile.steamid}:${gains.since}`) return;   // already on screen
+    box.dataset.shown = `${profile.steamid}:${gains.since}`;
+
+    const own = memory.get(MINE_KEY)?.steamid === profile.steamid;
+    const card = make("div", "since-card");
+    const head = make("p", "since-head");
+    head.append(make("span", "since-title", own ? "Since your last visit" : "Since you last looked"),
+      make("span", "since-when", format.ago(gains.since)));
+    const numbers = make("div", "since-numbers");
+    const number = (value, label, className = "") => {
+      const item = make("span", `since-number ${className}`.trim());
+      item.append(make("strong", "", `+${format.number(value)}`), ` ${label}`);
+      return item;
+    };
+    if (gains.achievements) numbers.append(number(gains.achievements, gains.achievements === 1 ? "achievement" : "achievements"));
+    if (gains.perfect.length) numbers.append(number(gains.perfect.length, gains.perfect.length === 1 ? "perfect game" : "perfect games", "since-number--perfect"));
+    card.append(head, numbers);
+    if (gains.perfect.length) {
+      const list = make("ul", "since-games");
+      for (const game of gains.perfect.slice(0, SINCE_GAMES_SHOWN)) {
+        const item = make("li");
+        const link = makeNavLink("since-game", { u: player.input, app: game.appid });
+        link.append(makePerfectStar(), make("span", "since-game-name", game.name));
+        item.appendChild(link);
+        list.appendChild(item);
+      }
+      if (gains.perfect.length > SINCE_GAMES_SHOWN) list.appendChild(make("li", "since-more", `and ${format.number(gains.perfect.length - SINCE_GAMES_SHOWN)} more`));
+      card.appendChild(list);
+    }
+    box.replaceChildren(card);
+    if (gains.perfect.length && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) celebrate(card);
+  }
+
+  /** Keep this look at the profile; what's gained since the visit before ({ since, achievements, perfect: [game] }), or null the first time. */
+  function noteSeen(steamid, summaries) {
+    const now = Math.floor(Date.now() / 1000);
+    const look = { at: now, games: {}, perfect: [], failed: [...player.failed] };
+    for (const game of summaries) {
+      if (!game.loaded) continue;
+      if (game.unlocked) look.games[game.appid] = game.unlocked;
+      if (game.perfect) look.perfect.push(game.appid);
+    }
+    const all = memory.get(SEEN_KEY, {}) || {};
+    const entry = all[steamid];
+    if (!entry?.latest) {
+      all[steamid] = { base: look, latest: look };
+    } else {
+      if (now - entry.latest.at > SEEN_VISIT_GAP) entry.base = entry.latest;   // a new visit: compare with the last one
+      entry.latest = look;
+    }
+    // The most recently seen SEEN_MAX profiles.
+    const kept = Object.entries(all).sort((a, b) => b[1].latest.at - a[1].latest.at).slice(0, SEEN_MAX);
+    memory.set(SEEN_KEY, Object.fromEntries(kept));
+    if (!entry?.latest) return null;
+
+    // Games Steam didn't answer for last time aren't compared (their unlocks aren't new).
+    const base = entry.base;
+    const failed = new Set(base.failed ?? []);
+    const wasPerfect = new Set(base.perfect ?? []);
+    let achievements = 0;
+    const perfect = [];
+    for (const game of summaries) {
+      if (!game.loaded || failed.has(game.appid)) continue;
+      achievements += Math.max(0, game.unlocked - (base.games?.[game.appid] ?? 0));
+      if (game.perfect && !wasPerfect.has(game.appid)) perfect.push(game);
+    }
+    perfect.sort((a, b) => b.lastUnlock - a.lastUnlock);
+    return { since: base.at, achievements, perfect };
+  }
+
+  /** A little burst of confetti from the card: a new perfect game. */
+  function celebrate(card) {
+    const burst = make("span", "confetti");
+    burst.setAttribute("aria-hidden", "true");
+    const colours = ["#ff5c86", "#aa0030", "#f5c542", "#09bc8a", "#60a5fa", "#ffffff"];
+    for (let i = 0; i < 28; i++) {
+      const bit = make("i");
+      const angle = Math.random() * Math.PI * 2;
+      const reach = 60 + Math.random() * 90;
+      bit.style.setProperty("--x", `${Math.cos(angle) * reach}px`);
+      bit.style.setProperty("--y", `${Math.sin(angle) * reach - 40}px`);
+      bit.style.setProperty("--r", `${Math.round(Math.random() * 720 - 360)}deg`);
+      bit.style.background = colours[i % colours.length];
+      bit.style.animationDelay = `${Math.random() * 0.15}s`;
+      burst.appendChild(bit);
+    }
+    card.appendChild(burst);
+    setTimeout(() => burst.remove(), 1800);
+  }
+
+  // --- Player: unlock calendar --------------------------------------------------------------------------
+
+  const CALENDAR_WEEKS = 53;
+  const CALENDAR_LEVELS = [1, 3, 6, 11];   // unlocks a day from which a square gets brighter
+
+  /** The past year, a square a day coloured by unlocks (weeks run Monday to Sunday), with streaks. */
+  function renderCalendar(box, profile) {
+    const days = new Map();
+    for (const item of unlockedAchievements(profile)) {
+      if (!item.time) continue;
+      const key = dayKey(item.time);
+      days.set(key, (days.get(key) ?? 0) + 1);
+    }
+    if (!days.size) return box.replaceChildren();
+
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    const start = new Date(today);
+    start.setDate(start.getDate() - ((today.getDay() + 6) % 7) - (CALENDAR_WEEKS - 1) * 7);   // a Monday, 52 weeks back
+    const keyOf = (date) => dayKey(date.getTime() / 1000);
+    const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+
+    const grid = make("div", "calendar-grid");
+    const months = make("div", "calendar-months");
+    let unlocks = 0;
+    let active = 0;
+    let run = 0;
+    let longest = 0;
+    let lastMonth = -1;
+    for (let date = new Date(start), i = 0; date <= today; date.setDate(date.getDate() + 1), i++) {
+      const count = days.get(keyOf(date)) ?? 0;
+      const level = CALENDAR_LEVELS.filter((from) => count >= from).length;
+      const cell = make("span", `calendar-day calendar-day--${level}`);
+      cell.title = `${count ? format.number(count) : "No"} ${count === 1 ? "achievement" : "achievements"} · ${dayFormat.format(date)}`;
+      grid.appendChild(cell);
+      unlocks += count;
+      if (count) active++;
+      run = count ? run + 1 : 0;
+      longest = Math.max(longest, run);
+      // The month's name over the first week that starts in it.
+      if (i % 7 === 0 && date.getMonth() !== lastMonth) {
+        lastMonth = date.getMonth();
+        const label = make("span", "calendar-month", date.toLocaleString("en", { month: "short" }));
+        label.style.gridColumn = String(i / 7 + 1);
+        months.appendChild(label);
+      }
+    }
+    // The current streak: days in a row up to today (or yesterday, if today has none yet).
+    let current = 0;
+    const back = new Date(today);
+    if (!days.has(keyOf(back))) back.setDate(back.getDate() - 1);
+    while (days.has(keyOf(back))) { current++; back.setDate(back.getDate() - 1); }
+
+    const facts = make("p", "calendar-facts");
+    const fact = (value, label) => {
+      const item = make("span", "calendar-fact");
+      item.append(make("strong", "", value), ` ${label}`);
+      return item;
+    };
+    facts.append(
+      fact(format.number(unlocks), unlocks === 1 ? "achievement in the past year" : "achievements in the past year"),
+      fact(format.number(active), active === 1 ? "active day" : "active days"),
+      fact(`${format.number(current)}`, `day${current === 1 ? "" : "s"} current streak`),
+      fact(`${format.number(longest)}`, `day${longest === 1 ? "" : "s"} longest streak`),
+    );
+    const scroll = make("div", "calendar-scroll");
+    const inner = make("div", "calendar-inner");
+    inner.append(months, grid);
+    scroll.appendChild(inner);
+    const legend = make("p", "calendar-legend");
+    legend.append("Less", ...[0, 1, 2, 3, 4].map((level) => make("span", `calendar-day calendar-day--${level}`)), "More");
+    box.replaceChildren(make("h2", "section-title", "Hunting calendar"), facts, scroll, legend);
+    scroll.scrollLeft = scroll.scrollWidth;   // on a narrow screen: the latest weeks in view
   }
 
   // --- Player: recently perfected ----------------------------------------------------------------------
@@ -2973,38 +3163,91 @@
 
   async function showBoard() {
     // ?board&country=DE: only that country's players (ranked among themselves); without it, everyone.
-    const country = /^[A-Z]{2}$/i.test(new URLSearchParams(location.search).get("country") ?? "")
-      ? new URLSearchParams(location.search).get("country").toUpperCase() : "";
-    setTitle(country ? `Scoreboard · ${countryName(country)}` : "Scoreboard");
-    app.replaceChildren(makeLoading("Loading the scoreboard…"));
+    // ?board&among=friends / group: only your Steam friends, or the members of Cheevio's Steam group.
+    const params = new URLSearchParams(location.search);
+    const among = ["friends", "group"].includes(params.get("among")) ? params.get("among") : "";
+    const country = !among && /^[A-Z]{2}$/i.test(params.get("country") ?? "") ? params.get("country").toUpperCase() : "";
+    setTitle(among ? `Scoreboard · ${BOARD_CIRCLES[among]}` : country ? `Scoreboard · ${countryName(country)}` : "Scoreboard");
     const mine = memory.get(MINE_KEY);   // "My profile" (the heart on the home page)
+    const tabs = makeBoardTabs(among);
+
+    // Friends: whose? Your own profile's (the heart).
+    if (among === "friends" && !mine?.steamid) {
+      const intro = make("header", "board-intro");
+      intro.append(makeBoardHeading(among, null), tabs);
+      app.replaceChildren(intro, make("p", "games-empty",
+        "Mark your own profile with the ♡ on the home page to see how you rank among your Steam friends."));
+      return;
+    }
+    app.replaceChildren(makeLoading("Loading the scoreboard…"));
     let players;
     let me;
     let countries;
     let total;
+    let hidden;
     try {
-      ({ players, me, countries, total } = await api.scoreboard(BOARD_SIZE, mine?.steamid, country));
+      ({ players, me, countries, total, private: hidden } = await api.scoreboard(BOARD_SIZE, mine?.steamid, country, among));
     } catch (error) {
       app.replaceChildren(makeMessage("The scoreboard didn't load", error.message));
       return;
     }
     const now = new URLSearchParams(location.search);
-    if (!now.has("board") || (now.get("country") ?? "").toUpperCase() !== country) return;   // moved on meanwhile
+    if (!now.has("board") || (now.get("among") ?? "") !== (among || (params.get("among") ?? ""))
+      || (!among && (now.get("country") ?? "").toUpperCase() !== country)) return;   // moved on meanwhile
 
     const intro = make("header", "board-intro");
-    const titleRow = make("div", "board-title-row");
-    titleRow.append(makeBoardTitle(country, countries, total), makeCountryPicker(countries, country));
-    intro.append(titleRow);
+    if (among) {
+      intro.append(makeBoardHeading(among, players.length), tabs);
+    } else {
+      const titleRow = make("div", "board-title-row");
+      titleRow.append(makeBoardTitle(country, countries, total), makeCountryPicker(countries, country));
+      intro.append(titleRow, tabs);
+    }
     const about = make("p", "board-about");
-    about.append(country
-      ? `Public Steam profiles from ${countryName(country)} looked up on Cheevio, ranked by Hunt Score once all their games are counted.`
-      : "Public Steam profiles looked up on Cheevio, ranked by Hunt Score once all their games are counted.");
+    if (among === "friends") {
+      about.append(`${mine.name || "Your profile"} and their Steam friends who have been looked up on Cheevio, ranked by Hunt Score.`);
+    } else if (among === "group") {
+      const link = makeLink("", GROUP_URL, "Cheevio's Steam group");
+      about.append("Members of ", link, " who have been looked up on Cheevio, ranked by Hunt Score.");
+    } else {
+      about.append(country
+        ? `Public Steam profiles from ${countryName(country)} looked up on Cheevio, ranked by Hunt Score once all their games are counted.`
+        : "Public Steam profiles looked up on Cheevio, ranked by Hunt Score once all their games are counted.");
+    }
     intro.appendChild(about);
 
+    // Only you on your friends board: say why it's lonely, and how to fill it.
+    const friendsHint = () => make("p", "board-mine-hint", hidden
+      ? "Your Steam friends list is private, so Cheevio can't see who your friends are. Make it public in Steam's privacy settings to compare."
+      : "Friends show up here once their profiles have been looked up on Cheevio. Send them your link!");
+    if (among === "friends" && players.length <= 1) intro.appendChild(friendsHint());
+
     if (!players.length) {
-      app.replaceChildren(intro, make("p", "games-empty", country
+      if (among === "group") {
+        const empty = make("p", "games-empty");
+        empty.append("No group members on the scoreboard yet. ", makeLink("", GROUP_URL, "Join the group"),
+          " and look up your profile to be the first.");
+        app.replaceChildren(intro, empty);
+        return;
+      }
+      app.replaceChildren(intro, make("p", "games-empty", among === "friends"
+        ? `${mine.name || "Your profile"} isn't on the scoreboard yet: open it and let all its games load.`
+        : country
         ? `Nobody from ${countryName(country)} is on the scoreboard yet.`
         : "Nobody is on the scoreboard yet. Look up a profile and let it load fully."));
+      return;
+    }
+    if (among) {
+      const list = make("ol", "board-list");
+      players.forEach((entry, i) => list.appendChild(makeBoardRow(entry, i + 1, entry.steamid === mine?.steamid)));
+      const index = players.findIndex((entry) => entry.steamid === mine?.steamid);
+      if (index >= 0) intro.appendChild(makeMyPlace(mine, { rank: index + 1 }, true));
+      else if (among === "group" && mine?.steamid) {
+        const join = make("p", "board-mine-hint");
+        join.append(`${mine.name || "Your profile"} isn't here yet: `, makeLink("", GROUP_URL, "join the group"), " to climb this board.");
+        intro.appendChild(join);
+      }
+      app.replaceChildren(intro, list);
       return;
     }
     const list = make("ol", "board-list");
@@ -3036,6 +3279,33 @@
         "Mark your own profile with the ♡ on the home page to see your place here."));
     }
     app.replaceChildren(...shown);
+  }
+
+  const BOARD_CIRCLES = { friends: "Friends", group: "Steam group" };
+
+  /** Everyone · Friends · Steam group: which players the board ranks. */
+  function makeBoardTabs(current) {
+    const tabs = make("nav", "board-tabs");
+    tabs.setAttribute("aria-label", "Which players");
+    for (const [among, label] of [["", "Everyone"], ["friends", "Friends"], ["group", "Steam group"]]) {
+      const link = makeNavLink(`board-tab${among === current ? " board-tab--on" : ""}`, among ? { board: "", among } : { board: "" });
+      link.textContent = label;
+      if (among === current) link.setAttribute("aria-current", "page");
+      tabs.appendChild(link);
+    }
+    return tabs;
+  }
+
+  /** The title for the friends or group board: the trophy, "Scoreboard", and whose board it is. */
+  function makeBoardHeading(among, players) {
+    const heading = makeBoardTitle("", [], null);
+    const where = heading.querySelector(".board-where");
+    where.replaceChildren(make("span", "board-where-globe", among === "friends" ? "👥" : "🛡️"),
+      make("span", "board-where-name", BOARD_CIRCLES[among]));
+    if (players) where.append(` · ${format.number(players)} ${players === 1 ? "hunter" : "hunters"}`);
+    const row = make("div", "board-title-row");
+    row.appendChild(heading);
+    return row;
   }
 
   /**

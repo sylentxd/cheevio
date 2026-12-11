@@ -106,14 +106,16 @@
    * { players: [{ steamid, name, avatar, level, country, score, games, counted }] (highest score first),
    *   me: the same for `me` (a SteamID64) with its `rank`, or null when it has no score yet,
    *   countries: [{ code, players }] on the scoreboard, total: everyone on it (null from an older helper) }. With `country` ("DE"): only that country's
-   *   players, ranked among themselves.
+   *   players, ranked among themselves. With `among` "friends" (`me`'s Steam friends and `me`) or
+   *   "group" (the members of Cheevio's Steam group): only those, ranked among themselves; `private`
+   *   is true when `me`'s friends list isn't public.
    */
-  const scoreboard = async (limit = 100, me = "", country = "") => {
-    const params = { limit };
-    if (me) params.me = me;
-    if (country) params.country = country;
+  const scoreboard = async (limit = 100, me = "", country = "", among = "") => {
+    const params = among ? { among, ...(among === "friends" ? { of: me } : {}) } : { limit };
+    if (me && !among) params.me = me;
+    if (country && !among) params.country = country;
     const data = await request("/scoreboard", params);
-    return { players: data.players ?? [], me: data.me ?? null, countries: data.countries ?? [], total: data.total ?? null };
+    return { players: data.players ?? [], me: data.me ?? null, countries: data.countries ?? [], total: data.total ?? null, private: Boolean(data.private) };
   };
 
   /**

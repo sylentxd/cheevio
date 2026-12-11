@@ -72,6 +72,13 @@
            owner hid it. With &country, only that country's players, ranked among themselves;
            "countries" lists every country on the scoreboard, most players first. See "Hunt Score" below.
 
+     GET /scoreboard?among=friends&of=7656…   /   GET /scoreboard?among=group
+       200 { "players": [...as above, highest first], "me": null, "countries": [], "total": how many,
+             "private": true when the player's friends list isn't public }
+           Only some players, ranked among themselves: `of`'s Steam friends (and `of`), or the members
+           of Cheevio's Steam group (GROUP). The friends list is kept for an hour (one call with the
+           key); the group's member list is public (no key), also kept for an hour.
+
      GET /scoreboard/hide?steamid=7656…[&undo=1]       (only for EXEMPT_IPS, typed in the address bar: the owner)
        200 { "hidden": "7656…" } / { "shown": "7656…" }
            Take a player off the scoreboard for good (they asked to be), or put them back.
@@ -702,6 +709,8 @@ async function board(env, work) {
 const BOARD_SIZES = [100, 500];
 
 async function scoreboard(url, env, ctx, cors) {
+  const among = url.searchParams.get("among") ?? "";
+  if (among === "friends" || among === "group") return circleBoard(url, among, env, ctx, cors);
   const limit = Math.min(500, Math.max(1, Math.floor(Number(url.searchParams.get("limit"))) || 100));
   const size = BOARD_SIZES.find((value) => value >= limit);
   // &country=DE: only the players whose Steam profile shows that country (ranks counted among them).
@@ -730,6 +739,64 @@ async function scoreboard(url, env, ctx, cors) {
     console.error("scoreboard:", error);
     return reply({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, cors);
   }
+}
+
+// Cheevio's own Steam group (steamcommunity.com/groups/cheevio): its board lists its members.
+const GROUP = "cheevio";
+const GROUP_PAGES = 10;           // its member list comes 1,000 a page: at most this many pages read
+const CIRCLE_SECONDS = 3600;      // friends lists and the group's members are kept for an hour
+
+/** A board of only some players: someone's Steam friends (`among=friends&of=`), or the group's members. */
+async function circleBoard(url, among, env, ctx, cors) {
+  if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
+  const of = url.searchParams.get("of") ?? "";
+  if (among === "friends" && !/^7656\d{13}$/.test(of)) return reply({ error: "No profile in the request." }, 400, cors);
+  let circle;
+  try {
+    circle = among === "friends" ? await friendIds(of, env, ctx) : await groupIds(ctx);
+  } catch (error) {
+    if (error.outage || error.keyDown) throw error;
+    console.error("scoreboard circle:", error);
+    return reply({ error: "Steam didn't answer. Try again in a minute." }, 502, cors);
+  }
+  const ids = among === "friends" ? [of, ...circle.ids] : circle.ids;
+  const key = among === "friends" ? `friends/${of}` : `group/${GROUP}`;
+  const players = ids.length
+    ? await cached(ctx, `among/${SCORE_RULES}/${key}`, () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).among(ids), 60)
+    : [];
+  return reply({ players, me: null, countries: [], total: players.length, ...(circle.private ? { private: true } : {}) },
+    200, { ...cors, "Cache-Control": "no-store" });
+}
+
+/** A player's Steam friends: { ids } (steamids), or { ids: [], private: true } when the list isn't public. */
+function friendIds(steamid, env, ctx) {
+  return cached(ctx, `friends/${steamid}`, async () => {
+    // Not through steam(): a private friends list answers 401, which mustn't count against the key.
+    steamGate();
+    countSteamCall();
+    const response = await fetch(`${STEAM_API}/ISteamUser/GetFriendList/v1/?${new URLSearchParams({ key: env.STEAM_API_KEY, steamid, relationship: "friend" })}`);
+    if (response.status === 401 || response.status === 403) return { ids: [], private: true };
+    noteSteam(response.status);
+    if (!response.ok) throw new Error(`GetFriendList: HTTP ${response.status}`);
+    const list = (await response.json())?.friendslist?.friends ?? [];
+    return { ids: list.map((item) => String(item.steamid)).filter((id) => /^7656\d{13}$/.test(id)) };
+  }, CIRCLE_SECONDS);
+}
+
+/** The members of Cheevio's Steam group: { ids }, from its public member list (no key). */
+function groupIds(ctx) {
+  return cached(ctx, `group/${GROUP}`, async () => {
+    const ids = [];
+    for (let page = 1; page <= GROUP_PAGES; page++) {
+      const response = await fetch(`https://steamcommunity.com/groups/${GROUP}/memberslistxml/?xml=1&p=${page}`);
+      if (!response.ok) throw new Error(`group members: HTTP ${response.status}`);
+      const xml = await response.text();
+      for (const match of xml.matchAll(/<steamID64>(7656\d{13})<\/steamID64>/g)) ids.push(match[1]);
+      const pages = Number(xml.match(/<totalPages>(\d+)<\/totalPages>/)?.[1]) || 1;
+      if (page >= pages) break;
+    }
+    return { ids };
+  }, CIRCLE_SECONDS);
 }
 
 /**
@@ -882,6 +949,13 @@ export class Scoreboard extends DurableObject {
     }
     return this.sql.exec(`SELECT ${columns} FROM players
       WHERE rules = ? AND score IS NOT NULL ORDER BY score DESC LIMIT ?`, SCORE_RULES, limit).toArray();
+  }
+
+  /** The players among `steamids` with a score, highest first (at most 500). */
+  among(steamids) {
+    return this.sql.exec(`SELECT steamid, name, avatar, level, country, score, games, counted FROM players
+      WHERE steamid IN (SELECT value FROM json_each(?)) AND rules = ? AND score IS NOT NULL
+      ORDER BY score DESC LIMIT 500`, JSON.stringify(steamids), SCORE_RULES).toArray();
   }
 
   /** How many players are on the scoreboard, and when the last was counted: { players, latest } (for sylent.eu). */
