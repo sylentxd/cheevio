@@ -72,3 +72,13 @@ new_sqlite_classes = ["PlayerStore"]
 [[migrations]]
 tag = "v4"
 deleted_classes = ["PlayerStore"]
+
+# Kept achievements: one small store per player (see "Kept achievements" in cheevio.js), so a game's
+# achievements are asked of Steam again only after it's played.
+[[durable_objects.bindings]]
+name = "ACHIEVEMENTS"
+class_name = "AchievementStore"
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["AchievementStore"]

@@ -45,6 +45,10 @@
            Some profiles' last-played times are hidden (Steam says 0 for every game): those games
            are kept under their playtime instead, which grows whenever the game is played. Without
            it, such a game would show the achievements from its first load for a whole month.
+           A game never played (playtime 0, no last-played time) isn't asked of Steam with the key:
+           its list comes from the store's public one (gameAchievements), all still locked.
+           Kept achievements live in the player's AchievementStore (binding ACHIEVEMENTS): lasting and
+           the same in every Cloudflare data centre, unlike the cache. See "Kept achievements" below.
 
      GET /game?appid=440
        200 { "appid", "name", "achievements": [{ "id", "name", "description", "icon", "iconGray", "hidden",
@@ -124,6 +128,15 @@
    js/score.js: SCORE below); once every game is in, the total is the player's score. No extra calls
    to Steam. A count left unfinished (the page closed, the daily cap) is dropped after two days.
 
+   Kept achievements: a player's achievements in a game only change when they play it, so once
+   asked of Steam they're kept under the game's last-played time (or playtime, see &playtime) in the
+   player's own AchievementStore (a Durable Object, binding ACHIEVEMENTS: one small SQLite table per
+   player, a row per game). Unlike the cache, it's the same in every Cloudflare data centre and
+   Cloudflare doesn't throw it away early, so a profile opened again from anywhere, weeks later,
+   only costs Steam calls for the games played since. A player's store deletes itself STORE_DAYS
+   after it was last used. Without the binding, the cache does this job (per data centre, for
+   KEPT_ACHIEVEMENTS_DAYS at most).
+
    Spending guard: Workers Paid bills usage past its included amounts (INCLUDED) with no cap of its
    own. Every 15 minutes (the cron trigger in wrangler.toml) the Worker reads the whole account's
    usage this billing cycle from Cloudflare's analytics; at GUARD_SHARE of any included amount it
@@ -191,7 +204,7 @@ function block(visitor, cors) {
   return blockedReply(cors);
 }
 
-// A player's achievements in one game are kept this long (per Cloudflare data centre), filed under when
+// Without the AchievementStore: a player's achievements in one game are kept this long (per Cloudflare data centre), filed under when
 // the game was last played: achievements only change by playing, so until the game is played again
 // (its last-played time changes) a new load of that player asks Steam nothing for it.
 const KEPT_ACHIEVEMENTS_DAYS = 30;
@@ -463,20 +476,52 @@ async function progress(url, env, ctx, cors, fresh = false) {
   // unread: reading and writing it again would cost CPU time for nothing.
   const key = `progress2/${steamid}/${appids.join(",")}`;
   const answer = await cachedText(ctx, key, async () => {
+    // The player's kept achievements for these games (each under its stamp), from their store; the
+    // new answers from Steam go back into it at the end (one call each way per request).
+    const neverPlayed = (appid) => playtimes.get(appid) === 0 && !played.get(appid);
+    const store = env.ACHIEVEMENTS && played.size ? achievementStore(env, steamid) : null;
+    const wanted = appids.filter((appid) => played.has(appid) && !neverPlayed(appid));
+    const stored = store && !fresh && wanted.length
+      ? await store.get(wanted.map((appid) => [appid, String(stamp(appid))])).catch((error) => {
+        console.error("achievement store:", error);
+        return {};
+      })
+      : {};
+    const toStore = [];
     const settled = await Promise.allSettled(appids.map(async (appid) => {
       const kept = `mine/${steamid}/${appid}/${stamp(appid)}`;
-      const fetchMine = () => playerAchievements(steamid, appid, env);
+      // Never played: nothing can be unlocked, so no call with the key. The store's public list
+      // (no key) says what there is to unlock; Steam is asked only when that list can't be had.
+      const unplayed = neverPlayed(appid);
+      const fetchMine = async () => {
+        if (unplayed) {
+          const list = await gameAchievements(appid, ctx).catch(() => null);
+          if (list) return list.map((item) => ({ id: item.id, name: item.name, description: item.description, achieved: false, time: 0 }));
+        }
+        const mine = await playerAchievements(steamid, appid, env);
+        if (played.has(appid)) toStore.push([appid, String(stamp(appid)), mine]);
+        return mine;
+      };
+      // Kept: in the player's store; else (kept before the store existed, or without it) in this
+      // data centre's cache, which then moves into the store; else asked of Steam.
+      const keptMine = async () => {
+        if (stored[appid]) return stored[appid];
+        if (!store) return cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, fresh);
+        const old = fresh ? null : await cacheGet(kept);
+        if (old) { toStore.push([appid, String(stamp(appid)), old]); return old; }
+        return fetchMine();
+      };
       let [mine, percents, sets] = await Promise.all([
-        played.has(appid) ? cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, fresh) : fetchMine(),
+        played.has(appid) && !unplayed ? keptMine() : fetchMine(),
         globalPercents(appid, ctx).catch(() => ({})),
         gameSets(appid, ctx).catch(() => ({})),
       ]);
       // A game that added achievements (an update or DLC) since they were kept: its global list
       // (refreshed daily) names ones the kept copy lacks. Ask Steam again and keep the new answer.
-      if (played.has(appid) && !fresh && !steamBusy()) {   // (not while the site-wide guard holds: keep the kept copy)
+      if (played.has(appid) && !unplayed && !fresh && !steamBusy()) {   // (not while the site-wide guard holds: keep the kept copy)
         const known = new Set(mine.map((item) => item.id));
         if (Object.keys(percents).some((id) => !known.has(id))) {
-          mine = await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, true);
+          mine = store ? await fetchMine() : await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, true);
         }
       }
       return {
@@ -489,6 +534,9 @@ async function progress(url, env, ctx, cors, fresh = false) {
         })),
       };
     }));
+    if (store && toStore.length) {
+      ctx.waitUntil(store.put(toStore).catch((error) => console.error("achievement store:", error)));
+    }
     const games = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
     const failed = appids.filter((_, i) => settled[i].status === "rejected");
     // The site-wide guard stopped some: the page says Cheevio is busy today, not that Steam failed.
@@ -561,26 +609,38 @@ function globalPercents(appid, ctx) {
 }
 
 /**
- * A game's achievement sets, kept for a day: { extra: { apiname: set id }, archived: [apiname, …] }
- * for the achievements outside the base set (0), and the ones Steam has retired; {} when there are
- * none or Steam won't say. From the store's own achievements list (no key needed, so it doesn't use
- * the key's daily allowance), shared by every player of the game.
+ * A game's achievements from the store's own list, kept for a day: [{ id, name, description, set,
+ * archived }] ([] for a game without any). No key needed, so it doesn't use the key's daily
+ * allowance; shared by every player of the game. Throws when Steam won't say.
  */
-function gameSets(appid, ctx) {
-  return cached(ctx, `sets/${appid}`, async () => {
+function gameAchievements(appid, ctx) {
+  return cached(ctx, `achievements/${appid}`, async () => {
     const response = await fetch(`${STEAM_API}/IPlayerService/GetGameAchievements/v1/?appid=${appid}&language=english`);
-    if (!response.ok) return {};
-    const list = (await response.json().catch(() => null))?.response?.achievements ?? [];
-    const extra = {};
-    const archived = [];
-    for (const item of list) {
-      const id = String(item.internal_name ?? "");
-      if (!id) continue;
-      if (Number(item.groupid) > 0) extra[id] = Number(item.groupid);
-      if (item.archived === true) archived.push(id);
-    }
-    return { extra, archived };
+    if (!response.ok) throw new Error(`GetGameAchievements ${appid}: HTTP ${response.status}`);
+    const data = await response.json().catch(() => null);
+    if (!data?.response) throw new Error(`GetGameAchievements ${appid}: no answer`);
+    return (data.response.achievements ?? []).filter((item) => item.internal_name).map((item) => ({
+      id: String(item.internal_name),
+      name: String(item.localized_name ?? item.internal_name),
+      description: String(item.localized_desc ?? ""),
+      set: Number(item.groupid) || 0,
+      archived: item.archived === true,
+    }));
   }, DAY);
+}
+
+/**
+ * A game's achievement sets: { extra: { apiname: set id }, archived: [apiname, …] } for the
+ * achievements outside the base set (0), and the ones Steam has retired.
+ */
+async function gameSets(appid, ctx) {
+  const extra = {};
+  const archived = [];
+  for (const item of await gameAchievements(appid, ctx)) {
+    if (item.set > 0) extra[item.id] = item.set;
+    if (item.archived) archived.push(item.id);
+  }
+  return { extra, archived };
 }
 
 // --- /game ----------------------------------------------------------------------------------------
@@ -975,6 +1035,58 @@ export class Scoreboard extends DurableObject {
   }
 }
 
+// --- Kept achievements: one store per player --------------------------------------------------------
+
+const STORE_DAYS = 90;   // a player's store deletes itself this long after it was last used
+
+/** The player's AchievementStore. */
+const achievementStore = (env, steamid) => env.ACHIEVEMENTS.get(env.ACHIEVEMENTS.idFromName(steamid));
+
+/**
+ * One player's kept achievements: a row per game (appid, the stamp it was kept under, the
+ * achievements as JSON). Called once per /progress request to read, once to write.
+ */
+export class AchievementStore extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS games (appid INTEGER PRIMARY KEY, stamp TEXT, data TEXT)");
+  }
+
+  /** The kept achievements of `wanted` ([[appid, stamp], …]) whose stamp still matches: { appid: achievements }. */
+  async get(wanted) {
+    await this.keep();
+    const stamps = new Map(wanted.map(([appid, stamp]) => [Number(appid), String(stamp)]));
+    if (!stamps.size) return {};
+    const found = {};
+    for (const row of this.sql.exec("SELECT appid, stamp, data FROM games WHERE appid IN (SELECT value FROM json_each(?))",
+      JSON.stringify([...stamps.keys()]))) {
+      if (stamps.get(row.appid) === row.stamp) found[row.appid] = JSON.parse(row.data);
+    }
+    return found;
+  }
+
+  /** Keep these games' achievements ([[appid, stamp, achievements], …]), replacing older ones. */
+  async put(entries) {
+    await this.keep();
+    for (const [appid, stamp, achievements] of entries) {
+      this.sql.exec("INSERT INTO games (appid, stamp, data) VALUES (?, ?, ?) ON CONFLICT (appid) DO UPDATE SET stamp = excluded.stamp, data = excluded.data",
+        Number(appid), String(stamp), JSON.stringify(achievements));
+    }
+  }
+
+  /** Used now: delete it all STORE_DAYS from now (moved on by each use, at most once a day). */
+  async keep() {
+    const at = Date.now() + STORE_DAYS * DAY * 1000;
+    const current = await this.ctx.storage.getAlarm();
+    if (!current || at - current > DAY * 1000) await this.ctx.storage.setAlarm(at);
+  }
+
+  async alarm() {
+    await this.ctx.storage.deleteAll();
+  }
+}
+
 // --- Anti-abuse: requests per visitor ------------------------------------------------------------
 
 const memoryCounts = new Map();   // key → { minute, count }: the fallback, kept per Worker instance
@@ -1158,7 +1270,7 @@ export class DailyCounter extends DurableObject {
 // still answers (profiles opened recently, quick refreshes), the rest waits. Profile lookups and game
 // pages still go ahead: they're a few calls each.
 const STEAM_DAILY_CALLS = 100000;
-const STEAM_GUARD = Math.floor(STEAM_DAILY_CALLS * 0.95);
+const STEAM_GUARD = 99000;        // 99%: the last 1,000 left for profile lookups and game pages
 
 // The day's calls are counted in this copy's memory and added to the Scoreboard's total now and then
 // (FLUSH_CALLS calls or FLUSH_MS, whichever first): one database write per batch, not per call. The
@@ -1291,6 +1403,12 @@ async function cached(ctx, key, make, seconds, fresh = false) {
     })));
   }
   return value;
+}
+
+/** A value from the Worker's cache, or null (nothing is made or kept). */
+async function cacheGet(key) {
+  const hit = await caches.default.match(new Request(`https://cheevio.cache/${key}`));
+  return hit ? hit.json() : null;
 }
 
 /**
