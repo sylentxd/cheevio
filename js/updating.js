@@ -48,6 +48,7 @@
   let notice = null;
   let opening = true;    // the first check, right as the page opens
   let timer = 0;
+  let ticker = 0;        // counts the time left down, every second, while a deploy runs
   let wasRunning = false;
   let skipped = false;   // a check was due while the tab was hidden
   let lastCheck = 0;     // when GitHub was last asked (ms)
@@ -76,6 +77,7 @@
   }
 
   function hide() {
+    clearInterval(ticker);
     notice?.remove();
     notice = null;
   }
@@ -123,10 +125,17 @@
 
     if (RUNNING.has(run.status)) {
       wasRunning = true;
-      show("site-updating--running", `New version of Cheevio on its way · ${timeLeft(run)}`);
+      const text = () => `New version of Cheevio on its way · ${timeLeft(run)}`;
+      show("site-updating--running", text());
+      clearInterval(ticker);
+      ticker = setInterval(() => {
+        const line = notice?.querySelector(".site-updating-text");
+        if (line) line.textContent = text();
+      }, 1000);
       timer = setTimeout(check, RUNNING_MS);
       return;
     }
+    clearInterval(ticker);
 
     // Finished while this page was open: offer a reload (a failed deploy changes nothing, so say nothing).
     if ((wasRunning && run.conclusion === "success") || isNewer(run)) {
