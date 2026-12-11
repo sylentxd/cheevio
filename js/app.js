@@ -2438,6 +2438,8 @@
   const FILTERS = [
     ["all", "All"],
     ["perfect", "Perfect"],
+    // Perfect games (the base set done, as Steam counts them) with extra sets still to finish.
+    ["sets", "Missing sets"],
     ["progress", "In progress"],
     ["none", "Not started"],
   ];
@@ -2522,6 +2524,7 @@
       const counts = {
         all: games.length,
         perfect: games.filter((game) => game.perfect).length,
+        sets: games.filter((game) => game.perfect && game.unlocked < game.total).length,
         progress: games.filter((game) => game.unlocked && !game.perfect).length,
         none: games.filter((game) => !game.unlocked).length,
       };
@@ -2529,11 +2532,14 @@
         const id = button.dataset.filter;
         button.setAttribute("aria-pressed", String(id === settings.filter));
         button.textContent = `${FILTERS.find(([key]) => key === id)[1]} ${format.number(counts[id])}`;
+        // Only when some game has extra sets left (or while it's the one picked).
+        if (id === "sets") button.hidden = !counts.sets && settings.filter !== "sets";
       }
 
       const shown = games
         .filter((game) => settings.filter === "all"
           || (settings.filter === "perfect" && game.perfect)
+          || (settings.filter === "sets" && game.perfect && game.unlocked < game.total)
           || (settings.filter === "progress" && game.unlocked && !game.perfect)
           || (settings.filter === "none" && !game.unlocked))
         .filter((game) => !settings.search || game.name.toLowerCase().includes(settings.search))
