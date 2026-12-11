@@ -22,9 +22,10 @@
            See LOOKUP_FREE and LOOKUP_WAITS.
 
      GET /quota
-       200 { "used", "free", "next", "wait", "after" } | { "unlimited": true, "role": "owner" | "vip" }   this
+       200 { "used", "free", "next", "wait", "after", "fuel" } | { "unlimited": true, "role": "owner" | "vip", "fuel" }   this
            visitor's new profiles today, as in /profile (not counted). "role": who has no wait (the
-           page confirms a link with it).
+           page confirms a link with it). "fuel": how much of today's Steam allowance is left for
+           loading achievements, 0–100 (%; see STEAM_GUARD), for the page's meter; null when unknown.
 
      &fresh=1 on /profile and /progress: skip the answers kept for PLAYER_SECONDS and ask Steam
            again. Only for the owner (EXEMPT_IPS); ignored for everyone else.
@@ -299,7 +300,7 @@ async function answer(request, url, env, ctx, cors, { free, fresh, visitor, exem
   // The owner and VIPs: no limit on profile lookups.
   const unlimited = exempt || vip;
   if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, fresh, visitor, unlimited });
-  if (url.pathname === "/quota") return quota(env, cors, visitor, unlimited && (exempt ? "owner" : "vip"));
+  if (url.pathname === "/quota") return quota(env, ctx, cors, visitor, unlimited && (exempt ? "owner" : "vip"));
   if (url.pathname === "/progress") return progress(url, env, ctx, cors, fresh);
   if (url.pathname === "/game") return game(url, env, ctx, cors);
   if (url.pathname === "/art") return art(url, ctx, cors);
@@ -375,7 +376,8 @@ const lookupFields = ({ used, next, after }) => ({
  * This visitor's new profiles today: { used, free, next, wait, after }, or for the owner and VIPs (`role`:
  * "owner" or "vip") { unlimited: true, role }.
  */
-async function quota(env, cors, visitor, role) {
+async function quota(env, ctx, cors, visitor, role) {
+  const fuel = await steamFuel(env, ctx);
   let answer = { unlimited: true, ...(role ? { role } : {}) };
   if (!role && env.DAILY_LIMIT) {
     try {
@@ -385,7 +387,7 @@ async function quota(env, cors, visitor, role) {
       answer = lookupFields({ used: 0, next: 0, after: lookupWait(0) });
     }
   }
-  return reply(answer, 200, { ...cors, "Cache-Control": "no-store" });
+  return reply({ ...answer, fuel }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 /** The 17-digit account id from a profile link, a custom name or the id itself; null when there is none. */
@@ -930,6 +932,11 @@ export class Scoreboard extends DurableObject {
     return this.sql.exec("SELECT calls FROM steam_calls WHERE day = ?", day).toArray()[0]?.calls ?? calls;
   }
 
+  /** `day`'s Steam calls so far (0 when none), without counting any. */
+  steamCallsToday(day) {
+    return this.sql.exec("SELECT calls FROM steam_calls WHERE day = ?", day).toArray()[0]?.calls ?? 0;
+  }
+
   /** A player was looked up: start counting their games. Their last score stays until a new one is done. */
   expect(steamid, { name, avatar, level, country = "", appids }) {
     const now = Math.floor(Date.now() / 1000);
@@ -1291,6 +1298,19 @@ function countSteamCall() {
 /** Whether the day's calls are past STEAM_GUARD, as far as this copy knows. */
 const steamBusy = () => steamCalls.day === utcToday() && steamCalls.total + steamCalls.pending >= STEAM_GUARD;
 
+/**
+ * How much of today's Steam allowance for achievements is left, 0–100 (%), for the page's meter; null
+ * when unknown. From the site's count (read at most once a minute per data centre: no Steam call).
+ */
+async function steamFuel(env, ctx) {
+  const day = utcToday();
+  const known = await cached(ctx, `steam-today/${day}`, async () =>
+    ({ calls: (await board(env, (it) => it.steamCallsToday(day))) ?? null }), 60).catch(() => null);
+  if (known?.calls == null) return null;
+  const calls = known.calls + (steamCalls.day === day ? steamCalls.pending : 0);
+  return Math.max(0, Math.min(100, Math.floor(((STEAM_GUARD - calls) / STEAM_GUARD) * 100)));
+}
+
 /** Adds this copy's counted calls to the site's total when due (in the background, after answering). */
 function flushSteamCalls(env, ctx) {
   if (!env.SCOREBOARD || !steamCalls.pending) return;
@@ -1485,7 +1505,7 @@ async function guardReport(env, cors, owner) {
   if (!owner) return reply({ error: "Not found." }, 404, cors);
   // The Steam key's calls today: the site's total so far, with this copy's not yet added.
   const day = utcToday();
-  const counted = (await board(env, (it) => it.addSteamCalls(day, 0))) ?? 0;
+  const counted = (await board(env, (it) => it.steamCallsToday(day))) ?? 0;
   const steam = {
     day,
     calls: counted + (steamCalls.day === day ? steamCalls.pending : 0),

@@ -128,7 +128,10 @@
   /** A game's header picture from the Steam store ("" when none): for the newer games whose picture isn't at the usual address. */
   const art = async (appid) => String((await request("/art", { appid }))?.header ?? "");
 
-  /** { used, free, next, wait, after }: this visitor's new profiles today, or { unlimited: true, role }. */
+  /**
+   * { used, free, next, wait, after, fuel }: this visitor's new profiles today, or { unlimited: true, role, fuel }.
+   * fuel: availability, how much of today's Steam allowance (everyone's) is left, 0–100; null when unknown.
+   */
   const quota = () => request("/quota", {});
 
   window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, vipLink, forgetVip };

@@ -1604,6 +1604,39 @@ a.segmented-button { text-decoration: none; }
   vertical-align: 0.05em;
 }
 .lookups--out { color: #ff6b6b; }
+/* Availability (js/app.js: makeFuel, renderEnergy): the dot turns amber when it runs low, red when it's out. */
+.lookups--fuel-low::before { background: #f5a524; box-shadow: 0 0 6px rgba(245, 165, 36, 0.6); }
+.lookups--fuel-empty::before { background: #ff6b6b; box-shadow: 0 0 6px rgba(255, 107, 107, 0.6); }
+.fuel { margin: 0; }
+/* In the top bar, at the right end: a bolt, a small bar and the percentage. */
+.energy { position: relative; flex: none; }
+.topbar-nav { white-space: nowrap; }
+.topbar .search--small { flex: 0 1 22rem; min-width: 12rem; }
+.energy[hidden] { display: none; }
+.energy-button {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  padding: 0.3rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; background: transparent;
+  color: var(--text-soft); font: inherit; font-size: 0.75rem; font-variant-numeric: tabular-nums; cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+}
+.energy-button:hover, .energy-button:focus-visible, .energy-button[aria-expanded="true"] { border-color: var(--line-hover); color: var(--text); outline: none; }
+.energy-icon { display: inline-flex; width: 0.85rem; height: 0.85rem; color: #4ade80; }
+.energy-icon svg { width: 100%; height: 100%; }
+.energy-bar { display: block; width: 2.4rem; height: 0.3rem; border-radius: 999px; background: #1f1f1f; overflow: hidden; }
+.energy-fill { display: block; height: 100%; border-radius: inherit; background: var(--progress-gradient); transition: width 0.6s ease; }
+.energy--low .energy-icon { color: #f5a524; }
+.energy--low .energy-fill { background: linear-gradient(90deg, #f5a524, #ffd27a); }
+.energy--empty .energy-icon { color: #ff6b6b; }
+.energy--empty .energy-fill { background: #ff6b6b; }
+.energy--empty .energy-button { color: #ff6b6b; }
+.energy-panel { width: min(19rem, calc(100vw - 2rem)); }
+.fuel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; margin: 0 0 0.45rem; }
+.fuel-value { color: var(--text); font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fuel-bar { display: block; height: 0.45rem; border-radius: 999px; background: #1a1a1a; overflow: hidden; }
+.fuel-fill { display: block; height: 100%; border-radius: inherit; background: var(--progress-gradient); transition: width 0.6s ease; }
+.fuel-bar--low .fuel-fill { background: linear-gradient(90deg, #f5a524, #ffd27a); }
+.fuel-bar--empty .fuel-fill { background: #ff6b6b; }
+.lookups-help-panel .fuel-note { margin: 0.45rem 0 0; color: var(--text-muted); font-size: 0.75rem; line-height: 1.45; }
 .lookups--out::before { background: #ff6b6b; }
 .lookups--home { margin-top: 0.75rem; }
 /* On the home page the line under the big search says it already. */
@@ -1611,8 +1644,9 @@ a.segmented-button { text-decoration: none; }
 /* Narrow screens: the top bar's count gets its own row (none on the home page, which has its own). */
 @media (max-width: 760px) {
   .topbar { flex-wrap: wrap; row-gap: 0.6rem; }
-  .lookups--top { width: 100%; text-align: right; }
+  .lookups--top { flex: 1; text-align: right; }
   .search--off ~ .lookups--top { display: none; }
+  .search--off ~ .energy { margin-left: auto; }
 }
 
 

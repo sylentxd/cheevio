@@ -505,7 +505,10 @@
             state.todo?.delete(game.appid);
           }
           missed.push(...answer.failed);
-          if (answer.busy) state.busy = true;   // the site-wide guard: Cheevio is busy for today
+          if (answer.busy) {
+            state.busy = true;   // the site-wide guard: Cheevio is busy for today
+            setFuel(0);
+          }
         } else {
           missed.push(...batch);
         }
@@ -1100,6 +1103,11 @@
    * clock that's off doesn't matter ("next" is the helper's clock: only for an older helper).
    */
   let lookups = null;
+  // Availability: how much of the day's Steam allowance (shared by everyone) is left for loading
+  // achievements, 0–100, from /quota; null when unknown. Shown in the top bar (renderEnergy), and
+  // colours the counter's dot.
+  let fuel = null;
+  const FUEL_LOW = 25;   // under this: amber
   // The waits after the free ones, as worker/cheevio.js: LOOKUP_WAITS has them (keep the two in step).
   const LOOKUP_WAITS_TEXT = "2, 5, 7, 10, 15, 20, 25, 30, 45, then 60 minutes";
 
@@ -1155,6 +1163,54 @@
     return "Ready to hunt";
   }
 
+  /** Availability from the helper (or 0 once it says Cheevio is busy for the day). */
+  function setFuel(value) {
+    if (!Number.isFinite(value)) return;
+    fuel = Math.max(0, Math.min(100, Math.round(value)));
+    if (lookups) renderLookups();
+    renderEnergy();
+  }
+
+  const BOLT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-6.5z" fill="currentColor"/></svg>';
+
+  /** The top bar's energy: a bolt, a small bar and the percentage; a click opens the meter and what it means. */
+  function renderEnergy() {
+    const box = document.querySelector("[data-energy]");
+    if (!box) return;
+    box.hidden = fuel == null;
+    if (fuel == null) return;
+    if (!box.querySelector(".energy-button")) {
+      const button = make("button", "energy-button");
+      button.type = "button";
+      button.setAttribute("aria-expanded", "false");
+      const panel = make("span", "lookups-help-panel energy-panel");
+      panel.hidden = true;
+      panel.setAttribute("role", "note");
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const open = panel.hidden;
+        closeLookupsHelp();   // only one open at a time
+        panel.hidden = !open;
+        button.setAttribute("aria-expanded", String(open));
+      });
+      panel.addEventListener("click", (event) => event.stopPropagation());
+      box.replaceChildren(button, panel);
+    }
+    const level = fuel === 0 ? "empty" : fuel < FUEL_LOW ? "low" : "ok";
+    box.className = `energy energy--${level}`;
+    const button = box.querySelector(".energy-button");
+    const icon = make("span", "energy-icon");
+    icon.innerHTML = BOLT_SVG;   // our own SVG
+    const bar = make("span", "energy-bar");
+    const fill = make("span", "energy-fill");
+    fill.style.width = `${fuel}%`;
+    bar.appendChild(fill);
+    button.replaceChildren(icon, bar, make("span", "energy-value", `${fuel}%`));
+    button.setAttribute("aria-label", `Availability: ${fuel}% left today`);
+    button.title = `Availability: ${fuel}% left today`;
+    box.querySelector(".energy-panel").replaceChildren(makeFuel());
+  }
+
   /** Fill every place the count is shown: the top bar and the home page (a running wait counts down). */
   let lookupsTimer = 0;
   function renderLookups() {
@@ -1177,11 +1233,40 @@
       // How long the next new profile makes the one after it wait (none while free ones are left).
       text.title = lookups.after && !lookupsOut() ? `Opening a new profile now starts a ${lookups.after} min wait before the next` : "";
       element.classList.toggle("lookups--out", lookupsOut());
+      element.classList.toggle("lookups--fuel-low", fuel != null && fuel > 0 && fuel < FUEL_LOW);
+      element.classList.toggle("lookups--fuel-empty", fuel === 0);
     }
     if (!lookupsOut() && lookupsTimer) {
       clearInterval(lookupsTimer);
       lookupsTimer = 0;
     }
+  }
+
+  /**
+   * "Availability": a meter of how much of the day's Steam allowance is left (everyone shares it),
+   * with what that means; null when the helper hasn't said.
+   */
+  function makeFuel() {
+    if (fuel == null) return null;
+    const box = make("div", "fuel");
+    const head = make("p", "fuel-head");
+    head.append(make("strong", "lookups-help-title", "Availability"), make("span", "fuel-value", `${fuel}% left`));
+    const bar = make("span", `fuel-bar${fuel === 0 ? " fuel-bar--empty" : fuel < FUEL_LOW ? " fuel-bar--low" : ""}`);
+    bar.setAttribute("role", "meter");
+    bar.setAttribute("aria-label", "Availability");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "100");
+    bar.setAttribute("aria-valuenow", String(fuel));
+    const fill = make("span", "fuel-fill");
+    fill.style.width = `${fuel}%`;
+    bar.appendChild(fill);
+    const note = make("p", "fuel-note", fuel === 0
+      ? `All used up for today: saved profiles still open, and new games load after ${lookupsResetTime()}, when it refills.`
+      : fuel < FUEL_LOW
+      ? `Running low: big libraries may have to finish loading after ${lookupsResetTime()}, when it refills.`
+      : `Steam answers a set number of questions a day, shared by everyone on Cheevio. Loading games uses it up; it refills at ${lookupsResetTime()}.`);
+    box.append(head, bar, note);
+    return box;
   }
 
   /** "Why the wait?": how new profiles work, and why there's a limit at all. */
@@ -1237,7 +1322,7 @@
   function closeLookupsHelp() {
     for (const panel of document.querySelectorAll(".lookups-help-panel:not([hidden])")) {
       panel.hidden = true;
-      panel.parentElement.querySelector(".lookups-help")?.setAttribute("aria-expanded", "false");
+      panel.parentElement.querySelector(".lookups-help, .energy-button")?.setAttribute("aria-expanded", "false");
     }
   }
   document.addEventListener("click", closeLookupsHelp);
@@ -1254,7 +1339,10 @@
     if (!api.enabled) return;
     try {
       const answer = await api.quota();
+      if (Number.isFinite(answer?.fuel)) fuel = answer.fuel;
       if (!lookups) setLookups(answer);   // a lookup that answered first has the newer count
+      else renderLookups();
+      renderEnergy();
       if (api.vipLink) confirmVip(answer?.unlimited ? answer.role || "vip" : "");
     } catch {
       // Not worth a message: the count shows up after the next lookup.
