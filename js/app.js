@@ -8,7 +8,7 @@
      ./?why                    why Cheevio: what it does differently from other achievement sites
      ./?hunt-score             the Hunt Score explained: how many points an achievement is worth
 
-   A player's games are checked in the background, 10 at a time (most recently played first), and
+   A player's games are checked in the background, 25 at a time (most recently played first), and
    the overview fills in as they arrive. Going from a game back to the player reuses what is loaded.
    Once loaded, a player's stats are saved in this browser (js/store.js): the next visit shows them
    at once, and Steam is only asked again with "Refresh", at most every refreshCooldown() (2 to 10
@@ -64,10 +64,25 @@
     full: true,           // whether the current load is of every game (for saving it halfway)
     retrying: false,      // "Try again" is loading the games that failed
     abort: null,          // cancels the current load's requests when a new one starts
+    inFlight: new Set(),  // the /progress requests under way: { size, at }, for the loading bar between answers
+    requestMs: 1500,      // how long a /progress request takes, lately (a running average)
     onProgress: null,     // for a load not on screen (Compare's other side): called as its games arrive
   });
   const player = newLoad();
   const compareLoad = newLoad();
+
+  /**
+   * Games checked, counting the requests under way in part (by how long they've been waiting against
+   * how long one usually takes, at most 90% each): the loading bar fills smoothly between answers
+   * instead of jumping a whole batch at a time. Only for showing: state.checked is the real count.
+   */
+  function estimatedChecked(state = player) {
+    const now = Date.now();
+    if (state.waitUntil > now) return state.checked;   // a break: nothing is under way
+    let partial = 0;
+    for (const request of state.inFlight) partial += request.size * Math.min(0.9, (now - request.at) / state.requestMs);
+    return state.checked + partial;
+  }
 
   /** A timer of the view on screen (the Refresh countdown); stopped when the view changes. */
   let viewTimer = null;
@@ -222,9 +237,14 @@
     const abort = new AbortController();
     Object.assign(state, {
       input: key, profile: null, progress: new Map(), failed: new Set(), checked: 0, waitUntil: 0,
-      outForToday: false, busy: false, savedAt: 0, fullAt: 0, retrying: false, abort,
+      outForToday: false, busy: false, savedAt: 0, fullAt: 0, retrying: false, abort, inFlight: new Set(),
     });
     const stale = () => run !== state.run;
+    // A load stopped by a limit (the daily cap, a big library's daily load, a block, Steam pausing):
+    // its unchecked games are among `failed`. Opening it again tries them: the limit may be over (a
+    // new day, or the block lifted). If it isn't, the first answer says so again, and that's no strike.
+    const stopped = (saved) => Boolean(saved?.profile && saved.complete !== false && saved.outForToday && saved.failed?.length);
+    const finished = (saved) => Boolean(saved?.profile && saved.complete !== false && !stopped(saved));
 
     /** A complete saved copy → on screen. */
     const useSaved = (saved) => {
@@ -242,7 +262,7 @@
     state.loading = (async () => {
       let saved = fresh ? null : await store.get(key);
       if (stale()) return state.loading;
-      if (saved?.profile && saved.complete !== false) return useSaved(saved);
+      if (finished(saved)) return useSaved(saved);
 
       // Steam is asked from here on: only by one tab at a time.
       let release = await tryLock(key);
@@ -254,22 +274,27 @@
         // The other tab is done: its saved copy (a Refresh there counts for this tab too).
         saved = await store.get(key);
         if (stale()) return state.loading;
-        if (saved?.profile && saved.complete !== false) return useSaved(saved);
+        if (finished(saved)) return useSaved(saved);
         release = (await tryLock(key)) ?? (() => {});   // it stopped halfway: carry on here
         fresh = false;
       }
       const done = (promise) => { promise.finally(release); };
 
       if (saved?.profile) {
-        // A load left halfway (the tab was closed): carry on with the games still to check.
+        // A load left halfway (the tab was closed) or stopped by a limit: carry on with the games still to check.
+        const wasStopped = stopped(saved);
         useSaved(saved);
         state.savedAt = 0;
         state.fullAt = saved.fullAt ?? 0;
         state.outForToday = false;   // maybe a new day: the helper says again if it isn't
+        state.busy = false;
+        if (wasStopped) state.failed = new Set();
         const todo = saved.profile.games.filter((game) => !state.progress.has(game.appid) && !state.failed.has(game.appid));
         state.checked = saved.profile.games.length - todo.length;
-        done(loadProgress(state, saved.profile, run, { games: todo, full: saved.full })
-          .then(() => saveLoaded(state, key, run, saved.full)));
+        // Carrying on after a limit doesn't make it a full load (it keeps the last full one's time).
+        const full = wasStopped ? false : saved.full;
+        done(loadProgress(state, saved.profile, run, { games: todo, full })
+          .then(() => saveLoaded(state, key, run, full)));
         return saved.profile;
       }
 
@@ -413,8 +438,13 @@
           return;
         }
         const batch = batches.shift();
+        const request = { size: batch.length, at: Date.now() };
+        state.inFlight.add(request);
         const answer = await fetchBatch(state, profile.steamid, batch, fresh, lastPlayed);
+        state.inFlight.delete(request);
         if (run !== state.run) return;
+        const took = Date.now() - request.at;
+        if (answer && took < 20000) state.requestMs = state.requestMs * 0.7 + took * 0.3;   // not one that waited out a break
         const missed = [];
         if (answer) {
           for (const game of answer.games) state.progress.set(game.appid, game.achievements);
@@ -1350,10 +1380,13 @@
       setTimeout(() => { if (current()) done(); }, LOADING_LEAVE_MS);
     };
 
+    let shown = 0;   // games the bar shows: only ever grows (an estimate between answers, see estimatedChecked)
+    let ticker = 0;
     const update = () => {
-      if (!current()) return;
+      if (!current()) { clearInterval(ticker); return; }
       const total = profile.games.length;
       if (state.checked >= total) {
+        clearInterval(ticker);
         watch(state, null);
         finish();
         return;
@@ -1361,11 +1394,12 @@
       const start = state.loadStart?.checked ?? 0;
       const todo = total - start;
       const checked = state.checked - start;
-      const percent = Math.floor((checked / todo) * 100);   // never 100% before it's done
+      shown = Math.min(todo, Math.max(shown, estimatedChecked(state) - start));
+      const percent = Math.min(99, Math.floor((shown / todo) * 100));   // never 100% before it's done
       count.replaceChildren(make("span", "profile-loading-percent", `${percent}%`),
         ` · ${format.number(checked)} of ${format.number(todo)} games ${start ? "updated" : "checked"}`);
       bar.setAttribute("aria-valuenow", String(percent));
-      bar.querySelector(".bar-fill").style.width = `${(checked / todo) * 100}%`;
+      bar.querySelector(".bar-fill").style.width = `${(shown / todo) * 100}%`;
       const left = timeLeft(checked, todo, state);
       note.textContent = state.waitUntil > Date.now()
         ? "Taking a short break so Steam doesn't get overwhelmed. Loading continues in a minute…"
@@ -1375,6 +1409,7 @@
     };
     update();
     watch(state, throttled(update));
+    ticker = setInterval(update, 250);   // the bar moves between answers too (its CSS transition smooths each step)
   }
 
   /** The whole profile: stats, highlights, "Hunt next" and the games list. */
@@ -1598,7 +1633,8 @@
   const FLAIRS = {
     "76561198236452270": [{ label: "Developer", kind: "developer", about: "Made Cheevio" }],
     "76561198306793291": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],      
-    "76561198271599699": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],      
+    "76561198271599699": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],
+    "76561198017636421": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],      // Zillu
   };
 
   /** A flair: a small labelled pill, e.g. "Developer". */

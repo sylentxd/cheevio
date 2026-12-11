@@ -63,6 +63,10 @@
        200 { "hidden": "7656…" } / { "shown": "7656…" }
            Take a player off the scoreboard for good (they asked to be), or put them back.
 
+     GET /guard                                        (only for EXEMPT_IPS, typed in the address bar: the owner)
+       200 { "cycleStart", "usage", "included", "share", "over", "off", "reachable" }
+           The spending guard's reading of this billing cycle (see "Spending guard" below). Changes nothing.
+
      400 { "error": "…" }  the request could not be read
      429 { "error": "…" }  too many requests from this visitor: try again after Retry-After seconds
                            (60 for the limit per minute; until midnight UTC for the daily cap)
@@ -88,24 +92,33 @@
    js/score.js: SCORE below); once every game is in, the total is the player's score. No extra calls
    to Steam. A count left unfinished (the page closed, the daily cap) is dropped after two days.
 
+   Spending guard: Workers Paid bills usage past its included amounts (INCLUDED) with no cap of its
+   own. Every 15 minutes (the cron trigger in wrangler.toml) the Worker reads the whole account's
+   usage this billing cycle from Cloudflare's analytics; at GUARD_SHARE of any included amount it
+   switches off its own workers.dev address, so no request reaches it (and none is billed) until
+   the next cycle, when it switches it back on. It needs two secrets: CF_ACCOUNT_ID, and CF_API_TOKEN
+   (a token with Account Analytics: Read and Workers Scripts: Edit). BILLING_DAY (wrangler.toml) is
+   the day of the month the plan was bought, when Cloudflare's billing cycle starts. Without the
+   secrets the guard does nothing. A wrangler deploy switches the address back on.
+
    Setup: npx wrangler deploy in this folder. The API key is the STEAM_API_KEY secret; ALLOWED_ORIGINS lists the
    sites that may use the Worker. */
 
 import { DurableObject } from "cloudflare:workers";
 
 const STEAM_API = "https://api.steampowered.com";
-const BATCH = 10;                 // games per /progress request (Cloudflare allows 50 outside calls per request)
+const BATCH = 25;                 // games per /progress request (each costs up to ~8 outside calls and some CPU time: fine on Workers Paid)
 const PLAYER_SECONDS = 2 * 60;    // a player's answers are reused for 2 minutes (the page's shortest Refresh cooldown)
 const DAY = 24 * 3600;            // a game's names, icons and global percentages for a day
 
-// Requests per visitor per minute. A library of 1,000 games takes about 100 /progress requests,
+// Requests per visitor per minute. A library of 1,000 games takes about 40 /progress requests,
 // so even a big one loads in a minute or two; the page waits and carries on when it hits the limit.
 const LIMITS = { all: 300, profile: 10 };
 
-// Requests per visitor per day (from midnight UTC). Each /progress request can make up to 10 calls
+// Requests per visitor per day (from midnight UTC). Each /progress request can make up to BATCH calls
 // to Steam with the key (the global percentages need none), and the key allows about 100,000 a day:
-// 2,500 requests is about 25,000 games, a quarter of that at most.
-const DAILY_LIMITS = { all: 2500, profiles: 5 };
+// 1,000 requests is about 25,000 games, a quarter of that at most.
+const DAILY_LIMITS = { all: 1000, profiles: 5 };
 
 // A big library (BIG_LIBRARY games with achievements or more) can be loaded in full once a day per
 // visitor: its /progress requests are capped at one full load plus a margin for quick refreshes,
@@ -142,6 +155,11 @@ function block(visitor, cors) {
 const KEPT_ACHIEVEMENTS_DAYS = 30;
 
 export default {
+  /** The spending guard, every 15 minutes (see "Spending guard" above). */
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(guardSpending(env).catch((error) => console.error("spending guard:", error)));
+  },
+
   async fetch(request, env, ctx) {
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
@@ -164,7 +182,7 @@ export default {
       ctx.waitUntil(strikeToday(env.DAILY_LIMIT, visitor).then((now) => { if (now) block(visitor, cors); }));
     };
     // The owner may open /scoreboard and /scoreboard/hide straight in the browser (no Cheevio page around it).
-    const ownerReading = exempt && url.pathname.startsWith("/scoreboard");
+    const ownerReading = exempt && (url.pathname.startsWith("/scoreboard") || url.pathname === "/guard");
     if (!cors["Access-Control-Allow-Origin"] && !ownerReading) {
       // Refused, but no strike: any other website can make its visitors' browsers ask this, and a
       // strike would let it get them blocked from Cheevio.
@@ -223,6 +241,7 @@ async function answer(request, url, env, ctx, cors, { free, fresh, visitor, exem
   if (url.pathname === "/wishlist") return wishlist(url, env, ctx, cors);
   if (url.pathname === "/scoreboard") return scoreboard(url, env, ctx, cors);
   if (url.pathname === "/scoreboard/hide") return hidePlayer(url, env, cors, exempt && typedIn(request));
+  if (url.pathname === "/guard") return guardReport(env, cors, exempt && typedIn(request));
   return reply({ error: "Not found." }, 404, { ...cors, "X-Cheevio-Unknown": "1" });
 }
 
@@ -264,7 +283,7 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, exempt }) {
   // A big library: tell this visitor's counter its size, so its loads count towards bigAllowance().
   if (!exempt && env.DAILY_LIMIT && gameCount >= BIG_LIBRARY) {
     try {
-      await env.DAILY_LIMIT.get(env.DAILY_LIMIT.idFromName(visitor)).noteSize(steamid, gameCount);
+      await dailyCounter(env.DAILY_LIMIT, visitor).noteSize(steamid, gameCount);
     } catch (error) {
       console.error("daily big library:", error);
     }
@@ -287,7 +306,7 @@ async function quota(env, cors, visitor, exempt) {
   let answer = { unlimited: true };
   if (!exempt && env.DAILY_LIMIT) {
     try {
-      answer = await env.DAILY_LIMIT.get(env.DAILY_LIMIT.idFromName(visitor)).quota(DAILY_LIMITS.profiles);
+      answer = await dailyCounter(env.DAILY_LIMIT, visitor).quota(DAILY_LIMITS.profiles);
     } catch (error) {
       console.error("quota:", error);
       answer = { used: 0, limit: DAILY_LIMITS.profiles };
@@ -372,7 +391,7 @@ async function progress(url, env, ctx, cors, fresh = false) {
   const played = new Map(asked.map((appid, i) => [appid, Number(playedList[i])])
     .filter(([, time]) => Number.isInteger(time) && time >= 0));
 
-  // One game Steam won't answer for (some always error) mustn't sink the other nine: answer the
+  // One game Steam won't answer for (some always error) mustn't sink the others: answer the
   // games that worked and name the rest in `failed`. Only a complete answer is kept for reuse.
   // It's kept as text, with each game's Hunt Score points beside it (the note), and sent back
   // unread: reading and writing it again would cost CPU time for nothing.
@@ -677,6 +696,18 @@ export class Scoreboard extends DurableObject {
       steamid TEXT PRIMARY KEY, pending TEXT, total INTEGER, games INTEGER, since INTEGER)`);
     // The site-wide guard: the Steam key's calls per UTC day (see STEAM_GUARD).
     this.sql.exec("CREATE TABLE IF NOT EXISTS steam_calls (day TEXT PRIMARY KEY, calls INTEGER)");
+    // The spending guard: the billing cycle in which it switched the Worker off ("" when it didn't).
+    this.sql.exec("CREATE TABLE IF NOT EXISTS guard (key TEXT PRIMARY KEY, value TEXT)");
+  }
+
+  /** The cycle (its start, ISO) in which the spending guard switched the Worker off; "" when it didn't. */
+  guardOff() {
+    return this.sql.exec("SELECT value FROM guard WHERE key = 'off'").toArray()[0]?.value ?? "";
+  }
+
+  /** Note that the spending guard switched the Worker off in `cycle` ("" : it switched it back on). */
+  setGuardOff(cycle) {
+    this.sql.exec("INSERT INTO guard (key, value) VALUES ('off', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", cycle);
   }
 
   /** Adds `calls` to `day`'s Steam calls; the day's total so far. */
@@ -826,11 +857,18 @@ function secondsUntilMidnight() {
  * Whether this visitor still has requests left today (and counts this one). Each visitor has their
  * own DailyCounter. Without the DAILY_LIMIT binding, or when it fails, the request is let through.
  */
+// The name the daily counters are kept under. Change it to give every visitor a fresh day at once
+// (blocks, strikes and lookups cleared); the old counters still delete themselves at midnight.
+const DAILY_GENERATION = "2";
+
+/** This visitor's DailyCounter. */
+const dailyCounter = (namespace, visitor) => namespace.get(namespace.idFromName(`${DAILY_GENERATION}:${visitor}`));
+
 /** Counts one request refused by the per-minute limit: true when that makes the visitor blocked for the day. */
 async function strikeToday(namespace, visitor) {
   if (!namespace) return false;
   try {
-    return await namespace.get(namespace.idFromName(visitor)).strike(SPAM_STRIKES);
+    return await dailyCounter(namespace, visitor).strike(SPAM_STRIKES);
   } catch (error) {
     console.error("daily strikes:", error);
     return false;
@@ -844,7 +882,7 @@ async function strikeToday(namespace, visitor) {
 async function allowedToday(namespace, visitor, player = "") {
   if (!namespace) return true;
   try {
-    const counter = namespace.get(namespace.idFromName(visitor));
+    const counter = dailyCounter(namespace, visitor);
     return await counter.take(DAILY_LIMITS.all, player);
   } catch (error) {
     console.error("daily cap:", error);
@@ -859,7 +897,7 @@ async function allowedToday(namespace, visitor, player = "") {
 async function lookupToday(namespace, visitor, steamid, refresh = false) {
   if (!namespace) return null;
   try {
-    return await namespace.get(namespace.idFromName(visitor)).lookup(steamid, DAILY_LIMITS.profiles, refresh);
+    return await dailyCounter(namespace, visitor).lookup(steamid, DAILY_LIMITS.profiles, refresh);
   } catch (error) {
     console.error("daily lookups:", error);
     return null;
@@ -1123,6 +1161,127 @@ function network(address) {
 
 /** A setting with several values separated by commas → a list ("a, b" → ["a", "b"]). */
 const list = (setting) => String(setting ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+
+// --- Spending guard -------------------------------------------------------------------------------
+
+// What Workers Paid includes each billing cycle, for the whole account (beyond it, each is billed).
+const INCLUDED = {
+  requests: 10_000_000,          // Worker requests
+  cpuMs: 30_000_000,             // Worker CPU time, ms
+  objectRequests: 1_000_000,     // Durable Object requests
+  objectGbSeconds: 400_000,      // Durable Object duration, GB-s
+  rowsRead: 25_000_000_000,      // Durable Object SQLite rows read
+  rowsWritten: 50_000_000,       // Durable Object SQLite rows written
+};
+const GUARD_SHARE = 0.9;         // switch off at 90% of any of them: room for the 15 minutes between checks
+const GUARD_SCRIPT = "cheevio";  // this Worker's name (wrangler.toml)
+
+/** Check this cycle's usage: switch the Worker off past GUARD_SHARE, back on in a new cycle. */
+async function guardSpending(env) {
+  if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID) return;   // not set up
+  const cycle = cycleStart(env.BILLING_DAY);
+  const usage = await accountUsage(env, cycle);
+  const over = overIncluded(usage);
+  const off = (await board(env, (it) => it.guardOff())) ?? "";
+  if (over.length && !off) {
+    await setReachable(env, false);
+    await board(env, (it) => it.setGuardOff(cycle.toISOString()));
+    console.error("spending guard: switched off, near the included", over.join(", "), JSON.stringify(usage));
+  } else if (!over.length && off) {
+    // Only what the guard itself switched off, and (usage only grows within a cycle) in a new cycle.
+    await setReachable(env, true);
+    await board(env, (it) => it.setGuardOff(""));
+    console.log("spending guard: switched back on", JSON.stringify(usage));
+  }
+}
+
+/** The owner's look at the guard: this cycle's usage against what's included. */
+async function guardReport(env, cors, owner) {
+  if (!owner) return reply({ error: "Not found." }, 404, cors);
+  if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID) return reply({ error: "Set the CF_ACCOUNT_ID and CF_API_TOKEN secrets." }, 502, cors);
+  const cycle = cycleStart(env.BILLING_DAY);
+  try {
+    const usage = await accountUsage(env, cycle);
+    return reply({
+      cycleStart: cycle.toISOString(), usage, included: INCLUDED, share: GUARD_SHARE,
+      over: overIncluded(usage), off: (await board(env, (it) => it.guardOff())) ?? "",
+      reachable: await isReachable(env),   // whether the workers.dev address is on (and the token can see it)
+    }, 200, { ...cors, "Cache-Control": "no-store" });
+  } catch (error) {
+    return reply({ error: String(error.message ?? error) }, 502, cors);
+  }
+}
+
+/** The included amounts `usage` has reached GUARD_SHARE of. */
+const overIncluded = (usage) => Object.keys(INCLUDED).filter((name) => usage[name] >= INCLUDED[name] * GUARD_SHARE);
+
+/** When the current billing cycle began: the last BILLING_DAY (1–28; else the 1st) at midnight UTC. */
+function cycleStart(billingDay) {
+  const day = Math.min(28, Math.max(1, Number.parseInt(billingDay, 10) || 1));
+  const now = new Date();
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), day));
+  if (start > now) start.setUTCMonth(start.getUTCMonth() - 1);
+  return start;
+}
+
+/** The account's usage since `since`, from Cloudflare's GraphQL analytics (the figures it bills on). */
+async function accountUsage(env, since) {
+  const query = `query ($account: String!, $start: Time!, $end: Time!) {
+    viewer { accounts(filter: { accountTag: $account }) {
+      workers: workersInvocationsAdaptive(limit: 1, filter: { datetime_geq: $start, datetime_leq: $end }) {
+        sum { requests cpuTimeUs }
+      }
+      objects: durableObjectsInvocationsAdaptiveGroups(limit: 1, filter: { datetime_geq: $start, datetime_leq: $end }) {
+        sum { requests }
+      }
+      periodic: durableObjectsPeriodicGroups(limit: 1, filter: { datetime_geq: $start, datetime_leq: $end }) {
+        sum { activeTime rowsRead rowsWritten }
+      }
+    } }
+  }`;
+  const response = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.CF_API_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables: { account: env.CF_ACCOUNT_ID, start: since.toISOString(), end: new Date().toISOString() } }),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data?.errors?.length || !data?.data?.viewer?.accounts?.[0]) {
+    throw new Error(`analytics: HTTP ${response.status} ${JSON.stringify(data?.errors ?? null).slice(0, 300)}`);
+  }
+  const account = data.data.viewer.accounts[0];
+  const workers = account.workers?.[0]?.sum ?? {};
+  const objects = account.objects?.[0]?.sum ?? {};
+  const periodic = account.periodic?.[0]?.sum ?? {};
+  return {
+    requests: Number(workers.requests) || 0,
+    cpuMs: Math.round((Number(workers.cpuTimeUs) || 0) / 1000),
+    objectRequests: Number(objects.requests) || 0,
+    // Billed at 128 MB for as long as an object is active (activeTime: microseconds).
+    objectGbSeconds: Math.round(((Number(periodic.activeTime) || 0) / 1e6) * 0.125),
+    rowsRead: Number(periodic.rowsRead) || 0,
+    rowsWritten: Number(periodic.rowsWritten) || 0,
+  };
+}
+
+/** Whether this Worker's workers.dev address is on. */
+async function isReachable(env) {
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/workers/scripts/${GUARD_SCRIPT}/subdomain`,
+    { headers: { Authorization: `Bearer ${env.CF_API_TOKEN}` } });
+  if (!response.ok) throw new Error(`workers.dev status: HTTP ${response.status} ${(await response.text()).slice(0, 300)}`);
+  return Boolean((await response.json())?.result?.enabled);
+}
+
+/** Switch this Worker's workers.dev address (and its preview addresses) on or off. */
+async function setReachable(env, enabled) {
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/workers/scripts/${GUARD_SCRIPT}/subdomain`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.CF_API_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled, previews_enabled: enabled }),
+    });
+  if (!response.ok) throw new Error(`workers.dev switch: HTTP ${response.status} ${(await response.text()).slice(0, 300)}`);
+}
 
 /** Only Cheevio's own pages (ALLOWED_ORIGINS) may read the answers. */
 function corsHeaders(request, env) {
