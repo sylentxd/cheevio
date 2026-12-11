@@ -58,7 +58,22 @@
     savedAt: 0,           // when the stats on screen were loaded from Steam (Unix seconds); 0 while loading
     fullAt: 0,            // when every game was last loaded (a quick refresh only loads the ones played since)
     loadStart: null,      // { at, checked } when the current load began: for "about 3 minutes left"
+    inFlight: new Set(),  // the /progress requests under way: { size, at }, for the loading bar between answers
+    requestMs: 1500,      // how long a /progress request takes, lately (a running average)
   };
+
+  /**
+   * Games checked, counting the requests under way in part (by how long they've been waiting against
+   * how long one usually takes, at most 90% each): the loading bar fills smoothly between answers
+   * instead of jumping a whole batch at a time. Only for showing: player.checked is the real count.
+   */
+  function estimatedChecked() {
+    const now = Date.now();
+    if (player.waitUntil > now) return player.checked;   // a break: nothing is under way
+    let partial = 0;
+    for (const request of player.inFlight) partial += request.size * Math.min(0.9, (now - request.at) / player.requestMs);
+    return player.checked + partial;
+  }
 
   /** A timer of the view on screen (the Refresh countdown); stopped when the view changes. */
   let viewTimer = null;
@@ -180,6 +195,7 @@
     player.progress = new Map();
     player.failed = new Set();
     player.checked = 0;
+    player.inFlight = new Set();
     player.waitUntil = 0;
     player.outForToday = false;
     player.busy = false;
@@ -314,8 +330,13 @@
           return;
         }
         const batch = batches.shift();
+        const request = { size: batch.length, at: Date.now() };
+        player.inFlight.add(request);
         const answer = await fetchBatch(profile.steamid, batch, fresh, lastPlayed);
+        player.inFlight.delete(request);
         if (run !== player.run) return;
+        const took = Date.now() - request.at;
+        if (answer && took < 20000) player.requestMs = player.requestMs * 0.7 + took * 0.3;   // not one that waited out a break
         if (answer) {
           for (const game of answer.games) player.progress.set(game.appid, game.achievements);
           for (const appid of answer.failed) player.failed.add(appid);
@@ -1162,10 +1183,13 @@
       setTimeout(() => { if (current()) done(); }, LOADING_LEAVE_MS);
     };
 
+    let shown = 0;   // games the bar shows: only ever grows (an estimate between answers, see estimatedChecked)
+    let ticker = 0;
     const update = () => {
-      if (!current()) return;
+      if (!current()) { clearInterval(ticker); return; }
       const total = profile.games.length;
       if (player.checked >= total) {
+        clearInterval(ticker);
         onProgress = null;
         finish();
         return;
@@ -1173,11 +1197,12 @@
       const start = player.loadStart?.checked ?? 0;
       const todo = total - start;
       const checked = player.checked - start;
-      const percent = Math.floor((checked / todo) * 100);   // never 100% before it's done
+      shown = Math.min(todo, Math.max(shown, estimatedChecked() - start));
+      const percent = Math.min(99, Math.floor((shown / todo) * 100));   // never 100% before it's done
       count.replaceChildren(make("span", "profile-loading-percent", `${percent}%`),
         ` · ${format.number(checked)} of ${format.number(todo)} games ${start ? "updated" : "checked"}`);
       bar.setAttribute("aria-valuenow", String(percent));
-      bar.querySelector(".bar-fill").style.width = `${(checked / todo) * 100}%`;
+      bar.querySelector(".bar-fill").style.width = `${(shown / todo) * 100}%`;
       const left = timeLeft(checked, todo);
       note.textContent = player.waitUntil > Date.now()
         ? "Taking a short break so Steam doesn't get overwhelmed. Loading continues in a minute…"
@@ -1187,6 +1212,7 @@
     };
     update();
     onProgress = throttled(update);
+    ticker = setInterval(update, 250);   // the bar moves between answers too (its CSS transition smooths each step)
   }
 
   /** The whole profile: stats, highlights, "Hunt next" and the games list. */
