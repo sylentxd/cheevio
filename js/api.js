@@ -8,12 +8,15 @@
   const BASE = String(window.CHEEVIO_API || "").replace(/\/+$/, "");
   const BATCH = 10;   // games per /progress request: the helper's limit
 
-  async function request(path, params) {
+  // `signal`: an AbortSignal that cancels the request (a load that's no longer wanted). A cancelled
+  // request throws an error with `aborted` set.
+  async function request(path, params, signal) {
     if (!BASE) throw new Error("Cheevio's Steam helper is not set up yet.");
     let response;
     try {
-      response = await fetch(`${BASE}${path}?${new URLSearchParams(params)}`);
-    } catch {
+      response = await fetch(`${BASE}${path}?${new URLSearchParams(params)}`, { signal });
+    } catch (cause) {
+      if (cause?.name === "AbortError") throw Object.assign(new Error("Cancelled."), { aborted: true });
       throw new Error("Couldn't reach Cheevio's Steam helper. Check your connection and try again.");
     }
     const data = await response.json().catch(() => null);
@@ -49,11 +52,12 @@
   /**
    * played: when each game was last played (same order as appids). The helper keeps a player's
    * achievements for a game until that changes, so it only asks Steam about games played since.
+   * signal: cancels the request (see request()).
    */
-  const progress = async (steamid, appids, { fresh = false, played = [] } = {}) => {
+  const progress = async (steamid, appids, { fresh = false, played = [], signal } = {}) => {
     const query = { steamid, appids: appids.join(",") };
     if (played.length === appids.length) query.played = played.map((at) => at || 0).join(",");
-    const data = await request("/progress", freshly(query, fresh));
+    const data = await request("/progress", freshly(query, fresh), signal);
     return { games: data.games ?? [], failed: data.failed ?? [], busy: Boolean(data.busy) };   // busy: the site-wide guard held some back
   };
 

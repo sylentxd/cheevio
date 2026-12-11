@@ -43,8 +43,11 @@
     REFRESH_COOLDOWNS.find(({ games }) => (profile?.games.length ?? 0) >= games).seconds;
   const STEAM_PRIVACY_URL = "https://steamcommunity.com/my/edit/settings";
 
-  /** Everything known about the player being looked at. */
-  const player = {
+  /**
+   * Everything known about one player being loaded. `player` is the one on screen; Compare loads
+   * its other side into a second one (compareLoad), at the same time.
+   */
+  const newLoad = () => ({
     input: null,          // as typed in the address (?u=)
     profile: null,        // the helper's /profile answer
     loading: null,        // the promise of that answer
@@ -58,7 +61,13 @@
     savedAt: 0,           // when the stats on screen were loaded from Steam (Unix seconds); 0 while loading
     fullAt: 0,            // when every game was last loaded (a quick refresh only loads the ones played since)
     loadStart: null,      // { at, checked } when the current load began: for "about 3 minutes left"
-  };
+    full: true,           // whether the current load is of every game (for saving it halfway)
+    retrying: false,      // "Try again" is loading the games that failed
+    abort: null,          // cancels the current load's requests when a new one starts
+    onProgress: null,     // for a load not on screen (Compare's other side): called as its games arrive
+  });
+  const player = newLoad();
+  const compareLoad = newLoad();
 
   /** A timer of the view on screen (the Refresh countdown); stopped when the view changes. */
   let viewTimer = null;
@@ -159,62 +168,121 @@
 
   // --- Loading a player -------------------------------------------------------------------------------
 
-  /** The player's profile (loaded once per player), and their games' progress in the background. */
+  /** Tell the view that a load moved on: the page's onProgress for `player`, the load's own otherwise. */
+  const notify = (state) => (state === player ? onProgress : state.onProgress)?.();
+
+  /** Wait `ms`, or less when `signal` cancels the load. */
+  const sleep = (ms, signal) => new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
+
   /**
-   * The player's profile, and their games' progress. From this browser's saved copy when there is one
-   * (nothing asked of Steam), else from Steam, in the background, saved once every game is in.
-   * `fresh` (Refresh): always from Steam, past the saved copy and, for the owner and VIPs, past the
-   * helper's kept answers too.
+   * One tab at a time asks Steam about a profile: the Web Locks API, shared by every Cheevio tab in
+   * this browser. tryLock → the lock's release function, or null when another tab has it.
+   * waitForLock resolves once that tab is done (or closed). Without Web Locks: always free.
    */
-  function loadPlayer(input, { fresh = false } = {}) {
+  const lockName = (key) => `cheevio-load:${key}`;
+  function tryLock(key) {
+    if (!navigator.locks) return Promise.resolve(() => {});
+    return new Promise((resolve) => {
+      navigator.locks.request(lockName(key), { ifAvailable: true }, (lock) => {
+        if (!lock) return resolve(null);
+        return new Promise((release) => resolve(release));   // held until release() is called
+      }).catch(() => resolve(() => {}));
+    });
+  }
+  const waitForLock = (key) => (navigator.locks ? navigator.locks.request(lockName(key), () => {}).catch(() => {}) : Promise.resolve());
+
+  /** The saved profiles never to remove from this browser: the visitor's own, the saved and the recent ones. */
+  const keptKeys = () => [memory.get(MINE_KEY), ...memory.get(SAVED_KEY, []), ...memory.get(RECENT_KEY, [])]
+    .filter((item) => item?.input).map((item) => profileKey(item.input).toLowerCase());
+
+  /** The player's profile and their games' progress, into `player` (the one on screen). See loadInto. */
+  const loadPlayer = (input, options) => loadInto(player, input, options);
+
+  /**
+   * The player's profile, and their games' progress, into `state`. From this browser's saved copy
+   * when there is one (nothing asked of Steam), else from Steam, in the background, saved once every
+   * game is in. `fresh` (Refresh): always from Steam, past the saved copy and, for the owner and VIPs,
+   * past the helper's kept answers too. When another tab is already loading this profile from Steam,
+   * this one waits for it (`onWait` is called) and then opens what it saved.
+   */
+  function loadInto(state, input, { fresh = false, onWait = null } = {}) {
     const key = profileKey(input).toLowerCase();
-    if (!fresh && player.input === key && player.loading) return player.loading;
+    if (!fresh && state.input === key && state.loading) return state.loading;
 
     // Refresh of the player on screen: what's loaded now is the base for a quick refresh.
-    const before = fresh && player.input === key && player.profile && player.savedAt
-      ? { profile: player.profile, progress: player.progress, failed: player.failed, fullAt: player.fullAt }
+    const before = fresh && state.input === key && state.profile && state.savedAt
+      ? { profile: state.profile, progress: state.progress, failed: state.failed, fullAt: state.fullAt }
       : null;
 
-    player.input = key;
-    player.profile = null;
-    player.progress = new Map();
-    player.failed = new Set();
-    player.checked = 0;
-    player.waitUntil = 0;
-    player.outForToday = false;
-    player.busy = false;
-    player.savedAt = 0;
-    player.fullAt = 0;
-    const run = ++player.run;
+    const run = ++state.run;
+    state.abort?.abort();   // the previous load's requests: no longer wanted
+    const abort = new AbortController();
+    Object.assign(state, {
+      input: key, profile: null, progress: new Map(), failed: new Set(), checked: 0, waitUntil: 0,
+      outForToday: false, busy: false, savedAt: 0, fullAt: 0, retrying: false, abort,
+    });
+    const stale = () => run !== state.run;
 
-    player.loading = (async () => {
-      const saved = fresh ? null : await store.get(key);
-      if (run !== player.run) return saved?.profile;
+    /** A complete saved copy → on screen. */
+    const useSaved = (saved) => {
+      state.profile = saved.profile;
+      state.progress = new Map(saved.progress);
+      state.failed = new Set(saved.failed);
+      state.outForToday = saved.outForToday || false;
+      state.busy = Boolean(saved.busy);
+      state.fullAt = saved.fullAt ?? saved.savedAt ?? 0;   // records from before quick refreshes: every load was full
+      state.checked = saved.profile.games.length;
+      state.savedAt = saved.savedAt;
+      return saved.profile;
+    };
+
+    state.loading = (async () => {
+      let saved = fresh ? null : await store.get(key);
+      if (stale()) return state.loading;
+      if (saved?.profile && saved.complete !== false) return useSaved(saved);
+
+      // Steam is asked from here on: only by one tab at a time.
+      let release = await tryLock(key);
+      if (stale()) { release?.(); return state.loading; }
+      if (!release) {
+        onWait?.();
+        await waitForLock(key);
+        if (stale()) return state.loading;
+        // The other tab is done: its saved copy (a Refresh there counts for this tab too).
+        saved = await store.get(key);
+        if (stale()) return state.loading;
+        if (saved?.profile && saved.complete !== false) return useSaved(saved);
+        release = (await tryLock(key)) ?? (() => {});   // it stopped halfway: carry on here
+        fresh = false;
+      }
+      const done = (promise) => { promise.finally(release); };
+
       if (saved?.profile) {
-        player.profile = saved.profile;
-        player.progress = new Map(saved.progress);
-        player.failed = new Set(saved.failed);
-        player.outForToday = saved.outForToday || false;
-        player.busy = Boolean(saved.busy);
-        player.fullAt = saved.fullAt ?? saved.savedAt ?? 0;   // records from before quick refreshes: every load was full
-        if (saved.complete === false) {
-          // A load left halfway (the tab was closed): carry on with the games still to check.
-          player.fullAt = saved.fullAt ?? 0;
-          player.outForToday = false;   // maybe a new day: the helper says again if it isn't
-          const todo = saved.profile.games.filter((game) => !player.progress.has(game.appid) && !player.failed.has(game.appid));
-          player.checked = saved.profile.games.length - todo.length;
-          loadProgress(saved.profile, run, { games: todo, full: saved.full })
-            .then(() => saveLoaded(key, run, saved.full));
-          return saved.profile;
-        }
-        player.checked = saved.profile.games.length;
-        player.savedAt = saved.savedAt;
+        // A load left halfway (the tab was closed): carry on with the games still to check.
+        useSaved(saved);
+        state.savedAt = 0;
+        state.fullAt = saved.fullAt ?? 0;
+        state.outForToday = false;   // maybe a new day: the helper says again if it isn't
+        const todo = saved.profile.games.filter((game) => !state.progress.has(game.appid) && !state.failed.has(game.appid));
+        state.checked = saved.profile.games.length - todo.length;
+        done(loadProgress(state, saved.profile, run, { games: todo, full: saved.full })
+          .then(() => saveLoaded(state, key, run, saved.full)));
         return saved.profile;
       }
-      const profile = await api.profile(input, { fresh });
+
+      let profile;
+      try {
+        profile = await api.profile(input, { fresh });
+      } catch (error) {
+        release();
+        throw error;
+      }
       if (profile.lookups) setLookups(profile.lookups);
-      if (run !== player.run) return profile;
-      player.profile = profile;
+      if (stale()) { release(); return state.loading; }
+      state.profile = profile;
       if (typeof profile.free === "boolean") memory.set(FREE_KEY, profile.free);
       if (profile.public && profile.games.length) {
         memory.set(LAST_KEY, { input: profileKey(input), name: profile.name, avatar: profile.avatar });
@@ -230,19 +298,21 @@
           });
           const kept = new Set(todo.map((game) => game.appid));
           for (const game of profile.games) {
-            if (!kept.has(game.appid)) player.progress.set(game.appid, before.progress.get(game.appid));
+            if (!kept.has(game.appid)) state.progress.set(game.appid, before.progress.get(game.appid));
           }
-          player.fullAt = before.fullAt;
-          player.checked = profile.games.length - todo.length;
+          state.fullAt = before.fullAt;
+          state.checked = profile.games.length - todo.length;
         }
-        loadProgress(profile, run, { games: todo, fresh, full: !quick }).then(() => saveLoaded(key, run, !quick));
+        done(loadProgress(state, profile, run, { games: todo, fresh, full: !quick })
+          .then(() => saveLoaded(state, key, run, !quick)));
       } else {
-        player.savedAt = Math.floor(Date.now() / 1000);
+        state.savedAt = Math.floor(Date.now() / 1000);
+        release();
       }
       return profile;
     })();
-    player.loading.catch(() => { if (run === player.run) player.loading = null; });
-    return player.loading;
+    state.loading.catch(() => { if (!stale()) state.loading = null; });
+    return state.loading;
   }
 
   /**
@@ -253,31 +323,45 @@
   const utcDay = (date) => date.toISOString().slice(0, 10);
   const fullRefreshDue = (fullAt) => !fullAt || utcDay(new Date(fullAt * 1000)) !== utcDay(new Date());
 
-  /** The record saved in this browser for the player on screen. */
-  const savedRecord = (key, extra) => ({
+  /** The record saved in this browser for a load. */
+  const savedRecord = (state, key, extra) => ({
     key,
-    profile: player.profile,
-    progress: [...player.progress],
-    failed: [...player.failed],
-    outForToday: player.outForToday,
-    busy: player.busy,
+    profile: state.profile,
+    progress: [...state.progress],
+    failed: [...state.failed],
+    outForToday: state.outForToday,
+    busy: state.busy,
     ...extra,
   });
 
-  /** Save what was just loaded in this browser (when it's still the player on screen). `full`: every game was loaded. */
-  async function saveLoaded(key, run, full = true) {
-    if (run !== player.run) return;
-    player.savedAt = Math.floor(Date.now() / 1000);
-    if (full) player.fullAt = player.savedAt;
-    onProgress?.();
-    await store.put(savedRecord(key, { savedAt: player.savedAt, fullAt: player.fullAt, complete: true }));
+  /** Save what was just loaded in this browser (when it's still the current load). `full`: every game was loaded. */
+  async function saveLoaded(state, key, run, full = true) {
+    if (run !== state.run) return;
+    state.savedAt = Math.floor(Date.now() / 1000);
+    if (full) state.fullAt = state.savedAt;
+    notify(state);
+    await store.put(savedRecord(state, key, { savedAt: state.savedAt, fullAt: state.fullAt, complete: true }), keptKeys());
   }
 
   /** Save a load halfway, so closing the tab doesn't lose it: the next visit carries on from here. */
-  function savePartial(key, run, full) {
-    if (run !== player.run || !player.profile) return;
-    store.put(savedRecord(key, { savedAt: 0, fullAt: player.fullAt, complete: false, full }));
+  function savePartial(state, key, run, full) {
+    if (run !== state.run || !state.profile) return;
+    store.put(savedRecord(state, key, { savedAt: 0, fullAt: state.fullAt, complete: false, full }));
   }
+
+  /** Whether a load from Steam is under way (not a saved copy, not "Try again"). */
+  const loadingNow = (state) => Boolean(state.profile && !state.savedAt && !state.retrying
+    && state.checked < state.profile.games.length);
+
+  // Leaving the page or switching tabs: save any load halfway now, not at the next 15-second save
+  // (the browser may not give the page another chance).
+  function saveLoadsNow() {
+    for (const state of [player, compareLoad]) {
+      if (loadingNow(state)) savePartial(state, state.input, state.run, state.full);
+    }
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveLoadsNow(); });
+  window.addEventListener("pagehide", saveLoadsNow);
 
   /**
    * Seconds until this profile may be refreshed again: 0 when it may (always 0 for the owner and VIPs).
@@ -291,80 +375,148 @@
     (fullRefreshDue(player.fullAt) ? refreshCooldown(player.profile) : REFRESH_COOLDOWNS.at(-1).seconds);
 
   const PARTIAL_SAVE_MS = 15000;   // a load in progress is saved this often
+  const RETRY_PAUSE_MS = 3000;     // before trying the games that failed once more, at the end of a load
 
-  /** These games' achievements (all of them by default), CONCURRENT requests at a time, most recently played first. */
-  async function loadProgress(profile, run, { games = profile.games, fresh = false, full = true } = {}) {
-    const key = player.input;
-    player.loadStart = { at: Date.now(), checked: player.checked };   // for the time left
+  /**
+   * These games' achievements (all of them by default), CONCURRENT requests at a time, most recently
+   * played first. A game Steam didn't answer for is tried once more at the end, after a short pause
+   * (most such failures are a passing hiccup); only then is it counted as failed. `partial`: save
+   * the load halfway as it goes (not for "Try again", which changes a finished load).
+   */
+  async function loadProgress(state, profile, run, { games = profile.games, fresh = false, full = true, partial = true } = {}) {
+    const key = state.input;
+    const signal = state.abort?.signal;
+    state.full = full;
+    state.loadStart = { at: Date.now(), checked: state.checked };   // for the time left
     let lastSave = Date.now();
-    const order = [...games].sort((a, b) => b.lastPlayed - a.lastPlayed || b.playtime - a.playtime);
     const lastPlayed = new Map(profile.games.map((g) => [g.appid, g.lastPlayed]));
-    const batches = [];
-    for (let i = 0; i < order.length; i += api.BATCH) batches.push(order.slice(i, i + api.BATCH).map((g) => g.appid));
+    const toBatches = (list) => {
+      const order = [...list].sort((a, b) => b.lastPlayed - a.lastPlayed || b.playtime - a.playtime);
+      const batches = [];
+      for (let i = 0; i < order.length; i += api.BATCH) batches.push(order.slice(i, i + api.BATCH).map((g) => g.appid));
+      return batches;
+    };
+    const later = [];   // appids that failed in the first round
 
-    const worker = async () => {
-      while (batches.length && run === player.run) {
-        if (player.outForToday) {
+    const giveUp = (appids) => {
+      for (const appid of appids) state.failed.add(appid);
+      state.checked += appids.length;
+    };
+
+    const worker = (batches, last) => async () => {
+      while (batches.length && run === state.run) {
+        if (state.outForToday) {
           // Today's cap is reached: the rest can't be checked until tomorrow.
-          const skipped = batches.flat();
-          for (const appid of skipped) player.failed.add(appid);
-          player.checked += skipped.length;
+          giveUp(batches.flat());
           batches.length = 0;
-          onProgress?.();
+          notify(state);
           return;
         }
         const batch = batches.shift();
-        const answer = await fetchBatch(profile.steamid, batch, fresh, lastPlayed);
-        if (run !== player.run) return;
+        const answer = await fetchBatch(state, profile.steamid, batch, fresh, lastPlayed);
+        if (run !== state.run) return;
+        const missed = [];
         if (answer) {
-          for (const game of answer.games) player.progress.set(game.appid, game.achievements);
-          for (const appid of answer.failed) player.failed.add(appid);
-          if (answer.busy) player.busy = true;   // the site-wide guard: Cheevio is busy for today
+          for (const game of answer.games) state.progress.set(game.appid, game.achievements);
+          missed.push(...answer.failed);
+          if (answer.busy) state.busy = true;   // the site-wide guard: Cheevio is busy for today
         } else {
-          for (const appid of batch) player.failed.add(appid);
+          missed.push(...batch);
         }
-        player.checked += batch.length;
-        onProgress?.();
-        if (batches.length && Date.now() - lastSave > PARTIAL_SAVE_MS) {
+        // Not worth a second try: the last round, or held back for the day (it would only fail again).
+        if (last || state.outForToday || state.busy) giveUp(missed);
+        else later.push(...missed);
+        state.checked += batch.length - missed.length;
+        notify(state);
+        if (partial && batches.length && Date.now() - lastSave > PARTIAL_SAVE_MS) {
           lastSave = Date.now();
-          savePartial(key, run, full);
+          savePartial(state, key, run, full);
         }
       }
     };
-    await Promise.all(Array.from({ length: CONCURRENT }, worker));
+    const round = (list, last) => {
+      const batches = toBatches(list);
+      return Promise.all(Array.from({ length: CONCURRENT }, worker(batches, last)));
+    };
+
+    await round(games, false);
+    if (!later.length || run !== state.run) return;
+    if (state.outForToday || state.busy) {
+      giveUp(later);
+      notify(state);
+      return;
+    }
+    await sleep(RETRY_PAUSE_MS, signal);
+    if (run !== state.run) return;
+    const appids = new Set(later);
+    await round(profile.games.filter((game) => appids.has(game.appid)), true);
+  }
+
+  /**
+   * "Try again" under a finished load's failed games: only those games, asked again. Uses no
+   * profile lookup and has no cooldown (it's only /progress requests). Not while today's cap holds:
+   * then only from the next day (UTC) on, or after Steam's pause.
+   */
+  function canRetry(state = player) {
+    if (!state.profile || !state.failed.size || state.retrying || !state.savedAt) return false;
+    if (state.checked < state.profile.games.length) return false;
+    const newDay = utcDay(new Date(state.savedAt * 1000)) !== utcDay(new Date());
+    if (state.outForToday && state.outForToday !== "steam" && !newDay) return false;
+    return !state.busy || newDay;
+  }
+
+  async function retryFailed(state = player) {
+    if (!canRetry(state)) return;
+    const { profile, input: key, run } = state;
+    const games = profile.games.filter((game) => state.failed.has(game.appid));
+    for (const game of games) state.failed.delete(game.appid);
+    state.checked -= games.length;
+    state.outForToday = false;
+    state.busy = false;
+    state.retrying = true;
+    notify(state);
+    await loadProgress(state, profile, run, { games, full: false, partial: false });
+    if (run !== state.run) return;
+    state.retrying = false;
+    notify(state);
+    // Saved as it was (same "Updated …" time and refresh cooldown), now with these games in.
+    await store.put(savedRecord(state, key, { savedAt: state.savedAt, fullAt: state.fullAt, complete: true }), keptKeys());
   }
 
   /**
    * One /progress request, tried up to three times with a short wait between. When the helper says
    * "too many requests" (its limit per visitor), wait as long as it asks and carry on: that isn't a failure.
    */
-  async function fetchBatch(steamid, appids, fresh = false, lastPlayed = new Map()) {
+  async function fetchBatch(state, steamid, appids, fresh = false, lastPlayed = new Map()) {
     const played = appids.map((appid) => lastPlayed.get(appid) ?? 0);
+    const signal = state.abort?.signal;
     let failures = 0;
     for (let waits = 0; waits < 10 && failures < 3; ) {
+      if (signal?.aborted) return null;
       try {
-        return await api.progress(steamid, appids, { fresh, played });
+        return await api.progress(steamid, appids, { fresh, played, signal });
       } catch (error) {
+        if (error.aborted || signal?.aborted) return null;   // a newer load took over
         if (error.status === 503 && error.steamDown && error.retryAfter > 120) {
           // Steam refuses Cheevio for a while: stop here, the rest comes with a Refresh later.
-          player.outForToday = "steam";
+          state.outForToday = "steam";
           return null;
         }
         if (error.status === 429 && error.retryAfter > 120) {
           // The daily cap, not the limit per minute: no point waiting for hours.
-          player.outForToday = error.blocked ? "blocked" : error.big ? "big" : true;   // "big": this big library's load for today is used up
+          state.outForToday = error.blocked ? "blocked" : error.big ? "big" : true;   // "big": this big library's load for today is used up
           return null;
         }
         if (error.status === 429 || (error.status === 503 && error.steamDown)) {
           // The limit per minute, or Steam having a short wobble: wait as long as asked, then carry on.
           waits++;
-          player.waitUntil = Date.now() + error.retryAfter * 1000;
-          onProgress?.();
-          await new Promise((resolve) => setTimeout(resolve, error.retryAfter * 1000));
-          player.waitUntil = 0;
+          state.waitUntil = Date.now() + error.retryAfter * 1000;
+          notify(state);
+          await sleep(error.retryAfter * 1000, signal);
+          state.waitUntil = 0;
         } else {
           failures++;
-          await new Promise((resolve) => setTimeout(resolve, 1500));
+          await sleep(1500, signal);
         }
       }
     }
@@ -984,9 +1136,9 @@
   // --- Recent profiles, and "My profile" ----------------------------------------------------------------
 
   /** Note a profile that was just shown, at the top of the recent ones (and refresh "My profile"'s name). */
-  function rememberProfile(profile) {
+  function rememberProfile(profile, input = player.input) {
     if (!profile?.steamid) return;
-    const entry = { input: player.input, steamid: profile.steamid, name: profile.name, avatar: profile.avatar };
+    const entry = { input, steamid: profile.steamid, name: profile.name, avatar: profile.avatar };
     const recent = memory.get(RECENT_KEY, []).filter((item) => item?.steamid && item.steamid !== entry.steamid);
     memory.set(RECENT_KEY, [entry, ...recent].slice(0, RECENT_MAX));
     if (memory.get(MINE_KEY)?.steamid === entry.steamid) memory.set(MINE_KEY, entry);
@@ -1044,6 +1196,7 @@
         else {
           memory.set(MINE_KEY, item);
           memory.set(SAVED_KEY, saved.filter((other) => !same(other, item)));   // it has its own place now
+          store.persist();   // they'll be back: ask the browser to keep the saved stats
         }
         redraw();
       });
@@ -1053,7 +1206,10 @@
         const full = !on && saved.length >= SAVED_MAX;
         const pin = button("pin", on, on ? "Unsave" : full ? `Up to ${SAVED_MAX} saved: unsave one first` : "Save", () => {
           if (on) memory.set(SAVED_KEY, saved.filter((other) => !same(other, item)));
-          else if (!full) memory.set(SAVED_KEY, [...saved, item]);
+          else if (!full) {
+            memory.set(SAVED_KEY, [...saved, item]);
+            store.persist();
+          }
           redraw();
         });
         if (full) pin.classList.add("is-full");
@@ -1082,7 +1238,11 @@
 
     let profile;
     try {
-      profile = await loadPlayer(input);
+      // Another tab is loading this profile from Steam: this one waits, then opens what it saved.
+      const onWait = () => {
+        if (onPlayerPage()) app.replaceChildren(makeLoading("This profile is loading in another Cheevio tab. It opens here as soon as that's done…"));
+      };
+      profile = await loadPlayer(input, { onWait });
     } catch (error) {
       showProfileError(error);
       return;
@@ -1091,6 +1251,12 @@
 
     setTitle(profile.name);
     rememberProfile(profile);
+    if (autoRefreshDue(profile)) {
+      autoRefreshed.add(profile.steamid);
+      loadPlayer(input, { fresh: true });
+      showProfile(input);   // shows the load as it happens, as the Refresh button does
+      return;
+    }
     if (!profile.public || !profile.games.length) {
       app.replaceChildren(makePlayerHeader(profile), makeMessage(
         !profile.public ? "This profile is private" : "No games to show",
@@ -1109,6 +1275,22 @@
     }
   }
 
+  /**
+   * The visitor's own profile (the heart) keeps itself up to date: the day's first visit refreshes
+   * it, as pressing Refresh would (it uses one of the day's lookups). Only for libraries under
+   * AUTO_REFRESH_GAMES, which load in moments; bigger ones get the "Updated … ago" nudge instead.
+   * Once per visit at most, so a refresh that fails isn't tried again and again.
+   */
+  const AUTO_REFRESH_GAMES = 300;
+  const autoRefreshed = new Set();   // steamids refreshed by themselves this visit
+  function autoRefreshDue(profile) {
+    return memory.get(MINE_KEY)?.steamid === profile.steamid
+      && !autoRefreshed.has(profile.steamid)
+      && profile.public && profile.games.length > 0 && profile.games.length < AUTO_REFRESH_GAMES
+      && player.savedAt > 0 && player.checked >= profile.games.length
+      && fullRefreshDue(player.fullAt) && !refreshWait() && !lookupsOut();
+  }
+
   // The Cheevio mark (assets/mark.svg) drawn inline, so its parts can move: the ring turns around
   // the trophy, which glows softly (css/styles.css, .loader-mark).
   const LOADER_MARK = '<svg viewBox="0 0 100 100" width="72" height="72" aria-hidden="true">'
@@ -1122,9 +1304,15 @@
     + '<rect fill="currentColor" x="44" y="56" width="12" height="3"/><rect fill="currentColor" x="41" y="59" width="18" height="4"/>'
     + '</g></svg>';
 
+  /** Have `fn` called as `state`'s games arrive (null: stop). */
+  const watch = (state, fn) => {
+    if (state === player) onProgress = fn;
+    else state.onProgress = fn;
+  };
+
   /** "About 3 minutes left", from how fast this load has gone so far; "" while too early to tell. */
-  function timeLeft(done, todo) {
-    const elapsed = Date.now() - (player.loadStart?.at ?? Date.now());
+  function timeLeft(done, todo, state = player) {
+    const elapsed = Date.now() - (state.loadStart?.at ?? Date.now());
     if (done <= 0 || elapsed < 5000) return "";
     const seconds = ((todo - done) * elapsed) / done / 1000;
     if (seconds < 60) return "Less than a minute left.";
@@ -1138,12 +1326,12 @@
    * says whether the visitor is still on that page.
    */
   const LOADING_LEAVE_MS = 1300;   // the hold on the full bar plus the fade (css/styles.css: .profile-loading--done)
-  function showPlayerLoading(profile, header, current, done) {
+  function showPlayerLoading(profile, header, current, done, state = player) {
     const panel = make("section", "profile-loading");
     const mark = make("div", "loader-mark");
     mark.innerHTML = LOADER_MARK;   // our own SVG
     // A quick refresh or a load carried on from last time checks only some of the games.
-    const partly = (player.loadStart?.checked ?? 0) > 0;
+    const partly = (state.loadStart?.checked ?? 0) > 0;
     const title = make("h2", "profile-loading-title", partly ? "Updating profile" : "Loading profile");
     const count = make("p", "profile-loading-count");
     const bar = makeProgressBar(0, "bar--status bar--loading");   // built once, so its fill slides
@@ -1165,28 +1353,28 @@
     const update = () => {
       if (!current()) return;
       const total = profile.games.length;
-      if (player.checked >= total) {
-        onProgress = null;
+      if (state.checked >= total) {
+        watch(state, null);
         finish();
         return;
       }
-      const start = player.loadStart?.checked ?? 0;
+      const start = state.loadStart?.checked ?? 0;
       const todo = total - start;
-      const checked = player.checked - start;
+      const checked = state.checked - start;
       const percent = Math.floor((checked / todo) * 100);   // never 100% before it's done
       count.replaceChildren(make("span", "profile-loading-percent", `${percent}%`),
         ` · ${format.number(checked)} of ${format.number(todo)} games ${start ? "updated" : "checked"}`);
       bar.setAttribute("aria-valuenow", String(percent));
       bar.querySelector(".bar-fill").style.width = `${(checked / todo) * 100}%`;
-      const left = timeLeft(checked, todo);
-      note.textContent = player.waitUntil > Date.now()
+      const left = timeLeft(checked, todo, state);
+      note.textContent = state.waitUntil > Date.now()
         ? "Taking a short break so Steam doesn't get overwhelmed. Loading continues in a minute…"
         : left && !left.startsWith("Less")
           ? `${left} You can leave and come back: what's loaded so far is kept.`
           : left;
     };
     update();
-    onProgress = throttled(update);
+    watch(state, throttled(update));
   }
 
   /** The whole profile: stats, highlights, "Hunt next" and the games list. */
@@ -1319,6 +1507,7 @@
     + 'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.2 7.2A6.25 6.25 0 1 0 8.8 14.2"/>'
     + '<path d="M8 4.5V8l1.75 1.15"/><path d="M10.4 12.6l1.6 1.6 3.2-3.4"/></svg>';
   const JUST_NOW_SECONDS = 60;   // "Updated just now", with the tick, for this long
+  const STALE_SECONDS = 24 * 3600;   // older stats than this: "Updated … ago" in amber, and Refresh stands out
 
   function makeRefresh(input) {
     const box = make("span", "refresh");
@@ -1331,7 +1520,7 @@
     button.type = "button";
     box.append(when, button);
     button.addEventListener("click", () => {
-      if (refreshWait() || !player.savedAt || lookupsOut()) return;
+      if (refreshWait() || !player.savedAt || player.retrying || lookupsOut()) return;
       loadPlayer(input, { fresh: true });
       showProfile(input);   // shows the load as it happens (it picks up the load just started)
     });
@@ -1343,10 +1532,15 @@
       whenText.textContent = loading ? "Updating…" : justNow ? "Updated just now" : `Updated ${format.ago(player.savedAt)}`;
       const iconNow = justNow ? CLOCK_DONE_ICON : CLOCK_ICON;
       if (shownIcon !== iconNow) icon.innerHTML = shownIcon = iconNow;   // our own SVG; only when it changes
-      when.classList.toggle("refresh-when--now", justNow);
-      when.title = loading ? "" : format.date(player.savedAt);
       const out = lookupsOut();
-      button.disabled = loading || wait > 0 || out;
+      const stale = !loading && Date.now() / 1000 - player.savedAt > STALE_SECONDS;
+      when.classList.toggle("refresh-when--now", justNow);
+      when.classList.toggle("refresh-when--stale", stale);
+      when.title = loading ? "" : stale
+        ? `These stats are from ${format.date(player.savedAt)}: press Refresh for the latest`
+        : format.date(player.savedAt);
+      button.disabled = loading || wait > 0 || out || player.retrying;
+      button.classList.toggle("player-action--nudge", stale && !button.disabled);
       button.textContent = wait > 0 ? `↻ Refresh in ${clock(wait)}` : "↻ Refresh";
       const full = fullRefreshDue(player.fullAt);
       button.title = out
@@ -1676,28 +1870,43 @@
 
   const FAILED_SHOWN = 50;   // failed games listed under the warning, at most
 
+  /** "↻ Try again": loads only the games that failed (no lookup used, no cooldown). */
+  function makeRetryButton() {
+    const count = player.failed.size;
+    const button = make("button", "player-action player-action--retry",
+      `↻ Try ${count === 1 ? "it" : `these ${format.number(count)}`} again`);
+    button.type = "button";
+    button.title = "Asks Steam again for just these games. Doesn't use a lookup.";
+    button.addEventListener("click", () => retryFailed(player));
+    return button;
+  }
+
   function renderStatus(box, profile) {
     const total = profile.games.length;
     if (player.checked >= total) {
       box.replaceChildren();
-      if (player.outForToday) {
+      if (player.failed.size && (player.outForToday || player.busy) && player.outForToday !== "steam" && canRetry()) {
+        // Held back yesterday (the daily cap or Cheevio being busy): a new day, so they can load now.
+        box.append(make("p", "status-text status-text--warn",
+          `It's a new day: ${format.number(player.failed.size)} ${player.failed.size === 1 ? "game is" : "games are"} still to check.`));
+      } else if (player.outForToday) {
         box.append(make("p", "status-text status-text--warn",
           player.outForToday === "steam"
-            ? `Steam isn't answering right now, so ${format.number(player.failed.size)} games are still to check. Press Refresh in a little while for the rest.`
+            ? `Steam isn't answering right now, so ${format.number(player.failed.size)} games are still to check. Try again in a little while for the rest.`
             : player.outForToday === "blocked"
-            ? `Cheevio got far too many requests from your connection, so it's paused for you until ${lookupsResetTime()}. ${format.number(player.failed.size)} games are still to check: press Refresh after that.`
+            ? `Cheevio got far too many requests from your connection, so it's paused for you until ${lookupsResetTime()}. ${format.number(player.failed.size)} games are still to check: try again after that.`
             : player.outForToday === "big"
-            ? `What a library! Libraries of 1,000+ games load fully once a day, since every game is its own question to Steam. ${format.number(player.failed.size)} games are still to check: come back tomorrow and press Refresh for the rest.`
-            : `You've reached today's limit, so ${format.number(player.failed.size)} games couldn't be checked. Come back tomorrow and press Refresh for the rest.`));
+            ? `What a library! Libraries of 1,000+ games load fully once a day, since every game is its own question to Steam. ${format.number(player.failed.size)} games are still to check: come back tomorrow and try again for the rest.`
+            : `You've reached today's limit, so ${format.number(player.failed.size)} games couldn't be checked. Come back tomorrow and try again for the rest.`));
       } else if (player.busy && player.failed.size) {
         // The site-wide guard (STEAM_GUARD in worker/cheevio.js): not this visitor's doing.
         box.append(make("p", "status-text status-text--warn",
-          `Cheevio's busy today! ${format.number(player.failed.size)} games will load after ${lookupsResetTime()}: just press Refresh then.`));
+          `Cheevio's busy today! ${format.number(player.failed.size)} games will load after ${lookupsResetTime()}: just try again then.`));
       } else if (player.failed.size) {
         // Which ones, on request: usually a few games Steam always errors for, not Cheevio.
         const details = make("details", "failed-games");
         const summary = make("summary", "status-text status-text--warn",
-          `${format.number(player.failed.size)} ${player.failed.size === 1 ? "game" : "games"} couldn't be loaded from Steam. Press Refresh to try again.`);
+          `${format.number(player.failed.size)} ${player.failed.size === 1 ? "game" : "games"} couldn't be loaded from Steam, even on a second try.`);
         const names = profile.games.filter((game) => player.failed.has(game.appid))
           .sort((a, b) => a.name.localeCompare(b.name));
         const list = make("ul", "failed-games-list");
@@ -1710,9 +1919,12 @@
         details.append(summary, list);
         box.append(details);
       }
+      if (canRetry()) box.append(makeRetryButton());
       return;
     }
-    const counted = `Checking your games: ${format.number(player.checked)} of ${format.number(total)}`;
+    const counted = player.retrying
+      ? `Trying again: ${format.number(player.checked - (player.loadStart?.checked ?? 0))} of ${format.number(total - (player.loadStart?.checked ?? 0))} games`
+      : `Checking your games: ${format.number(player.checked)} of ${format.number(total)}`;
     const text = make("p", "status-text", player.waitUntil > Date.now()
       ? `${counted}. Taking a short break so Steam doesn't get overwhelmed. Loading continues in a minute…`
       : `${counted}…`);
@@ -2824,12 +3036,21 @@
     };
     if (profileKey(inputA).toLowerCase() === profileKey(inputB).toLowerCase()) return same();
 
+    // Both sides load at the same time: one into `player` (the side already on screen, if either
+    // is, so it isn't loaded again), the other into compareLoad.
+    const keys = [inputA, inputB].map((input) => profileKey(input).toLowerCase());
+    const main = Math.max(0, keys.indexOf(player.input));
+    const states = keys.map((_, i) => (i === main ? player : compareLoad));
+    const loads = [inputA, inputB].map((input, i) => loadInto(states[i], input));
+    for (const load of loads) load.catch(() => {});   // each is awaited (and its error shown) below
+
     const sides = [];
-    for (const input of [inputA, inputB]) {
+    for (const i of [0, 1]) {
+      const state = states[i];
       app.replaceChildren(makeLoading(sides.length ? "Looking up the second profile…" : "Looking up the first profile…"));
       let profile;
       try {
-        profile = await loadPlayer(input);
+        profile = await loads[i];
       } catch (error) {
         if (here()) showProfileError(error);
         return;
@@ -2842,12 +3063,12 @@
           "Cheevio can only compare public Steam profiles whose game details are public too."));
         return;
       }
-      rememberProfile(profile);
-      if (player.checked < profile.games.length) {
-        await new Promise((resolve) => showPlayerLoading(profile, makePlayerHeader(profile), here, resolve));
+      rememberProfile(profile, state.input);
+      if (state.checked < profile.games.length) {
+        await new Promise((resolve) => showPlayerLoading(profile, makePlayerHeader(profile), here, resolve, state));
         if (!here()) return;
       }
-      sides.push({ input: player.input, profile, progress: player.progress });
+      sides.push({ input: state.input, profile, progress: state.progress });
     }
     setTitle(`${sides[0].profile.name} vs ${sides[1].profile.name}`);
     app.replaceChildren(makeComparePage(sides, inputA, inputB));
