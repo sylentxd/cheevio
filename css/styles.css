@@ -635,6 +635,8 @@ a.segmented-button { text-decoration: none; }
 .playtime-bar { grid-column: 1 / -1; height: 0.45rem; }
 .playtime-bar .bar-fill { background: var(--perfect-gradient); }
 .stat--perfect .stat-value { width: fit-content; background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* "(3)": the perfect games that still have extra achievement sets to finish (js/app.js: renderStats). */
+.stat-extra { color: var(--text-muted); -webkit-text-fill-color: var(--text-muted); font-size: 0.6em; font-weight: 500; }
 
 .profile-loading { text-align: center; margin: 4rem auto; max-width: 30rem; }
 .profile-loading-title { margin: 0; font-size: 1.15rem; font-weight: 600; }

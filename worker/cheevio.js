@@ -31,9 +31,12 @@
 
      GET /progress?steamid=7656…&appids=440,570,…[&played=1733500000,0,…]      (at most BATCH app ids per request)
        200 { "games": [{ "appid", "achievements": [
-             { "id", "name", "description", "achieved", "time", "percent" }, … ] }, …] }
+             { "id", "name", "description", "achieved", "time", "percent"[, "set"][, "archived"] }, … ] }, …] }
            The player's achievements in each game, with the share of all players who have each
            (percent, global). "time" is when it was unlocked (Unix seconds, 0 when unknown).
+           "set": the achievement set it belongs to, when not the base game's (Steam splits some
+           games' achievements into sets: DLC, or the developer's extra ones). "archived": true for one
+           Steam has retired. Steam counts a game as completed once its base set is (see gameSets).
            A game without achievements comes back with an empty list.
            &played: each game's last-played time (from /profile's "lastPlayed", in the same order).
            The player's achievements in a game are kept for KEPT_ACHIEVEMENTS_DAYS under that time,
@@ -453,9 +456,10 @@ async function progress(url, env, ctx, cors, fresh = false) {
     const settled = await Promise.allSettled(appids.map(async (appid) => {
       const kept = `mine/${steamid}/${appid}/${stamp(appid)}`;
       const fetchMine = () => playerAchievements(steamid, appid, env);
-      let [mine, percents] = await Promise.all([
+      let [mine, percents, sets] = await Promise.all([
         played.has(appid) ? cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, fresh) : fetchMine(),
         globalPercents(appid, ctx).catch(() => ({})),
+        gameSets(appid, ctx).catch(() => ({})),
       ]);
       // A game that added achievements (an update or DLC) since they were kept: its global list
       // (refreshed daily) names ones the kept copy lacks. Ask Steam again and keep the new answer.
@@ -470,6 +474,8 @@ async function progress(url, env, ctx, cors, fresh = false) {
         achievements: mine.map((item) => ({
           ...item,
           percent: Number.isFinite(percents[item.id]) ? percents[item.id] : null,
+          ...(sets.extra?.[item.id] ? { set: sets.extra[item.id] } : {}),
+          ...(sets.archived?.includes(item.id) ? { archived: true } : {}),
         })),
       };
     }));
@@ -541,6 +547,29 @@ function globalPercents(appid, ctx) {
     if (!response.ok) return {};   // a game without achievements answers 403
     const list = (await response.json())?.achievementpercentages?.achievements ?? [];
     return Object.fromEntries(list.map((item) => [item.name, Number(item.percent)]));
+  }, DAY);
+}
+
+/**
+ * A game's achievement sets, kept for a day: { extra: { apiname: set id }, archived: [apiname, …] }
+ * for the achievements outside the base set (0), and the ones Steam has retired; {} when there are
+ * none or Steam won't say. From the store's own achievements list (no key needed, so it doesn't use
+ * the key's daily allowance), shared by every player of the game.
+ */
+function gameSets(appid, ctx) {
+  return cached(ctx, `sets/${appid}`, async () => {
+    const response = await fetch(`${STEAM_API}/IPlayerService/GetGameAchievements/v1/?appid=${appid}&language=english`);
+    if (!response.ok) return {};
+    const list = (await response.json().catch(() => null))?.response?.achievements ?? [];
+    const extra = {};
+    const archived = [];
+    for (const item of list) {
+      const id = String(item.internal_name ?? "");
+      if (!id) continue;
+      if (Number(item.groupid) > 0) extra[id] = Number(item.groupid);
+      if (item.archived === true) archived.push(id);
+    }
+    return { extra, archived };
   }, DAY);
 }
 

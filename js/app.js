@@ -562,17 +562,26 @@
   /** The same for any player's achievements (`progress`: appid → achievements), as on Compare. */
   function summarizeFrom(progress, game) {
     const list = progress.get(game.appid);
-    if (!list) return { ...game, loaded: false, total: 0, unlocked: 0, completion: 0, lastUnlock: 0, minutesPer: null };
+    if (!list) return { ...game, loaded: false, total: 0, unlocked: 0, completion: 0, lastUnlock: 0, minutesPer: null, perfect: false };
     let unlocked = 0;
     let lastUnlock = 0;
+    // The base set: Steam splits some games' achievements into sets (DLC, or the developer's extras:
+    // "set" in the helper's answer) and retires some ("archived"). Like Steam's "Completed Games", a
+    // game is perfect once its base set is all unlocked; the extras still count towards completion.
+    let base = 0;
+    let baseUnlocked = 0;
     for (const item of list) {
+      const inBase = !item.set && !item.archived;
+      if (inBase) base++;
       if (!item.achieved) continue;
       unlocked++;
+      if (inBase) baseUnlocked++;
       if (item.time > lastUnlock) lastUnlock = item.time;
     }
     const total = list.length;
+    const perfect = total > 0 && (base > 0 ? baseUnlocked === base : unlocked === total);
     const minutesPer = unlocked && game.playtime ? game.playtime / unlocked : null;   // play time per achievement
-    return { ...game, loaded: true, total, unlocked, completion: total ? (unlocked / total) * 100 : 0, lastUnlock, minutesPer };
+    return { ...game, loaded: true, total, unlocked, completion: total ? (unlocked / total) * 100 : 0, lastUnlock, minutesPer, perfect };
   }
 
   /** Re-run `render` at most once per animation frame (progress arrives in quick bursts). */
@@ -600,7 +609,7 @@
     document.title = text ? `${text} | Cheevio` : "Cheevio | Achievement hunting, on your own terms.";
   }
 
-  function makeProgressBar(completion, className = "") {
+  function makeProgressBar(completion, className = "", perfect = false) {
     const bar = make("div", `bar ${className}`.trim());
     bar.setAttribute("role", "progressbar");
     bar.setAttribute("aria-valuemin", "0");
@@ -608,7 +617,7 @@
     bar.setAttribute("aria-valuenow", String(Math.round(completion)));
     const fill = make("span", "bar-fill");
     fill.style.width = `${Math.min(100, Math.max(0, completion))}%`;
-    if (completion >= 100) bar.classList.add("bar--perfect");
+    if (completion >= 100 || perfect) bar.classList.add("bar--perfect");   // perfect: base set done (see summarizeFrom)
     bar.appendChild(fill);
     return bar;
   }
@@ -1867,7 +1876,7 @@
   function shareCardForPlayer(profile) {
     const summaries = profile.games.map(summarize).filter((game) => game.loaded && game.total);
     const started = summaries.filter((game) => game.unlocked);
-    const perfect = summaries.filter((game) => game.unlocked === game.total);
+    const perfect = summaries.filter((game) => game.perfect);
     const unlocked = summaries.reduce((sum, game) => sum + game.unlocked, 0);
     const average = started.length ? started.reduce((sum, game) => sum + game.completion, 0) / started.length : 0;
     const total = playerScore(profile);
@@ -1902,7 +1911,7 @@
   function renderStats(box, summaries, onPerfect) {
     const withAchievements = summaries.filter((game) => game.loaded && game.total);
     const started = withAchievements.filter((game) => game.unlocked);
-    const perfect = withAchievements.filter((game) => game.unlocked === game.total);
+    const perfect = withAchievements.filter((game) => game.perfect);
     const unlocked = withAchievements.reduce((sum, game) => sum + game.unlocked, 0);
     const average = started.length ? started.reduce((sum, game) => sum + game.completion, 0) / started.length : 0;
 
@@ -1912,7 +1921,15 @@
       if (note) item.title = note;
       return item;
     };
+    // Perfect as Steam counts it (the base set done); "(3)": how many of those still have extra sets
+    // (DLC, or the developer's bonus ones) to finish for every achievement.
+    const extrasLeft = perfect.filter((game) => game.unlocked < game.total).length;
     const perfectTile = tile(format.number(perfect.length), "Perfect games", "Show your perfect games", "stat--perfect");
+    if (extrasLeft) {
+      perfectTile.querySelector(".stat-value").append(make("span", "stat-extra", ` (${format.number(extrasLeft)})`));
+      perfectTile.title = `Show your perfect games. Like Steam, a game counts once its base achievements are done; `
+        + `${format.number(extrasLeft)} of them still have extra sets (DLC or bonus achievements) to finish.`;
+    }
     const perfectButton = make("button", perfectTile.className + " stat--link");
     perfectButton.type = "button";
     perfectButton.title = perfectTile.title;
@@ -2087,7 +2104,7 @@
 
   /** When a perfect game was perfected: its last unlock (Unix seconds); 0 when not perfect or unknown. */
   function perfectedAt(game) {
-    if (!game.loaded || !game.total || game.unlocked < game.total) return 0;
+    if (!game.loaded || !game.perfect) return 0;
     return game.lastUnlock;
   }
 
@@ -2153,7 +2170,7 @@
 
   function renderNearlyPerfect(box, summaries) {
     const close = summaries
-      .filter((game) => game.loaded && game.total && game.completion >= NEARLY_FROM && game.unlocked < game.total)
+      .filter((game) => game.loaded && game.total && game.completion >= NEARLY_FROM && !game.perfect)
       .sort((a, b) => (a.total - a.unlocked) - (b.total - b.unlocked) || b.completion - a.completion)
       .slice(0, NEARLY_SHOWN);
     if (!close.length) return box.replaceChildren();
@@ -2287,7 +2304,7 @@
     const ranks = sizeRanks(fresh);
     const big = fresh.filter((game) => Math.max(ranks.get(game.appid).total, ranks.get(game.appid).playtime) >= 0.75);
     const small = fresh.filter((game) => ranks.get(game.appid).total <= 0.5 && ranks.get(game.appid).playtime <= 0.5);
-    const started = withAchievements.filter((game) => game.unlocked && game.unlocked < game.total);
+    const started = withAchievements.filter((game) => game.unlocked && !game.perfect);
     const before = Date.now() / 1000 - PAST_AFTER * DAY;
     const old = started.filter((game) => game.lastUnlock && game.lastUnlock < before);
     const byId = (games) => new Map(games.map((game) => [game.appid, game]));
@@ -2491,8 +2508,8 @@
       const games = summaries.filter((game) => game.loaded && game.total);
       const counts = {
         all: games.length,
-        perfect: games.filter((game) => game.unlocked === game.total).length,
-        progress: games.filter((game) => game.unlocked && game.unlocked < game.total).length,
+        perfect: games.filter((game) => game.perfect).length,
+        progress: games.filter((game) => game.unlocked && !game.perfect).length,
         none: games.filter((game) => !game.unlocked).length,
       };
       for (const button of filterButtons) {
@@ -2503,8 +2520,8 @@
 
       const shown = games
         .filter((game) => settings.filter === "all"
-          || (settings.filter === "perfect" && game.unlocked === game.total)
-          || (settings.filter === "progress" && game.unlocked && game.unlocked < game.total)
+          || (settings.filter === "perfect" && game.perfect)
+          || (settings.filter === "progress" && game.unlocked && !game.perfect)
           || (settings.filter === "none" && !game.unlocked))
         .filter((game) => !settings.search || game.name.toLowerCase().includes(settings.search))
         .sort((a, b) => SORTERS[settings.sort](a, b) || a.name.localeCompare(b.name));
@@ -2539,13 +2556,13 @@
 
   function makeGameRow(game) {
     const row = make("li");
-    const state = game.unlocked === game.total ? " game-row--perfect" : game.unlocked ? " game-row--progress" : "";
+    const state = game.perfect ? " game-row--perfect" : game.unlocked ? " game-row--progress" : "";
     const link = makeNavLink(`game-row${state}`, { u: player.input, app: game.appid });
     link.appendChild(makeImage("game-row-icon", game.icon));
     const main = make("span", "game-row-main");
     const top = make("span", "game-row-top");
     const name = make("span", "game-row-name");
-    if (game.total && game.unlocked === game.total) name.appendChild(makePerfectStar());
+    if (game.perfect) name.appendChild(makePerfectStar());
     name.append(game.name);
     top.append(name);
     // A perfect or in-progress game: the date of its last unlock (for a perfect one, when it was
@@ -2554,7 +2571,7 @@
     if (game.playtime || lastDate) {
       const time = make("span", "game-row-playtime");
       if (lastDate) {
-        const perfect = game.unlocked === game.total;
+        const perfect = game.perfect;
         const when = make("span", perfect ? "game-row-perfected" : "game-row-last", format.date(game.lastUnlock));
         when.title = `Last achievement unlocked ${format.date(game.lastUnlock)} (${format.ago(game.lastUnlock)})`;
         time.append(when);
@@ -2569,7 +2586,7 @@
       }
       top.append(time);
     }
-    main.append(top, makeProgressBar(game.completion));
+    main.append(top, makeProgressBar(game.completion, "", game.perfect));
     const side = make("span", "game-row-side");
     side.append(
       make("span", "game-row-percent", format.completion(game.completion)),
@@ -2706,14 +2723,14 @@
     header.appendChild(makeArt("game-art", game.appid));
     const info = make("div", "game-info");
     const name = make("h1", "game-name");
-    if (game.total && game.unlocked === game.total) name.appendChild(makePerfectStar());
+    if (game.perfect) name.appendChild(makePerfectStar());
     name.append(game.name);
     info.appendChild(name);
 
     if (game.total) {
       const numbers = make("p", "game-numbers");
       numbers.append(
-        make("strong", game.unlocked === game.total ? "game-perfect" : "", format.completion(game.completion)),
+        make("strong", game.perfect ? "game-perfect" : "", format.completion(game.completion)),
         ` · ${format.number(game.unlocked)} of ${format.number(game.total)} achievements`,
       );
       if (game.playtime) numbers.append(` · ${format.playtime(game.playtime)} played`);
@@ -2723,7 +2740,7 @@
         ` of ${format.number(Math.round(points.possible * (1 + score.SCORE.perfectBonus)))} possible`);
       if (points.bonus) pointsLine.append(make("span", "game-points-bonus", ` · +${format.number(points.bonus)} perfect bonus`));
       pointsLine.title = `Hunt Score points from this game. ${SCORE_RULES}`;
-      info.append(numbers, makeProgressBar(game.completion, "bar--big"), pointsLine);
+      info.append(numbers, makeProgressBar(game.completion, "bar--big", game.perfect), pointsLine);
       const rank = makeGameRank(player.progress.get(game.appid), game.unlocked, game.total);
       if (rank) info.appendChild(rank);
     } else {
@@ -3210,7 +3227,7 @@
     return {
       games: new Map(summaries.map((game) => [game.appid, game])),
       score: scoreOf(profile, progress),
-      perfect: summaries.filter((game) => game.unlocked === game.total).length,
+      perfect: summaries.filter((game) => game.perfect).length,
       achievements: summaries.reduce((sum, game) => sum + game.unlocked, 0),
       average: started.length ? started.reduce((sum, game) => sum + game.completion, 0) / started.length : 0,
       started: started.length,
@@ -3293,7 +3310,7 @@
       page.appendChild(section);
       return page;
     }
-    const perfect = (game) => game.unlocked === game.total;
+    const perfect = (game) => game.perfect;
     const both = common.filter((item) => perfect(item.mine) && perfect(item.theirs)).length;
     const onlyA = common.filter((item) => perfect(item.mine) && !perfect(item.theirs)).length;
     const onlyB = common.filter((item) => !perfect(item.mine) && perfect(item.theirs)).length;
@@ -3347,7 +3364,7 @@
   /** A game's completion for one side: a small bar and the percent (lit up when ahead). */
   function makeCompareProgress(game, ahead) {
     const box = make("div", `compare-progress${ahead ? " is-ahead" : ""}`);
-    box.append(makeProgressBar(game.completion),
+    box.append(makeProgressBar(game.completion, "", game.perfect),
       make("span", "compare-percent", `${format.completion(game.completion)} · ${game.unlocked}/${game.total}`));
     return box;
   }
@@ -3404,7 +3421,7 @@
     const busiestDay = [...days.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0] ?? null;
 
     // Games whose last missing achievement was unlocked this year (and last year, to compare).
-    const perfect = profile.games.map(summarize).filter((game) => game.loaded && game.total && game.unlocked === game.total);
+    const perfect = profile.games.map(summarize).filter((game) => game.loaded && game.perfect);
     const perfected = perfect.filter((game) => game.lastUnlock >= from && game.lastUnlock < to)
       .sort((a, b) => a.lastUnlock - b.lastUnlock);
     const lastYearPerfected = perfect.filter((game) => game.lastUnlock >= lastFrom && game.lastUnlock < from).length;
