@@ -213,14 +213,21 @@
         player.outForToday = saved.outForToday || false;
         player.busy = Boolean(saved.busy);
         player.fullAt = saved.fullAt ?? saved.savedAt ?? 0;   // records from before quick refreshes: every load was full
-        if (saved.complete === false) {
+        // A load stopped by a limit (the daily cap, a big library's daily load, a block, Steam pausing):
+        // its unchecked games are among `failed`. Try them again now: the limit may be over (a new day,
+        // or the block lifted). If it isn't, the first answer says so again, and that's no strike.
+        const stopped = saved.complete !== false && saved.outForToday && player.failed.size > 0;
+        if (saved.complete === false || stopped) {
           // A load left halfway (the tab was closed): carry on with the games still to check.
           player.fullAt = saved.fullAt ?? 0;
           player.outForToday = false;   // maybe a new day: the helper says again if it isn't
+          if (stopped) player.failed = new Set();
           const todo = saved.profile.games.filter((game) => !player.progress.has(game.appid) && !player.failed.has(game.appid));
           player.checked = saved.profile.games.length - todo.length;
-          loadProgress(saved.profile, run, { games: todo, full: saved.full })
-            .then(() => saveLoaded(key, run, saved.full));
+          // Carrying on after a limit doesn't make it a full load (it keeps the last full one's time).
+          const full = stopped ? false : saved.full;
+          loadProgress(saved.profile, run, { games: todo, full })
+            .then(() => saveLoaded(key, run, full));
           return saved.profile;
         }
         player.checked = saved.profile.games.length;
