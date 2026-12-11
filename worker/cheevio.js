@@ -7,20 +7,22 @@
      GET /profile?profile=<profile link, custom name or 17-digit id>
        200 { "steamid", "name", "avatar", "url", "public": true|false, "level", "country",
              "games": [{ "appid", "name", "icon", "playtime", "lastPlayed" }, …], "free": true|false,
-             "lookups": { "used", "free", "next", "after" } | null }
+             "lookups": { "used", "free", "next", "wait", "after" } | null }
            Every owned game that has Steam stats (most have achievements). "public" is false when
            the profile is private; "games" is empty when the profile's game details are private.
            "free": this visitor has no Refresh cooldown on Cheevio's page (the owner and VIPs).
            "country": the country on the Steam profile ("DE"), "" when none is shown.
            "lookups": this visitor's new profiles today (null for the owner and VIPs): "used" so far,
            the first "free" of them have no wait; "next": when the next new one may be opened (Unix
-           seconds, 0: now); "after": the wait (minutes) the next new one will start. A profile not
+           seconds, 0: now); "wait": the seconds until then (the page counts down from this, so a
+           wrong clock on the visitor's computer doesn't matter); "after": the wait (minutes) the next
+           new one will start. A profile not
            opened today is a new one (a Refresh of it too); opening or refreshing one already opened
            today is free. Too soon: 429 with the same "lookups" (Retry-After: the seconds left).
            See LOOKUP_FREE and LOOKUP_WAITS.
 
      GET /quota
-       200 { "used", "free", "next", "after" } | { "unlimited": true, "role": "owner" | "vip" }   this
+       200 { "used", "free", "next", "wait", "after" } | { "unlimited": true, "role": "owner" | "vip" }   this
            visitor's new profiles today, as in /profile (not counted). "role": who has no wait (the
            page confirms a link with it).
 
@@ -96,8 +98,8 @@
    Addresses in the VIP_IPS secret are VIPs too (the older way).
    The owner's own link works the same way, from any connection: a code in the OWNER_CODES secret
    (the page's 404.html turns cheevio.sylent.eu/<code> into ?vip=<code>) counts as EXEMPT_IPS for
-   the page's requests: no limits, fresh answers. Not for /scoreboard/hide and /guard, which are
-   typed in the address bar (no code is sent): those stay with EXEMPT_IPS.
+   the page's requests: no limits, fresh answers. Never for /scoreboard/hide and /guard: those only
+   answer EXEMPT_IPS (and TEST_IPS), so a leaked link can't hide players or read the guard.
 
    Hunt Score: the Worker counts each player's score itself, so a page can't send a made-up one.
    When /profile answers for a public profile, the Scoreboard Durable Object (binding SCOREBOARD)
@@ -196,8 +198,8 @@ export default {
     const code = (request.headers.get("X-Cheevio-Vip") ?? "").trim().slice(0, 100);
     // No limits for these addresses: the owner's (EXEMPT_IPS), and the owner's test machines (TEST_IPS);
     // nor for the owner's own link (OWNER_CODES).
-    const exempt = [...list(env.EXEMPT_IPS), ...list(env.TEST_IPS)].includes(address)
-      || (code !== "" && list(env.OWNER_CODES).includes(code));
+    const ownerIp = [...list(env.EXEMPT_IPS), ...list(env.TEST_IPS)].includes(address);
+    const exempt = ownerIp || (code !== "" && list(env.OWNER_CODES).includes(code));
     // VIPs: by their personal link's code (VIP_CODES) or their address (VIP_IPS).
     const vip = !exempt && ((code !== "" && list(env.VIP_CODES).includes(code)) || list(env.VIP_IPS).includes(address));
     const free = exempt || vip;   // no Refresh cooldown: the owner and VIPs
@@ -211,7 +213,8 @@ export default {
       ctx.waitUntil(strikeToday(env.DAILY_LIMIT, visitor).then((now) => { if (now) block(visitor, cors); }));
     };
     // The owner may open /scoreboard and /scoreboard/hide straight in the browser (no Cheevio page around it).
-    const ownerReading = exempt && (url.pathname.startsWith("/scoreboard") || url.pathname === "/guard");
+    // (By address only: the owner's link code doesn't count here, so a leaked link can't hide players.)
+    const ownerReading = ownerIp && (url.pathname.startsWith("/scoreboard") || url.pathname === "/guard");
     if (!cors["Access-Control-Allow-Origin"] && !ownerReading) {
       // Refused, but no strike: any other website can make its visitors' browsers ask this, and a
       // strike would let it get them blocked from Cheevio.
@@ -244,7 +247,7 @@ export default {
     }
     let response;
     try {
-      response = await answer(request, url, env, ctx, cors, { free, fresh, visitor, exempt, vip });
+      response = await answer(request, url, env, ctx, cors, { free, fresh, visitor, exempt, vip, ownerIp });
     } catch (error) {
       // Steam paused on purpose (an outage, or it refuses the key): say how long, without alarm.
       const paused = error.outage || error.keyDown ? error : steamPaused();
@@ -262,7 +265,7 @@ export default {
 };
 
 /** The answer for one request that passed the limits. */
-async function answer(request, url, env, ctx, cors, { free, fresh, visitor, exempt, vip }) {
+async function answer(request, url, env, ctx, cors, { free, fresh, visitor, exempt, vip, ownerIp }) {
   // The owner and VIPs: no limit on profile lookups.
   const unlimited = exempt || vip;
   if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, fresh, visitor, unlimited });
@@ -272,8 +275,8 @@ async function answer(request, url, env, ctx, cors, { free, fresh, visitor, exem
   if (url.pathname === "/art") return art(url, ctx, cors);
   if (url.pathname === "/wishlist") return wishlist(url, env, ctx, cors);
   if (url.pathname === "/scoreboard") return scoreboard(url, env, ctx, cors);
-  if (url.pathname === "/scoreboard/hide") return hidePlayer(url, env, cors, exempt && typedIn(request));
-  if (url.pathname === "/guard") return guardReport(env, cors, exempt && typedIn(request));
+  if (url.pathname === "/scoreboard/hide") return hidePlayer(url, env, cors, ownerIp && typedIn(request));
+  if (url.pathname === "/guard") return guardReport(env, cors, ownerIp && typedIn(request));
   return reply({ error: "Not found." }, 404, { ...cors, "X-Cheevio-Unknown": "1" });
 }
 
@@ -333,11 +336,13 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, unlimited })
   return replyText(`${mine.slice(0, -1)},${answer.text.slice(1)}`, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
-/** The page's fields of a visitor's new profiles today: { used, free, next, after } (see /profile). */
-const lookupFields = ({ used, next, after }) => ({ used, free: LOOKUP_FREE, next, after });
+/** The page's fields of a visitor's new profiles today: { used, free, next, wait, after } (see /profile). */
+const lookupFields = ({ used, next, after }) => ({
+  used, free: LOOKUP_FREE, next, wait: next ? Math.max(0, next - Math.floor(Date.now() / 1000)) : 0, after,
+});
 
 /**
- * This visitor's new profiles today: { used, free, next, after }, or for the owner and VIPs (`role`:
+ * This visitor's new profiles today: { used, free, next, wait, after }, or for the owner and VIPs (`role`:
  * "owner" or "vip") { unlimited: true, role }.
  */
 async function quota(env, cors, visitor, role) {

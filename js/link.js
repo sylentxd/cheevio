@@ -19,7 +19,9 @@
   };
 
   // Codes are letters, digits, "-" and "_", at least 12 long (a mistyped page name is not one).
-  const code = decodeURIComponent(location.pathname).replace(/^\/+|\/+$/g, "");
+  // (A broken "%" in the address can't be decoded: then it's no code.)
+  let code = "";
+  try { code = decodeURIComponent(location.pathname).replace(/^\/+|\/+$/g, ""); } catch { return; }
   if (!API || !/^[A-Za-z0-9_-]{12,100}$/.test(code)) return;
   // The code isn't left in the address bar (or in this tab's history) once it's read.
   history.replaceState(null, "", "/link");

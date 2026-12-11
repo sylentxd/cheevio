@@ -1029,20 +1029,24 @@
   /**
    * New profiles each day: the first few are free, then each new one waits a little longer than the
    * last (LOOKUP_FREE and LOOKUP_WAITS in worker/cheevio.js; the owner and VIPs never wait).
-   * { used, free, next (Unix seconds, 0: now), after (minutes) }, or null while unknown or unlimited:
-   * then nothing is shown. Reopening or refreshing a profile already opened today is always free.
+   * { used, free, next (Unix seconds, 0: now), wait (seconds), after (minutes) }, or null while unknown
+   * or unlimited: then nothing is shown. Reopening or refreshing a profile already opened today is
+   * always free. `nextAt` (added here): when the wait ends by this computer's clock, from "wait", so a
+   * clock that's off doesn't matter ("next" is the helper's clock: only for an older helper).
    */
   let lookups = null;
   // The waits after the free ones, as worker/cheevio.js: LOOKUP_WAITS has them (keep the two in step).
   const LOOKUP_WAITS_TEXT = "2, 5, 7, 10, 15, 20, 25, 30, 45, then 60 minutes";
 
   function setLookups(answer) {
-    lookups = answer && !answer.unlimited && Number.isFinite(answer.free) ? answer : null;
+    lookups = answer && !answer.unlimited && Number.isFinite(answer.free)
+      ? { ...answer, nextAt: Number.isFinite(answer.wait) ? (answer.wait ? Date.now() / 1000 + answer.wait : 0) : answer.next || 0 }
+      : null;
     renderLookups();
   }
 
   /** Seconds until a new profile may be opened (0: now). */
-  const lookupsWait = () => (lookups?.next ? Math.max(0, Math.ceil(lookups.next - Date.now() / 1000)) : 0);
+  const lookupsWait = () => (lookups?.nextAt ? Math.max(0, Math.ceil(lookups.nextAt - Date.now() / 1000)) : 0);
   const lookupsOut = () => lookupsWait() > 0;
 
   // The profiles opened today (by UTC day, as the helper counts): opening or refreshing those again is
@@ -1072,10 +1076,11 @@
 
   function lookupsText() {
     const wait = lookupsWait();
-    if (wait) return `Next new profile in ${clock(wait)}`;
+    // "Ready to hunt (2/3)": free lookups left; "Ready to hunt in 4:12": a new profile's wait running.
+    if (wait) return `Ready to hunt in ${clock(wait)}`;
     const left = Math.max(0, lookups.free - lookups.used);
-    if (left) return `${left} free ${left === 1 ? "lookup" : "lookups"} left today`;
-    return `New profile ready · then a ${lookups.after} min wait`;
+    if (left) return `Ready to hunt (${left}/${lookups.free})`;
+    return "Ready to hunt";
   }
 
   /** Fill every place the count is shown: the top bar and the home page (a running wait counts down). */
@@ -1095,7 +1100,10 @@
   function tickLookups() {
     for (const element of document.querySelectorAll("[data-lookups]")) {
       if (!lookups || !element.querySelector(".lookups-text")) continue;
-      element.querySelector(".lookups-text").textContent = lookupsText();
+      const text = element.querySelector(".lookups-text");
+      text.textContent = lookupsText();
+      // How long the next new profile makes the one after it wait (none while free ones are left).
+      text.title = lookups.after && !lookupsOut() ? `Opening a new profile now starts a ${lookups.after} min wait before the next` : "";
       element.classList.toggle("lookups--out", lookupsOut());
     }
     if (!lookupsOut() && lookupsTimer) {
