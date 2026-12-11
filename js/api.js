@@ -6,7 +6,7 @@
   "use strict";
 
   const BASE = String(window.CHEEVIO_API || "").replace(/\/+$/, "");
-  const BATCH = 10;   // games per /progress request: the helper's limit
+  const BATCH = 25;   // games per /progress request: the helper's limit
 
   async function request(path, params) {
     if (!BASE) throw new Error("Cheevio's Steam helper is not set up yet.");

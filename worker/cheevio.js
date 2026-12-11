@@ -107,18 +107,18 @@
 import { DurableObject } from "cloudflare:workers";
 
 const STEAM_API = "https://api.steampowered.com";
-const BATCH = 10;                 // games per /progress request (Cloudflare allows 50 outside calls per request)
+const BATCH = 25;                 // games per /progress request (each costs up to ~8 outside calls and some CPU time: fine on Workers Paid)
 const PLAYER_SECONDS = 2 * 60;    // a player's answers are reused for 2 minutes (the page's shortest Refresh cooldown)
 const DAY = 24 * 3600;            // a game's names, icons and global percentages for a day
 
-// Requests per visitor per minute. A library of 1,000 games takes about 100 /progress requests,
+// Requests per visitor per minute. A library of 1,000 games takes about 40 /progress requests,
 // so even a big one loads in a minute or two; the page waits and carries on when it hits the limit.
 const LIMITS = { all: 300, profile: 10 };
 
-// Requests per visitor per day (from midnight UTC). Each /progress request can make up to 10 calls
+// Requests per visitor per day (from midnight UTC). Each /progress request can make up to BATCH calls
 // to Steam with the key (the global percentages need none), and the key allows about 100,000 a day:
-// 2,500 requests is about 25,000 games, a quarter of that at most.
-const DAILY_LIMITS = { all: 2500, profiles: 5 };
+// 1,000 requests is about 25,000 games, a quarter of that at most.
+const DAILY_LIMITS = { all: 1000, profiles: 5 };
 
 // A big library (BIG_LIBRARY games with achievements or more) can be loaded in full once a day per
 // visitor: its /progress requests are capped at one full load plus a margin for quick refreshes,
@@ -391,7 +391,7 @@ async function progress(url, env, ctx, cors, fresh = false) {
   const played = new Map(asked.map((appid, i) => [appid, Number(playedList[i])])
     .filter(([, time]) => Number.isInteger(time) && time >= 0));
 
-  // One game Steam won't answer for (some always error) mustn't sink the other nine: answer the
+  // One game Steam won't answer for (some always error) mustn't sink the others: answer the
   // games that worked and name the rest in `failed`. Only a complete answer is kept for reuse.
   // It's kept as text, with each game's Hunt Score points beside it (the note), and sent back
   // unread: reading and writing it again would cost CPU time for nothing.

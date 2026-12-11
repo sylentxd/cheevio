@@ -8,7 +8,7 @@
      ./?why                    why Cheevio: what it does differently from other achievement sites
      ./?hunt-score             the Hunt Score explained: how many points an achievement is worth
 
-   A player's games are checked in the background, 10 at a time (most recently played first), and
+   A player's games are checked in the background, 25 at a time (most recently played first), and
    the overview fills in as they arrive. Going from a game back to the player reuses what is loaded.
    Once loaded, a player's stats are saved in this browser (js/store.js): the next visit shows them
    at once, and Steam is only asked again with "Refresh", at most every refreshCooldown() (2 to 10
@@ -1404,7 +1404,8 @@
   const FLAIRS = {
     "76561198236452270": [{ label: "Developer", kind: "developer", about: "Made Cheevio" }],
     "76561198306793291": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],      
-    "76561198271599699": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],      
+    "76561198271599699": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],
+    "76561198017636421": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],      // Zillu
   };
 
   /** A flair: a small labelled pill, e.g. "Developer". */
