@@ -7,6 +7,28 @@
 
   const BASE = String(window.CHEEVIO_API || "").replace(/\/+$/, "");
   const BATCH = 25;   // games per /progress request: the helper's limit
+  const { memory } = window.cheevio;
+
+  // A personal VIP link (cheevio.sylent.eu/?vip=<code>, see "Anti-abuse" in worker/cheevio.js): the
+  // code is remembered in this browser and sent with every request (the X-Cheevio-Vip header), and
+  // taken out of the address at once, so it isn't shared by copying a link. Read here, before the
+  // rest of the page reads the address. `vipLink`: the code that just came in a link, for app.js to
+  // confirm (or "" when none did).
+  const VIP_KEY = "cheevio.vip";
+  let vipLink = "";
+  {
+    const url = new URL(location.href);
+    const code = url.searchParams.get("vip");
+    if (code !== null) {
+      vipLink = code.trim().slice(0, 100);
+      if (vipLink) memory.set(VIP_KEY, vipLink);
+      url.searchParams.delete("vip");
+      history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+  }
+  const vipCode = () => String(memory.get(VIP_KEY, "") || "");
+  /** Forget this browser's VIP code (the helper didn't know it). */
+  const forgetVip = () => memory.remove(VIP_KEY);
 
   // `signal`: an AbortSignal that cancels the request (a load that's no longer wanted). A cancelled
   // request throws an error with `aborted` set.
@@ -14,7 +36,10 @@
     if (!BASE) throw new Error("Cheevio's Steam helper is not set up yet.");
     let response;
     try {
-      response = await fetch(`${BASE}${path}?${new URLSearchParams(params)}`, { signal });
+      // The header only when there's a code: other visitors' requests stay plain (no preflight).
+      const code = vipCode();
+      response = await fetch(`${BASE}${path}?${new URLSearchParams(params)}`,
+        { signal, headers: code ? { "X-Cheevio-Vip": code } : undefined });
     } catch (cause) {
       if (cause?.name === "AbortError") throw Object.assign(new Error("Cancelled."), { aborted: true });
       throw new Error("Couldn't reach Cheevio's Steam helper. Check your connection and try again.");
@@ -34,7 +59,7 @@
     return window.cheevio.printable(data);
   }
 
-  // { fresh: true }: skip the helper's kept answers. It only does so for the owner and VIPs (by IP).
+  // { fresh: true }: skip the helper's kept answers. It only does so for the owner (by IP).
   const freshly = (params, fresh) => (fresh ? { ...params, fresh: "1" } : params);
 
   /**
@@ -102,5 +127,5 @@
   /** { used, limit } profile lookups today for this visitor, or { unlimited: true }. */
   const quota = () => request("/quota", {});
 
-  window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota };
+  window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, vipLink, forgetVip };
 })();

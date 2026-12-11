@@ -1078,6 +1078,9 @@ a.segmented-button { text-decoration: none; }
 }
 .site-updating--running .site-updating-dot { animation: site-updating-pulse 1.4s ease-in-out infinite; }
 .site-updating--done .site-updating-dot { background: var(--perfect); }
+/* "You're a Cheevio VIP in this browser" after opening a VIP link (js/app.js: confirmVip()). */
+.vip-note .site-updating-dot { background: var(--legendary); }
+.vip-note--bad .site-updating-dot { background: #ff9f3a; }
 .site-updating-action {
   padding: 0.2rem 0.65rem;
   border: 1px solid var(--line-hover);

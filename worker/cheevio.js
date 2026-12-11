@@ -12,7 +12,7 @@
            the profile is private; "games" is empty when the profile's game details are private.
            "free": this visitor has no Refresh cooldown on Cheevio's page (the owner and VIPs).
            "country": the country on the Steam profile ("DE"), "" when none is shown.
-           "lookups": this visitor's profile lookups today (null for the owner). Each visitor gets
+           "lookups": this visitor's profile lookups today (null for the owner and VIPs). Each visitor gets
            DAILY_LIMITS.profiles a day: opening a profile not opened today uses one, and so does
            every Refresh (&refresh=1), of any profile; opening one again otherwise doesn't. Past
            the limit: 429 with the same "lookups".
@@ -21,7 +21,7 @@
        200 { "used", "limit" } | { "unlimited": true }   this visitor's profile lookups today (not counted).
 
      &fresh=1 on /profile and /progress: skip the answers kept for PLAYER_SECONDS and ask Steam
-           again. Only for the owner (EXEMPT_IPS) and VIPs (VIP_IPS); ignored for everyone else.
+           again. Only for the owner (EXEMPT_IPS); ignored for everyone else.
 
      GET /progress?steamid=7656…&appids=440,570,…[&played=1733500000,0,…]      (at most BATCH app ids per request)
        200 { "games": [{ "appid", "achievements": [
@@ -83,8 +83,13 @@
    which forgets everything at midnight. Without that binding there is no daily cap.
    Addresses in the EXEMPT_IPS secret (separated by commas) skip both limits: for the owner. TEST_IPS
    (also a secret) works the same, for the owner's test machines: remove it with wrangler secret delete TEST_IPS.
-   Addresses in the VIP_IPS secret (the owner's friends) keep the limits but, like the owner, have no
-   Refresh cooldown on the page and may ask for fresh answers (&fresh=1).
+   VIPs (the owner's friends) have no Refresh cooldown on the page, no limit on profile lookups and
+   no big-library allowance (BIG_LIBRARY). Not fresh answers (&fresh=1): those are the owner's. They keep
+   the limits per minute and the daily cap on requests, which protect the Steam key. A VIP is
+   recognised by a personal link: cheevio.sylent.eu/?vip=<code>, with the code in the VIP_CODES
+   secret (codes separated by commas, e.g. "zillu-7fk2q9,anna-m3x8p1"; one per VIP, so one can be
+   taken back by removing it). The page remembers the code and sends it in the X-Cheevio-Vip header.
+   Addresses in the VIP_IPS secret are VIPs too (the older way).
 
    Hunt Score: the Worker counts each player's score itself, so a page can't send a made-up one.
    When /profile answers for a public profile, the Scoreboard Durable Object (binding SCOREBOARD)
@@ -171,8 +176,11 @@ export default {
     const visitor = network(address);
     // No limits for these addresses: the owner's (EXEMPT_IPS), and the owner's test machines (TEST_IPS).
     const exempt = [...list(env.EXEMPT_IPS), ...list(env.TEST_IPS)].includes(address);
-    const free = exempt || list(env.VIP_IPS).includes(address);   // no Refresh cooldown: the owner and VIPs
-    const fresh = free && url.searchParams.has("fresh");       // skip the kept answers
+    // VIPs: by their personal link's code (VIP_CODES; see "Anti-abuse" above) or their address (VIP_IPS).
+    const code = (request.headers.get("X-Cheevio-Vip") ?? "").trim().slice(0, 100);
+    const vip = !exempt && ((code !== "" && list(env.VIP_CODES).includes(code)) || list(env.VIP_IPS).includes(address));
+    const free = exempt || vip;   // no Refresh cooldown: the owner and VIPs
+    const fresh = exempt && url.searchParams.has("fresh");     // skip the kept answers: the owner only
     // Blocked for spamming (see SPAM_STRIKES): known in this copy's memory, so no database call per request.
     if (!exempt && (blocked.get(visitor) ?? 0) > Date.now()) return blockedReply(cors);
     // A strike towards a spam block, counted after answering (a refusal Cheevio's own page doesn't cause,
@@ -197,8 +205,9 @@ export default {
       return reply({ error: "Too many requests. Wait a minute and try again." }, 429,
         { ...cors, "Retry-After": "60", "Access-Control-Expose-Headers": "Retry-After" });
     }
-    // A /progress request also counts towards its player's big-library allowance (when that applies).
-    const player = url.pathname === "/progress" && /^7656\d{13}$/.test(url.searchParams.get("steamid") ?? "")
+    // A /progress request also counts towards its player's big-library allowance (when that applies;
+    // never for VIPs).
+    const player = !vip && url.pathname === "/progress" && /^7656\d{13}$/.test(url.searchParams.get("steamid") ?? "")
       ? url.searchParams.get("steamid") : "";
     const today = exempt ? true : await allowedToday(env.DAILY_LIMIT, visitor, player);
     if (today === "blocked") return block(visitor, cors);
@@ -214,7 +223,7 @@ export default {
     }
     let response;
     try {
-      response = await answer(request, url, env, ctx, cors, { free, fresh, visitor, exempt });
+      response = await answer(request, url, env, ctx, cors, { free, fresh, visitor, exempt, vip });
     } catch (error) {
       // Steam paused on purpose (an outage, or it refuses the key): say how long, without alarm.
       const paused = error.outage || error.keyDown ? error : steamPaused();
@@ -232,9 +241,11 @@ export default {
 };
 
 /** The answer for one request that passed the limits. */
-async function answer(request, url, env, ctx, cors, { free, fresh, visitor, exempt }) {
-  if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, fresh, visitor, exempt });
-  if (url.pathname === "/quota") return quota(env, cors, visitor, exempt);
+async function answer(request, url, env, ctx, cors, { free, fresh, visitor, exempt, vip }) {
+  // The owner and VIPs: no limit on profile lookups.
+  const unlimited = exempt || vip;
+  if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, fresh, visitor, unlimited });
+  if (url.pathname === "/quota") return quota(env, cors, visitor, unlimited);
   if (url.pathname === "/progress") return progress(url, env, ctx, cors, fresh);
   if (url.pathname === "/game") return game(url, env, ctx, cors);
   if (url.pathname === "/art") return art(url, ctx, cors);
@@ -247,17 +258,17 @@ async function answer(request, url, env, ctx, cors, { free, fresh, visitor, exem
 
 // --- /profile -------------------------------------------------------------------------------------
 
-async function profile(url, env, ctx, cors, { free, fresh, visitor, exempt }) {
+async function profile(url, env, ctx, cors, { free, fresh, visitor, unlimited }) {
   const input = (url.searchParams.get("profile") ?? "").trim().slice(0, 200);
   if (!input) return reply({ error: "Paste a Steam profile link." }, 400, cors);
 
   const steamid = await resolveSteamId(input, env);
   if (!steamid) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
 
-  // DAILY_LIMITS.profiles lookups a day per visitor (the owner: no limit): a profile not opened
+  // DAILY_LIMITS.profiles lookups a day per visitor (the owner and VIPs: no limit): a profile not opened
   // today, or any Refresh. Opening one already opened today again (a reload) doesn't count.
   const refresh = url.searchParams.has("refresh");
-  const lookups = exempt ? null : await lookupToday(env.DAILY_LIMIT, visitor, steamid, refresh);
+  const lookups = unlimited ? null : await lookupToday(env.DAILY_LIMIT, visitor, steamid, refresh);
   if (lookups && !lookups.allowed) {
     return reply({
       error: `You've used your ${lookups.limit} lookups for today. Profiles you've already opened today `
@@ -280,8 +291,9 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, exempt }) {
   }, PLAYER_SECONDS, fresh);
   if (!answer) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
   const gameCount = Number(answer.note) || 0;
-  // A big library: tell this visitor's counter its size, so its loads count towards bigAllowance().
-  if (!exempt && env.DAILY_LIMIT && gameCount >= BIG_LIBRARY) {
+  // A big library: tell this visitor's counter its size, so its loads count towards bigAllowance()
+  // (the owner and VIPs have none).
+  if (!unlimited && env.DAILY_LIMIT && gameCount >= BIG_LIBRARY) {
     try {
       await dailyCounter(env.DAILY_LIMIT, visitor).noteSize(steamid, gameCount);
     } catch (error) {
@@ -301,10 +313,10 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, exempt }) {
   return replyText(`${mine.slice(0, -1)},${answer.text.slice(1)}`, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
-/** How many profile lookups this visitor has used today: { used, limit }, or { unlimited: true } for the owner. */
-async function quota(env, cors, visitor, exempt) {
+/** How many profile lookups this visitor has used today: { used, limit }, or { unlimited: true } for the owner and VIPs. */
+async function quota(env, cors, visitor, unlimited) {
   let answer = { unlimited: true };
-  if (!exempt && env.DAILY_LIMIT) {
+  if (!unlimited && env.DAILY_LIMIT) {
     try {
       answer = await dailyCounter(env.DAILY_LIMIT, visitor).quota(DAILY_LIMITS.profiles);
     } catch (error) {
@@ -1287,7 +1299,12 @@ async function setReachable(env, enabled) {
 function corsHeaders(request, env) {
   const origin = request.headers.get("Origin") ?? "";
   const allowed = list(env.ALLOWED_ORIGINS);
-  const headers = { "Access-Control-Allow-Methods": "GET, OPTIONS", Vary: "Origin" };
+  // X-Cheevio-Vip: a VIP's code (only VIPs' pages send it, so only their requests need the browser's
+  // preflight check, which it then remembers for Access-Control-Max-Age seconds).
+  const headers = {
+    "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "X-Cheevio-Vip",
+    "Access-Control-Max-Age": "7200", Vary: "Origin",
+  };
   if (allowed.includes(origin)) headers["Access-Control-Allow-Origin"] = origin;
   return headers;
 }

@@ -59,3 +59,16 @@ class_name = "Scoreboard"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Scoreboard"]
+
+# PlayerStore: added by a version uploaded from another computer on 2026-12-11 (its code was never
+# committed here), then removed again with everything it stored, so this code could be deployed.
+# v3 is that upload's migration (as far as we know: Cloudflare only applies what comes after the tag
+# it has, so the guess is checked on deploy). To bring PlayerStore back later, add it under a new tag
+# ("v5", new_sqlite_classes): a class name can be used again after its delete.
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["PlayerStore"]
+
+[[migrations]]
+tag = "v4"
+deleted_classes = ["PlayerStore"]
