@@ -283,7 +283,7 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, exempt }) {
   // A big library: tell this visitor's counter its size, so its loads count towards bigAllowance().
   if (!exempt && env.DAILY_LIMIT && gameCount >= BIG_LIBRARY) {
     try {
-      await env.DAILY_LIMIT.get(env.DAILY_LIMIT.idFromName(visitor)).noteSize(steamid, gameCount);
+      await dailyCounter(env.DAILY_LIMIT, visitor).noteSize(steamid, gameCount);
     } catch (error) {
       console.error("daily big library:", error);
     }
@@ -306,7 +306,7 @@ async function quota(env, cors, visitor, exempt) {
   let answer = { unlimited: true };
   if (!exempt && env.DAILY_LIMIT) {
     try {
-      answer = await env.DAILY_LIMIT.get(env.DAILY_LIMIT.idFromName(visitor)).quota(DAILY_LIMITS.profiles);
+      answer = await dailyCounter(env.DAILY_LIMIT, visitor).quota(DAILY_LIMITS.profiles);
     } catch (error) {
       console.error("quota:", error);
       answer = { used: 0, limit: DAILY_LIMITS.profiles };
@@ -857,11 +857,18 @@ function secondsUntilMidnight() {
  * Whether this visitor still has requests left today (and counts this one). Each visitor has their
  * own DailyCounter. Without the DAILY_LIMIT binding, or when it fails, the request is let through.
  */
+// The name the daily counters are kept under. Change it to give every visitor a fresh day at once
+// (blocks, strikes and lookups cleared); the old counters still delete themselves at midnight.
+const DAILY_GENERATION = "2";
+
+/** This visitor's DailyCounter. */
+const dailyCounter = (namespace, visitor) => namespace.get(namespace.idFromName(`${DAILY_GENERATION}:${visitor}`));
+
 /** Counts one request refused by the per-minute limit: true when that makes the visitor blocked for the day. */
 async function strikeToday(namespace, visitor) {
   if (!namespace) return false;
   try {
-    return await namespace.get(namespace.idFromName(visitor)).strike(SPAM_STRIKES);
+    return await dailyCounter(namespace, visitor).strike(SPAM_STRIKES);
   } catch (error) {
     console.error("daily strikes:", error);
     return false;
@@ -875,7 +882,7 @@ async function strikeToday(namespace, visitor) {
 async function allowedToday(namespace, visitor, player = "") {
   if (!namespace) return true;
   try {
-    const counter = namespace.get(namespace.idFromName(visitor));
+    const counter = dailyCounter(namespace, visitor);
     return await counter.take(DAILY_LIMITS.all, player);
   } catch (error) {
     console.error("daily cap:", error);
@@ -890,7 +897,7 @@ async function allowedToday(namespace, visitor, player = "") {
 async function lookupToday(namespace, visitor, steamid, refresh = false) {
   if (!namespace) return null;
   try {
-    return await namespace.get(namespace.idFromName(visitor)).lookup(steamid, DAILY_LIMITS.profiles, refresh);
+    return await dailyCounter(namespace, visitor).lookup(steamid, DAILY_LIMITS.profiles, refresh);
   } catch (error) {
     console.error("daily lookups:", error);
     return null;
