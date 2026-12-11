@@ -416,6 +416,7 @@
     state.loadStart = { at: Date.now(), checked: state.checked };   // for the time left
     let lastSave = Date.now();
     const lastPlayed = new Map(profile.games.map((g) => [g.appid, g.lastPlayed]));
+    const playtime = new Map(profile.games.map((g) => [g.appid, g.playtime]));
     const toBatches = (list) => {
       const order = [...list].sort((a, b) => b.lastPlayed - a.lastPlayed || b.playtime - a.playtime);
       const batches = [];
@@ -441,7 +442,7 @@
         const batch = batches.shift();
         const request = { size: batch.length, at: Date.now() };
         state.inFlight.add(request);
-        const answer = await fetchBatch(state, profile.steamid, batch, fresh, lastPlayed);
+        const answer = await fetchBatch(state, profile.steamid, batch, fresh, lastPlayed, playtime);
         state.inFlight.delete(request);
         if (run !== state.run) return;
         const took = Date.now() - request.at;
@@ -518,14 +519,15 @@
    * One /progress request, tried up to three times with a short wait between. When the helper says
    * "too many requests" (its limit per visitor), wait as long as it asks and carry on: that isn't a failure.
    */
-  async function fetchBatch(state, steamid, appids, fresh = false, lastPlayed = new Map()) {
+  async function fetchBatch(state, steamid, appids, fresh = false, lastPlayed = new Map(), playtime = new Map()) {
     const played = appids.map((appid) => lastPlayed.get(appid) ?? 0);
+    const minutes = appids.map((appid) => playtime.get(appid) ?? 0);
     const signal = state.abort?.signal;
     let failures = 0;
     for (let waits = 0; waits < 10 && failures < 3; ) {
       if (signal?.aborted) return null;
       try {
-        return await api.progress(steamid, appids, { fresh, played, signal });
+        return await api.progress(steamid, appids, { fresh, played, playtime: minutes, signal });
       } catch (error) {
         if (error.aborted || signal?.aborted) return null;   // a newer load took over
         if (error.status === 503 && error.steamDown && error.retryAfter > 120) {
@@ -1039,7 +1041,13 @@
   const LOOKUP_WAITS_TEXT = "2, 5, 7, 10, 15, 20, 25, 30, 45, then 60 minutes";
 
   function setLookups(answer) {
-    lookups = answer && !answer.unlimited && Number.isFinite(answer.free)
+    // The owner and VIPs: no waits at all, shown as "Ready to hunt (∞)".
+    if (answer?.unlimited) {
+      lookups = { unlimited: true, role: answer.role || "vip" };
+      renderLookups();
+      return;
+    }
+    lookups = answer && Number.isFinite(answer.free)
       ? { ...answer, nextAt: Number.isFinite(answer.wait) ? (answer.wait ? Date.now() / 1000 + answer.wait : 0) : answer.next || 0 }
       : null;
     renderLookups();
@@ -1075,6 +1083,7 @@
   }
 
   function lookupsText() {
+    if (lookups.unlimited) return "Ready to hunt (∞)";
     const wait = lookupsWait();
     // "Ready to hunt (2/3)": free lookups left; "Ready to hunt in 4:12": a new profile's wait running.
     if (wait) return `Ready to hunt in ${clock(wait)}`;
@@ -1115,6 +1124,12 @@
   /** "Why the wait?": how new profiles work, and why there's a limit at all. */
   function lookupsHelp() {
     const item = (text) => make("li", "", text);
+    if (lookups.unlimited) {
+      return [
+        make("strong", "lookups-help-title", lookups.role === "owner" ? "Owner access" : "You're a Cheevio VIP"),
+        make("p", "", "No waits between new profiles and no Refresh waits, in this browser. Happy hunting!"),
+      ];
+    }
     const list = make("ul", "lookups-help-list");
     list.append(
       item(`Your first ${lookups.free} new profiles each day have no wait. After that, each new one waits `
@@ -2603,7 +2618,7 @@
     const [mine, info] = await Promise.all([
       player.progress.has(appid)
         ? player.progress.get(appid)
-        : api.progress(profile.steamid, [appid], { played: [game.lastPlayed] }).then(({ games }) => games[0]?.achievements ?? []).catch(() => null),
+        : api.progress(profile.steamid, [appid], { played: [game.lastPlayed], playtime: [game.playtime] }).then(({ games }) => games[0]?.achievements ?? []).catch(() => null),
       gameList(appid).catch(() => ({ achievements: [] })),
     ]);
     const schema = info.achievements;

@@ -38,6 +38,10 @@
            &played: each game's last-played time (from /profile's "lastPlayed", in the same order).
            The player's achievements in a game are kept for KEPT_ACHIEVEMENTS_DAYS under that time,
            so Steam is asked again only for games played since (achievements only change by playing).
+           &playtime: each game's minutes played (from /profile's "playtime", in the same order).
+           Some profiles' last-played times are hidden (Steam says 0 for every game): those games
+           are kept under their playtime instead, which grows whenever the game is played. Without
+           it, such a game would show the achievements from its first load for a whole month.
 
      GET /game?appid=440
        200 { "appid", "name", "achievements": [{ "id", "name", "description", "icon", "iconGray", "hidden",
@@ -433,6 +437,12 @@ async function progress(url, env, ctx, cors, fresh = false) {
   const playedList = (url.searchParams.get("played") ?? "").split(",");
   const played = new Map(asked.map((appid, i) => [appid, Number(playedList[i])])
     .filter(([, time]) => Number.isInteger(time) && time >= 0));
+  const playtimeList = (url.searchParams.get("playtime") ?? "").split(",");
+  const playtimes = new Map(asked.map((appid, i) => [appid, Number(playtimeList[i])])
+    .filter(([, minutes]) => Number.isInteger(minutes) && minutes >= 0));
+  // What a game's kept achievements are filed under: its last-played time, or (when Steam hides that:
+  // 0) its playtime, "0-<minutes>". A known time keeps its old name, so nothing kept is lost.
+  const stamp = (appid) => played.get(appid) || (playtimes.has(appid) ? `0-${playtimes.get(appid)}` : 0);
 
   // One game Steam won't answer for (some always error) mustn't sink the others: answer the
   // games that worked and name the rest in `failed`. Only a complete answer is kept for reuse.
@@ -441,7 +451,7 @@ async function progress(url, env, ctx, cors, fresh = false) {
   const key = `progress2/${steamid}/${appids.join(",")}`;
   const answer = await cachedText(ctx, key, async () => {
     const settled = await Promise.allSettled(appids.map(async (appid) => {
-      const kept = `mine/${steamid}/${appid}/${played.get(appid)}`;
+      const kept = `mine/${steamid}/${appid}/${stamp(appid)}`;
       const fetchMine = () => playerAchievements(steamid, appid, env);
       let [mine, percents] = await Promise.all([
         played.has(appid) ? cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, fresh) : fetchMine(),

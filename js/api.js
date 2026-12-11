@@ -76,11 +76,14 @@
   /**
    * played: when each game was last played (same order as appids). The helper keeps a player's
    * achievements for a game until that changes, so it only asks Steam about games played since.
+   * playtime: each game's minutes played (same order): for profiles whose last-played times Steam
+   * keeps hidden (all 0), the helper goes by these instead.
    * signal: cancels the request (see request()).
    */
-  const progress = async (steamid, appids, { fresh = false, played = [], signal } = {}) => {
+  const progress = async (steamid, appids, { fresh = false, played = [], playtime = [], signal } = {}) => {
     const query = { steamid, appids: appids.join(",") };
     if (played.length === appids.length) query.played = played.map((at) => at || 0).join(",");
+    if (playtime.length === appids.length) query.playtime = playtime.map((minutes) => minutes || 0).join(",");
     const data = await request("/progress", freshly(query, fresh), signal);
     return { games: data.games ?? [], failed: data.failed ?? [], busy: Boolean(data.busy) };   // busy: the site-wide guard held some back
   };
