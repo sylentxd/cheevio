@@ -1199,6 +1199,53 @@ a.segmented-button { text-decoration: none; }
   color: var(--text);
 }
 .share-dialog::backdrop { background: rgba(0, 0, 0, 0.75); backdrop-filter: blur(3px); }
+/* "Bookmark Cheevio": once, for a new visitor (js/app.js: offerBookmark). A strip above the top bar
+   that slides open from nothing, pushing the page down. */
+.bookmark-bar {
+  align-self: stretch;
+  margin: 0 -1.25rem;
+  display: grid;
+  grid-template-rows: 0fr;
+  background: linear-gradient(180deg, #120a0e, #070707);
+  border-bottom: 1px solid transparent;
+  transition: grid-template-rows 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.5s;
+}
+.bookmark-bar--open { grid-template-rows: 1fr; border-bottom-color: var(--line-hover); }
+.bookmark-bar-inner {
+  min-height: 0;
+  overflow: hidden;
+  width: min(100% - 2.5rem, var(--content-width));
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  opacity: 0;
+  transform: translateY(-0.6rem);
+  transition: opacity 0.35s 0.1s, transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.bookmark-bar--open .bookmark-bar-inner { opacity: 1; transform: none; padding: 0.4rem 0; }
+.bookmark-text { flex: 1; margin: 0; color: var(--text-muted); font-size: 0.8rem; line-height: 1.4; }
+.bookmark-text strong { color: var(--text-soft); font-weight: 600; }
+.bookmark-link { color: var(--text-soft); font-weight: 600; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.25); text-underline-offset: 0.2em; transition: color 0.2s, text-decoration-color 0.2s; }
+.bookmark-link:hover, .bookmark-link:focus-visible { color: var(--text); text-decoration-color: currentColor; outline: none; }
+.bookmark-close {
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  font: 400 1.1rem/1 inherit;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.2s, background 0.2s;
+}
+.bookmark-close:hover, .bookmark-close:focus-visible { color: var(--text); background: rgba(255, 255, 255, 0.08); outline: none; }
+@media (prefers-reduced-motion: reduce) { .bookmark-bar, .bookmark-bar-inner { transition: none; } }
 .share-preview { display: grid; place-items: center; aspect-ratio: 1200 / 630; border-radius: 0.5rem; background: #000; overflow: hidden; }
 .share-preview .loading { margin: 0; }
 .share-image { display: block; width: 100%; height: auto; }

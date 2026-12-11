@@ -32,6 +32,16 @@
   const RECENT_MAX = 5;
   const SAVED_MAX = 5;
   const FREE_KEY = "cheevio.free";       // whether the helper last said this visitor has no cooldown
+  // "Bookmark Cheevio", once, for a new visitor: "due" on the first visit (nothing of Cheevio's in this
+  // browser yet), "shown" once it has been (see offerSuggestion).
+  const BOOKMARK_KEY = "cheevio.bookmark";
+  // "Join the Steam group", once: on a visit after the bookmark one (never on the same visit), so
+  // also once for everyone who was here before it. "shown" once it has been (see offerSuggestion).
+  const GROUP_KEY = "cheevio.group";
+  const GROUP_URL = "https://steamcommunity.com/groups/cheevio";
+  try {
+    if (!Object.keys(localStorage).some((key) => key.startsWith("cheevio."))) memory.set(BOOKMARK_KEY, "due");
+  } catch { /* storage unavailable: no offer */ }
   // Seconds between refreshes of one profile, by library size: a big one costs many more Steam calls.
   // The helper keeps its answers for the shortest of these (PLAYER_SECONDS in worker/cheevio.js).
   const REFRESH_COOLDOWNS = [
@@ -256,6 +266,7 @@
       state.fullAt = savedFullAt(saved);   // records from before quick refreshes: every load was full
       state.checked = saved.profile.games.length;
       state.savedAt = saved.savedAt;
+      if (saved.complete !== false) offerSuggestion();   // opened from its saved copy: no load to wait for
       return saved.profile;
     };
 
@@ -376,6 +387,7 @@
     if (full) state.fullAt = state.savedAt;
     notify(state);
     await store.put(savedRecord(state, key, { savedAt: state.savedAt, fullAt: state.fullAt, complete: true }), keptKeys());
+    offerSuggestion();
   }
 
   /** Save a load halfway, so closing the tab doesn't lose it: the next visit carries on from here. */
@@ -1221,6 +1233,53 @@
    * js/api.js): say whether it worked, for a few seconds. `role`: "owner" or "vip" when the helper
    * knows the code (it answers "unlimited"), "" when it doesn't: then the code is forgotten.
    */
+  /**
+   * Once a profile is in, at most one quiet suggestion per visit, in a strip that slides open above the
+   * top bar (pushing the page down), with a × to close it: a new visitor's first one is to bookmark
+   * Cheevio (a page can't add a bookmark itself); on a later visit, to join Cheevio's Steam group.
+   */
+  const SUGGESTION_DELAY_MS = 1500;
+  let suggested = false;   // this visit had its suggestion
+  function offerSuggestion() {
+    if (suggested) return;
+    let words;
+    if (memory.get(BOOKMARK_KEY) === "due") {
+      memory.set(BOOKMARK_KEY, "shown");
+      words = ["Planning to come back? You could ", make("strong", "", "bookmark Cheevio"),
+        ". Your profiles stay saved in this browser."];
+    } else if (memory.get(GROUP_KEY) !== "shown") {
+      memory.set(GROUP_KEY, "shown");
+      const link = make("a", "bookmark-link", "Cheevio's group");
+      link.href = GROUP_URL;
+      link.target = "_blank";
+      link.rel = "noopener";
+      words = ["Your Steam profile looks lonely without ", link, " on it."];
+    } else return;
+    suggested = true;
+    setTimeout(() => {
+      const bar = make("aside", "bookmark-bar");
+      bar.setAttribute("aria-label", "Suggestion");
+      const inner = make("div", "bookmark-bar-inner");
+      const text = make("p", "bookmark-text");
+      text.append(...words);
+      const done = make("button", "bookmark-close", "×");
+      done.type = "button";
+      done.title = "No thanks";
+      done.setAttribute("aria-label", "No thanks");
+      const close = () => {
+        bar.classList.remove("bookmark-bar--open");
+        bar.addEventListener("transitionend", () => bar.remove(), { once: true });
+        setTimeout(() => bar.remove(), 800);   // no transition (reduced motion): still gone
+      };
+      done.addEventListener("click", close);
+      text.querySelector("a")?.addEventListener("click", close);   // joined (or went to look): done
+      inner.append(text, done);
+      bar.append(inner);
+      document.body.prepend(bar);
+      requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.add("bookmark-bar--open")));
+    }, SUGGESTION_DELAY_MS);
+  }
+
   const VIP_NOTE_MS = 6000;
   function confirmVip(role) {
     if (role) memory.set(FREE_KEY, true);   // no Refresh cooldown from now on, before the next lookup says so
