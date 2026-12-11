@@ -35,9 +35,10 @@
   // "Bookmark Cheevio", once, for a new visitor: "due" on the first visit (nothing of Cheevio's in this
   // browser yet), "shown" once it has been (see offerSuggestion).
   const BOOKMARK_KEY = "cheevio.bookmark";
-  // "Join the Steam group", once: on a visit after the bookmark one (never on the same visit), so
-  // also once for everyone who was here before it. "shown" once it has been (see offerSuggestion).
+  // "Join the Steam group": now and then (GROUP_CHANCE of visits), for everyone, never on the visit
+  // with the bookmark one. "joined" once they've followed the link: then never again (see offerSuggestion).
   const GROUP_KEY = "cheevio.group";
+  const GROUP_CHANCE = 0.2;
   const GROUP_URL = "https://steamcommunity.com/groups/cheevio";
   try {
     if (!Object.keys(localStorage).some((key) => key.startsWith("cheevio."))) memory.set(BOOKMARK_KEY, "due");
@@ -1236,7 +1237,8 @@
   /**
    * Once a profile is in, at most one quiet suggestion per visit, in a strip that slides open above the
    * top bar (pushing the page down), with a × to close it: a new visitor's first one is to bookmark
-   * Cheevio (a page can't add a bookmark itself); on a later visit, to join Cheevio's Steam group.
+   * Cheevio (a page can't add a bookmark itself); on later visits, now and then, to join Cheevio's
+   * Steam group.
    */
   const SUGGESTION_DELAY_MS = 1500;
   let suggested = false;   // this visit had its suggestion
@@ -1247,12 +1249,12 @@
       memory.set(BOOKMARK_KEY, "shown");
       words = ["Planning to come back? You could ", make("strong", "", "bookmark Cheevio"),
         ". Your profiles stay saved in this browser."];
-    } else if (memory.get(GROUP_KEY) !== "shown") {
-      memory.set(GROUP_KEY, "shown");
+    } else if (memory.get(GROUP_KEY) !== "joined" && Math.random() < GROUP_CHANCE) {
       const link = make("a", "bookmark-link", "Cheevio's group");
       link.href = GROUP_URL;
       link.target = "_blank";
       link.rel = "noopener";
+      link.addEventListener("click", () => memory.set(GROUP_KEY, "joined"));
       words = ["Your Steam profile looks lonely without ", link, " on it."];
     } else return;
     suggested = true;
