@@ -40,7 +40,7 @@
         return;
       }
       if (answer.role === "owner") say("Done. Owner access is on!", "This browser now has no limits on Cheevio.", true);
-      else say("Done. You are now a VIP!", "No lookup limits and no Refresh waits on Cheevio, in this browser.", true);
+      else say("Done. You are now a VIP!", "No waits between profiles and no Refresh waits on Cheevio, in this browser.", true);
     })
     .catch(() => say("Couldn't check your link", "Cheevio's helper didn't answer. Check your connection and open the link again."));
 })();

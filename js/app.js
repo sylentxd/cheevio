@@ -306,6 +306,7 @@
         throw error;
       }
       if (profile.lookups) setLookups(profile.lookups);
+      noteOpened(profile.steamid);   // refreshing it again today is free
       if (stale()) { release(); return state.loading; }
       state.profile = profile;
       if (typeof profile.free === "boolean") memory.set(FREE_KEY, profile.free);
@@ -1026,17 +1027,37 @@
   // --- Profile lookups left today ----------------------------------------------------------------------
 
   /**
-   * The helper lets each visitor look up a few different profiles a day (the owner and VIPs: no limit).
-   * { used, limit }, or null while unknown or unlimited: then nothing is shown.
+   * New profiles each day: the first few are free, then each new one waits a little longer than the
+   * last (LOOKUP_FREE and LOOKUP_WAITS in worker/cheevio.js; the owner and VIPs never wait).
+   * { used, free, next (Unix seconds, 0: now), after (minutes) }, or null while unknown or unlimited:
+   * then nothing is shown. Reopening or refreshing a profile already opened today is always free.
    */
   let lookups = null;
+  // The waits after the free ones, as worker/cheevio.js: LOOKUP_WAITS has them (keep the two in step).
+  const LOOKUP_WAITS_TEXT = "2, 5, 7, 10, 15, 20, 25, 30, 45, then 60 minutes";
 
   function setLookups(answer) {
-    lookups = answer && !answer.unlimited && Number.isFinite(answer.limit) ? answer : null;
+    lookups = answer && !answer.unlimited && Number.isFinite(answer.free) ? answer : null;
     renderLookups();
   }
 
-  const lookupsOut = () => Boolean(lookups && lookups.used >= lookups.limit);
+  /** Seconds until a new profile may be opened (0: now). */
+  const lookupsWait = () => (lookups?.next ? Math.max(0, Math.ceil(lookups.next - Date.now() / 1000)) : 0);
+  const lookupsOut = () => lookupsWait() > 0;
+
+  // The profiles opened today (by UTC day, as the helper counts): opening or refreshing those again is
+  // free, so their Refresh works even while a new profile waits. { day, ids }.
+  const OPENED_KEY = "cheevio.opened";
+  function openedToday() {
+    const saved = memory.get(OPENED_KEY);
+    return saved?.day === utcDay(new Date()) && Array.isArray(saved.ids) ? saved.ids : [];
+  }
+  function noteOpened(steamid) {
+    const ids = openedToday();
+    if (steamid && !ids.includes(steamid)) memory.set(OPENED_KEY, { day: utcDay(new Date()), ids: [...ids, steamid].slice(-500) });
+  }
+  /** Whether opening `steamid` again has to wait: it's new today, and a new profile's wait is running. */
+  const lookupWaitsFor = (steamid) => lookupsOut() && !openedToday().includes(steamid);
 
   // Huge libraries have their own, smaller allowance (BIG_LIBRARY in worker/cheevio.js), whatever lookups are left.
   const BIG_LIBRARY_NOTE = "Libraries of 1,000+ games load fully once a day, so there's enough for everyone. "
@@ -1050,36 +1071,55 @@
   }
 
   function lookupsText() {
-    const left = Math.max(0, lookups.limit - lookups.used);
-    if (!left) return `Out of lookups · more at ${lookupsResetTime()}`;
-    return `${left} of ${lookups.limit} lookups left today`;
+    const wait = lookupsWait();
+    if (wait) return `Next new profile in ${clock(wait)}`;
+    const left = Math.max(0, lookups.free - lookups.used);
+    if (left) return `${left} free ${left === 1 ? "lookup" : "lookups"} left today`;
+    return `New profile ready · then a ${lookups.after} min wait`;
   }
 
-  /** Fill every place the count is shown: the top bar and the home page. */
+  /** Fill every place the count is shown: the top bar and the home page (a running wait counts down). */
+  let lookupsTimer = 0;
   function renderLookups() {
     for (const element of document.querySelectorAll("[data-lookups]")) {
       element.hidden = !lookups;
       if (!lookups) continue;
       if (!element.querySelector(".lookups-text")) buildLookups(element);
-      element.querySelector(".lookups-text").textContent = lookupsText();
       element.querySelector(".lookups-help-panel").replaceChildren(...lookupsHelp());
-      element.classList.toggle("lookups--out", lookups.used >= lookups.limit);
+    }
+    tickLookups();
+    if (lookupsOut() && !lookupsTimer) lookupsTimer = setInterval(tickLookups, 1000);
+  }
+
+  /** The count's text, each second while a wait runs (and once more when it's over). */
+  function tickLookups() {
+    for (const element of document.querySelectorAll("[data-lookups]")) {
+      if (!lookups || !element.querySelector(".lookups-text")) continue;
+      element.querySelector(".lookups-text").textContent = lookupsText();
+      element.classList.toggle("lookups--out", lookupsOut());
+    }
+    if (!lookupsOut() && lookupsTimer) {
+      clearInterval(lookupsTimer);
+      lookupsTimer = 0;
     }
   }
 
-  /** "Why only a few?": what the lookups are, and why there's a limit at all. */
+  /** "Why the wait?": how new profiles work, and why there's a limit at all. */
   function lookupsHelp() {
     const item = (text) => make("li", "", text);
     const list = make("ul", "lookups-help-list");
     list.append(
-      item(`A new profile or a Refresh uses one. ${lookups.limit} a day, new ones at ${lookupsResetTime()}.`),
-      item("Reopening a profile from today is free."),
+      item(`Your first ${lookups.free} new profiles each day have no wait. After that, each new one waits `
+        + `a little longer than the last: ${LOOKUP_WAITS_TEXT}.`),
+      item("Reopening or refreshing a profile you've opened today is always free."),
+      item(`It all starts over at ${lookupsResetTime()}.`),
       item(BIG_LIBRARY_NOTE),
     );
     return [
-      make("strong", "lookups-help-title", "Why is there a limit?"),
+      make("strong", "lookups-help-title", "Why the wait?"),
       make("p", "", "Cheevio asks Steam for every game and achievement it shows. Steam only allows so many of "
-        + "those questions a day, shared by everyone using Cheevio, so each person gets a fair share."),
+        + "those questions a day, shared by everyone using Cheevio. A normal visit never waits; "
+        + "looking up profile after profile slows down, so there's enough for everyone."),
       list,
     ];
   }
@@ -1088,7 +1128,7 @@
   function buildLookups(element) {
     const help = make("button", "lookups-help", "?");
     help.type = "button";
-    help.setAttribute("aria-label", "Why is there a limit on lookups?");
+    help.setAttribute("aria-label", "Why is there a wait between new profiles?");
     help.setAttribute("aria-expanded", "false");
     const panel = make("span", "lookups-help-panel");
     panel.hidden = true;
@@ -1149,7 +1189,7 @@
     note.append(make("span", "site-updating-dot"), make("span", "site-updating-text", role === "owner"
       ? "Owner access in this browser: no limits."
       : role
-        ? "You're a Cheevio VIP in this browser: no lookup limits, no Refresh waits."
+        ? "You're a Cheevio VIP in this browser: no lookup waits, no Refresh waits."
         : "That link isn't valid (any more). Ask for a new one."));
     document.body.appendChild(note);
     setTimeout(() => note.remove(), VIP_NOTE_MS);
@@ -1172,11 +1212,13 @@
     }
     if (error.status === 429 && error.lookups) {
       setLookups(error.lookups);
-      setTitle("That's all for today");
-      app.replaceChildren(makeMessage("That's all for today",
-        `You've used your ${error.lookups.limit} lookups for today. Cheevio shares Steam's limits between ` +
-        "everyone, so this keeps it working for all. Profiles you've already opened today still work. " +
-        `You get ${error.lookups.limit} new ones at ${lookupsResetTime()}.`,
+      const minutes = Math.max(1, Math.ceil((lookupsWait() || error.retryAfter || 60) / 60));
+      setTitle("A short wait");
+      app.replaceChildren(makeMessage("A short wait",
+        `You can open a new profile in ${minutes} min. Cheevio shares Steam's limits between everyone: ` +
+        `your first ${error.lookups.free} new profiles each day have no wait, then each new one waits a little ` +
+        `longer than the last (${LOOKUP_WAITS_TEXT}). Profiles you've already opened today still work, ` +
+        `and it all starts over at ${lookupsResetTime()}.`,
         make("p", "message-note", BIG_LIBRARY_NOTE)));
       return;
     }
@@ -1328,7 +1370,7 @@
 
   /**
    * The visitor's own profile (the heart) keeps itself up to date: the day's first visit refreshes
-   * it, as pressing Refresh would (it uses one of the day's lookups). Only for libraries under
+   * it, as pressing Refresh would (the day's first one counts as a new profile). Only for libraries under
    * AUTO_REFRESH_GAMES, which load in moments; bigger ones get the "Updated … ago" nudge instead.
    * Once per visit at most, so a refresh that fails isn't tried again and again.
    */
@@ -1339,7 +1381,7 @@
       && !autoRefreshed.has(profile.steamid)
       && profile.public && profile.games.length > 0 && profile.games.length < AUTO_REFRESH_GAMES
       && player.savedAt > 0 && player.checked >= profile.games.length
-      && fullRefreshDue(player.fullAt) && !refreshWait() && !lookupsOut();
+      && fullRefreshDue(player.fullAt) && !refreshWait() && !lookupWaitsFor(profile.steamid);
   }
 
   // The Cheevio mark (assets/mark.svg) drawn inline, so its parts can move: the ring turns around
@@ -1576,7 +1618,7 @@
     button.type = "button";
     box.append(when, button);
     button.addEventListener("click", () => {
-      if (refreshWait() || !player.savedAt || player.retrying || lookupsOut()) return;
+      if (refreshWait() || !player.savedAt || player.retrying || lookupWaitsFor(player.profile?.steamid)) return;
       loadPlayer(input, { fresh: true });
       showProfile(input);   // shows the load as it happens (it picks up the load just started)
     });
@@ -1588,7 +1630,7 @@
       whenText.textContent = loading ? "Updating…" : justNow ? "Updated just now" : `Updated ${format.ago(player.savedAt)}`;
       const iconNow = justNow ? CLOCK_DONE_ICON : CLOCK_ICON;
       if (shownIcon !== iconNow) icon.innerHTML = shownIcon = iconNow;   // our own SVG; only when it changes
-      const out = lookupsOut();
+      const out = lookupWaitsFor(player.profile?.steamid);
       const stale = !loading && Date.now() / 1000 - player.savedAt > STALE_SECONDS;
       when.classList.toggle("refresh-when--now", justNow);
       when.classList.toggle("refresh-when--stale", stale);
@@ -1600,7 +1642,7 @@
       button.textContent = wait > 0 ? `↻ Refresh in ${clock(wait)}` : "↻ Refresh";
       const full = fullRefreshDue(player.fullAt);
       button.title = out
-        ? `Out of lookups for today: each Refresh uses one. More at ${lookupsResetTime()}`
+        ? `Not opened today, so a Refresh counts as a new profile: you can open one in ${clock(lookupsWait())}`
         : wait > 0
         ? (full
           ? `The day's first refresh reloads every game: this profile can do that every ${refreshCooldown(player.profile) / 60} minutes (bigger libraries wait longer)`

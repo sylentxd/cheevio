@@ -7,19 +7,22 @@
      GET /profile?profile=<profile link, custom name or 17-digit id>
        200 { "steamid", "name", "avatar", "url", "public": true|false, "level", "country",
              "games": [{ "appid", "name", "icon", "playtime", "lastPlayed" }, …], "free": true|false,
-             "lookups": { "used", "limit" } | null }
+             "lookups": { "used", "free", "next", "after" } | null }
            Every owned game that has Steam stats (most have achievements). "public" is false when
            the profile is private; "games" is empty when the profile's game details are private.
            "free": this visitor has no Refresh cooldown on Cheevio's page (the owner and VIPs).
            "country": the country on the Steam profile ("DE"), "" when none is shown.
-           "lookups": this visitor's profile lookups today (null for the owner and VIPs). Each visitor gets
-           DAILY_LIMITS.profiles a day: opening a profile not opened today uses one, and so does
-           every Refresh (&refresh=1), of any profile; opening one again otherwise doesn't. Past
-           the limit: 429 with the same "lookups".
+           "lookups": this visitor's new profiles today (null for the owner and VIPs): "used" so far,
+           the first "free" of them have no wait; "next": when the next new one may be opened (Unix
+           seconds, 0: now); "after": the wait (minutes) the next new one will start. A profile not
+           opened today is a new one (a Refresh of it too); opening or refreshing one already opened
+           today is free. Too soon: 429 with the same "lookups" (Retry-After: the seconds left).
+           See LOOKUP_FREE and LOOKUP_WAITS.
 
      GET /quota
-       200 { "used", "limit" } | { "unlimited": true, "role": "owner" | "vip" }   this visitor's profile
-           lookups today (not counted). "role": who has no limit (the page confirms a link with it).
+       200 { "used", "free", "next", "after" } | { "unlimited": true, "role": "owner" | "vip" }   this
+           visitor's new profiles today, as in /profile (not counted). "role": who has no wait (the
+           page confirms a link with it).
 
      &fresh=1 on /profile and /progress: skip the answers kept for PLAYER_SECONDS and ask Steam
            again. Only for the owner (EXEMPT_IPS); ignored for everyone else.
@@ -79,12 +82,12 @@
    address; on IPv6, by /64 network) gets at most LIMITS.all requests a minute, of which LIMITS.profile may be profile lookups.
    The counting uses Cloudflare's rate limiting bindings RATE_LIMIT and PROFILE_LIMIT when they are
    set up (see wrangler.toml), and a simpler count kept in the Worker's memory when they are not.
-   On top of that, a daily cap per visitor (DAILY_LIMITS, counted from midnight UTC: requests, and
-   different profiles looked up) is kept by the DailyCounter Durable Object (binding DAILY_LIMIT),
+   On top of that, a daily cap per visitor (DAILY_LIMITS, counted from midnight UTC), and the growing
+   wait between new profiles (LOOKUP_WAITS), are kept by the DailyCounter Durable Object (binding DAILY_LIMIT),
    which forgets everything at midnight. Without that binding there is no daily cap.
    Addresses in the EXEMPT_IPS secret (separated by commas) skip both limits: for the owner. TEST_IPS
    (also a secret) works the same, for the owner's test machines: remove it with wrangler secret delete TEST_IPS.
-   VIPs (the owner's friends) have no Refresh cooldown on the page, no limit on profile lookups and
+   VIPs (the owner's friends) have no Refresh cooldown on the page, no wait between new profiles and
    no big-library allowance (BIG_LIBRARY). Not fresh answers (&fresh=1): those are the owner's. They keep
    the limits per minute and the daily cap on requests, which protect the Steam key. A VIP is
    recognised by a personal link: cheevio.sylent.eu/?vip=<code>, with the code in the VIP_CODES
@@ -128,7 +131,17 @@ const LIMITS = { all: 300, profile: 10 };
 // Requests per visitor per day (from midnight UTC). Each /progress request can make up to BATCH calls
 // to Steam with the key (the global percentages need none), and the key allows about 100,000 a day:
 // 1,000 requests is about 25,000 games, a quarter of that at most.
-const DAILY_LIMITS = { all: 1000, profiles: 5 };
+const DAILY_LIMITS = { all: 1000 };
+
+// New profiles per visitor per day (from midnight UTC): the first LOOKUP_FREE have no wait; after
+// that, each new one may only be opened LOOKUP_WAITS minutes after the one before, longer each time
+// (the last wait for every one after). A normal visit never waits; looking up hundreds (a scraper,
+// filling the scoreboard) gets slow. Reopening or refreshing a profile already opened today is free.
+// The page's help text (js/app.js: LOOKUP_WAITS_TEXT) says the same: keep the two in step.
+const LOOKUP_FREE = 3;
+const LOOKUP_WAITS = [2, 5, 7, 10, 15, 20, 25, 30, 45, 60];
+/** The wait (minutes) after a visitor's `used`-th new profile of the day, before the next: 0 for the free ones. */
+const lookupWait = (used) => (used < LOOKUP_FREE ? 0 : LOOKUP_WAITS[Math.min(used - LOOKUP_FREE, LOOKUP_WAITS.length - 1)]);
 
 // A big library (BIG_LIBRARY games with achievements or more) can be loaded in full once a day per
 // visitor: its /progress requests are capped at one full load plus a margin for quick refreshes,
@@ -273,16 +286,15 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, unlimited })
   const steamid = await resolveSteamId(input, env);
   if (!steamid) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
 
-  // DAILY_LIMITS.profiles lookups a day per visitor (the owner and VIPs: no limit): a profile not opened
-  // today, or any Refresh. Opening one already opened today again (a reload) doesn't count.
-  const refresh = url.searchParams.has("refresh");
-  const lookups = unlimited ? null : await lookupToday(env.DAILY_LIMIT, visitor, steamid, refresh);
+  // A new profile today waits its turn (LOOKUP_WAITS; the owner and VIPs: never). Reopening or
+  // refreshing one already opened today is free.
+  const lookups = unlimited ? null : await lookupToday(env.DAILY_LIMIT, visitor, steamid);
   if (lookups && !lookups.allowed) {
+    const seconds = Math.max(1, lookups.next - Math.floor(Date.now() / 1000));
     return reply({
-      error: `You've used your ${lookups.limit} lookups for today. Profiles you've already opened today `
-        + "still work; you get new ones at midnight UTC.",
-      lookups: { used: lookups.used, limit: lookups.limit },
-    }, 429, { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
+      error: `You can open a new profile in ${Math.ceil(seconds / 60)} min. Profiles you've already opened today still work.`,
+      lookups: lookupFields(lookups),
+    }, 429, { ...cors, "Retry-After": String(seconds), "Access-Control-Expose-Headers": "Retry-After" });
   }
 
   // Kept as text (with its number of games beside it, the note) and sent back unread: a big library's
@@ -317,22 +329,25 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, unlimited })
     })));
   }
   // This visitor's fields, put in front of the kept answer's: {"free":…,"lookups":…, + "steamid":…}
-  const mine = JSON.stringify({ free, lookups: lookups && { used: lookups.used, limit: lookups.limit } });
+  const mine = JSON.stringify({ free, lookups: lookups && lookupFields(lookups) });
   return replyText(`${mine.slice(0, -1)},${answer.text.slice(1)}`, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
+/** The page's fields of a visitor's new profiles today: { used, free, next, after } (see /profile). */
+const lookupFields = ({ used, next, after }) => ({ used, free: LOOKUP_FREE, next, after });
+
 /**
- * How many profile lookups this visitor has used today: { used, limit }, or for the owner and VIPs
- * (`role`: "owner" or "vip") { unlimited: true, role }.
+ * This visitor's new profiles today: { used, free, next, after }, or for the owner and VIPs (`role`:
+ * "owner" or "vip") { unlimited: true, role }.
  */
 async function quota(env, cors, visitor, role) {
   let answer = { unlimited: true, ...(role ? { role } : {}) };
   if (!role && env.DAILY_LIMIT) {
     try {
-      answer = await dailyCounter(env.DAILY_LIMIT, visitor).quota(DAILY_LIMITS.profiles);
+      answer = lookupFields(await dailyCounter(env.DAILY_LIMIT, visitor).quota());
     } catch (error) {
       console.error("quota:", error);
-      answer = { used: 0, limit: DAILY_LIMITS.profiles };
+      answer = lookupFields({ used: 0, next: 0, after: lookupWait(0) });
     }
   }
   return reply(answer, 200, { ...cors, "Cache-Control": "no-store" });
@@ -914,13 +929,13 @@ async function allowedToday(namespace, visitor, player = "") {
 }
 
 /**
- * Whether this visitor may open `steamid` today: { allowed, used, limit }. A profile already opened
- * today is always allowed (and not counted again). Null without the binding or when it fails (let through).
+ * Whether this visitor may open `steamid` now: { allowed, used, next, after } (see DailyCounter.lookup).
+ * Null without the binding or when it fails (let through).
  */
-async function lookupToday(namespace, visitor, steamid, refresh = false) {
+async function lookupToday(namespace, visitor, steamid) {
   if (!namespace) return null;
   try {
-    return await dailyCounter(namespace, visitor).lookup(steamid, DAILY_LIMITS.profiles, refresh);
+    return await dailyCounter(namespace, visitor).lookup(steamid);
   } catch (error) {
     console.error("daily lookups:", error);
     return null;
@@ -979,25 +994,33 @@ export class DailyCounter extends DurableObject {
   }
 
   /**
-   * Counts a profile lookup: { allowed, used, limit }. A profile not opened today counts, and so does
-   * every refresh; opening one already opened today again doesn't.
+   * Where the visitor stands with new profiles today: { used, next (Unix seconds, 0: now), after
+   * (the wait the next new one will start, minutes) }.
    */
-  async lookup(steamid, limit, refresh = false) {
-    const today = await this.today();
-    const used = today.used ?? today.profiles.length;   // records from before refreshes counted
-    const seen = today.profiles.includes(steamid);
-    if (seen && !refresh) return { allowed: true, used, limit };
-    if (used >= limit) return { allowed: false, used, limit };
-    if (!seen) today.profiles.push(steamid);
-    today.used = used + 1;
-    await this.ctx.storage.put("today", today);
-    return { allowed: true, used: today.used, limit };
+  lookupState(today) {
+    const used = today.profiles.length;
+    const nextMs = (today.lastLookup ?? 0) + lookupWait(used) * 60000;
+    return { used, next: nextMs > Date.now() ? Math.ceil(nextMs / 1000) : 0, after: lookupWait(used + 1) };
   }
 
-  /** The lookups used today, without counting one: { used, limit }. */
-  async quota(limit) {
+  /**
+   * Opens `steamid`: { allowed, used, next, after }. A profile already opened today is always
+   * allowed and not counted again; a new one only once the wait after the last new one is over.
+   */
+  async lookup(steamid) {
     const today = await this.today();
-    return { used: today.used ?? today.profiles.length, limit };
+    if (today.profiles.includes(steamid)) return { allowed: true, ...this.lookupState(today) };
+    const state = this.lookupState(today);
+    if (state.next) return { allowed: false, ...state };
+    today.profiles.push(steamid);
+    today.lastLookup = Date.now();
+    await this.ctx.storage.put("today", today);
+    return { allowed: true, ...this.lookupState(today) };
+  }
+
+  /** Where the visitor stands with new profiles today, without counting one: { used, next, after }. */
+  async quota() {
+    return this.lookupState(await this.today());
   }
 
   async alarm() {

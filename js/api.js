@@ -48,7 +48,7 @@
     if (!response.ok) {
       const error = new Error(data?.error || "Steam did not answer. Try again in a minute.");
       error.status = response.status;
-      if (data?.lookups) error.lookups = data.lookups;   // the daily profile lookups, when those ran out
+      if (data?.lookups) error.lookups = data.lookups;   // new profiles today, when the next one has to wait
       if (data?.big) error.big = true;                   // a big library's one full load a day is used up
       if (data?.blocked) error.blocked = true;           // blocked for spamming until midnight UTC
       if (data?.steamDown) error.steamDown = true;       // Steam isn't answering: the helper paused asking it
@@ -66,9 +66,8 @@
    * { steamid, name, avatar, url, public, level, games: [{ appid, name, icon, playtime, lastPlayed }],
    *   free }: free is true when this visitor (the owner or a VIP) has no Refresh cooldown.
    */
-  // fresh: the Refresh button, which uses one of the day's lookups (&refresh=1) every time.
-  const profile = (input, { fresh = false } = {}) =>
-    request("/profile", freshly(fresh ? { profile: input, refresh: "1" } : { profile: input }, fresh));
+  // fresh: the Refresh button (a profile not opened today counts as a new one; see /profile's "lookups").
+  const profile = (input, { fresh = false } = {}) => request("/profile", freshly({ profile: input }, fresh));
 
   /**
    * { games: [{ appid, achievements: [{ id, name, description, achieved, time, percent }] }], failed: [appid, …] }
@@ -124,7 +123,7 @@
   /** A game's header picture from the Steam store ("" when none): for the newer games whose picture isn't at the usual address. */
   const art = async (appid) => String((await request("/art", { appid }))?.header ?? "");
 
-  /** { used, limit } profile lookups today for this visitor, or { unlimited: true }. */
+  /** { used, free, next, after }: this visitor's new profiles today, or { unlimited: true, role }. */
   const quota = () => request("/quota", {});
 
   window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, vipLink, forgetVip };
