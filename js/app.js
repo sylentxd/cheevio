@@ -1129,25 +1129,28 @@
     try {
       const answer = await api.quota();
       if (!lookups) setLookups(answer);   // a lookup that answered first has the newer count
-      if (api.vipLink) confirmVip(Boolean(answer?.unlimited));
+      if (api.vipLink) confirmVip(answer?.unlimited ? answer.role || "vip" : "");
     } catch {
       // Not worth a message: the count shows up after the next lookup.
     }
   }
 
   /**
-   * Just opened with a VIP link (?vip=, see js/api.js): say whether it worked, for a few seconds.
-   * The helper knows the code when it answers "unlimited". A code it doesn't know is forgotten.
+   * Just opened with a VIP link or the owner's (?vip=, or cheevio.sylent.eu/<code> via 404.html; see
+   * js/api.js): say whether it worked, for a few seconds. `role`: "owner" or "vip" when the helper
+   * knows the code (it answers "unlimited"), "" when it doesn't: then the code is forgotten.
    */
   const VIP_NOTE_MS = 6000;
-  function confirmVip(valid) {
-    if (valid) memory.set(FREE_KEY, true);   // no Refresh cooldown from now on, before the next lookup says so
+  function confirmVip(role) {
+    if (role) memory.set(FREE_KEY, true);   // no Refresh cooldown from now on, before the next lookup says so
     else api.forgetVip();
-    const note = make("div", `site-updating vip-note${valid ? "" : " vip-note--bad"}`);
+    const note = make("div", `site-updating vip-note${role ? "" : " vip-note--bad"}`);
     note.setAttribute("role", "status");
-    note.append(make("span", "site-updating-dot"), make("span", "site-updating-text", valid
-      ? "You're a Cheevio VIP in this browser: no lookup limits, no Refresh waits."
-      : "That VIP link isn't valid (any more). Ask for a new one."));
+    note.append(make("span", "site-updating-dot"), make("span", "site-updating-text", role === "owner"
+      ? "Owner access in this browser: no limits."
+      : role
+        ? "You're a Cheevio VIP in this browser: no lookup limits, no Refresh waits."
+        : "That link isn't valid (any more). Ask for a new one."));
     document.body.appendChild(note);
     setTimeout(() => note.remove(), VIP_NOTE_MS);
   }

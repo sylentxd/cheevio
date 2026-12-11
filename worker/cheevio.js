@@ -18,7 +18,8 @@
            the limit: 429 with the same "lookups".
 
      GET /quota
-       200 { "used", "limit" } | { "unlimited": true }   this visitor's profile lookups today (not counted).
+       200 { "used", "limit" } | { "unlimited": true, "role": "owner" | "vip" }   this visitor's profile
+           lookups today (not counted). "role": who has no limit (the page confirms a link with it).
 
      &fresh=1 on /profile and /progress: skip the answers kept for PLAYER_SECONDS and ask Steam
            again. Only for the owner (EXEMPT_IPS); ignored for everyone else.
@@ -90,6 +91,10 @@
    secret (codes separated by commas, e.g. "zillu-7fk2q9,anna-m3x8p1"; one per VIP, so one can be
    taken back by removing it). The page remembers the code and sends it in the X-Cheevio-Vip header.
    Addresses in the VIP_IPS secret are VIPs too (the older way).
+   The owner's own link works the same way, from any connection: a code in the OWNER_CODES secret
+   (the page's 404.html turns cheevio.sylent.eu/<code> into ?vip=<code>) counts as EXEMPT_IPS for
+   the page's requests: no limits, fresh answers. Not for /scoreboard/hide and /guard, which are
+   typed in the address bar (no code is sent): those stay with EXEMPT_IPS.
 
    Hunt Score: the Worker counts each player's score itself, so a page can't send a made-up one.
    When /profile answers for a public profile, the Scoreboard Durable Object (binding SCOREBOARD)
@@ -174,10 +179,13 @@ export default {
     // Limits count per visitor: an IPv4 address, or an IPv6 /64 (one connection gets a whole /64, so
     // counting single IPv6 addresses would let it hop past every limit).
     const visitor = network(address);
-    // No limits for these addresses: the owner's (EXEMPT_IPS), and the owner's test machines (TEST_IPS).
-    const exempt = [...list(env.EXEMPT_IPS), ...list(env.TEST_IPS)].includes(address);
-    // VIPs: by their personal link's code (VIP_CODES; see "Anti-abuse" above) or their address (VIP_IPS).
+    // The code a VIP's or the owner's link left in the page (see "Anti-abuse" above), if any.
     const code = (request.headers.get("X-Cheevio-Vip") ?? "").trim().slice(0, 100);
+    // No limits for these addresses: the owner's (EXEMPT_IPS), and the owner's test machines (TEST_IPS);
+    // nor for the owner's own link (OWNER_CODES).
+    const exempt = [...list(env.EXEMPT_IPS), ...list(env.TEST_IPS)].includes(address)
+      || (code !== "" && list(env.OWNER_CODES).includes(code));
+    // VIPs: by their personal link's code (VIP_CODES) or their address (VIP_IPS).
     const vip = !exempt && ((code !== "" && list(env.VIP_CODES).includes(code)) || list(env.VIP_IPS).includes(address));
     const free = exempt || vip;   // no Refresh cooldown: the owner and VIPs
     const fresh = exempt && url.searchParams.has("fresh");     // skip the kept answers: the owner only
@@ -245,7 +253,7 @@ async function answer(request, url, env, ctx, cors, { free, fresh, visitor, exem
   // The owner and VIPs: no limit on profile lookups.
   const unlimited = exempt || vip;
   if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, fresh, visitor, unlimited });
-  if (url.pathname === "/quota") return quota(env, cors, visitor, unlimited);
+  if (url.pathname === "/quota") return quota(env, cors, visitor, unlimited && (exempt ? "owner" : "vip"));
   if (url.pathname === "/progress") return progress(url, env, ctx, cors, fresh);
   if (url.pathname === "/game") return game(url, env, ctx, cors);
   if (url.pathname === "/art") return art(url, ctx, cors);
@@ -313,10 +321,13 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, unlimited })
   return replyText(`${mine.slice(0, -1)},${answer.text.slice(1)}`, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
-/** How many profile lookups this visitor has used today: { used, limit }, or { unlimited: true } for the owner and VIPs. */
-async function quota(env, cors, visitor, unlimited) {
-  let answer = { unlimited: true };
-  if (!unlimited && env.DAILY_LIMIT) {
+/**
+ * How many profile lookups this visitor has used today: { used, limit }, or for the owner and VIPs
+ * (`role`: "owner" or "vip") { unlimited: true, role }.
+ */
+async function quota(env, cors, visitor, role) {
+  let answer = { unlimited: true, ...(role ? { role } : {}) };
+  if (!role && env.DAILY_LIMIT) {
     try {
       answer = await dailyCounter(env.DAILY_LIMIT, visitor).quota(DAILY_LIMITS.profiles);
     } catch (error) {
