@@ -28,7 +28,8 @@
            loading achievements, 0–100 (%; see STEAM_GUARD), for the page's meter; null when unknown.
 
      &fresh=1 on /profile and /progress: skip the answers kept for PLAYER_SECONDS and ask Steam
-           again. Only for the owner (EXEMPT_IPS); ignored for everyone else.
+           again (the owned games, and the achievements of games played since). Only for the owner
+           (EXEMPT_IPS); ignored for everyone else.
 
      GET /progress?steamid=7656…&appids=440,570,…[&played=1733500000,0,…]      (at most BATCH app ids per request)
        200 { "games": [{ "appid", "achievements": [
@@ -337,7 +338,7 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, unlimited })
   let fromSteam = null;   // the answer, when it was just asked of Steam (not kept from earlier)
   const answer = await cachedText(ctx, `profile2/${steamid}`, async () => {
     const [summary, games, level] = await Promise.all([
-      playerSummary(steamid, env, ctx, fresh), ownedGames(steamid, env), steamLevel(steamid, env, ctx, fresh),
+      playerSummary(steamid, env, ctx), ownedGames(steamid, env), steamLevel(steamid, env, ctx),
     ]);
     if (!summary) return null;
     fromSteam = { steamid, ...summary, level, games };
@@ -393,9 +394,9 @@ async function quota(env, ctx, cors, visitor, role) {
 // How long the parts of a profile that rarely change are kept: a custom name's account, and the
 // name, avatar and country (a public profile's: a private one is asked again, in case it opened up),
 // and the Steam level. The owned games are always asked anew (PLAYER_SECONDS).
-const NAME_SECONDS = DAY;
-const SUMMARY_SECONDS = DAY;
-const LEVEL_SECONDS = DAY;
+const NAME_SECONDS = 5 * 60;
+const SUMMARY_SECONDS = 5 * 60;
+const LEVEL_SECONDS = 5 * 60;
 
 /** The 17-digit account id from a profile link, a custom name or the id itself; null when there is none. */
 async function resolveSteamId(input, env, ctx) {
@@ -499,11 +500,12 @@ async function progress(url, env, ctx, cors, fresh = false) {
   const key = `progress2/${steamid}/${appids.join(",")}`;
   const answer = await cachedText(ctx, key, async () => {
     // The player's kept achievements for these games (each under its stamp), from their store; the
-    // new answers from Steam go back into it at the end (one call each way per request).
+    // new answers from Steam go back into it at the end (one call each way per request). Used by a
+    // fresh answer too: a game's stamp changes when it's played, so an unchanged one can't have new unlocks.
     const neverPlayed = (appid) => playtimes.get(appid) === 0 && !played.get(appid);
     const store = env.ACHIEVEMENTS && played.size ? achievementStore(env, steamid) : null;
     const wanted = appids.filter((appid) => played.has(appid) && !neverPlayed(appid));
-    const stored = store && !fresh && wanted.length
+    const stored = store && wanted.length
       ? await store.get(wanted.map((appid) => [appid, String(stamp(appid))])).catch((error) => {
         console.error("achievement store:", error);
         return {};
@@ -519,9 +521,11 @@ async function progress(url, env, ctx, cors, fresh = false) {
       let asked = false;   // asked of Steam (with the key) in this request
       let moved = false;   // found in the cache, kept before the store existed: moves into the store
       const fetchMine = async () => {
-        if (unplayed) {
-          const list = await gameAchievements(appid, ctx).catch(() => null);
-          if (list) return list.map((item) => ({ id: item.id, name: item.name, description: item.description, achieved: false, time: 0 }));
+        // Never played, or a game with no achievements at all (stats only): the public list says
+        // everything there is, with no call using the key.
+        const list = await gameAchievements(appid, ctx).catch(() => null);
+        if (list && (unplayed || !list.length)) {
+          return list.map((item) => ({ id: item.id, name: item.name, description: item.description, achieved: false, time: 0 }));
         }
         asked = true;
         return playerAchievements(steamid, appid, env);
@@ -531,7 +535,7 @@ async function progress(url, env, ctx, cors, fresh = false) {
       const keptMine = async () => {
         if (stored[appid]) return stored[appid];
         if (!store) return { data: await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, fresh), skip: [] };
-        const old = fresh ? null : await cacheGet(kept);
+        const old = await cacheGet(kept);
         if (old) { moved = true; return { data: old, skip: [] }; }
         return { data: await fetchMine(), skip: [] };
       };
@@ -552,7 +556,7 @@ async function progress(url, env, ctx, cors, fresh = false) {
       // answer lacked already when it was asked (`skip`): some games' global list always has a few a
       // player's answer doesn't, and asking again for those would cost a call on every load. Nor
       // right after asking, nor while the site-wide guard holds (then the kept copy does).
-      if (keepable && !asked && !fresh && !steamBusy()) {
+      if (keepable && !asked && !steamBusy()) {
         const skip = new Set(copy.skip ?? []);
         if (missing.some((id) => !skip.has(id))) {
           mine = store ? await fetchMine() : await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, true);
@@ -707,7 +711,7 @@ async function game(url, env, ctx, cors) {
       iconGray: String(item.icongray ?? ""),
       hidden: item.hidden === 1,
     }));
-  }, DAY);
+  }, 7 * DAY);
   const [name, percents] = await Promise.all([
     storeInfo(appid, ctx).then((info) => info.name).catch(() => null),
     globalPercents(appid, ctx).catch(() => ({})),
@@ -721,7 +725,7 @@ async function game(url, env, ctx, cors) {
 
 /**
  * A game's name and header picture from the Steam store ({ name, header }: "" when the store doesn't
- * know them), kept for a day. Newer games keep their picture under a folder named by a hash
+ * know them), kept for a week. Newer games keep their picture under a folder named by a hash
  * (…/apps/<id>/<hash>/header.jpg), which only the store says: the page's usual address misses those.
  */
 function storeInfo(appid, ctx) {
@@ -730,7 +734,7 @@ function storeInfo(appid, ctx) {
     if (!response.ok) return null;
     const data = (await response.json().catch(() => null))?.[appid]?.data;
     return { name: String(data?.name ?? ""), header: /^https:\/\//.test(data?.header_image ?? "") ? data.header_image : "" };
-  }, DAY).then((info) => info ?? { name: "", header: "" });
+  }, 7 * DAY).then((info) => info ?? { name: "", header: "" });
 }
 
 // --- /art: a game's header picture, when the usual address has none -----------------------------
@@ -746,6 +750,7 @@ async function art(url, ctx, cors) {
 
 const WISHLIST_PICKS = 6;         // games answered, the first ones of "deals" on the wishlist
 const WISHLIST_DEALS = 400;       // at most this many deals asked about
+const WISHLIST_SECONDS = 5 * 60;   // a wishlist (with the key) is kept for 5 minutes
 
 async function wishlist(url, env, ctx, cors) {
   const steamid = String(url.searchParams.get("steamid") ?? "");
@@ -759,7 +764,7 @@ async function wishlist(url, env, ctx, cors) {
     }));
     if (!response.ok) return [];   // private or unknown: an empty wishlist
     return ((await response.json())?.response?.items ?? []).map((item) => Number(item.appid)).filter(Boolean);
-  }, 3600));
+  }, WISHLIST_SECONDS));
 
   const games = [];
   for (const appid of deals) {
@@ -853,7 +858,8 @@ async function scoreboard(url, env, ctx, cors) {
 // Cheevio's own Steam group (steamcommunity.com/groups/cheevio): its board lists its members.
 const GROUP = "cheevio";
 const GROUP_PAGES = 10;           // its member list comes 1,000 a page: at most this many pages read
-const CIRCLE_SECONDS = 3600;      // friends lists and the group's members are kept for an hour
+const CIRCLE_SECONDS = 3600;      // the group's members are kept for an hour (no key: a new member shows soon)
+const FRIENDS_SECONDS = 5 * 60;   // a friends list (with the key) is kept for 5 minutes
 
 /** A board of only some players: someone's Steam friends (`among=friends&of=`), or the group's members. */
 async function circleBoard(url, among, env, ctx, cors) {
@@ -889,7 +895,7 @@ function friendIds(steamid, env, ctx) {
     if (!response.ok) throw new Error(`GetFriendList: HTTP ${response.status}`);
     const list = (await response.json())?.friendslist?.friends ?? [];
     return { ids: list.map((item) => String(item.steamid)).filter((id) => /^7656\d{13}$/.test(id)) };
-  }, CIRCLE_SECONDS);
+  }, FRIENDS_SECONDS);
 }
 
 /** The members of Cheevio's Steam group: { ids }, from its public member list (no key). */
