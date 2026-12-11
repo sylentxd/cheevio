@@ -253,7 +253,7 @@
       state.failed = new Set(saved.failed);
       state.outForToday = saved.outForToday || false;
       state.busy = Boolean(saved.busy);
-      state.fullAt = saved.fullAt ?? saved.savedAt ?? 0;   // records from before quick refreshes: every load was full
+      state.fullAt = savedFullAt(saved);   // records from before quick refreshes: every load was full
       state.checked = saved.profile.games.length;
       state.savedAt = saved.savedAt;
       return saved.profile;
@@ -285,7 +285,7 @@
         const wasStopped = stopped(saved);
         useSaved(saved);
         state.savedAt = 0;
-        state.fullAt = saved.fullAt ?? 0;
+        state.fullAt = savedFullAt(saved);
         state.outForToday = false;   // maybe a new day: the helper says again if it isn't
         state.busy = false;
         if (wasStopped) state.failed = new Set();
@@ -349,9 +349,18 @@
   const utcDay = (date) => date.toISOString().slice(0, 10);
   const fullRefreshDue = (fullAt) => !fullAt || utcDay(new Date(fullAt * 1000)) !== utcDay(new Date());
 
+  // What the saved games hold: 2 = with Steam's achievement sets ("set", "archived": see summarizeFrom).
+  // A copy saved before (or any older one) counts as never fully loaded, so the next Refresh (and the
+  // own profile's daily refresh) loads every game again and brings it up to date. Bump when the
+  // helper's answers gain something a quick refresh wouldn't fetch.
+  const SAVED_DATA = 2;
+  /** When `saved` last had every game loaded (Unix seconds); 0 for a copy of older data (see SAVED_DATA). */
+  const savedFullAt = (saved) => (saved.data === SAVED_DATA ? saved.fullAt ?? saved.savedAt ?? 0 : 0);
+
   /** The record saved in this browser for a load. */
   const savedRecord = (state, key, extra) => ({
     key,
+    data: SAVED_DATA,
     profile: state.profile,
     progress: [...state.progress],
     failed: [...state.failed],
