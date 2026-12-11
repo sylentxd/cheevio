@@ -84,8 +84,11 @@
            Take a player off the scoreboard for good (they asked to be), or put them back.
 
      GET /guard                                        (only for EXEMPT_IPS, typed in the address bar: the owner)
-       200 { "cycleStart", "usage", "included", "share", "over", "off", "reachable" }
-           The spending guard's reading of this billing cycle (see "Spending guard" below). Changes nothing.
+       200 { "steam", "cycleStart", "usage", "included", "share", "over", "off", "reachable" }
+           "steam": the Steam key's calls today (UTC day) { day, calls, guard, limit, resetsIn }: the
+           site-wide guard stops new achievement loads at "guard" (see STEAM_GUARD). The rest: the
+           spending guard's reading of this billing cycle (see "Spending guard" below), when its
+           secrets are set. Changes nothing.
 
      400 { "error": "…" }  the request could not be read
      429 { "error": "…" }  too many requests from this visitor: try again after Retry-After seconds
@@ -1362,17 +1365,30 @@ async function guardSpending(env) {
 /** The owner's look at the guard: this cycle's usage against what's included. */
 async function guardReport(env, cors, owner) {
   if (!owner) return reply({ error: "Not found." }, 404, cors);
-  if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID) return reply({ error: "Set the CF_ACCOUNT_ID and CF_API_TOKEN secrets." }, 502, cors);
+  // The Steam key's calls today: the site's total so far, with this copy's not yet added.
+  const day = utcToday();
+  const counted = (await board(env, (it) => it.addSteamCalls(day, 0))) ?? 0;
+  const steam = {
+    day,
+    calls: counted + (steamCalls.day === day ? steamCalls.pending : 0),
+    guard: STEAM_GUARD,
+    limit: STEAM_DAILY_CALLS,
+    resetsIn: `${Math.floor(secondsUntilMidnight() / 3600)} h ${Math.floor((secondsUntilMidnight() % 3600) / 60)} min`,
+  };
+  if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID) {
+    return reply({ steam, spending: "Set the CF_ACCOUNT_ID and CF_API_TOKEN secrets to see it." }, 200, { ...cors, "Cache-Control": "no-store" });
+  }
   const cycle = cycleStart(env.BILLING_DAY);
   try {
     const usage = await accountUsage(env, cycle);
     return reply({
+      steam,
       cycleStart: cycle.toISOString(), usage, included: INCLUDED, share: GUARD_SHARE,
       over: overIncluded(usage), off: (await board(env, (it) => it.guardOff())) ?? "",
       reachable: await isReachable(env),   // whether the workers.dev address is on (and the token can see it)
     }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
-    return reply({ error: String(error.message ?? error) }, 502, cors);
+    return reply({ steam, error: String(error.message ?? error) }, 502, cors);
   }
 }
 

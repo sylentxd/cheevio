@@ -13,8 +13,10 @@
    page reloads itself once, at an address the browser hasn't cached (?v=<run id>, removed again from
    the address bar right away).
 
-   GitHub allows 60 of these questions an hour per visitor, so the page asks once when it opens, then
-   every 30 seconds only while an update is running, and not while the tab is hidden.
+   GitHub allows 60 of these questions an hour per visitor, so the page asks when it opens, then
+   every IDLE_MS while the tab is in view (a deploy takes under a minute: asking only at the start
+   would miss nearly all of them), every RUNNING_MS while one is running, and not while the tab is
+   hidden (it asks again on coming back).
 
    Loaded before js/app.js, so ?v= is gone from the address before the app reads it. */
 
@@ -25,8 +27,9 @@
   // Keep in step with the repository and .github/workflows/deploy.yml.
   const REPO = "sylentxd/cheevio";
   const WORKFLOW = "deploy.yml";
-  const TYPICAL_MINUTES = 2;          // how long a deploy usually takes, for "~N min left"
-  const POLL_MS = 30000;
+  const TYPICAL_SECONDS = 30;         // how long a deploy usually takes, for "~N s left"
+  const IDLE_MS = 90000;              // between checks while nothing runs (40 an hour: under GitHub's 60)
+  const RUNNING_MS = 8000;            // between checks while a deploy runs
 
   const API = `https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW}/runs?per_page=1`;
   const RUNNING = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
@@ -47,6 +50,7 @@
   let timer = 0;
   let wasRunning = false;
   let skipped = false;   // a check was due while the tab was hidden
+  let lastCheck = 0;     // when GitHub was last asked (ms)
 
   /** The latest run of the workflow, or null when GitHub can't be asked (offline, limit reached…). */
   async function latestRun() {
@@ -93,21 +97,22 @@
   /** True when GitHub has a newer successful build than this page. */
   const isNewer = (run) => Number.isFinite(BUILD) && run.conclusion === "success" && run.id > BUILD;
 
-  /** "~2 min left", "almost done". */
+  /** "~20 s left", "almost done". */
   function timeLeft(run) {
     const started = Date.parse(run.run_started_at || run.created_at);
-    const left = Math.round(TYPICAL_MINUTES - (Date.now() - started) / 60000);
-    return left > 1 ? `~${left} min left` : "almost done";
+    const left = Math.round(TYPICAL_SECONDS - (Date.now() - started) / 1000);
+    return left > 5 ? `~${left} s left` : "almost done";
   }
 
   async function check() {
     clearTimeout(timer);
     if (document.hidden) { skipped = true; return; }
     skipped = false;
+    lastCheck = Date.now();
     const run = await latestRun();
     const first = opening;
     opening = false;
-    if (!run) return;   // GitHub didn't answer: say nothing
+    if (!run) { timer = setTimeout(check, IDLE_MS); return; }   // GitHub didn't answer: say nothing, ask later
 
     // Opened from an old copy: reload once, straight away. (Already tried for this run: offer the
     // button instead, so a slow cache can never cause a reload loop.)
@@ -119,21 +124,24 @@
     if (RUNNING.has(run.status)) {
       wasRunning = true;
       show("site-updating--running", `New version of Cheevio on its way · ${timeLeft(run)}`);
-      timer = setTimeout(check, POLL_MS);
+      timer = setTimeout(check, RUNNING_MS);
       return;
     }
 
     // Finished while this page was open: offer a reload (a failed deploy changes nothing, so say nothing).
     if ((wasRunning && run.conclusion === "success") || isNewer(run)) {
       show("site-updating--done", "Cheevio is updated", reloadButton(String(run.id)));
-    } else {
-      hide();
+      return;   // nothing more to tell until the reload
     }
+    wasRunning = false;   // a failed deploy changes nothing
+    hide();
+    timer = setTimeout(check, IDLE_MS);
   }
 
   // A check that was due while the tab was hidden runs when the visitor comes back.
+  // So does one when they come back after a while.
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && skipped) check();
+    if (!document.hidden && (skipped || Date.now() - lastCheck >= IDLE_MS)) check();
   });
 
   check();
