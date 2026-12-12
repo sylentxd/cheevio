@@ -176,7 +176,10 @@
    the limits per minute and the daily cap on requests, which protect the Steam key. A VIP is
    recognised by a personal link: cheevio.sylent.eu/?vip=<code>, with the code in the VIP_CODES
    secret (codes separated by commas, e.g. "zillu-7fk2q9,anna-m3x8p1"; one per VIP, so one can be
-   taken back by removing it). The page remembers the code and sends it in the X-Cheevio-Vip header.
+   taken back by removing it). Or a secret of their own: any secret named VIP_CODE_<anything> (e.g.
+   VIP_CODE_ZILLU) holds one VIP's code, so one can be added or taken back (wrangler secret delete)
+   without touching the others: secrets can't be read back, so VIP_CODES can only be rewritten whole.
+   The page remembers the code and sends it in the X-Cheevio-Vip header.
    Addresses in the VIP_IPS secret are VIPs too (the older way).
    The owner's own link works the same way, from any connection: a code in the OWNER_CODES secret
    (the page's 404.html turns cheevio.sylent.eu/<code> into ?vip=<code>) counts as EXEMPT_IPS for
@@ -351,8 +354,8 @@ export default {
     // nor for the owner's own link (OWNER_CODES).
     const ownerIp = [...list(env.EXEMPT_IPS), ...list(env.TEST_IPS)].includes(address);
     const exempt = ownerIp || (code !== "" && list(env.OWNER_CODES).includes(code));
-    // VIPs: by their personal link's code (VIP_CODES) or their address (VIP_IPS).
-    const vip = !exempt && ((code !== "" && list(env.VIP_CODES).includes(code)) || list(env.VIP_IPS).includes(address));
+    // VIPs: by their personal link's code (VIP_CODES, or a VIP_CODE_<name> secret) or their address (VIP_IPS).
+    const vip = !exempt && ((code !== "" && vipCodes(env).includes(code)) || list(env.VIP_IPS).includes(address));
     const free = exempt || vip;   // no Refresh cooldown: the owner and VIPs
     // Blocked for spamming (see SPAM_STRIKES): known in this copy's memory, so no database call per request.
     if (!exempt && (blocked.get(visitor) ?? 0) > Date.now()) return blockedReply(cors);
@@ -2624,6 +2627,12 @@ function network(address) {
 
 /** A setting with several values separated by commas → a list ("a, b" → ["a", "b"]). */
 const list = (setting) => String(setting ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+
+/** Every VIP code: the VIP_CODES list, and each VIP_CODE_<name> secret (one VIP's code each). */
+const vipCodes = (env) => [
+  ...list(env.VIP_CODES),
+  ...Object.keys(env).filter((name) => name.startsWith("VIP_CODE_")).flatMap((name) => list(env[name])),
+];
 
 // --- Spending guard -------------------------------------------------------------------------------
 
