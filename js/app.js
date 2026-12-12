@@ -78,7 +78,7 @@
     retrying: false,      // "Try again" is loading the games that failed
     abort: null,          // cancels the current load's requests when a new one starts
     inFlight: new Set(),  // the /progress requests under way: { size, at }, for the loading bar between answers
-    expedition: null,     // a 5,000+ library: { day, used, limit, at } from the helper (see makeExpedition)
+    expedition: null,     // a 2,500+ library: { day, used, limit, at } from the helper (see makeExpedition)
     requestMs: 1500,      // how long a /progress request takes, lately (a running average)
     onProgress: null,     // for a load not on screen (Compare's other side): called as its games arrive
   });
@@ -873,7 +873,7 @@
     [whyIcon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
       "Your stats stay with you", "Loaded profiles are saved in your own browser, not in an account on someone else's server."],
     [whyIcon('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5" opacity=".5"/>'),
-      "Big libraries welcome", "5,000 games? Cheevio charts every one, the biggest libraries a stretch a day, and keeps what it has when Steam needs a break."],
+      "Big libraries welcome", "Thousands of games? Cheevio charts every one, the biggest libraries a stretch a day, and keeps what it has when Steam needs a break."],
   ];
 
   // Screenshots (assets/why/), from a demo profile: [picture, title, text].
@@ -917,8 +917,8 @@
   const WHY_DOWNSIDES = [
     ["Still in development", "Cheevio is new and made by one person. Now and then something breaks, changes, or looks a little off."],
     ["Not live to the second", "To go easy on Steam, answers are kept for a while: Refresh waits a few minutes, and libraries of 1,000+ games refresh once a day."],
-    ["Huge libraries take a while", "5,000+ games are charted a stretch a day, and it keeps going overnight while you're away. "
-      + "The full map takes about a week."],
+    ["Huge libraries take a while", "2,500+ games are charted a stretch a day, and it keeps going overnight while you're away. "
+      + "The full map takes a few days, about a week for the very biggest."],
     ["Busy days happen", "Everyone shares one daily allowance from Steam. On a busy day, some games wait until the next one."],
     ["Your saved stats live in one browser", "No account means nothing syncs: another device, or cleared browser data, starts fresh. The scoreboard still remembers your score."],
     ["Only as good as Steam's data", "Rarity updates on Steam's schedule, and a few games never answer on Steam's side."],
@@ -1858,13 +1858,13 @@
     const spotlight = make("section", "spotlight");
     const highlights = make("div", "highlights");
     const calendar = make("section", "calendar");
-    const climb = make("section", "climb");
+    const card = make("section", "card-share");
     const nearly = make("section", "nearly");
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
-    app.replaceChildren(header, stats, status, since, spotlight, highlights, calendar, climb, nearly, hunt.section, games.section);
+    app.replaceChildren(header, stats, status, since, spotlight, highlights, calendar, card, nearly, hunt.section, games.section);
     fadeIn(app);
-    renderClimb(climb, profile);   // once: from the scoreboard, not from the games loading
+    renderProfileCard(card, profile);   // once: from the scoreboard, not from the games loading
 
     const render = () => {
       const summaries = profile.games.map(summarize);
@@ -2464,11 +2464,11 @@
     return button;
   }
 
-  // --- The expedition: a library of 5,000+ games, charted a stretch a day ---------------------------
+  // --- The expedition: a library of 2,500+ games, charted a stretch a day ---------------------------
   // (EXPEDITION_LIBRARY and EXPEDITION_DAILY_CALLS in worker/cheevio.js: the helper holds the rest back
   // as busy "expedition"; this card says why, how far it is, and how to say hi.)
 
-  const EXPEDITION_LIBRARY = 5000;
+  const EXPEDITION_LIBRARY = 2500;   // as worker/cheevio.js
   let librarySplit = null;   // the helper's /libraries answer, once asked: { players, split, median }
   let librarySplitAsked = false;
 
@@ -2492,12 +2492,12 @@
   const GEM_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4.5 2h7L15 6l-7 8-7-8z"/>'
     + '<path d="M1 6h14M5.5 2 8 14M10.5 2 8 14" stroke="#0b2a1e" stroke-width="0.8" fill="none"/></svg>';
 
-  /** "Hoard Keeper": a lasting flair for charting a library of 5,000+ games. */
+  /** "Hoard Keeper": a lasting flair for charting a library of 2,500+ games. */
   function makeHoardFlair() {
     const flair = make("span", "flair flair--hoard");
     flair.innerHTML = GEM_SVG;   // our own SVG
     flair.append(make("span", "flair-text", "Hoard Keeper"));
-    flair.title = "Charted a library of 5,000+ games";
+    flair.title = "Charted a library of 2,500+ games";
     return flair;
   }
 
@@ -2523,7 +2523,7 @@
           + "allowance between everyone: a library this big is charted a stretch a day, so everyone else keeps loading quickly."));
         return;
       }
-      const labels = ["under 300 games", "300 – 999", "1,000 – 4,999", "5,000 or more"];
+      const labels = ["under 300 games", "300 – 999", "1,000 – 2,499", "2,500 or more"];
       const bar = make("div", "exp-split");
       bar.setAttribute("role", "img");
       bar.setAttribute("aria-label", data.split.map((n, i) => `${percent(n, data.players)} ${labels[i]}`).join(", "));
@@ -2564,7 +2564,7 @@
   }
 
   /**
-   * The expedition card (a library of 5,000+ games): which day it is, the trail of days, today's stretch,
+   * The expedition card (a library of 2,500+ games): which day it is, the trail of days, today's stretch,
    * why, and "Say hi". `ready`: a new day, the next stretch can start (with a button for it). Null when
    * there's nothing to show.
    */
@@ -2713,7 +2713,7 @@
     syncHoardFlair(profile);
     if (player.checked >= total) {
       box.replaceChildren();
-      // A library of 5,000+ games on its expedition: the card says it all (held back by its stretch, or
+      // A library of 2,500+ games on its expedition: the card says it all (held back by its stretch, or
       // a new day with the next stretch ready, or finished today).
       if (total >= EXPEDITION_LIBRARY && !player.refreshFailed && player.outForToday !== "steam") {
         const onTrip = player.busy === "expedition" && player.failed.size;
@@ -2954,7 +2954,7 @@
     for (let date = new Date(start), i = 0; date <= today; date.setDate(date.getDate() + 1), i++) {
       const count = days.get(keyOf(date)) ?? 0;
       const level = CALENDAR_LEVELS.filter((from) => count >= from).length;
-      const cell = make("span", `calendar-day calendar-day--${level}`);
+      const cell = make("span", `calendar-day calendar-day--${level}`, String(date.getDate()));
       cell.title = `${count ? format.number(count) : "No"} ${count === 1 ? "achievement" : "achievements"} · ${dayFormat.format(date)}`;
       grid.appendChild(cell);
       unlocks += count;
@@ -2997,129 +2997,22 @@
     scroll.scrollLeft = scroll.scrollWidth;   // on a narrow screen: the latest weeks in view
   }
 
-  // --- Player: Hunt Score history and profile card -----------------------------------------------------
+  // --- Player: profile card ----------------------------------------------------------------------------
 
-  const climbs = new Map();   // steamid → the promise of its history, asked once per visit
+  const climbs = new Map();   // steamid → the promise of its history (rank, honours), asked once per visit
 
   /**
-   * The player's climb: their place now, how it moved this week, their Hunt Score over time (the
-   * scoreboard notes everyone once a day), and their profile card to share. Only for players on the
-   * scoreboard; nothing otherwise.
+   * The player's profile card to share ("Show it off"). Only for players on the scoreboard (the
+   * card draws from it); nothing otherwise.
    */
-  function renderClimb(box, profile) {
+  function renderProfileCard(box, profile) {
     if (!api.enabled || !profile.public || !profile.steamid) return;
     if (!climbs.has(profile.steamid)) climbs.set(profile.steamid, api.history(profile.steamid).catch(() => null));
     climbs.get(profile.steamid).then((data) => {
       if (!data?.now || !box.isConnected) return;
-      const { now, total } = data;
-      const days = data.days.filter(([, score]) => Number.isFinite(score));
-      const ago = (count) => new Date(Date.now() - count * 86400000).toISOString().slice(0, 10);
-      const before = (count) => days.filter(([day]) => day <= ago(count)).pop();
-
-      const facts = make("p", "calendar-facts");
-      const fact = (value, label, className = "") => {
-        const item = make("span", `calendar-fact ${className}`.trim());
-        item.append(make("strong", "", value), ` ${label}`);
-        return item;
-      };
-      facts.appendChild(fact(`#${format.number(now.rank)}`, `of ${format.number(total)} ${total === 1 ? "hunter" : "hunters"}`));
-      const weekAgo = before(7);
-      if (weekAgo) {
-        const moved = weekAgo[2] - now.rank;
-        facts.appendChild(moved
-          ? fact(`${moved > 0 ? "▲" : "▼"} ${format.number(Math.abs(moved))}`, `${Math.abs(moved) === 1 ? "place" : "places"} this week`,
-            moved > 0 ? "climb-up" : "climb-down")
-          : fact("=", "same place as a week ago"));
-      }
-      const monthAgo = before(30) ?? days[0];
-      if (monthAgo && monthAgo[0] < ago(0)) {
-        const gained = now.score - monthAgo[1];
-        const since = before(30) ? "in 30 days" : `since ${format.date(Date.parse(monthAgo[0]) / 1000)}`;
-        facts.appendChild(fact(`${gained >= 0 ? "+" : "−"}${format.number(Math.abs(gained))}`, `points ${since}`));
-      }
-
-      // The line: each day's score, and now.
-      const points = days.filter(([day]) => day < ago(0)).map(([day, score, rank]) => ({ at: Date.parse(day), score, rank }));
-      points.push({ at: Date.now(), score: now.score, rank: now.rank, now: true });
-      const chart = points.length >= 2
-        ? makeClimbChart(points)
-        : make("p", "climb-note", "Your climb draws itself here as the days go by: Cheevio notes everyone's place once a day.");
-
-      box.replaceChildren(make("h2", "section-title", "Hunt Score history"), facts, chart, makeProfileCard(profile));
+      box.replaceChildren(makeProfileCard(profile));
       fadeIn(box);
     });
-  }
-
-  /** The Hunt Score over time: one line, with a crosshair and the day's numbers on hover. */
-  function makeClimbChart(points) {
-    const W = 600;
-    const H = 150;
-    const first = points[0].at;
-    const span = Math.max(1, points.at(-1).at - first);
-    const low = Math.min(...points.map((p) => p.score));
-    const high = Math.max(...points.map((p) => p.score));
-    const pad = Math.max(1, (high - low) * 0.12);
-    const bottom = Math.max(0, low - pad);
-    const top = high + pad;
-    const x = (p) => ((p.at - first) / span) * W;
-    const y = (p) => H - ((p.score - bottom) / (top - bottom)) * H;
-    const line = points.map((p, i) => `${i ? "L" : "M"}${x(p).toFixed(1)},${y(p).toFixed(1)}`).join("");
-
-    const box = make("div", "climb-chart");
-    const plot = make("div", "climb-plot");
-    // Drawn stretched to the box (the strokes keep their width); the dot and the labels are HTML.
-    plot.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
-      <defs><linearGradient id="climb-fill" x1="0" x2="0" y1="0" y2="1">
-        <stop offset="0" stop-color="#ff5c86" stop-opacity="0.22"/><stop offset="1" stop-color="#ff5c86" stop-opacity="0"/>
-      </linearGradient></defs>
-      <path d="${line}L${W},${H}L0,${H}Z" fill="url(#climb-fill)"/>
-      <path d="${line}" fill="none" stroke="#ff5c86" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
-    </svg>`;
-    const cross = make("span", "climb-cross");
-    const dot = make("span", "climb-dot");
-    const tip = make("span", "climb-tip");
-    cross.hidden = dot.hidden = tip.hidden = true;
-    plot.append(cross, dot, tip);
-    const axis = make("div", "climb-axis");
-    const dayLabel = (p) => (p.now ? "Now" : format.date(p.at / 1000));
-    axis.append(make("span", "", dayLabel(points[0])), make("span", "", dayLabel(points.at(-1))));
-    const scale = make("div", "climb-scale");
-    scale.append(make("span", "", format.number(Math.round(top))), make("span", "", format.number(Math.round(bottom))));
-
-    const show = (p) => {
-      const left = `${(x(p) / W) * 100}%`;
-      const topAt = `${(y(p) / H) * 100}%`;
-      cross.style.left = dot.style.left = tip.style.left = left;
-      dot.style.top = topAt;
-      tip.replaceChildren(make("strong", "", format.number(p.score)), ` points · #${format.number(p.rank)}`,
-        make("span", "climb-tip-day", dayLabel(p)));
-      tip.classList.toggle("climb-tip--left", x(p) > W * 0.6);
-      cross.hidden = dot.hidden = tip.hidden = false;
-    };
-    const hide = () => { cross.hidden = dot.hidden = tip.hidden = true; };
-    plot.addEventListener("pointermove", (event) => {
-      const rect = plot.getBoundingClientRect();
-      const at = first + ((event.clientX - rect.left) / rect.width) * span;
-      show(points.reduce((best, p) => (Math.abs(p.at - at) < Math.abs(best.at - at) ? p : best)));
-    });
-    plot.addEventListener("pointerleave", hide);
-    // Keyboard: the arrows step through the days.
-    plot.tabIndex = 0;
-    plot.setAttribute("role", "img");
-    plot.setAttribute("aria-label", `Hunt Score from ${format.number(points[0].score)} on ${dayLabel(points[0])} to ${format.number(points.at(-1).score)} now`);
-    let index = points.length - 1;
-    plot.addEventListener("focus", () => show(points[index]));
-    plot.addEventListener("blur", hide);
-    plot.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      event.preventDefault();
-      index = Math.min(points.length - 1, Math.max(0, index + (event.key === "ArrowRight" ? 1 : -1)));
-      show(points[index]);
-    });
-    const body = make("div", "climb-body");
-    body.append(scale, plot);
-    box.append(body, axis);
-    return box;
   }
 
   /** Copies `text`; true when it worked. */

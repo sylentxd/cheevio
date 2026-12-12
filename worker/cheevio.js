@@ -116,7 +116,7 @@
            Served before the limits (no Steam calls, nothing to abuse).
 
      GET /libraries
-       200 { "players", "split": [under 300, 300–999, 1,000–4,999, 5,000+] (players in each), "median" }
+       200 { "players", "split": [under 300, 300–999, 1,000–2,499, 2,500+] (players in each), "median" }
            How big the libraries on the scoreboard are (its own count of each player's games): for the
            expedition card (EXPEDITION_LIBRARY), which shows why a huge library is charted a stretch a
            day. No Steam calls; kept for LIBRARIES_SECONDS.
@@ -247,7 +247,7 @@ const BIG_LIBRARY = 1000;
 // AchievementStore with the rest; under BIG_PLAYER_DAILY_CALLS). The page shows it as a journey
 // ("Day 3 of about 5"), with a way to say hi: Friends of Cheevio (VIPs) aren't held to the stretch,
 // only to the big-library limits. The store remembers the days that had a stretch (`stretches`).
-const EXPEDITION_LIBRARY = 5000;
+const EXPEDITION_LIBRARY = 2500;   // lowered from 5,000 on 2026-12-12
 const EXPEDITION_DAILY_CALLS = 1000;
 // Overnight: the scheduled run charts each active expedition's stretch by itself, so nobody has to open
 // the profile to go on. Guards: only expeditions opened in the last NIGHT_ACTIVE_DAYS (one left alone
@@ -1242,7 +1242,7 @@ export class Scoreboard extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS gains (
       week TEXT, steamid TEXT, appid INTEGER, points INTEGER, unlocks INTEGER, last INTEGER,
       PRIMARY KEY (week, steamid, appid))`);
-    // Expeditions (5,000+ libraries) for the overnight run: when each was last opened on the page, the
+    // Expeditions (EXPEDITION_LIBRARY+ libraries) for the overnight run: when each was last opened on the page, the
     // night it last rested (its stretch used up), when it was last run, and whether it's done.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS expeditions (
       steamid TEXT PRIMARY KEY, seen INTEGER, rested TEXT, ran INTEGER, done INTEGER)`);
@@ -1564,12 +1564,12 @@ export class Scoreboard extends DurableObject {
   }
 
   /** How many players are on the scoreboard, and when the last was counted: { players, latest } (for sylent.eu). */
-  /** How big the counted players' libraries are: { players, split: [<300, 300–999, 1,000–4,999, 5,000+], median }. */
+  /** How big the counted players' libraries are: { players, split: [<300, 300–999, 1,000–2,499, 2,500+], median }. */
   librarySplit() {
     const row = this.sql.exec(`SELECT COUNT(*) AS players,
         SUM(games < 300) AS a, SUM(games >= 300 AND games < 1000) AS b,
-        SUM(games >= 1000 AND games < 5000) AS c, SUM(games >= 5000) AS d
-      FROM players WHERE rules = ? AND score IS NOT NULL AND games IS NOT NULL`, SCORE_RULES).one();
+        SUM(games >= 1000 AND games < ?) AS c, SUM(games >= ?) AS d
+      FROM players WHERE rules = ? AND score IS NOT NULL AND games IS NOT NULL`, EXPEDITION_LIBRARY, EXPEDITION_LIBRARY, SCORE_RULES).one();
     const median = row.players
       ? this.sql.exec(`SELECT games FROM players WHERE rules = ? AND score IS NOT NULL AND games IS NOT NULL
           ORDER BY games LIMIT 1 OFFSET ?`, SCORE_RULES, Math.floor(row.players / 2)).toArray()[0]?.games ?? 0

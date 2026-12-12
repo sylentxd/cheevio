@@ -83,9 +83,9 @@
     if (played.length === appids.length) query.played = played.map((at) => at || 0).join(",");
     if (playtime.length === appids.length) query.playtime = playtime.map((minutes) => minutes || 0).join(",");
     const data = await request("/progress", query, signal);
-    // busy: some were held back for today, and why: "you" (this visitor's share), "expedition" (a 5,000+
+    // busy: some were held back for today, and why: "you" (this visitor's share), "expedition" (a 2,500+
     // library's stretch for today), "big" (a big library's), "site" (everyone's).
-    // expedition: for a 5,000+ library, { day, used, limit } (which day of it, and today's stretch).
+    // expedition: for a 2,500+ library, { day, used, limit } (which day of it, and today's stretch).
     return { games: data.games ?? [], failed: data.failed ?? [], busy: data.busy ? data.why || "site" : false,
       expedition: data.expedition ?? null };
   };
@@ -152,8 +152,8 @@
   const challenge = (me = "") => request("/challenge", me ? { me } : {});
 
   /**
-   * How big the libraries on the scoreboard are: { players, split: [under 300, 300–999, 1,000–4,999,
-   * 5,000+] (players in each), median } (for the expedition card).
+   * How big the libraries on the scoreboard are: { players, split: [under 300, 300–999, 1,000–2,499,
+   * 2,500+] (players in each), median } (for the expedition card).
    */
   const libraries = () => request("/libraries", {});
 
