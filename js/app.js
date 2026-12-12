@@ -268,7 +268,7 @@
       state.progress = new Map(saved.progress);
       state.failed = new Set(saved.failed);
       state.outForToday = saved.outForToday || false;
-      state.busy = Boolean(saved.busy);
+      state.busy = saved.busy === true ? "site" : saved.busy || false;   // older copies: true (the site's)
       state.fullAt = savedFullAt(saved);   // records from before quick refreshes: every load was full
       state.checked = saved.profile.games.length;
       state.savedAt = saved.savedAt;
@@ -516,8 +516,11 @@
           }
           missed.push(...answer.failed);
           if (answer.busy) {
-            state.busy = true;   // the site-wide guard: Cheevio is busy for today
-            setFuel(0);
+            // Held back for today: this visitor's own share, a big library's, or the whole site's (only
+            // then is the server load full). The visitor's own wins: it's the one they can act on.
+            const order = ["you", "big", "site"];
+            if (!state.busy || order.indexOf(answer.busy) < order.indexOf(state.busy)) state.busy = answer.busy;
+            if (answer.busy === "site") setFuel(0);
           }
         } else {
           missed.push(...batch);
@@ -702,6 +705,33 @@
     box.append(make("h1", "message-title", title));
     if (text) box.append(make("p", "message-text", text));
     box.append(...extra);
+    return box;
+  }
+
+  // Small line icons for limit notices (our own SVGs, drawn in the text's colour).
+  const svg = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+  const ICONS = {
+    user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>'),
+    library: svg('<rect x="3" y="4" width="4" height="16" rx="1"/><rect x="9" y="4" width="4" height="16" rx="1"/><path d="m15.5 5.2 3.9-1 3 15-3.9 1z"/>'),
+    bolt: svg('<path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-6.5z"/>'),
+    stopwatch: svg('<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5M12 2.5V6M18.5 6.5l1.5-1.5"/>'),
+    calendar: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9.5 15.5l2 2 3.5-3.5"/>'),
+  };
+  const makeIcon = (name, className) => {
+    const icon = make("span", className);
+    icon.innerHTML = ICONS[name];   // our own SVG
+    return icon;
+  };
+  /** A warning line with an icon before it (a profile's "held back for today" notes). */
+  function warnLine(icon, text) {
+    const line = make("p", "status-text status-text--warn status-text--icon");
+    line.append(makeIcon(icon, "status-icon"), make("span", "", text));
+    return line;
+  }
+  /** makeMessage() with an icon above the title (limit pages). */
+  function makeNotice(icon, title, text, ...extra) {
+    const box = makeMessage(title, text, ...extra);
+    box.prepend(makeIcon(icon, "message-icon"));
     return box;
   }
 
@@ -1167,11 +1197,11 @@
   }
 
   function lookupsText() {
-    // By today's server load: "Ready to hunt", "Running low" under FUEL_LOW, and when it's used up
+    // By today's server load: "Ready to hunt", "Busy" under FUEL_LOW, and when it's used up
     // "Paused until 1:00 AM" (profiles still open; new games load after the refill).
     if (fuel === 0) return `Paused until ${lookupsResetTime()}`;
     const low = fuel != null && fuel < FUEL_LOW;
-    const base = low ? "Running low" : "Ready to hunt";
+    const base = low ? "Busy" : "Ready to hunt";
     if (lookups.unlimited) return `${base} (∞)`;
     const wait = lookupsWait();
     // "Ready to hunt (2/3)": free lookups left; "Ready to hunt in 4:12": a new profile's wait running.
@@ -1221,11 +1251,13 @@
     icon.innerHTML = BOLT_SVG;   // our own SVG
     const bar = make("span", "energy-bar");
     const fill = make("span", "energy-fill");
-    fill.style.width = `${fuel}%`;
+    // Shown as load (the share of today's capacity used), so a quiet day reads low and a full one 100%.
+    const load = 100 - fuel;
+    fill.style.width = `${load}%`;
     bar.appendChild(fill);
-    button.replaceChildren(icon, bar, make("span", "energy-value", `${fuel}%`));
-    button.setAttribute("aria-label", `Server load today: ${loadLevel(fuel)} (${fuel}% capacity left)`);
-    button.title = `Server load today: ${loadLevel(fuel)} (${fuel}% capacity left)`;
+    button.replaceChildren(icon, bar, make("span", "energy-value", `${load}%`));
+    button.setAttribute("aria-label", `Server load today: ${loadLevel(fuel)}, ${load}% (${fuel}% capacity left)`);
+    button.title = `Server load today: ${loadLevel(fuel)}, ${load}% (${fuel}% capacity left)`;
     box.querySelector(".energy-panel").replaceChildren(makeFuel());
   }
 
@@ -1272,15 +1304,15 @@
     if (fuel == null) return null;
     const box = make("div", "fuel");
     const head = make("p", "fuel-head");
-    head.append(make("strong", "lookups-help-title", "Server load"), make("span", "fuel-value", `${loadLevel(fuel)} · ${fuel}% capacity left`));
+    head.append(make("strong", "lookups-help-title", "Server load"), make("span", "fuel-value", `${loadLevel(fuel)} · ${100 - fuel}%`));
     const bar = make("span", `fuel-bar${fuel === 0 ? " fuel-bar--empty" : fuel < FUEL_LOW ? " fuel-bar--low" : ""}`);
     bar.setAttribute("role", "meter");
-    bar.setAttribute("aria-label", "Capacity left today");
+    bar.setAttribute("aria-label", "Server load today");
     bar.setAttribute("aria-valuemin", "0");
     bar.setAttribute("aria-valuemax", "100");
-    bar.setAttribute("aria-valuenow", String(fuel));
+    bar.setAttribute("aria-valuenow", String(100 - fuel));
     const fill = make("span", "fuel-fill");
-    fill.style.width = `${fuel}%`;
+    fill.style.width = `${100 - fuel}%`;   // load: the share of today's capacity used
     bar.appendChild(fill);
     const note = make("p", "fuel-note", fuel === 0
       ? `All used up for today: saved profiles still open, and new games load after ${lookupsResetTime()}, when it refills.`
@@ -1458,14 +1490,68 @@
     }
     if (error.status === 429 && error.lookups) {
       setLookups(error.lookups);
-      const minutes = Math.max(1, Math.ceil((lookupsWait() || error.retryAfter || 60) / 60));
+      // A dial that counts down to the next new profile; at zero, a button to open it.
+      const remaining = lookupsWait() || error.retryAfter || 60;
+      const until = Date.now() / 1000 + remaining;
+      // The whole wait (worker/cheevio.js: LOOKUP_WAITS), so the dial starts part-way when it's partly over.
+      const waits = [2, 5, 7, 10, 15, 20, 25, 30, 45, 60];
+      const used = Number(error.lookups.used) || 0, free = Number(error.lookups.free) || 0;
+      const total = Math.max(remaining, (waits[Math.min(Math.max(0, used - free), waits.length - 1)] || 0) * 60);
+
+      const RADIUS = 54, ROUND = 2 * Math.PI * RADIUS;
+      const dial = make("div", "wait-dial");
+      dial.innerHTML = `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="wait-track" cx="60" cy="60" r="${RADIUS}"/>
+        <circle class="wait-arc" cx="60" cy="60" r="${RADIUS}" stroke-dasharray="${ROUND}"/></svg>`;
+      const arc = dial.querySelector(".wait-arc");
+      const time = make("span", "wait-time", "");
+      const unit = make("span", "wait-unit", "left");
+      const middle = make("div", "wait-middle");
+      middle.append(time, unit);
+      dial.append(middle);
+
+      const ready = new Date(until * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      const text = make("p", "message-text", "You've opened quite a few new profiles today, so the next one needs a short break first. "
+        + "It keeps Cheevio quick for everyone.");
+      const chip = make("p", "wait-chip", `Next profile at ${ready}`);
       setTitle("A short wait");
-      app.replaceChildren(makeMessage("A short wait",
-        `You can open a new profile in ${minutes} min. Cheevio shares Steam's limits between everyone: ` +
-        `your first ${error.lookups.free} new profiles each day have no wait, then each new one waits a little ` +
-        `longer than the last (${LOOKUP_WAITS_TEXT}). Profiles you've already opened today still work, ` +
-        `and it all starts over at ${lookupsResetTime()}.`,
-        make("p", "message-note", BIG_LIBRARY_NOTE)));
+      const box = make("section", "message wait");
+      box.append(dial, make("h1", "message-title", "A short wait"), text, chip,
+        make("p", "message-note", "Profiles you've already opened today still work."));
+      app.replaceChildren(box);
+      const tick = () => {
+        const left = Math.max(0, Math.ceil(until - Date.now() / 1000));
+        time.textContent = clock(left);
+        // How much is left (the ring), and its colour: red with most of the wait ahead, through amber
+        // halfway, to green nearly there. Both glide from second to second (css/styles.css: --wait).
+        const share = Math.min(1, left / total);
+        arc.style.strokeDashoffset = String(ROUND * (1 - share));
+        box.style.setProperty("--wait", `hsl(${(150 * (1 - share) ** 2).toFixed(1)} 78% 55%)`);
+        if (left) return;
+        clearInterval(viewTimer);
+        arc.style.strokeDashoffset = "0";
+        box.style.removeProperty("--wait");
+        box.classList.add("wait--done");   // a full green ring: ready
+        time.textContent = "Ready";
+        unit.textContent = "";
+        chip.textContent = "You can open a new profile now";
+        const again = make("button", "button button--primary", "Open profile");
+        again.type = "button";
+        again.addEventListener("click", () => location.reload());
+        box.append(again);
+      };
+      clearInterval(viewTimer);
+      viewTimer = setInterval(tick, 1000);
+      tick();
+      return;
+    }
+    if (error.status === 429 && error.daily) {
+      // The daily cap on requests (DAILY_LIMITS in worker/cheevio.js).
+      setTitle("Daily limit reached");
+      app.replaceChildren(makeNotice("calendar", "You've reached today's limit",
+        `It resets at ${lookupsResetTime()}.`,
+        make("p", "message-note", "Cheevio shares one daily allowance from Steam between everyone, so each visitor gets a fair share. "
+          + "Profiles you've already opened still show what was loaded.")));
       return;
     }
     setTitle("Profile not found");
@@ -2280,11 +2366,15 @@
             ? `Cheevio got far too many requests from your connection, so it's paused for you until ${lookupsResetTime()}. ${held(player.failed.size)} ${player.failed.size === 1 ? "is" : "are"} still to ${check}${showing}: try again after that.`
             : player.outForToday === "big"
             ? `What a library! Libraries of 1,000+ games load fully once a day, since every game is its own question to Steam. ${held(player.failed.size)} ${player.failed.size === 1 ? "is" : "are"} still to ${check}${showing}: come back tomorrow and try again for the rest.`
-            : `You've reached today's limit, so ${held(player.failed.size)} couldn't be ${check}ed${showing}. Come back tomorrow and try again for the rest.`));
+            : `You've reached today's limit, so ${held(player.failed.size)} couldn't be ${check}ed${showing}. It resets at ${lookupsResetTime()}: try again then for the rest.`));
       } else if (player.busy && player.failed.size) {
-        // The site-wide guard (STEAM_GUARD in worker/cheevio.js): not this visitor's doing.
-        box.append(make("p", "status-text status-text--warn",
-          `Cheevio's busy today! ${held(player.failed.size)} will ${kept ? "update" : "load"} after ${lookupsResetTime()}${showing}: just try again then.`));
+        // Held back for today (see worker/cheevio.js): why, so it's clear whose limit it is.
+        const later = `${held(player.failed.size)} will ${kept ? "update" : "load"} after ${lookupsResetTime()}${showing}.`;
+        box.append(player.busy === "you"
+          ? warnLine("user", `You've loaded a lot today! ${later} Each visitor can load about 1,000 games a day (2,000 for big libraries), so there's enough for everyone.`)
+          : player.busy === "big"
+          ? warnLine("library", `What a library! ${later} Only a few players have libraries this big, so they share their own slice of Cheevio's daily capacity: that way one huge library can't slow things down for everyone else.`)
+          : warnLine("bolt", `Cheevio's busy today! ${later} Everyone shares one daily allowance from Steam, and today's is used up.`));
       } else if (player.failed.size) {
         // Which ones, on request: usually a few games Steam always errors for, not Cheevio.
         const details = make("details", "failed-games");

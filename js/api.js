@@ -50,6 +50,8 @@
       error.status = response.status;
       if (data?.lookups) error.lookups = data.lookups;   // new profiles today, when the next one has to wait
       if (data?.big) error.big = true;                   // a big library's one full load a day is used up
+      // The daily cap on requests (older helpers: big is false, and no daily).
+      if (data?.daily || data?.big === false) error.daily = true;
       if (data?.blocked) error.blocked = true;           // blocked for spamming until midnight UTC
       if (data?.steamDown) error.steamDown = true;       // Steam isn't answering: the helper paused asking it
       // 429: too many requests, 503: Steam paused; Retry-After says how many seconds to wait.
@@ -81,7 +83,8 @@
     if (played.length === appids.length) query.played = played.map((at) => at || 0).join(",");
     if (playtime.length === appids.length) query.playtime = playtime.map((minutes) => minutes || 0).join(",");
     const data = await request("/progress", query, signal);
-    return { games: data.games ?? [], failed: data.failed ?? [], busy: Boolean(data.busy) };   // busy: the site-wide guard held some back
+    // busy: some were held back for today, and why: "you" (this visitor's share), "big" (a big library's), "site" (everyone's).
+    return { games: data.games ?? [], failed: data.failed ?? [], busy: data.busy ? data.why || "site" : false };
   };
 
   // Steam's achievement lists still point their pictures at its old picture server, which no longer has

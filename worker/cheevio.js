@@ -199,7 +199,11 @@ const DAILY_LIMITS = { all: 1000 };
 // new games are held back ("busy") until midnight; what's kept still answers. Not for the owner.
 // Loading a big library (BIG_LIBRARY+: most likely their own) may go on up to VISITOR_BIG_DAILY_KEY_CALLS,
 // counted together with the rest (so never more than that in all).
+// The profile a visitor was loading when they reached VISITOR_DAILY_KEY_CALLS may finish loading, up to
+// VISITOR_GRACE_KEY_CALLS in all (kept by the DailyCounter: the last profile loaded while under the share,
+// so it can't be switched once past it). Every other profile stops at VISITOR_DAILY_KEY_CALLS.
 const VISITOR_DAILY_KEY_CALLS = 1000;
+const VISITOR_GRACE_KEY_CALLS = 1500;
 const VISITOR_BIG_DAILY_KEY_CALLS = 2000;
 
 // New profiles per visitor per day (from midnight UTC): the first LOOKUP_FREE have no wait; after
@@ -317,9 +321,10 @@ export default {
     }
     // A /progress request also counts towards its player's big-library allowance (when that applies;
     // never for VIPs).
-    const player = !vip && url.pathname === "/progress" && /^7656\d{13}$/.test(url.searchParams.get("steamid") ?? "")
+    const loading = url.pathname === "/progress" && /^7656\d{13}$/.test(url.searchParams.get("steamid") ?? "")
       ? url.searchParams.get("steamid") : "";
-    const today = exempt ? true : await allowedToday(env.DAILY_LIMIT, visitor, player);
+    const player = vip ? "" : loading;
+    const today = exempt ? true : await allowedToday(env.DAILY_LIMIT, visitor, player, loading);
     if (today === "blocked") return block(visitor, cors);
     if (today === false || today === "big") {
       const big = today === "big";
@@ -329,15 +334,17 @@ export default {
             + "Come back tomorrow for the rest."
           : "You've reached today's limit. Come back tomorrow.",
         big,
+        daily: !big,   // the daily cap on requests (DAILY_LIMITS): the page says when it resets
       }, 429, { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
     }
     // This visitor's key calls today (see VISITOR_DAILY_KEY_CALLS: none counted for the owner), and the
     // ones this request makes.
     const keysUsed = exempt ? null : today?.keys ?? 0;
+    const grace = today?.grace ?? "";   // the profile that may finish loading past the share (VISITOR_GRACE_KEY_CALLS)
     const usage = { keys: 0 };
     let response;
     try {
-      response = await answer(request, url, env, ctx, cors, { free, visitor, exempt, vip, ownerIp, keysUsed, usage });
+      response = await answer(request, url, env, ctx, cors, { free, visitor, exempt, vip, ownerIp, keysUsed, grace, usage });
     } catch (error) {
       // Steam paused on purpose (an outage, or it refuses the key): say how long, without alarm.
       const paused = error.outage || error.keyDown ? error : steamPaused();
@@ -358,12 +365,12 @@ export default {
 };
 
 /** The answer for one request that passed the limits. */
-async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip, ownerIp, keysUsed, usage }) {
+async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip, ownerIp, keysUsed, grace, usage }) {
   // The owner and VIPs: no limit on profile lookups.
   const unlimited = exempt || vip;
   if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, visitor, unlimited, owner: exempt, usage });
   if (url.pathname === "/quota") return quota(env, ctx, cors, visitor, unlimited && (exempt ? "owner" : "vip"));
-  if (url.pathname === "/progress") return progress(url, env, ctx, cors, { keysUsed, usage });
+  if (url.pathname === "/progress") return progress(url, env, ctx, cors, { keysUsed, grace, usage });
   if (url.pathname === "/game") return game(url, env, ctx, cors);
   if (url.pathname === "/art") return art(url, ctx, cors);
   if (url.pathname === "/wishlist") return wishlist(url, env, ctx, cors);
@@ -560,7 +567,7 @@ async function ownedGames(steamid, env) {
 
 // --- /progress ------------------------------------------------------------------------------------
 
-async function progress(url, env, ctx, cors, { keysUsed = null, usage = { keys: 0 } } = {}) {
+async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", usage = { keys: 0 } } = {}) {
   const steamid = url.searchParams.get("steamid") ?? "";
   if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "No Steam account in the request." }, 400, cors);
   const asked = (url.searchParams.get("appids") ?? "").split(",").map(Number);
@@ -632,11 +639,13 @@ async function progress(url, env, ctx, cors, { keysUsed = null, usage = { keys: 
     const slots = limiter(big ? BIG_PARALLEL : BATCH);
     const askSteam = (appid) => {
       if (big && (steamCallsKnown() >= BIG_GUARD || callsBefore + callsNow >= BIG_PLAYER_DAILY_CALLS)) {
-        return Promise.reject(Object.assign(new Error("Big library: today's share is used up"), { busy: true }));
+        return Promise.reject(Object.assign(new Error("Big library: today's share is used up"), { busy: true, why: "big" }));
       }
-      // This visitor's own share for today (VISITOR_DAILY_KEY_CALLS; for a big library, VISITOR_BIG_DAILY_KEY_CALLS) is used up.
-      if (keysUsed !== null && keysUsed + usage.keys >= (big ? VISITOR_BIG_DAILY_KEY_CALLS : VISITOR_DAILY_KEY_CALLS)) {
-        return Promise.reject(Object.assign(new Error("This visitor's key calls for today are used up"), { busy: true }));
+      // This visitor's own share for today is used up: VISITOR_DAILY_KEY_CALLS (VISITOR_GRACE_KEY_CALLS for
+      // the profile they were loading when they reached it; VISITOR_BIG_DAILY_KEY_CALLS for a big library).
+      const share = big ? VISITOR_BIG_DAILY_KEY_CALLS : grace === steamid ? VISITOR_GRACE_KEY_CALLS : VISITOR_DAILY_KEY_CALLS;
+      if (keysUsed !== null && keysUsed + usage.keys >= share) {
+        return Promise.reject(Object.assign(new Error("This visitor's key calls for today are used up"), { busy: true, why: "you" }));
       }
       usage.keys++;
       callsNow++;
@@ -757,8 +766,12 @@ async function progress(url, env, ctx, cors, { keysUsed = null, usage = { keys: 
       ...games.map((item) => [item.appid, gamePoints(item.achievements)]),
       ...failed.filter((appid) => !busy.includes(appid) && !notOwned.has(appid)).map((appid) => [appid, 0]),   // not the guard's: those come later
     ];
+    // Why games were held back, for the page to say: this visitor's own share ("you"), a big library's
+    // ("big"), or the whole site's ("site"); the visitor's own first, as it's the one they can act on.
+    const reasons = new Set(settled.map((item) => item.reason?.why).filter(Boolean));
+    const why = ["you", "big", "site"].find((reason) => reasons.has(reason)) ?? "site";
     return {
-      text: JSON.stringify({ games, failed, busy: busy.length > 0 }),
+      text: JSON.stringify({ games, failed, busy: busy.length > 0, ...(busy.length ? { why } : {}) }),
       note: JSON.stringify(points),
       keep: !failed.length,
     };
@@ -773,7 +786,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, usage = { keys: 
 /** A player's achievements in one game (with English names); [] when the game has none. */
 async function playerAchievements(steamid, appid, env, retry = true) {
   // The site-wide guard: past the day's share, only what's kept answers (see STEAM_GUARD).
-  if (steamBusy()) throw Object.assign(new Error("Steam's daily allowance is nearly used up"), { busy: true });
+  if (steamBusy()) throw Object.assign(new Error("Steam's daily allowance is nearly used up"), { busy: true, why: "site" });
   // Gated and counted: while Steam is paused (an outage, or it refuses the key) this throws without asking.
   const response = await steamFetch(`${STEAM_API}/ISteamUserStats/GetPlayerAchievements/v1/?` + new URLSearchParams({
     key: env.STEAM_API_KEY, steamid, appid: String(appid), l: "english",
@@ -1829,11 +1842,11 @@ async function strikeToday(namespace, visitor) {
  * true when this request may go ahead; false past the daily limit, "big" past a big library's
  * allowance, "blocked" when the visitor is blocked for spamming today.
  */
-async function allowedToday(namespace, visitor, player = "") {
+async function allowedToday(namespace, visitor, player = "", loading = "") {
   if (!namespace) return true;
   try {
     const counter = dailyCounter(namespace, visitor);
-    return await counter.take(DAILY_LIMITS.all, player);
+    return await counter.take(DAILY_LIMITS.all, player, loading);
   } catch (error) {
     console.error("daily cap:", error);
     return true;
@@ -1869,11 +1882,12 @@ export class DailyCounter extends DurableObject {
   }
 
   /**
-   * Counts one request: { keys } (allowed, with the key calls used today), false when the visitor has
-   * used `limit` today, or "big" when `player` (a /progress request's) is a big library whose
-   * allowance for today is used up.
+   * Counts one request: { keys, grace } (allowed, with the key calls used today, and the profile that
+   * may finish loading past VISITOR_DAILY_KEY_CALLS), false when the visitor has used `limit` today, or
+   * "big" when `player` (a /progress request's) is a big library whose allowance for today is used up.
+   * `loading`: the profile a /progress request loads; while under the share, it becomes the one with grace.
    */
-  async take(limit, player = "") {
+  async take(limit, player = "", loading = "") {
     const today = await this.today();
     if (today.blocked) return "blocked";
     if (today.all >= limit) return false;
@@ -1884,8 +1898,10 @@ export class DailyCounter extends DurableObject {
       today.loads = { ...today.loads, [player]: used + 1 };
     }
     today.all++;
+    if (loading && (today.keys ?? 0) < VISITOR_DAILY_KEY_CALLS) today.grace = loading;   // frozen once past the share
     await this.ctx.storage.put("today", today);
-    return { keys: today.keys ?? 0 };   // allowed; the key calls used today (see VISITOR_DAILY_KEY_CALLS)
+    // Allowed; the key calls used today (see VISITOR_DAILY_KEY_CALLS).
+    return { keys: today.keys ?? 0, grace: today.grace ?? "" };
   }
 
   /** Counts `n` key calls this visitor's requests just made. */

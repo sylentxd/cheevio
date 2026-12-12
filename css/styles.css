@@ -294,7 +294,49 @@ a.segmented-button { text-decoration: none; }
 
 .message { max-width: 34rem; margin: 3rem auto; text-align: center; }
 .message-title { margin: 0 0 0.75rem; font-size: 1.4rem; font-weight: 600; }
+/* The icon above a limit page's title (a short wait, the daily limit): grey, in a soft ring. */
+.message-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--line-hover);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: 0 0 24px rgba(255, 255, 255, 0.05);
+  color: var(--text-soft);
+}
+.message-icon svg { width: 1.6rem; height: 1.6rem; }
 .message-text { margin: 0 0 1.5rem; color: var(--text-soft); font-size: 0.9rem; line-height: 1.55; }
+/* "A short wait" (js/app.js: showProfileError): a dial counting down to the next new profile.
+   --wait: its colour, from red to green as the wait runs out; registered so it glides, never jumps. */
+@property --wait { syntax: "<color>"; inherits: true; initial-value: #09bc8a; }
+.wait { transition: --wait 1s linear; }
+.wait-dial { position: relative; width: 9.5rem; height: 9.5rem; margin: 0 auto 1.5rem; }
+.wait-dial::before {   /* a soft glow behind the dial, in its colour */
+  content: ""; position: absolute; inset: 14%; border-radius: 50%;
+  background: var(--wait); filter: blur(28px); opacity: 0.16;
+}
+.wait-dial svg { position: relative; display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+.wait-track { fill: rgba(255, 255, 255, 0.02); stroke: var(--line); stroke-width: 6; }
+.wait-arc {
+  fill: none; stroke: var(--wait); stroke-width: 6; stroke-linecap: round;
+  transition: stroke-dashoffset 1s linear;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--wait) 45%, transparent));
+}
+.wait--done { --wait: var(--progress); }
+.wait-middle { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.15rem; }
+.wait-time { color: var(--text); font-size: 1.9rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+.wait-unit { color: var(--text-muted); font-size: 0.7rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+.wait .message-text { max-width: 24rem; margin-left: auto; margin-right: auto; margin-bottom: 1rem; }
+.wait-chip {
+  display: inline-block; margin: 0 0 1.25rem; padding: 0.35rem 0.85rem;
+  border: 1px solid var(--line-hover); border-radius: 999px; background: rgba(255, 255, 255, 0.03);
+  color: var(--text-soft); font-size: 0.8125rem; font-variant-numeric: tabular-nums;
+}
+.wait--done .wait-time { color: var(--progress); font-size: 1.5rem; }
+.wait--done .wait-chip { border-color: rgba(9, 188, 138, 0.5); color: var(--progress); }
 .message-note { margin: 0 0 1.5rem; color: var(--text-muted); font-size: 0.8125rem; line-height: 1.5; }
 
 
@@ -710,6 +752,10 @@ a.segmented-button { text-decoration: none; }
 .games-more { display: block; margin: 1rem auto 0; }
 .status-text { margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.8125rem; }
 .status-text--warn { color: #ff9f3a; }
+/* A warning with an icon before it (a profile's "held back for today" notes). */
+.status-text--icon { display: flex; align-items: flex-start; justify-content: center; gap: 0.5rem; text-align: left; max-width: 46rem; margin-left: auto; margin-right: auto; }
+.status-icon { flex: none; width: 1.1rem; height: 1.1rem; margin-top: 0.05rem; color: inherit; }
+.status-icon svg { display: block; width: 100%; height: 100%; }
 
 /* "Since your last visit" (js/app.js: renderSince): what's new, with confetti for a new perfect game. */
 .since-card {
