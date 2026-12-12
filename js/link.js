@@ -22,7 +22,14 @@
   // (A broken "%" in the address can't be decoded: then it's no code.)
   let code = "";
   try { code = decodeURIComponent(location.pathname).replace(/^\/+|\/+$/g, ""); } catch { return; }
-  if (!API || !/^[A-Za-z0-9_-]{12,100}$/.test(code)) return;
+  if (!API || !/^[A-Za-z0-9_-]{12,100}$/.test(code)) {
+    // A page that doesn't exist: Cheevio's "Lost" achievement, unlocked (with its toast) on the next visit.
+    try {
+      const pending = JSON.parse(localStorage.getItem("cheevio.featsPending") || "[]");
+      if (Array.isArray(pending) && !pending.includes("lost")) localStorage.setItem("cheevio.featsPending", JSON.stringify([...pending, "lost"]));
+    } catch { /* storage off: no achievement */ }
+    return;
+  }
   // The code isn't left in the address bar (or in this tab's history) once it's read.
   history.replaceState(null, "", "/link");
 

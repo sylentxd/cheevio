@@ -2484,3 +2484,30 @@ a.challenge-name:hover { color: var(--perfect); }
 .hidden-cat--found { color: #ffcf5c; opacity: 1; animation: cat-found 0.9s ease forwards; }
 .hidden-cat--found::after { content: "meow!"; position: absolute; left: 50%; bottom: 140%; transform: translateX(-50%); color: #ffcf5c; font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
 @keyframes cat-found { 30% { transform: scale(2.2) rotate(-12deg); } 100% { transform: scale(2.2) translateY(-14px); opacity: 0; } }
+
+/* Every Cheevio achievement (js/app.js: celebrateCompletionist): confetti and a thank-you card. */
+.complete-overlay { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 1rem; overflow: hidden; background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(4px); animation: complete-in 0.4s ease; }
+@keyframes complete-in { from { opacity: 0; } }
+.confetti { position: absolute; top: -12px; width: 8px; height: 13px; border-radius: 2px; opacity: 0.95; animation: confetti-fall var(--fall) linear var(--delay) infinite; }
+@keyframes confetti-fall { to { transform: translate(var(--drift), 110vh) rotate(var(--spin)); } }
+.complete-card {
+  position: relative; width: min(28rem, 100%); padding: 2rem 1.75rem 1.6rem; text-align: center;
+  border: 1px solid rgba(255, 207, 92, 0.55); border-radius: 18px;
+  background: radial-gradient(120% 90% at 50% 0%, rgba(255, 207, 92, 0.16), transparent 60%), #0b0906;
+  box-shadow: 0 0 60px rgba(255, 207, 92, 0.18), 0 24px 60px rgba(0, 0, 0, 0.7);
+  animation: complete-pop 0.55s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes complete-pop { from { transform: scale(0.85); opacity: 0; } }
+.complete-icon { display: inline-grid; place-items: center; width: 4rem; height: 4rem; margin-bottom: 0.9rem; border-radius: 16px; color: #ffcf5c; background: rgba(255, 207, 92, 0.14); }
+.complete-icon svg { width: 2.6rem; height: 2.6rem; }
+.complete-kicker { margin: 0; color: #ffcf5c; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+.complete-title { margin: 0.4rem 0 0.7rem; font-size: 1.35rem; line-height: 1.25; }
+.complete-text { margin: 0 0 1.4rem; color: var(--text-soft); font-size: 0.9rem; line-height: 1.6; }
+.feats-complete {
+  display: flex; flex-direction: column; gap: 0.2rem; width: min(100%, 30rem); margin: 1.2rem auto 0; padding: 0.8rem 1rem;
+  border: 1px solid rgba(255, 207, 92, 0.55); border-radius: 12px; background: linear-gradient(135deg, #1d1608, #0a0a0a 70%);
+  color: #ffcf5c; font: inherit; cursor: pointer;
+}
+.feats-complete span { color: var(--text-soft); font-size: 0.82rem; }
+@media (prefers-reduced-motion: reduce) { .complete-overlay, .complete-card { animation: none; } }
+.feat-note { margin-top: 0.35rem; padding-left: 0.6rem; border-left: 2px solid rgba(255, 207, 92, 0.5); color: var(--text-soft); font-size: 0.78rem; font-style: italic; line-height: 1.5; }

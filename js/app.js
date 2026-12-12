@@ -789,9 +789,21 @@
 
   /** The "Paste your Steam profile link" form, on the home page and in the top bar. */
   function wireSearch(form) {
+    // Typed into the box: "69" (That's What She Said), or your own Steam name, the ♡ profile's (Say My Name).
+    form.elements.profile.addEventListener("input", () => {
+      const text = form.elements.profile.value.trim().toLowerCase();
+      if (!text) delete form.dataset.pasted;   // emptied: what's typed next is typed (Patrick Jane)
+      if (text === "69") unlockSite("thats-what-she-said");
+      const name = String(myProfile()?.name ?? "").trim().toLowerCase();
+      if (name && text === name) unlockSite("say-my-name");
+    });
+    form.elements.profile.addEventListener("paste", () => { form.dataset.pasted = "1"; });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const input = form.elements.profile.value.trim();
+      // A whole Steam ID typed by hand (nothing pasted into the box since it was last empty): Patrick Jane.
+      if (/^7656119\d{10}$/.test(input) && !form.dataset.pasted) unlockSite("patrick-jane");
+      delete form.dataset.pasted;
       if (!input) return form.elements.profile.focus();
       form.elements.profile.blur();
       go({ u: profileKey(input) });
@@ -882,11 +894,118 @@
     ["tanker", "Tanker", "Looked up a player on Spotted.", false, false],
     ["best-user", "Best User", "Reported an issue. Thank you!", false, false],
     ["carl", "Found Carl!", "Owns Deep Rock Galactic. Rock and stone!", true, false],
+    // Your own profile (the ♡), once it's loaded: checkOwnProfile.
+    ["perfectionist", "Perfectionist", "Your first perfect game.", false, false],
+    ["hundred-club", "100 Club", "100 perfect games.", false, true],
+    ["needle", "Needle in a Haystack", "Own an achievement fewer than 1% of players have.", false, false],
+    ["addict", "Addict", "1,000 hours in a single game.", false, false],
+    ["fresh-unlock", "Fresh Unlock", "Unlocked a Steam achievement today.", false, false],
+    ["weekend-warrior", "Weekend Warrior", "Unlocked something 7 days in a row.", false, false],
+    ["on-fire", "On Fire", "Unlocked something 30 days in a row.", false, true],
+    ["grand-collector", "Grand Collector", "Finished an expedition: every game of a 2,500+ library on the map.", false, true],
+    ["champion", "Champion", "Won a weekly challenge.", false, true],
+    ["podium", "Podium", "Finished top 3 in a weekly challenge.", false, false],
+    ["one-of-us", "One of Us", "On the Steam group's board. One of us!", false, false],
+    ["together", "We're in This Together", "Found a Steam friend on Cheevio.", false, false],
+    // Getting around Cheevio.
+    ["scholar", "Scholar", "Read how the Hunt Score works.", false, false],
+    ["fine-print", "Fine Print", "Opened every answer under Good to know.", false, false],
+    ["detective", "Detective", "Opened 25 different game pages.", false, false, 25],
+    ["speedrunner", "Speedrunner", "Opened 3 profiles within a minute.", false, false],
+    ["picking-favorites", "Picking Favorites", "Saved 3 profiles with the pin.", false, false],
+    ["patience", "Patience", "Waited out a whole countdown.", true, false],
+    ["self-love", "Self-Love", "Compared a profile with itself.", true, false],
+    ["redacted", "[REDACTED]", "Looked up the one behind Cheevio.", true, false],
+    ["lost", "Lost", "Found a page that doesn't exist.", true, false],
+    ["gta", "Ah Shit, Here We Go Again", "Typed a cheat code. Old habits die hard.", true, false],
+    ["say-my-name", "Say My Name", "Typed your own Steam name into the search box. You're goddamn right.", true, false],
+    ["thats-what-she-said", "That's What She Said", "Typed 69 into the search box.", true, false],
+    // Game of Thrones, The Mentalist, Supernatural, Dexter, Breaking Bad.
+    ["know-nothing", "You Know Nothing", "Opened this page without a single achievement.", true, false],
+    ["north-remembers", "The North Remembers", "Came back to a profile after 30 days or more.", false, false],
+    ["patrick-jane", "Patrick Jane", "Typed a full 17-digit Steam ID by hand. No pasting, no tricks.", true, false],
+    ["saving-people", "Saving People, Hunting Things", "1,000 Steam achievements hunted. The family business.", false, false],
+    ["carry-on", "Carry On Wayward Son", "Visited Cheevio 7 days in a row.", false, false],
+    ["dark-passenger", "The Dark Passenger", "Revealed 25 hidden Steam achievements.", false, false, 25],
+    ["blood-slides", "Blood Slides", "Opened 13 different profiles. A collection of your own.", true, false],
+    ["surprise", "Surprise, Motherf***er", "A profile you pinned went private.", true, false],
+    ["bay-harbor", "Bay Harbor Hunter", "Perfected a game of 10+ achievements in a single day.", false, true],
+    ["one-who-knocks", "I Am the One Who Knocks", "Number one among your Steam friends.", false, true],
+    ["better-call-saul", "Better Call Saul", "Opened Report an issue.", true, false],
+    ["pure", "99.1% Pure", "Your average completion is 99.1% or more.", false, true],
+    ["tread-lightly", "Tread Lightly", "Opened your profile while the server load was over 90%.", true, false],
+    ["blake", "The Blake Association", "On Cheevio with 6 others at once. A secret society.", true, false],
+    // Lucifer, Sons of Anarchy, American Psycho, The Odyssey, The Dark Knight, Project Hail Mary, Punisher,
+    // Pluribus, Mr. Robot, The Boys.
+    ["desire", "What Do You Desire?", "Opened the wishlist deal on your profile.", false, false],
+    ["devils-hour", "The Devil's Hour", "On Cheevio at 3:33 in the morning.", true, false],
+    ["mayhem-vote", "Mayhem Vote", "Unpinned a profile you'd kept pinned for 30 days.", true, false],
+    ["samcro", "SAMCRO", "5 or more of your Steam friends are on Cheevio.", false, false],
+    ["business-card", "Business Card", "Made 5 share images.", false, false, 5],
+    ["videotapes", "I Have to Return Some Videotapes", "Left a profile while it was still loading.", true, false],
+    ["paul-allen", "Let's See Paul Allen's Card", "Saw a higher Hunt Score than yours, then made a share image of your own.", true, false],
+    ["ithaca", "Ithaca", "Came back to Cheevio after 20 days or more away.", false, false],
+    ["why-so-serious", "Why So Serious?", "Found the cat while the server load was high.", true, true],
+    ["hero-we-deserve", "The Hero We Deserve", "Reported an issue twice.", false, false],
+    ["amaze", "Amaze! Amaze! Amaze!", "Unlocked 3 Cheevio achievements within a minute.", false, false],
+    ["fist-my-bump", "Fist My Bump", "Compared your profile with a Steam friend's.", false, false],
+    ["one-batch", "One Batch, Two Batch", "Opened two profiles, then compared them.", false, false],
+    ["frank-castle", "Frank Castle", "Perfected a shooter.", false, false],
+    ["patient-zero", "Patient Zero", "The only one on Cheevio just after midnight.", true, false],
+    ["fsociety", "fsociety", "Typed fsociety. Hello, friend.", true, false],
+    // The Walking Dead.
+    ["flowers", "Look at the Flowers", "Stayed on this page for a whole minute, without touching a thing.", true, false],
+    ["coral", "Coral", "Typed coral. CORAL!", true, false],
+    ["eeny-meeny", "Eeny, Meeny, Miny, Moe", "Opened 4 profiles from the scoreboard in a row.", true, false],
+    ["rock-and-stone", "Rock and Stone!", "Typed rock and stone. Did I hear a rock and stone?", true, false],
+    // The Witcher, Cyberpunk 2077.
+    ["place-of-power", "Place of Power", "Number one on a scoreboard: your friends', the group's or your country's.", false, true],
+    ["preem-choom", "Preem Choom", "Compared your profile with 3 different Steam friends.", false, false, 3],
+    ["samurai", "Wake the F*** Up, Samurai", "On Cheevio between 4 and 5 in the morning. We have a city to burn.", true, false],
+    ["coin", "Coin for the Witcher", "Perfected a game from your Closest to perfect list. Contract done.", false, false],
+    ["netrunner", "Netrunner", "Jacked in through the console. Hello, choom.", true, true],
+    ["friend-of-a-friend", "A Friend of a Friend", "One of your Steam friends is friends with Sylent, who made Cheevio.", true, false],
+    ["thank-you", "Thank You for Hunting", "Opened this page on the day of your 50th Cheevio achievement.", false, true],
+    ["shelby", "Shelby Company Limited", "3 profiles pinned and your own marked with the ♡.", false, false],
+    ["diabolical", "Diabolical!", "Unlocked half of all Cheevio achievements.", false, true],
+    ["mentalist", "The Mentalist", "Unlocked 3 hidden achievements without ever looking at this page.", true, true],
+    ["wishful-thinking", "Wishful Thinking", "Opened your wishlist on Dealium.", false, false],
+    // Dates.
+    ["ho-ho-ho", "Ho Ho Ho!", "Hunted in the Christmas season.", true, false],
+    ["new-year", "New Year, New Hunt", "Hunted on the 1st of January.", true, false],
+    ["early-adopter", "Early Adopter", "Here while Cheevio was still in beta.", true, true],
+    ["anniversary", "1st Anniversary", "A year since your first Cheevio achievement.", false, true],
     ["completionist", "Completionist", "Unlocked every other Cheevio achievement.", true, true],
   ];
   const DRG_APPID = 548430;   // Deep Rock Galactic (Found Carl!)
+  const OWNER_STEAMID = "76561198236452270";   // Sylent ([REDACTED])
+  const recentOpens = [];   // [steamid, when] of the profiles opened in the last minute (Speedrunner)
+  const CHEATS = ["baguvix", "aezakmi", "hesoyam"];   // Ah Shit, Here We Go Again: typed anywhere
+  // Perfecting one of these: Frank Castle. Well-known shooters on Steam, by app id.
+  const SHOOTERS = new Set([70, 220, 380, 420, 500, 550, 440, 546560, 379720, 782330, 49520, 729040, 397540, 261640, 8870,
+    409710, 409720, 1237970, 201810, 612880, 220240, 298110, 552520, 7940, 10180, 42700, 311210, 218620, 548430, 1085660,
+    976730, 1240440, 1238840, 1238810, 41070, 359550, 286690, 287390, 412020, 581320, 594650, 1229490, 519860, 322500,
+    204100, 50300]);
+  const recentUnlocks = [];   // when Cheevio achievements were unlocked this visit (Amaze! Amaze! Amaze!)
+  let ownerFriends = null;    // Sylent's friends on Cheevio (a Set, once asked): A Friend of a Friend
+  let fromBoard = false;      // the profile being opened was picked on the scoreboard (Eeny, Meeny, Miny, Moe)
+  let boardRun = 0;           // profiles opened from the scoreboard in a row
+  let sawHigherScore = false; // a profile with a higher Hunt Score than yours, this visit (Let's See Paul Allen's Card)
+  let typed = "";
   const SITE_KEY = "cheevio.feats";   // { unlocked: { id: Unix seconds }, profiles: [steamid], days: ["2026-12-12"] }
-  const siteState = () => ({ unlocked: {}, profiles: [], days: [], ...memory.get(SITE_KEY, {}) });
+  // (profiles: up to SITE_LIST_MAX; seen: steamid → when last opened; reveals: hidden Steam achievements revealed;
+  // streak: { day, run }: days in a row with a visit.)
+  const siteState = () => ({ unlocked: {}, profiles: [], days: [], games: [], seen: {}, reveals: 0, streak: { day: 0, run: 0 },
+    ...memory.get(SITE_KEY, {}) });
+  const SITE_LIST_MAX = 50;
+  // A personal note on an unlocked card, under what it's for.
+  const SITE_NOTES = {
+    "thank-you": "Fifty achievements in. Thank you for hunting on Cheevio: it started as a little side project, "
+      + "and people like you make it worth every late night. ♥ Sylent",
+  };
+  // Missable: can be gone for good (Early Adopter: after the beta; The Mentalist: once this page is seen),
+  // so Completionist doesn't need them.
+  const SITE_MISSABLE = ["early-adopter", "mentalist", "thank-you"];   // (Thank You for Hunting: one day only)
   const siteUnlocked = (id) => Boolean(siteState().unlocked[id]);
 
   /** Unlock a site achievement (once): saved, the top bar's count updated, and its toast shown. */
@@ -895,18 +1014,66 @@
     const item = SITE_ACHIEVEMENTS.find(([key]) => key === id);
     if (!item || state.unlocked[id]) return;
     state.unlocked[id] = Math.floor(Date.now() / 1000);
+    if (Object.keys(state.unlocked).length === 50) state.fiftyDay = new Date().toDateString();   // Thank You for Hunting
     memory.set(SITE_KEY, state);
     showUnlockToast(item[1], item[2], item[4]);
     // Every other one unlocked: Completionist.
-    if (id !== "completionist" && SITE_ACHIEVEMENTS.every(([key]) => key === "completionist" || state.unlocked[key])) unlockSite("completionist");
+    recentUnlocks.push(Date.now());
+    while (recentUnlocks.length && Date.now() - recentUnlocks[0] > 60000) recentUnlocks.shift();
+    if (recentUnlocks.length >= 3) setTimeout(() => unlockSite("amaze"), 0);
+    if (Object.keys(state.unlocked).length >= SITE_ACHIEVEMENTS.length / 2) setTimeout(() => unlockSite("diabolical"), 0);
+    // Three hidden ones, and the achievements page never opened: The Mentalist.
+    if (!state.lookedAtPage && SITE_ACHIEVEMENTS.filter(([key, , , hidden]) => hidden && state.unlocked[key]).length >= 3) unlockSite("mentalist");
+    if (id !== "completionist" && SITE_ACHIEVEMENTS.every(([key]) => key === "completionist" || SITE_MISSABLE.includes(key)
+      || siteState().unlocked[key])) unlockSite("completionist");
+    if (id === "completionist") setTimeout(celebrateCompletionist, 1200);   // after its toast has slid in
     renderSiteCount();
+  }
+
+  /** Every Cheevio achievement: confetti, and a thank-you over the page until it's closed. */
+  function celebrateCompletionist() {
+    if (document.querySelector(".complete-overlay")) return;
+    const overlay = make("div", "complete-overlay");
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", "Every Cheevio achievement unlocked");
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const colours = ["#ff5c86", "#ffcf5c", "#6fe3b5", "#a78bfa", "#ffffff"];
+      for (let i = 0; i < 90; i++) {
+        const bit = make("span", "confetti");
+        bit.style.left = `${Math.random() * 100}%`;
+        bit.style.background = colours[i % colours.length];
+        bit.style.setProperty("--fall", `${2.6 + Math.random() * 2.4}s`);
+        bit.style.setProperty("--delay", `${Math.random() * 1.2}s`);
+        bit.style.setProperty("--drift", `${Math.round(Math.random() * 160 - 80)}px`);
+        bit.style.setProperty("--spin", `${Math.round(Math.random() * 720 - 360)}deg`);
+        overlay.appendChild(bit);
+      }
+    }
+    const card = make("div", "complete-card");
+    const icon = make("span", "complete-icon");
+    icon.innerHTML = trophySvg("");   // our own SVG
+    const close = make("button", "button button--primary", "Thank you!");
+    close.type = "button";
+    const done = () => overlay.remove();
+    close.addEventListener("click", done);
+    overlay.addEventListener("keydown", (event) => { if (event.key === "Escape") done(); });
+    card.append(icon,
+      make("p", "complete-kicker", "100% complete"),
+      make("h2", "complete-title", "You've unlocked every Cheevio achievement."),
+      make("p", "complete-text", "Every hidden one, every cat, every cheat code. "
+        + "Almost nobody gets here, and you did. Thank you for hunting on Cheevio. It means a lot. ♥ Sylent"),
+      close);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+    close.focus();
   }
 
   /** Count towards one with a goal (`list`: "profiles" or "days"), unlocking it when reached. */
   function countSite(list, value, id, goal) {
     const state = siteState();
     if (state[list].includes(value)) return;
-    state[list] = [...state[list], value].slice(-goal);   // only up to the goal is ever needed
+    state[list] = [...state[list], value].slice(-Math.max(goal, SITE_LIST_MAX));
     memory.set(SITE_KEY, state);
     if (state[list].length >= goal) unlockSite(id);
   }
@@ -916,18 +1083,122 @@
     const state = siteState();
     if (id === "collector") return [Math.min(10, state.profiles.length), 10];
     if (id === "regular") return [Math.min(7, state.days.length), 7];
+    if (id === "detective") return [Math.min(25, state.games.length), 25];
+    if (id === "dark-passenger") return [Math.min(25, state.reveals), 25];
+    if (id === "business-card") return [Math.min(5, state.shares || 0), 5];
+    if (id === "preem-choom") return [Math.min(3, (state.comparedFriends ?? []).length), 3];
     return null;
   }
 
   // Sylent's other sites leave what was done there in a cookie for every sylent.eu site ("sylent_feats":
   // ids, comma-separated; see cheevioFeat in Dealium's js/helpers.js, Spotted's js/app.js and sylent.eu).
-  const SITE_COOKIE_FEATS = ["ball-knower", "tanker", "best-user"];
+  const SITE_COOKIE_FEATS = ["ball-knower", "tanker", "best-user", "wishful-thinking", "hero-we-deserve"];
   function readSiteCookie() {
     const value = document.cookie.match(/(?:^|;\s*)sylent_feats=([^;]*)/)?.[1];
     if (!value) return;
     let ids = [];
     try { ids = decodeURIComponent(value).split(","); } catch { return; }
     for (const id of ids) if (SITE_COOKIE_FEATS.includes(id)) unlockSite(id);
+  }
+
+  /** Waiting to be unlocked from a page without the app (404.html: Lost), kept in this browser by js/link.js. */
+  function readPendingSite() {
+    const pending = memory.get("cheevio.featsPending", []);
+    if (!Array.isArray(pending) || !pending.length) return;
+    memory.set("cheevio.featsPending", []);
+    for (const id of pending) if (id === "lost") unlockSite(id);
+  }
+
+  /**
+   * Your own profile (the ♡), as it loads: the Steam achievements about it. `summaries`: its games' summaries.
+   * Cheap: it runs with every redraw, but each one unlocks only once.
+   */
+  function checkOwnProfile(profile, summaries) {
+    if (!profile?.steamid || myProfile()?.steamid !== profile.steamid) return;
+    const perfect = summaries.filter((game) => game.perfect).length;
+    if (perfect >= 1) unlockSite("perfectionist");
+    if (perfect >= 100) unlockSite("hundred-club");
+    if (profile.games.some((game) => (Number(game.playtime) || 0) >= 60000)) unlockSite("addict");
+    const all = unlockedAchievements(profile);
+    if (all.some((item) => Number.isFinite(item.percent) && item.percent < 1)) unlockSite("needle");
+    const today = new Date().toDateString();
+    if (all.some((item) => item.time && new Date(item.time * 1000).toDateString() === today)) unlockSite("fresh-unlock");
+    // The longest run of days in a row with an unlock (by this device's days, as the Hunting calendar).
+    const days = [...new Set(all.filter((item) => item.time).map((item) => {
+      const at = new Date(item.time * 1000);
+      return Math.round(Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) / 86400000);
+    }))].sort((a, b) => a - b);
+    let run = 0, longest = 0;
+    days.forEach((day, i) => { run = i && day === days[i - 1] + 1 ? run + 1 : 1; longest = Math.max(longest, run); });
+    if (longest >= 7) unlockSite("weekend-warrior");
+    if (longest >= 30) unlockSite("on-fire");
+    if (expeditionDone(player, profile) && player.expedition?.tripped) unlockSite("grand-collector");
+    if (all.length >= 1000) unlockSite("saving-people");
+    // The average completion of the games started (at least 10 of them, so a handful can't do it).
+    const started = summaries.filter((game) => game.unlocked > 0);
+    if (started.length >= 10 && started.reduce((sum, game) => sum + game.completion, 0) / started.length >= 99.1) unlockSite("pure");
+    // A perfect game (10+ achievements) whose every unlock was on one day.
+    for (const game of summaries) {
+      if (!game.perfect || game.total < 10) continue;
+      const times = (player.progress.get(game.appid) ?? []).filter((item) => item.achieved && item.time).map((item) => new Date(item.time * 1000).toDateString());
+      if (times.length >= 10 && times.every((day) => day === times[0])) { unlockSite("bay-harbor"); break; }
+    }
+    if (fuel != null && 100 - fuel > 90) unlockSite("tread-lightly");
+    if (summaries.some((game) => game.perfect && SHOOTERS.has(game.appid))) unlockSite("frank-castle");
+    // Coin for the Witcher: a game that was on your Closest to perfect list (the contracts) is perfect now.
+    if (player.checked >= profile.games.length) {
+      const state = siteState();
+      const contracts = new Set(state.contracts ?? []);
+      if (summaries.some((game) => game.perfect && contracts.has(game.appid))) unlockSite("coin");
+      const now = nearlyPerfect(summaries).map((game) => game.appid);
+      memory.set(SITE_KEY, { ...siteState(), contracts: [...new Set([...now, ...contracts])].filter((appid) =>
+        !summaries.find((game) => game.appid === appid)?.perfect).slice(-SITE_LIST_MAX) });
+    }
+    // Your Hunt Score, once every game is in: for Let's See Paul Allen's Card.
+    if (player.checked >= profile.games.length) {
+      const state = siteState();
+      const mine = scoreOf(profile, player.progress);
+      if (state.myScore !== mine) { state.myScore = mine; memory.set(SITE_KEY, state); }
+    }
+  }
+
+  /** Someone else's profile, once every game is in: a higher Hunt Score than yours? */
+  function checkOtherProfile(profile) {
+    if (!profile?.steamid || myProfile()?.steamid === profile.steamid || player.checked < profile.games.length) return;
+    const mine = siteState().myScore;
+    if (Number.isFinite(mine) && scoreOf(profile, player.progress) > mine) sawHigherScore = true;
+  }
+
+  /** The weekly challenge's honours of your own profile (from /history): Champion and Podium. */
+  function checkOwnHonours(profile, data) {
+    if (!profile?.steamid || myProfile()?.steamid !== profile.steamid || !data) return;
+    const [gold = 0, silver = 0, bronze = 0] = Array.isArray(data.medals) ? data.medals : [];
+    if (gold > 0 || data.champion) unlockSite("champion");
+    if (gold + silver + bronze > 0 || data.champion) unlockSite("podium");
+  }
+
+  /** Your own ♡ set and 3 profiles pinned: Shelby Company Limited (on every visit, ♡ and pin). */
+  function checkShelby() {
+    if (myProfile()?.steamid && memory.get(SAVED_KEY, []).filter((item) => item?.steamid).length >= 3) unlockSite("shelby");
+  }
+
+  /** The clock's achievements: The Devil's Hour (3:33), Patient Zero (alone just after midnight). On every visit and pulse. */
+  function checkClock() {
+    const now = new Date();
+    if (now.getHours() === 3 && now.getMinutes() === 33) unlockSite("devils-hour");
+    if (now.getHours() === 4) unlockSite("samurai");
+    if (now.getHours() === 0 && now.getMinutes() < 10 && online === 1) unlockSite("patient-zero");
+  }
+
+  // Netrunner: a message in the browser's console, for those who open it. cheevio.jackIn() unlocks it.
+  function greetNetrunner() {
+    window.cheevio.jackIn = () => {
+      unlockSite("netrunner");
+      return "Connection established. Welcome to the net, choom. ♥";
+    };
+    console.log("%c  CHEEVIO  ", "background:#c1123f;color:#fff;font:700 20px system-ui;padding:6px 12px;border-radius:6px");
+    console.log("%cWake up, Netrunner. Type %ccheevio.jackIn()%c to connect.",
+      "color:#ff5c86;font:14px monospace", "color:#ffcf5c;font:700 14px monospace", "color:#ff5c86;font:14px monospace");
   }
 
   /** On every visit: the day counts towards Regular, the hour may be Night Owl's, a marked ♡ is Know Thyself. */
@@ -937,9 +1208,41 @@
     if (now.getHours() >= 2 && now.getHours() < 5) unlockSite("night-owl");
     if (memory.get(MINE_KEY)) unlockSite("know-thyself");
     readSiteCookie();
+    readPendingSite();
+    if (document.documentElement.classList.contains("christmas")) unlockSite("ho-ho-ho");   // js/season.js
+    {
+      const state = siteState();
+      if (state.lastVisit && Date.now() / 1000 - state.lastVisit >= 20 * 86400) unlockSite("ithaca");
+      memory.set(SITE_KEY, { ...siteState(), lastVisit: Math.floor(Date.now() / 1000) });
+    }
+    checkClock();
+    checkShelby();
+    if (now.getMonth() === 0 && now.getDate() === 1) unlockSite("new-year");
+    if (document.querySelector(".beta-tag")) unlockSite("early-adopter");   // only while the Beta tag is up
+    const first = Math.min(...Object.values(siteState().unlocked));
+    if (Number.isFinite(first) && Date.now() / 1000 - first >= 365 * 86400) unlockSite("anniversary");
+    document.addEventListener("keydown", (event) => {
+      if (event.key.length !== 1) return;
+      typed = (typed + event.key.toLowerCase()).slice(-20);
+      if (CHEATS.some((cheat) => typed.endsWith(cheat))) unlockSite("gta");
+      if (typed.endsWith("fsociety")) unlockSite("fsociety");
+      if (typed.endsWith("coral")) unlockSite("coral");
+      if (typed.endsWith("rock and stone")) unlockSite("rock-and-stone");
+    });
     // Back from another sylent.eu site's tab: what was done there unlocks at once.
     document.addEventListener("visibilitychange", () => { if (!document.hidden) readSiteCookie(); });
     document.querySelector(".footer-credit")?.addEventListener("click", () => unlockSite("credits"));
+    document.querySelector(".footer-report")?.addEventListener("click", () => unlockSite("better-call-saul"));
+    // Days in a row with a visit (this device's days): Carry On Wayward Son.
+    {
+      const state = siteState();
+      const day = Math.round(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+      if (state.streak.day !== day) {
+        state.streak = { day, run: state.streak.day === day - 1 ? state.streak.run + 1 : 1 };
+        memory.set(SITE_KEY, state);
+      }
+      if (state.streak.run >= 7) unlockSite("carry-on");
+    }
     // What this browser did before site achievements existed: the profiles it remembers count too.
     const seen = [...memory.get(RECENT_KEY, []), ...memory.get(SAVED_KEY, []), memory.get(MINE_KEY)]
       .map((item) => item?.steamid).filter(Boolean);
@@ -966,6 +1269,12 @@
   /** ?achievements: every site achievement, unlocked ones lit, locked ones greyed, hidden ones "???". */
   function showAchievementsPage() {
     setTitle("Cheevio achievements");
+    if (!Object.keys(siteState().unlocked).length) unlockSite("know-nothing");
+    { const state = siteState(); if (!state.lookedAtPage) { state.lookedAtPage = true; memory.set(SITE_KEY, state); } }   // no Mentalist after this
+    // (Past 50 before this achievement existed, so no day was kept: today counts as that day.)
+    const fifty = siteState();
+    if (!fifty.fiftyDay && Object.keys(fifty.unlocked).length >= 50) memory.set(SITE_KEY, { ...fifty, fiftyDay: new Date().toDateString() });
+    if (siteState().fiftyDay === new Date().toDateString()) unlockSite("thank-you");
     const state = siteState();
     const done = SITE_ACHIEVEMENTS.filter(([id]) => state.unlocked[id]).length;
     const percent = Math.round((done / SITE_ACHIEVEMENTS.length) * 100);
@@ -987,6 +1296,7 @@
       icon.innerHTML = trophySvg("");   // our own SVG
       const words = make("div", "feat-words");
       words.append(make("strong", "feat-name", secret ? "???" : name), make("span", "feat-text", secret ? "Hidden achievement. Keep exploring…" : text));
+      if (at && SITE_NOTES[id]) words.appendChild(make("span", "feat-note", SITE_NOTES[id]));
       if (at) {
         words.appendChild(make("span", "feat-when", `Unlocked ${new Date(at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`));
       } else {
@@ -1000,8 +1310,35 @@
       item.prepend(icon, words);
       grid.appendChild(item);
     }
+    // All of them: a gold banner over the grid, for good (and the celebration again, on a click).
+    if (state.unlocked.completionist) {
+      const banner = make("button", "feats-complete");
+      banner.type = "button";
+      banner.append(make("strong", "", "100% complete. You've done it all."), make("span", "", "Every Cheevio achievement. Thank you! ♥"));
+      banner.addEventListener("click", celebrateCompletionist);
+      head.appendChild(banner);
+    }
     page.append(head, grid);
     app.replaceChildren(page);
+
+    // Look at the Flowers: a whole minute on this page, its tab in view, no click and no key. Any of
+    // those (or the tab in the background) starts the minute over.
+    if (!siteUnlocked("flowers")) {
+      let still = 0;
+      const reset = () => { still = 0; };
+      document.addEventListener("pointerdown", reset);
+      document.addEventListener("keydown", reset);
+      const stop = () => {
+        clearInterval(watch);
+        document.removeEventListener("pointerdown", reset);
+        document.removeEventListener("keydown", reset);
+      };
+      const watch = setInterval(() => {
+        if (!page.isConnected) return stop();   // left the page
+        still = document.hidden ? 0 : still + 1;
+        if (still >= 60) { stop(); unlockSite("flowers"); }
+      }, 1000);
+    }
   }
 
   // Meow!: now and then (CAT_CHANCE of the pages shown) a very small cat sits somewhere on the page, faint,
@@ -1024,6 +1361,7 @@
       cat.addEventListener("click", () => {
         cat.classList.add("hidden-cat--found");
         unlockSite("meow");
+        if (fuel != null && fuel < FUEL_LOW) unlockSite("why-so-serious");
         setTimeout(() => cat.remove(), 900);
       }, { once: true });
       document.body.appendChild(cat);
@@ -1487,6 +1825,12 @@
       const text = make("p", "why-faq-answer", answer);
       if (link) text.appendChild(makeLink("", link[1], link[0]));
       item.append(make("summary", "why-faq-question", question), text);
+      // Every answer opened by a click at least once: Fine Print. (Clicks, not "toggle": the page opens
+      // them itself to measure them, below.)
+      item.querySelector("summary").addEventListener("click", () => {
+        item.dataset.read = "1";
+        if (faq.querySelectorAll(".why-faq-item[data-read]").length === WHY_FAQ.length) unlockSite("fine-print");
+      });
       faq.appendChild(item);
     }
 
@@ -1542,6 +1886,7 @@
   const SCORE_EXAMPLES = [100, 50, 20, 10, 5, 1, 0.1];
 
   function showHuntScore() {
+    unlockSite("scholar");
     setTitle("Hunt Score");
     const page = make("article", "points");
 
@@ -1768,6 +2113,8 @@
       renderOnline();
       if (online === 1) unlockSite("home-alone");
       if (online >= 6) unlockSite("group-activity");
+      if (online >= 7) unlockSite("blake");
+      checkClock();
       if (Number.isFinite(answer?.fuel)) setFuel(answer.fuel);   // renders the meter
       else renderEnergy();
     } catch {
@@ -2062,6 +2409,7 @@
         arc.style.strokeDashoffset = "0";
         box.style.removeProperty("--wait");
         box.classList.add("wait--done");   // a full green ring: ready
+        unlockSite("patience");
         time.textContent = "Ready";
         unit.textContent = "";
         chip.textContent = "You can open a new profile now";
@@ -2250,6 +2598,27 @@
     if (!profile?.steamid) return;
     unlockSite("first-hunt");
     countSite("profiles", profile.steamid, "collector", 10);
+    if (profile.steamid === OWNER_STEAMID) unlockSite("redacted");
+    boardRun = fromBoard ? boardRun + 1 : 0;
+    fromBoard = false;
+    if (boardRun >= 4) unlockSite("eeny-meeny");
+    if (siteState().profiles.length >= 13) unlockSite("blood-slides");
+    // Back to a profile after 30+ days (by when this browser last opened it): The North Remembers.
+    {
+      const state = siteState();
+      const last = state.seen[profile.steamid];
+      if (last && Date.now() / 1000 - last >= 30 * 86400) unlockSite("north-remembers");
+      const fresh = siteState();   // (as unlockSite may have saved meanwhile)
+      fresh.seen = Object.fromEntries(Object.entries({ ...fresh.seen, [profile.steamid]: Math.floor(Date.now() / 1000) })
+        .sort((a, b) => b[1] - a[1]).slice(0, 200));
+      memory.set(SITE_KEY, fresh);
+    }
+    // A pinned profile that's private now: Surprise, Motherf***er.
+    if (profile.public === false && memory.get(SAVED_KEY, []).some((item) => item?.steamid === profile.steamid)) unlockSite("surprise");
+    // Three different profiles within a minute: Speedrunner.
+    if (!recentOpens.some(([id]) => id === profile.steamid)) recentOpens.push([profile.steamid, Date.now()]);
+    while (recentOpens.length && Date.now() - recentOpens[0][1] > 60000) recentOpens.shift();
+    if (recentOpens.length >= 3) unlockSite("speedrunner");
     // Your own profile (the ♡) owns Deep Rock Galactic: Found Carl!
     if (myProfile()?.steamid === profile.steamid && profile.games?.some((game) => game.appid === DRG_APPID)) unlockSite("carl");
     const entry = { input, steamid: profile.steamid, name: profile.name, avatar: profile.avatar };
@@ -2313,6 +2682,7 @@
           memory.set(MINE_KEY, item);
           unlockSite("know-thyself");
           memory.set(SAVED_KEY, saved.filter((other) => !same(other, item)));   // it has its own place now
+          checkShelby();
           store.persist();   // they'll be back: ask the browser to keep the saved stats
         }
         redraw();
@@ -2322,9 +2692,20 @@
         const on = where === "saved";
         const full = !on && saved.length >= SAVED_MAX;
         const pin = button("pin", on, on ? "Unsave" : full ? `Up to ${SAVED_MAX} saved: unsave one first` : "Save", () => {
-          if (on) memory.set(SAVED_KEY, saved.filter((other) => !same(other, item)));
-          else if (!full) {
+          const state = siteState();
+          state.pinned = state.pinned ?? {};
+          if (on) {
+            memory.set(SAVED_KEY, saved.filter((other) => !same(other, item)));
+            const since = state.pinned[item.steamid];
+            if (since && Date.now() / 1000 - since >= 30 * 86400) unlockSite("mayhem-vote");
+            delete state.pinned[item.steamid];
+            memory.set(SITE_KEY, { ...siteState(), pinned: state.pinned });
+          } else if (!full) {
+            state.pinned[item.steamid] = Math.floor(Date.now() / 1000);
+            memory.set(SITE_KEY, { ...siteState(), pinned: state.pinned });
             memory.set(SAVED_KEY, [...saved, item]);
+            checkShelby();
+            if (saved.length + 1 >= 3) unlockSite("picking-favorites");
             store.persist();
           }
           redraw();
@@ -2480,7 +2861,7 @@
     let shown = 0;   // games the bar shows: only ever grows (an estimate between answers, see estimatedChecked)
     let ticker = 0;
     const update = () => {
-      if (!current()) { clearInterval(ticker); return; }
+      if (!current()) { clearInterval(ticker); unlockSite("videotapes"); return; }   // left before it was done
       const total = profile.games.length;
       if (state.checked >= total) {
         clearInterval(ticker);
@@ -2514,6 +2895,9 @@
   /** The whole profile: stats, highlights, "Hunt next" and the games list. */
   function showLoadedProfile(input, profile) {
     const shareButton = makeShareButton(() => shareCardForPlayer(profile));
+    shareButton.addEventListener("click", () => {
+      if (sawHigherScore && myProfile()?.steamid === profile.steamid) unlockSite("paul-allen");
+    });
     const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
     wrapped.textContent = `${wrappedYear()} Wrapped`;
     const refresh = makeRefresh(input);
@@ -2535,6 +2919,8 @@
     const render = () => {
       const summaries = profile.games.map(summarize);
       renderStats(stats, summaries, () => games.showFilter("perfect"));
+      checkOwnProfile(profile, summaries);
+      checkOtherProfile(profile);
       renderStatus(status, profile);
       renderSince(since, profile, summaries);
       renderSpotlight(spotlight, summaries);
@@ -2602,6 +2988,7 @@
     const item = make("li");
     const card = make("a", "hunt-card hunt-card--wish");
     card.href = `${DEALIUM}/game.html?app=${deal.appid}`;
+    card.addEventListener("click", () => unlockSite("desire"));
     card.target = "_blank";
     card.rel = "noopener";
     const head = make("span", "hunt-head");
@@ -2905,6 +3292,7 @@
       score ? title.insertBefore(element, score) : title.appendChild(element);
     };
     const honour = (data) => {
+      checkOwnHonours(profile, data);
       if (!data?.champion && !data?.medals) return;
       if (data.champion && !header.classList.contains("player--champion")) {
         header.classList.add("player--champion");
@@ -2981,7 +3369,14 @@
       + 'stroke-width="1.5" stroke-linejoin="round"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h1.8l1.1-1.5h3.2L10.7 4h1.8A1.5 1.5 0 0 1 14 5.5v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"/>'
       + '<circle cx="8" cy="8.5" r="2.4"/></svg>';
     button.append("Share image");
-    button.addEventListener("click", () => { share.show(card()); unlockSite("show-off"); });
+    button.addEventListener("click", () => {
+      share.show(card());
+      unlockSite("show-off");
+      const state = siteState();
+      state.shares = (state.shares || 0) + 1;
+      memory.set(SITE_KEY, state);
+      if (state.shares >= 5) unlockSite("business-card");
+    });
     return button;
   }
 
@@ -3804,11 +4199,14 @@
     return image;
   }
 
+  /** The games closest to perfect (the fewest achievements left), as "Closest to perfect" shows them. */
+  const nearlyPerfect = (summaries) => summaries
+    .filter((game) => game.loaded && game.total && game.completion >= NEARLY_FROM && !game.perfect)
+    .sort((a, b) => (a.total - a.unlocked) - (b.total - b.unlocked) || b.completion - a.completion)
+    .slice(0, NEARLY_SHOWN);
+
   function renderNearlyPerfect(box, summaries) {
-    const close = summaries
-      .filter((game) => game.loaded && game.total && game.completion >= NEARLY_FROM && !game.perfect)
-      .sort((a, b) => (a.total - a.unlocked) - (b.total - b.unlocked) || b.completion - a.completion)
-      .slice(0, NEARLY_SHOWN);
+    const close = nearlyPerfect(summaries);
     if (!close.length) return box.replaceChildren();
 
     const list = make("ol", "nearly-list");
@@ -4259,6 +4657,7 @@
   ];
 
   async function showGame(input, appid) {
+    countSite("games", appid, "detective", 25);
     app.replaceChildren(makeLoading());
 
     let profile;
@@ -4517,6 +4916,10 @@
       row.setAttribute("aria-label", "Hidden achievement, click to reveal");
       const reveal = () => {
         unlockSite("spoiler");
+        const state = siteState();
+        state.reveals = (state.reveals || 0) + 1;
+        memory.set(SITE_KEY, state);
+        if (state.reveals >= 25) unlockSite("dark-passenger");
         row.classList.remove("achievement--secret");
         row.removeAttribute("role");
         row.removeAttribute("aria-label");
@@ -4651,8 +5054,27 @@
       const list = make("ol", "board-list");
       players.forEach((entry, i) => list.appendChild(makeBoardRow(entry, i + 1, entry.steamid === mine?.steamid)));
       const index = players.findIndex((entry) => entry.steamid === mine?.steamid);
-      // You and at least one friend on it: Among Friends.
-      if (among === "friends" && index >= 0 && players.length > 1) unlockSite("among-friends");
+      // Your place among your friends: Among Friends; with at least one of them on Cheevio too: We're in This Together.
+      if (among === "friends" && index >= 0) unlockSite("among-friends");
+      if (among === "friends" && index >= 0 && players.length > 1) unlockSite("together");
+      if (among === "friends" && index === 0 && players.length > 1) unlockSite("one-who-knocks");
+      if (among === "friends" && index >= 0 && players.length - 1 >= 5) unlockSite("samcro");
+      if (index === 0 && players.length > 1) unlockSite("place-of-power");   // #1 among friends or in the group
+      // Your friends on Cheevio, remembered for Fist My Bump.
+      if (among === "friends" && index >= 0) {
+        const friends = players.map((entry) => entry.steamid).filter((id) => id !== mine.steamid).slice(0, 500);
+        memory.set(SITE_KEY, { ...siteState(), friends });
+        // A Friend of a Friend: one of them is on Sylent's friends board too (asked once a visit, in the background).
+        if (!siteUnlocked("friend-of-a-friend") && mine.steamid !== OWNER_STEAMID && friends.length) {
+          ownerFriends ??= api.scoreboard(BOARD_SIZE, OWNER_STEAMID, "", "friends")
+            .then((answer) => new Set((answer?.players ?? []).map((entry) => entry.steamid))).catch(() => new Set());
+          ownerFriends.then((theirs) => {
+            if (friends.some((id) => id !== OWNER_STEAMID && theirs.has(id))) unlockSite("friend-of-a-friend");
+          });
+        }
+      }
+      // On the Steam group's board: a member.
+      if (among === "group" && index >= 0) unlockSite("one-of-us");
       if (index >= 0) intro.appendChild(makeMyPlace(mine, { rank: index + 1 }, true));
       else if (among === "group" && mine?.steamid) {
         const join = make("p", "board-mine-hint");
@@ -4689,7 +5111,7 @@
       // Your own country's board (the helper only gives `me` there when you're from it): the top 10, and the top.
       if (country && Number.isInteger(me?.rank)) {
         if (me.rank <= 10) unlockSite("among-the-best");
-        if (me.rank === 1) unlockSite("very-best");
+        if (me.rank === 1) { unlockSite("very-best"); unlockSite("place-of-power"); }
       }
     } else {
       intro.appendChild(make("p", "board-mine-hint",
@@ -4946,6 +5368,7 @@
     const top = position <= PODIUM;
     const link = makeNavLink(`board-row${top ? ` board-row--top board-row--${position}` : ""}${isMe ? " board-row--me" : ""}`
       + `${entry.champion ? " board-row--champion" : ""}`, { u: entry.steamid });
+    link.addEventListener("click", () => { fromBoard = true; });   // Eeny, Meeny, Miny, Moe
     const pos = make("span", "board-pos", top ? "" : String(position));
     if (top) {
       pos.innerHTML = trophySvg(position);   // our own SVG, the number is an integer
@@ -5039,6 +5462,7 @@
    */
   async function showCompare(inputA, inputB) {
     unlockSite("rival");
+    const seenBefore = { ...siteState().seen };   // the profiles opened before this compare (One Batch, Two Batch)
     clearInterval(viewTimer);
     onProgress = null;
     topSearch.elements.profile.value = "";
@@ -5072,7 +5496,7 @@
         return;
       }
       if (!here()) return;
-      if (sides[0]?.profile.steamid === profile.steamid) return same();
+      if (sides[0]?.profile.steamid === profile.steamid) { unlockSite("self-love"); return same(); }
       if (!profile.public || !profile.games.length) {
         app.replaceChildren(makePlayerHeader(profile), makeMessage(
           !profile.public ? "This profile is private" : "No games to compare",
@@ -5087,6 +5511,18 @@
       sides.push({ input: state.input, profile, progress: state.progress });
     }
     setTitle(`${sides[0].profile.name} vs ${sides[1].profile.name}`);
+    const ids = sides.map((side) => side.profile.steamid);
+    if (ids.every((id) => seenBefore[id])) unlockSite("one-batch");
+    const me = myProfile()?.steamid;
+    const friends = siteState().friends ?? [];
+    const friend = me && ids.includes(me) ? ids.find((id) => id !== me && friends.includes(id)) : null;
+    if (friend) {
+      unlockSite("fist-my-bump");
+      const state = siteState();
+      const compared = [...new Set([...(state.comparedFriends ?? []), friend])].slice(-SITE_LIST_MAX);
+      memory.set(SITE_KEY, { ...state, comparedFriends: compared });
+      if (compared.length >= 3) unlockSite("preem-choom");
+    }
     app.replaceChildren(makeComparePage(sides, inputA, inputB));
     fadeIn(app);
   }
@@ -5550,5 +5986,6 @@
   fetchLookups();
   startPulse();
   noteSiteVisit();
+  greetNetrunner();
   fetchVipIds();
 })();
