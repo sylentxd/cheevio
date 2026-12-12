@@ -1661,7 +1661,7 @@ a.segmented-button { text-decoration: none; }
   vertical-align: 0.05em;
 }
 .lookups--out { color: #ff6b6b; }
-/* Availability (js/app.js: makeFuel, renderEnergy): the dot turns amber when it runs low, red when it's out. */
+/* Server load (js/app.js: makeFuel, renderEnergy): the dot turns amber when it runs low, red when it's out. */
 .lookups--fuel-low::before { background: #f5a524; box-shadow: 0 0 6px rgba(245, 165, 36, 0.6); }
 .lookups--fuel-empty::before { background: #ff6b6b; box-shadow: 0 0 6px rgba(255, 107, 107, 0.6); }
 .fuel { margin: 0; }

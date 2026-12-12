@@ -126,7 +126,7 @@
 
   /**
    * { used, free, next, wait, after, fuel }: this visitor's new profiles today, or { unlimited: true, role, fuel }.
-   * fuel: availability, how much of today's Steam allowance (everyone's) is left, 0–100; null when unknown.
+   * fuel: capacity left ("Server load" on the page), how much of today's Steam allowance (everyone's) is left, 0–100; null when unknown.
    */
   const quota = () => request("/quota", {});
 

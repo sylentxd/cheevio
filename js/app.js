@@ -1113,11 +1113,14 @@
    * clock that's off doesn't matter ("next" is the helper's clock: only for an older helper).
    */
   let lookups = null;
-  // Availability: how much of the day's Steam allowance (shared by everyone) is left for loading
+  // Server load: how much of the day's Steam allowance (shared by everyone) is left for loading
   // achievements, 0–100, from /quota; null when unknown. Shown in the top bar (renderEnergy), and
   // colours the counter's dot.
   let fuel = null;
   const FUEL_LOW = 25;   // under this: amber
+  const FUEL_BUSY = 60;  // under this (and at FUEL_LOW or more): "Medium" server load
+  /** Today's server load, from the capacity left: "Low", "Medium", "High" (under FUEL_LOW) or "Full" (none left). */
+  const loadLevel = (left) => (left === 0 ? "Full" : left < FUEL_LOW ? "High" : left < FUEL_BUSY ? "Medium" : "Low");
   // The waits after the free ones, as worker/cheevio.js: LOOKUP_WAITS has them (keep the two in step).
   const LOOKUP_WAITS_TEXT = "2, 5, 7, 10, 15, 20, 25, 30, 45, then 60 minutes";
 
@@ -1164,7 +1167,7 @@
   }
 
   function lookupsText() {
-    // By today's availability: "Ready to hunt", "Running low" under FUEL_LOW, and when it's used up
+    // By today's server load: "Ready to hunt", "Running low" under FUEL_LOW, and when it's used up
     // "Paused until 1:00 AM" (profiles still open; new games load after the refill).
     if (fuel === 0) return `Paused until ${lookupsResetTime()}`;
     const low = fuel != null && fuel < FUEL_LOW;
@@ -1178,7 +1181,7 @@
     return base;
   }
 
-  /** Availability from the helper (or 0 once it says Cheevio is busy for the day). */
+  /** Today's capacity left, from the helper (or 0 once it says Cheevio is busy for the day). */
   function setFuel(value) {
     if (!Number.isFinite(value)) return;
     fuel = Math.max(0, Math.min(100, Math.round(value)));
@@ -1221,8 +1224,8 @@
     fill.style.width = `${fuel}%`;
     bar.appendChild(fill);
     button.replaceChildren(icon, bar, make("span", "energy-value", `${fuel}%`));
-    button.setAttribute("aria-label", `Availability: ${fuel}% left today`);
-    button.title = `Availability: ${fuel}% left today`;
+    button.setAttribute("aria-label", `Server load today: ${loadLevel(fuel)} (${fuel}% capacity left)`);
+    button.title = `Server load today: ${loadLevel(fuel)} (${fuel}% capacity left)`;
     box.querySelector(".energy-panel").replaceChildren(makeFuel());
   }
 
@@ -1247,9 +1250,9 @@
       text.textContent = lookupsText();
       // How long the next new profile makes the one after it wait (none while free ones are left).
       text.title = fuel === 0
-        ? `Cheevio has used up today's Steam availability. Saved profiles still open; new games load after ${lookupsResetTime()}.`
+        ? `Server load is full: Cheevio has used up today's Steam capacity. Saved profiles still open; new games load after ${lookupsResetTime()}.`
         : fuel != null && fuel < FUEL_LOW
-        ? `Availability is running low today (${fuel}% left): big libraries may have to finish loading after ${lookupsResetTime()}.`
+        ? `Server load is high today (${fuel}% capacity left): big libraries may have to finish loading after ${lookupsResetTime()}.`
         : lookups.after && !lookupsOut() ? `Opening a new profile now starts a ${lookups.after} min wait before the next` : "";
       element.classList.toggle("lookups--out", lookupsOut());
       element.classList.toggle("lookups--fuel-low", fuel != null && fuel > 0 && fuel < FUEL_LOW);
@@ -1262,17 +1265,17 @@
   }
 
   /**
-   * "Availability": a meter of how much of the day's Steam allowance is left (everyone shares it),
+   * "Server load": how busy Cheevio is today, as a meter of how much of the day's Steam allowance is left (everyone shares it),
    * with what that means; null when the helper hasn't said.
    */
   function makeFuel() {
     if (fuel == null) return null;
     const box = make("div", "fuel");
     const head = make("p", "fuel-head");
-    head.append(make("strong", "lookups-help-title", "Availability"), make("span", "fuel-value", `${fuel}% left`));
+    head.append(make("strong", "lookups-help-title", "Server load"), make("span", "fuel-value", `${loadLevel(fuel)} · ${fuel}% capacity left`));
     const bar = make("span", `fuel-bar${fuel === 0 ? " fuel-bar--empty" : fuel < FUEL_LOW ? " fuel-bar--low" : ""}`);
     bar.setAttribute("role", "meter");
-    bar.setAttribute("aria-label", "Availability");
+    bar.setAttribute("aria-label", "Capacity left today");
     bar.setAttribute("aria-valuemin", "0");
     bar.setAttribute("aria-valuemax", "100");
     bar.setAttribute("aria-valuenow", String(fuel));
@@ -1282,8 +1285,8 @@
     const note = make("p", "fuel-note", fuel === 0
       ? `All used up for today: saved profiles still open, and new games load after ${lookupsResetTime()}, when it refills.`
       : fuel < FUEL_LOW
-      ? `Running low: big libraries may have to finish loading after ${lookupsResetTime()}, when it refills.`
-      : `Steam answers a set number of questions a day, shared by everyone on Cheevio. Loading games uses it up; it refills at ${lookupsResetTime()}.`);
+      ? `High server load: big libraries may have to finish loading after ${lookupsResetTime()}, when capacity refills.`
+      : `Steam answers a set number of questions a day, shared by everyone on Cheevio. Loading games uses that capacity; it refills at ${lookupsResetTime()}.`);
     box.append(head, bar, note);
     return box;
   }
