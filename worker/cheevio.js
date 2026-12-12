@@ -91,13 +91,26 @@
            The player's Hunt Score and place, as the scoreboard stood at the start of each UTC day (the
            scheduled run takes a snapshot of everyone once a day; HISTORY_DAYS kept). No Steam calls.
 
-     GET /challenge
-       200 { "week": { "start", "end" } (Unix seconds), "game": { appid, name, header, achievements },
-             "players": [{ steamid, name, avatar, level, country, unlocks, points, done, total, last }],
-             "last": { "game": { appid, name }, "players": [the top 3] } }
-           The weekly challenge (CHALLENGE_GAMES, one a week from Monday 00:00 UTC): the members of
-           Cheevio's Steam group ranked by the Hunt Score points of the game's achievements they unlocked
-           this week. Counted from the /progress answers the page asks anyway: no Steam calls of its own.
+     GET /challenge[?me=7656…]
+       200 { "week": { "start", "end" } (Unix seconds),
+             "players": [{ steamid, name, avatar, level, country, points, unlocks, games, last, champion, medals }],
+             "last": { "players": [the top 3] },
+             "me": { points, unlocks, games, member } or null (with ?me: that player's week, member or not) }
+           The weekly challenge, "Biggest gains": any game counts. The members of Cheevio's Steam group
+           ranked by the Hunt Score they gained this week (Monday 00:00 UTC on): the points of every
+           achievement unlocked this week (by its unlock time), plus the perfect bonus of a game completed
+           this week. By unlock time, not by comparing scores, so counting more of a library, or rarity
+           drifting, isn't "gain". From the /progress answers the page asks anyway: no Steam calls of its own.
+           Honours: HONOURS_GRACE after each week ends, its top 3 (group members only) are kept for good
+           (Scoreboard `honours`). Last closed week's winner is the Champion until the next one closes;
+           every top-3 finish is a medal. Board rows (/scoreboard, /challenge) and /history carry
+           `champion` (true) and `medals` ([gold, silver, bronze]) for the players who have them.
+
+     GET /libraries
+       200 { "players", "split": [under 300, 300–999, 1,000–4,999, 5,000+] (players in each), "median" }
+           How big the libraries on the scoreboard are (its own count of each player's games): for the
+           expedition card (EXPEDITION_LIBRARY), which shows why a huge library is charted a stretch a
+           day. No Steam calls; kept for LIBRARIES_SECONDS.
 
      GET /card/7656….svg   /   GET /u/7656…           (public: no Cheevio page needed, no daily limits)
            A player's profile card as a picture (for forum signatures, READMEs), and a link that shows a
@@ -220,6 +233,24 @@ const lookupWait = (used) => (used < LOOKUP_FREE ? 0 : LOOKUP_WAITS[Math.min(use
 // visitor: its /progress requests are capped at one full load plus a margin for quick refreshes,
 // game pages and retries. Smaller libraries only have DAILY_LIMITS, so they can be loaded freely.
 const BIG_LIBRARY = 1000;
+// The expedition: a library of EXPEDITION_LIBRARY games or more is charted a stretch a day, at most
+// EXPEDITION_DAILY_CALLS key calls a UTC day for that player, whoever loads it (counted in their
+// AchievementStore with the rest; under BIG_PLAYER_DAILY_CALLS). The page shows it as a journey
+// ("Day 3 of about 5"), with a way to say hi: Friends of Cheevio (VIPs) aren't held to the stretch,
+// only to the big-library limits. The store remembers the days that had a stretch (`stretches`).
+const EXPEDITION_LIBRARY = 5000;
+const EXPEDITION_DAILY_CALLS = 1000;
+// Overnight: the scheduled run charts each active expedition's stretch by itself, so nobody has to open
+// the profile to go on. Guards: only expeditions opened in the last NIGHT_ACTIVE_DAYS (one left alone
+// pauses, and goes on the moment it's opened again); only in the quiet hours (midnight UTC to
+// NIGHT_HOURS); the same limits as a visit (EXPEDITION_DAILY_CALLS a player, nothing past BIG_GUARD);
+// and small portions (NIGHT_GAMES a player, NIGHT_PLAYERS players a run), as one run may only make so
+// many requests.
+const NIGHT_ACTIVE_DAYS = 3;
+const NIGHT_HOURS = 6;
+const NIGHT_GAMES = 100;
+const NIGHT_PLAYERS = 3;
+
 const bigAllowance = (games) => Math.ceil(Math.ceil(games / BATCH) * 1.2) + 30;
 
 // Keeping big libraries (BIG_LIBRARY+, by the player's own list, kept at /profile) from hurting everyone
@@ -270,6 +301,10 @@ export default {
     ctx.waitUntil(guardSpending(env).catch((error) => console.error("spending guard:", error)));
     // The Hunt Score history: everyone's score and place, once a UTC day (the first run of the day).
     ctx.waitUntil(board(env, (it) => it.snapshot(utcToday())));
+    // Active expeditions go on overnight (see NIGHT_ACTIVE_DAYS).
+    ctx.waitUntil(nightExpeditions(env, ctx).catch((error) => console.error("night expeditions:", error)));
+    // The weekly challenge's honours: last week's top 3, once it's closed (see HONOURS_GRACE).
+    ctx.waitUntil(closeLastWeek(env, ctx).catch((error) => console.error("honours:", error)));
   },
 
   async fetch(request, env, ctx) {
@@ -370,13 +405,14 @@ async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip
   const unlimited = exempt || vip;
   if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, visitor, unlimited, owner: exempt, usage });
   if (url.pathname === "/quota") return quota(env, ctx, cors, visitor, unlimited && (exempt ? "owner" : "vip"));
-  if (url.pathname === "/progress") return progress(url, env, ctx, cors, { keysUsed, grace, usage });
+  if (url.pathname === "/progress") return progress(url, env, ctx, cors, { keysUsed, grace, vip, usage });
   if (url.pathname === "/game") return game(url, env, ctx, cors);
   if (url.pathname === "/art") return art(url, ctx, cors);
   if (url.pathname === "/wishlist") return wishlist(url, env, ctx, cors);
   if (url.pathname === "/scoreboard") return scoreboard(url, env, ctx, cors);
   if (url.pathname === "/history") return history(url, env, ctx, cors);
-  if (url.pathname === "/challenge") return challenge(env, ctx, cors);
+  if (url.pathname === "/libraries") return libraries(env, ctx, cors);
+  if (url.pathname === "/challenge") return challenge(url, env, ctx, cors);
   if (url.pathname === "/scoreboard/hide") return hidePlayer(url, env, cors, ownerIp && typedIn(request));
   if (url.pathname === "/guard") return guardReport(env, cors, ownerIp && typedIn(request));
   return reply({ error: "Not found." }, 404, { ...cors, "X-Cheevio-Unknown": "1" });
@@ -567,7 +603,7 @@ async function ownedGames(steamid, env) {
 
 // --- /progress ------------------------------------------------------------------------------------
 
-async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", usage = { keys: 0 } } = {}) {
+async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip = false, night = false, usage = { keys: 0 } } = {}) {
   const steamid = url.searchParams.get("steamid") ?? "";
   if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "No Steam account in the request." }, 400, cors);
   const asked = (url.searchParams.get("appids") ?? "").split(",").map(Number);
@@ -606,6 +642,9 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", usag
     let notOwned = new Set();   // games the player's last /profile didn't list: not asked of Steam
     let big = false;            // a big library (see BIG_GUARD)
     let callsBefore = 0;        // the player's key calls today, before this request
+    let expedition = false;     // a library of EXPEDITION_LIBRARY+ games: charted a stretch a day
+    let stretches = { days: 0, today: false };   // the days that had a stretch (from the store)
+    let charted = 0;            // games charted overnight today (see nightExpeditions)
     if (store) {
       try {
         let kept = await store.get(appids);
@@ -622,7 +661,10 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", usag
         stored = kept.found;
         notOwned = new Set(appids.filter((appid) => !played.has(appid)));
         big = kept.size >= BIG_LIBRARY;
+        expedition = kept.size >= EXPEDITION_LIBRARY;
         callsBefore = kept.callsToday;
+        stretches = kept.stretches ?? stretches;
+        charted = kept.night ?? 0;
       } catch (error) {
         if (error.outage || error.keyDown || error.busy) throw error;   // Steam paused: the page is told to wait
         console.error("achievement store:", error);
@@ -637,9 +679,16 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", usag
     // Each key call for this player's achievements goes through here (counted; for a big library, limited).
     let callsNow = 0;
     const slots = limiter(big ? BIG_PARALLEL : BATCH);
+    // A Friend of Cheevio (VIP) isn't held to the expedition's stretch, only to the big-library limits.
+    const stretch = expedition && !vip;
+    const playerCap = stretch ? EXPEDITION_DAILY_CALLS : BIG_PLAYER_DAILY_CALLS;
     const askSteam = (appid) => {
-      if (big && (steamCallsKnown() >= BIG_GUARD || callsBefore + callsNow >= BIG_PLAYER_DAILY_CALLS)) {
+      if (big && steamCallsKnown() >= BIG_GUARD) {
         return Promise.reject(Object.assign(new Error("Big library: today's share is used up"), { busy: true, why: "big" }));
+      }
+      if (big && callsBefore + callsNow >= playerCap) {
+        return Promise.reject(Object.assign(new Error("Big library: today's share is used up"),
+          { busy: true, why: stretch ? "expedition" : "big" }));
       }
       // This visitor's own share for today is used up: VISITOR_DAILY_KEY_CALLS (VISITOR_GRACE_KEY_CALLS for
       // the profile they were loading when they reached it; VISITOR_BIG_DAILY_KEY_CALLS for a big library).
@@ -754,10 +803,11 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", usag
       const paused = settled.find((item) => item.reason?.keyDown || item.reason?.outage)?.reason;
       throw paused ?? new Error("Steam answered for none of the games");
     }
-    // The weekly challenge: this week's game, when it's among these (from the answer itself: no calls).
+    // The weekly challenge: what these games gained this week (from the answer itself: no calls).
     const week = challengeWeek();
-    const entry = games.find((item) => item.appid === week.appid);
-    if (entry) ctx.waitUntil(board(env, (it) => it.challengeNote(week.key, steamid, challengeResult(entry.achievements, week))));
+    const gained = games.map((item) => ({ appid: item.appid, ...weekGain(item.achievements, week) }))
+      .filter((item) => item.unlocks > 0);
+    if (gained.length) ctx.waitUntil(board(env, (it) => it.gainsNote(week.key, steamid, gained)));
     // The Hunt Score: these games' points, counted here from Steam's own answers. A game Steam won't
     // answer for (even after a retry) counts 0, as on the page: else one such game, and some always
     // fail, would keep the player off the scoreboard for good.
@@ -769,9 +819,17 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", usag
     // Why games were held back, for the page to say: this visitor's own share ("you"), a big library's
     // ("big"), or the whole site's ("site"); the visitor's own first, as it's the one they can act on.
     const reasons = new Set(settled.map((item) => item.reason?.why).filter(Boolean));
-    const why = ["you", "big", "site"].find((reason) => reasons.has(reason)) ?? "site";
+    const why = ["you", "expedition", "big", "site"].find((reason) => reasons.has(reason)) ?? "site";
+    // The expedition, for the page's card: which day of it this is (the days that had a stretch, today
+    // included once it has one), and today's stretch so far.
+    const trip = expedition ? {
+      day: stretches.today ? Math.max(1, stretches.days) : stretches.days + 1,   // today is always one of its days
+      used: callsBefore + callsNow, limit: playerCap, ...(charted ? { night: charted } : {}),
+    } : null;
+    // An expedition opened on the page (not the overnight run): noted as active, for the night.
+    if (expedition && !night) noteExpedition(env, ctx, steamid);
     return {
-      text: JSON.stringify({ games, failed, busy: busy.length > 0, ...(busy.length ? { why } : {}) }),
+      text: JSON.stringify({ games, failed, busy: busy.length > 0, ...(busy.length ? { why } : {}), ...(trip ? { expedition: trip } : {}) }),
       note: JSON.stringify(points),
       keep: !failed.length,
     };
@@ -1033,7 +1091,9 @@ async function scoreboard(url, env, ctx, cors) {
       ? await cached(ctx, `standing/${SCORE_RULES}/${me}/${country}`, async () =>
         ({ player: await it().standing(me, country) }), 60)
       : null;
-    return reply({ players, me: standing?.player ?? null, countries, total: total?.players ?? null, latest: total?.latest ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
+    const honours = await honoursMap(env, ctx);
+    return reply({ players: withHonours(players, honours), me: withHonours(standing?.player ?? null, honours), countries,
+      total: total?.players ?? null, latest: total?.latest ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
     console.error("scoreboard:", error);
     return reply({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, cors);
@@ -1064,7 +1124,8 @@ async function circleBoard(url, among, env, ctx, cors) {
   const players = ids.length
     ? await cached(ctx, `among/${SCORE_RULES}/${key}`, () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).among(ids), 60)
     : [];
-  return reply({ players, me: null, countries: [], total: players.length, ...(circle.private ? { private: true } : {}) },
+  return reply({ players: withHonours(players, await honoursMap(env, ctx)), me: null, countries: [], total: players.length,
+    ...(circle.private ? { private: true } : {}) },
     200, { ...cors, "Cache-Control": "no-store" });
 }
 
@@ -1164,10 +1225,19 @@ export class Scoreboard extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS history (
       steamid TEXT, day TEXT, score INTEGER, rank INTEGER, PRIMARY KEY (steamid, day))`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS history_by_day ON history (day)");
-    // The weekly challenge: each player's progress in the week's game (see CHALLENGE_GAMES).
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS challenge (
-      week TEXT, steamid TEXT, appid INTEGER, unlocks INTEGER, points INTEGER, done INTEGER, total INTEGER,
-      last INTEGER, PRIMARY KEY (week, steamid))`);
+    // The weekly challenge: what each player gained in each game, per week (see weekGain). The
+    // one-game-a-week challenge's table before it is gone.
+    this.sql.exec("DROP TABLE IF EXISTS challenge");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS gains (
+      week TEXT, steamid TEXT, appid INTEGER, points INTEGER, unlocks INTEGER, last INTEGER,
+      PRIMARY KEY (week, steamid, appid))`);
+    // Expeditions (5,000+ libraries) for the overnight run: when each was last opened on the page, the
+    // night it last rested (its stretch used up), when it was last run, and whether it's done.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS expeditions (
+      steamid TEXT PRIMARY KEY, seen INTEGER, rested TEXT, ran INTEGER, done INTEGER)`);
+    // The weekly challenge's honours, kept for good: each closed week's top 3 (see closeLastWeek).
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS honours (
+      week TEXT, place INTEGER, steamid TEXT, points INTEGER, PRIMARY KEY (week, place))`);
     this.purgeHugeLibraries();
   }
 
@@ -1182,7 +1252,7 @@ export class Scoreboard extends DurableObject {
     const ids = this.sql.exec(`SELECT steamid FROM players WHERE games > 5000
       UNION SELECT steamid FROM counting WHERE games > 5000`).toArray().map((row) => row.steamid);
     for (const steamid of ids) {
-      for (const table of ["players", "counting", "points", "history", "challenge"]) {
+      for (const table of ["players", "counting", "points", "history", "gains"]) {
         this.sql.exec(`DELETE FROM ${table} WHERE steamid = ?`, steamid);
       }
     }
@@ -1213,26 +1283,78 @@ export class Scoreboard extends DurableObject {
     return { days, now, total: this.total().players };
   }
 
-  /** Note a player's progress in the week's challenge game (nothing for a player taken off the scoreboard). */
-  challengeNote(week, steamid, { appid, unlocks, points, done, total, last }) {
+  /**
+   * Note what a player gained this week in some games ([{ appid, points, unlocks, last }], see weekGain);
+   * nothing for a player taken off the scoreboard. A game's row is replaced: it's counted whole each time.
+   */
+  gainsNote(week, steamid, games) {
     if (this.sql.exec("SELECT 1 FROM hidden WHERE steamid = ?", steamid).toArray().length) return;
-    this.sql.exec(`INSERT INTO challenge (week, steamid, appid, unlocks, points, done, total, last)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (week, steamid) DO UPDATE SET appid = excluded.appid, unlocks = excluded.unlocks,
-        points = excluded.points, done = excluded.done, total = excluded.total, last = excluded.last`,
-      week, steamid, appid, unlocks, points, done, total, last);
+    for (const { appid, points, unlocks, last } of games) {
+      this.sql.exec(`INSERT INTO gains (week, steamid, appid, points, unlocks, last) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT (week, steamid, appid) DO UPDATE SET points = excluded.points, unlocks = excluded.unlocks,
+          last = excluded.last`, week, steamid, appid, points, unlocks, last);
+    }
     // Weeks older than CHALLENGE_WEEKS: not shown any more.
     const oldest = new Date(Date.parse(week) - CHALLENGE_WEEKS * 7 * DAY * 1000).toISOString().slice(0, 10);
-    this.sql.exec("DELETE FROM challenge WHERE week < ?", oldest);
+    this.sql.exec("DELETE FROM gains WHERE week < ?", oldest);
   }
 
-  /** The week's challenge among `steamids`: those with an unlock this week, most points first. */
-  challengeBoard(week, steamids, limit = 100) {
-    return this.sql.exec(`SELECT c.steamid, p.name, p.avatar, p.level, p.country, c.unlocks, c.points, c.done,
-        c.total, c.last
-      FROM challenge c JOIN players p ON p.steamid = c.steamid
-      WHERE c.week = ? AND c.unlocks > 0 AND c.steamid IN (SELECT value FROM json_each(?))
-      ORDER BY c.points DESC, c.unlocks DESC, c.last ASC LIMIT ?`, week, JSON.stringify(steamids), limit).toArray();
+  /** An expedition opened on the page just now: active again (and not done: it may have new games). */
+  expeditionSeen(steamid, at) {
+    this.sql.exec(`INSERT INTO expeditions (steamid, seen, ran, done) VALUES (?, ?, 0, 0)
+      ON CONFLICT (steamid) DO UPDATE SET seen = excluded.seen, done = 0`, steamid, at);
+  }
+
+  /** Up to `limit` expeditions to run tonight: opened since `since`, not done, not resting today; the longest waiting first. */
+  activeExpeditions(since, day, limit) {
+    this.sql.exec("DELETE FROM expeditions WHERE seen < ?", since - 30 * DAY * 1000);   // long gone: forgotten
+    return this.sql.exec(`SELECT steamid FROM expeditions WHERE seen >= ? AND done = 0 AND (rested IS NULL OR rested <> ?)
+      ORDER BY ran ASC LIMIT ?`, since, day, limit).toArray().map((row) => row.steamid);
+  }
+
+  /** How an overnight run went: "ran" (more to do tonight), "rest" (today's stretch used up), "done" (all charted). */
+  expeditionNight(steamid, day, how) {
+    this.sql.exec(`UPDATE expeditions SET ran = ?, rested = CASE WHEN ? = 'rest' THEN ? ELSE rested END,
+      done = CASE WHEN ? = 'done' THEN 1 ELSE done END WHERE steamid = ?`, Date.now(), how, day, how, steamid);
+  }
+
+  /** One player's week, member or not: { points, unlocks, games } (zeros when nothing was gained). */
+  gainsOf(week, steamid) {
+    const row = this.sql.exec(`SELECT COALESCE(SUM(points), 0) AS points, COALESCE(SUM(unlocks), 0) AS unlocks,
+      COUNT(*) AS games FROM gains WHERE week = ? AND steamid = ?`, week, steamid).one();
+    return { points: row.points, unlocks: row.unlocks, games: row.games };
+  }
+
+  /** Keep `week`'s top 3 among `members` as honours (once: a week already kept is left as it is). */
+  closeWeek(week, members) {
+    if (this.sql.exec("SELECT 1 FROM honours WHERE week = ? LIMIT 1", week).toArray().length) return false;
+    const top = this.gainsBoard(week, members, 3).filter((row) => row.points > 0);
+    top.forEach((row, i) => this.sql.exec("INSERT INTO honours (week, place, steamid, points) VALUES (?, ?, ?, ?)",
+      week, i + 1, row.steamid, row.points));
+    // A week nobody gained in: a row with no one, so it isn't looked at again.
+    if (!top.length) this.sql.exec("INSERT INTO honours (week, place, steamid, points) VALUES (?, 0, '', 0)", week);
+    return true;
+  }
+
+  /** The honours: the last closed week's winner (the Champion), and everyone's medals [gold, silver, bronze]. */
+  honours() {
+    const champion = this.sql.exec(`SELECT steamid FROM honours WHERE place = 1
+      AND week = (SELECT MAX(week) FROM honours)`).toArray()[0]?.steamid ?? "";
+    const medals = {};
+    for (const row of this.sql.exec("SELECT steamid, place, COUNT(*) AS n FROM honours WHERE place BETWEEN 1 AND 3 GROUP BY steamid, place")) {
+      (medals[row.steamid] ??= [0, 0, 0])[row.place - 1] = row.n;
+    }
+    return { champion, medals };
+  }
+
+  /** The week's biggest gains among `steamids`: points gained, then unlocks, then who got there first. */
+  gainsBoard(week, steamids, limit = 100) {
+    return this.sql.exec(`SELECT g.steamid, p.name, p.avatar, p.level, p.country, SUM(g.points) AS points,
+        SUM(g.unlocks) AS unlocks, COUNT(*) AS games, MAX(g.last) AS last
+      FROM gains g JOIN players p ON p.steamid = g.steamid
+      WHERE g.week = ? AND g.steamid IN (SELECT value FROM json_each(?))
+      GROUP BY g.steamid
+      ORDER BY points DESC, unlocks DESC, last ASC LIMIT ?`, week, JSON.stringify(steamids), limit).toArray();
   }
 
   /** The cycle (its start, ISO) in which the spending guard switched the Worker off; "" when it didn't. */
@@ -1381,7 +1503,9 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM points WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM history WHERE steamid = ?", steamid);
-    this.sql.exec("DELETE FROM challenge WHERE steamid = ?", steamid);
+    this.sql.exec("DELETE FROM gains WHERE steamid = ?", steamid);
+    this.sql.exec("DELETE FROM honours WHERE steamid = ?", steamid);
+    this.sql.exec("DELETE FROM expeditions WHERE steamid = ?", steamid);
   }
 
   /**
@@ -1429,6 +1553,19 @@ export class Scoreboard extends DurableObject {
   }
 
   /** How many players are on the scoreboard, and when the last was counted: { players, latest } (for sylent.eu). */
+  /** How big the counted players' libraries are: { players, split: [<300, 300–999, 1,000–4,999, 5,000+], median }. */
+  librarySplit() {
+    const row = this.sql.exec(`SELECT COUNT(*) AS players,
+        SUM(games < 300) AS a, SUM(games >= 300 AND games < 1000) AS b,
+        SUM(games >= 1000 AND games < 5000) AS c, SUM(games >= 5000) AS d
+      FROM players WHERE rules = ? AND score IS NOT NULL AND games IS NOT NULL`, SCORE_RULES).one();
+    const median = row.players
+      ? this.sql.exec(`SELECT games FROM players WHERE rules = ? AND score IS NOT NULL AND games IS NOT NULL
+          ORDER BY games LIMIT 1 OFFSET ?`, SCORE_RULES, Math.floor(row.players / 2)).toArray()[0]?.games ?? 0
+      : 0;
+    return { players: row.players, split: [row.a ?? 0, row.b ?? 0, row.c ?? 0, row.d ?? 0], median };
+  }
+
   total() {
     return this.sql.exec("SELECT COUNT(*) AS players, MAX(counted) AS latest FROM players WHERE rules = ? AND score IS NOT NULL",
       SCORE_RULES).one();
@@ -1452,7 +1589,9 @@ async function history(url, env, ctx, cors) {
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
   const answer = await cached(ctx, `history/${SCORE_RULES}/${steamid}`,
     () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).history(steamid), 600);
-  return reply(answer, 200, { ...cors, "Cache-Control": "no-store" });
+  // The weekly challenge's honours (crown, medals), for the profile's header.
+  const honours = withHonours({ steamid }, await honoursMap(env, ctx));
+  return reply({ ...answer, champion: honours.champion ?? false, medals: honours.medals ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 /** How many places the player climbed in the past week (negative: dropped); null when not known. */
@@ -1463,83 +1602,167 @@ function weekChange(data) {
   return then ? then[2] - data.now.rank : null;
 }
 
+// --- Expeditions overnight (see NIGHT_ACTIVE_DAYS) ---------------------------------------------------
+
+const expeditionNoted = new Map();   // steamid → when this copy last noted it active (a few writes, not one a request)
+
+/** Note an expedition as opened just now (at most every 10 minutes from one copy). */
+function noteExpedition(env, ctx, steamid) {
+  const now = Date.now();
+  if (now - (expeditionNoted.get(steamid) ?? 0) < 10 * 60 * 1000) return;
+  if (expeditionNoted.size > 5000) expeditionNoted.clear();
+  expeditionNoted.set(steamid, now);
+  ctx.waitUntil(board(env, (it) => it.expeditionSeen(steamid, now)));
+}
+
+/**
+ * The overnight stretch: in the quiet hours, a portion of each active expedition's games not charted
+ * yet, through /progress as a visit would ask (the same limits; its points go to the scoreboard the
+ * same way). A player whose stretch is used up rests till the next night; one with nothing left is done.
+ */
+async function nightExpeditions(env, ctx) {
+  if (!env.ACHIEVEMENTS || !env.SCOREBOARD || new Date().getUTCHours() >= NIGHT_HOURS) return;
+  const day = utcToday();
+  const players = await board(env, (it) => it.activeExpeditions(Date.now() - NIGHT_ACTIVE_DAYS * DAY * 1000, day, NIGHT_PLAYERS));
+  if (!players?.length) return;
+  // The site's calls today, so BIG_GUARD holds here too (this copy may not have counted any yet).
+  const total = await board(env, (it) => it.steamCallsToday(day));
+  if (Number.isFinite(total)) {
+    if (steamCalls.day !== day) Object.assign(steamCalls, { day, pending: 0, total: 0, flushedAt: 0, kinds: {}, players: {} });
+    steamCalls.total = Math.max(steamCalls.total, total);
+  }
+  for (const steamid of players) {
+    const store = achievementStore(env, steamid);
+    const todo = await store.uncharted(NIGHT_GAMES);
+    if (!todo.length) {
+      await board(env, (it) => it.expeditionNight(steamid, day, "done"));
+      continue;
+    }
+    let done = 0;
+    let rest = false;
+    for (let i = 0; i < todo.length && !rest; i += BATCH) {
+      const batch = todo.slice(i, i + BATCH);
+      const url = new URL(`https://cheevio.night/progress?${new URLSearchParams({ steamid, appids: batch.join(",") })}`);
+      try {
+        const response = await progress(url, env, ctx, {}, { night: true });
+        const answer = await response.json().catch(() => null);
+        done += answer?.games?.length ?? 0;
+        if (!response.ok || answer?.busy) rest = true;   // today's stretch (or the site's share) is used up
+      } catch (error) {
+        // Steam paused (an outage, or it refuses the key): stop for tonight; the next run tries again.
+        console.warn("night expedition:", String(error));
+        flushSteamCalls(env, ctx);   // the calls made so far still count
+        return;
+      }
+    }
+    if (done) await store.addNight(day, done);
+    await board(env, (it) => it.expeditionNight(steamid, day, rest ? "rest" : "ran"));
+  }
+  flushSteamCalls(env, ctx);
+}
+
+// --- Library sizes (/libraries) ---------------------------------------------------------------------
+
+const LIBRARIES_SECONDS = 3600;   // the split is made again at most this often per data centre
+
+async function libraries(env, ctx, cors) {
+  if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
+  const answer = await cached(ctx, "libraries", () => board(env, (it) => it.librarySplit()), LIBRARIES_SECONDS);
+  return reply(answer ?? { players: 0, split: [0, 0, 0, 0], median: 0 }, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
 // --- Weekly challenge (/challenge) ------------------------------------------------------------------
 
-// One game a week, in this order (then again from the top): well-known games with plenty of
-// achievements that many players own. Edit freely: the current week's game is the list's
-// (week number since WEEK_ZERO) mod its length.
-const CHALLENGE_GAMES = [
-  620,      // Portal 2
-  367520,   // Hollow Knight
-  105600,   // Terraria
-  413150,   // Stardew Valley
-  1145360,  // Hades
-  504230,   // Celeste
-  1794680,  // Vampire Survivors
-  588650,   // Dead Cells
-  646570,   // Slay the Spire
-  632360,   // Risk of Rain 2
-  268910,   // Cuphead
-  550,      // Left 4 Dead 2
-  548430,   // Deep Rock Galactic
-  892970,   // Valheim
-  391540,   // Undertale
-  250900,   // The Binding of Isaac: Rebirth
-  1086940,  // Baldur's Gate 3
-  292030,   // The Witcher 3
-  374320,   // Dark Souls III
-  1245620,  // Elden Ring
-];
+// "Biggest gains": the Hunt Score each player gained this week, in any game (see /challenge above).
 const WEEK_ZERO = Date.UTC(2024, 0, 1) / 1000;   // a Monday, 00:00 UTC: weeks count from here
 const CHALLENGE_WEEKS = 8;        // weeks of results kept
 
-/** The challenge week around `at` (Unix seconds): { key (its Monday, "2026-12-07"), start, end, appid }. */
+/** The week around `at` (Unix seconds): { key (its Monday, "2026-12-07"), start, end }. */
 function challengeWeek(at = Date.now() / 1000) {
   const index = Math.floor((at - WEEK_ZERO) / (7 * DAY));
   const start = WEEK_ZERO + index * 7 * DAY;
-  const appid = CHALLENGE_GAMES[((index % CHALLENGE_GAMES.length) + CHALLENGE_GAMES.length) % CHALLENGE_GAMES.length];
-  return { key: new Date(start * 1000).toISOString().slice(0, 10), start, end: start + 7 * DAY, appid };
+  return { key: new Date(start * 1000).toISOString().slice(0, 10), start, end: start + 7 * DAY };
 }
 
-/** A player's challenge result from their achievements in the week's game. */
-function challengeResult(achievements, week) {
-  let unlocks = 0;
+/**
+ * What one game added to the player's Hunt Score in `week`: { points, unlocks, last }. The points of
+ * each achievement unlocked that week (as gamePoints counts them), plus the perfect bonus when the
+ * game's last achievement was unlocked that week (it became perfect then).
+ */
+function weekGain(achievements, week) {
+  let earned = 0;
+  let unlocked = 0;
   let points = 0;
-  let done = 0;
+  let unlocks = 0;
   let last = 0;
+  let newest = 0;
   for (const item of achievements) {
     if (!item.achieved) continue;
-    done++;
+    const worth = achievementPoints(item.percent);
+    earned += worth;
+    unlocked++;
+    newest = Math.max(newest, item.time || 0);
     if (item.time >= week.start && item.time < week.end) {
+      points += worth;
       unlocks++;
-      points += achievementPoints(item.percent);
       last = Math.max(last, item.time);
     }
   }
-  return { appid: week.appid, unlocks, points, done, total: achievements.length, last };
+  const perfect = achievements.length > 0 && unlocked === achievements.length;
+  if (perfect && unlocks && newest >= week.start && newest < week.end) points += Math.round(earned * SCORE.perfectBonus);
+  return { points, unlocks, last };
 }
 
-async function challenge(env, ctx, cors) {
+async function challenge(url, env, ctx, cors) {
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
   const week = challengeWeek();
   const before = challengeWeek(week.start - 1);
   const it = () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global"));
-  const [members, info, beforeInfo, list] = await Promise.all([
-    groupIds(ctx),
-    storeInfo(week.appid, ctx).catch(() => ({ name: "", header: "" })),
-    storeInfo(before.appid, ctx).catch(() => ({ name: "" })),
-    gameAchievements(week.appid, ctx).catch(() => []),
-  ]);
-  const [players, winners] = await Promise.all([
-    cached(ctx, `challenge/${week.key}`, () => it().challengeBoard(week.key, members.ids), 60),
-    cached(ctx, `challenge/${before.key}`, () => it().challengeBoard(before.key, members.ids, 3), 3600),
+  const members = await groupIds(ctx);
+  // &me=: that player's own week, member or not (a non-member sees where they'd place: the page's nudge to join).
+  const me = url.searchParams.get("me") ?? "";
+  const [players, winners, honours, mine] = await Promise.all([
+    cached(ctx, `gains/${week.key}`, () => it().gainsBoard(week.key, members.ids), 60),
+    cached(ctx, `gains/${before.key}`, () => it().gainsBoard(before.key, members.ids, 3), 3600),
+    honoursMap(env, ctx),
+    /^7656\d{13}$/.test(me) ? cached(ctx, `gains/${week.key}/${me}`, () => it().gainsOf(week.key, me), 60) : null,
   ]);
   return reply({
     week: { start: week.start, end: week.end },
-    game: { appid: week.appid, name: info.name || null, header: info.header || null, achievements: list.length },
-    players: players ?? [],
-    last: { game: { appid: before.appid, name: beforeInfo.name || null }, players: winners ?? [] },
+    players: withHonours(players ?? [], honours),
+    last: { players: winners ?? [] },
+    me: mine ? { ...mine, member: members.ids.includes(me) } : null,
   }, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
+// The week's top 3 become honours HONOURS_GRACE after it ends: unlocks made that week but loaded a little
+// later (the next morning) still count. Then they're kept for good.
+const HONOURS_GRACE = 12 * 3600;
+const HONOURS_SECONDS = 300;      // the honours (crown, medals) are read again at most this often per data centre
+
+/** Keep last week's top 3 (Steam group members), once it's HONOURS_GRACE past its end; only once. */
+async function closeLastWeek(env, ctx) {
+  const week = challengeWeek();
+  if (Date.now() / 1000 < week.start + HONOURS_GRACE) return;
+  const before = challengeWeek(week.start - 1);
+  const members = await groupIds(ctx);
+  if (!members.ids.length) return;   // the group's list didn't come: try again at the next run
+  await board(env, (it) => it.closeWeek(before.key, members.ids));
+}
+
+/** The honours: { champion (steamid or ""), medals: { steamid: [gold, silver, bronze] } }, kept a few minutes. */
+async function honoursMap(env, ctx) {
+  return (await cached(ctx, "honours", () => board(env, (it) => it.honours()), HONOURS_SECONDS)) ?? { champion: "", medals: {} };
+}
+
+/** Rows (or one row, or null) with `champion` and `medals` added for the players who have them. */
+function withHonours(rows, honours) {
+  const add = (row) => {
+    if (!row?.steamid) return row;
+    const medals = honours.medals?.[row.steamid];
+    return { ...row, ...(honours.champion === row.steamid ? { champion: true } : {}), ...(medals ? { medals } : {}) };
+  };
+  return Array.isArray(rows) ? rows.map(add) : add(rows);
 }
 
 // --- Profile card (/card/<id>.svg) and its share link (/u/<id>) ------------------------------------
@@ -1690,6 +1913,33 @@ export class AchievementStore extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS owned (id INTEGER PRIMARY KEY, games TEXT)");
     // Key calls for this player's achievements today (UTC; one row, for BIG_PLAYER_DAILY_CALLS).
     this.sql.exec("CREATE TABLE IF NOT EXISTS calls (day TEXT PRIMARY KEY, n INTEGER)");
+    // The UTC days that had key calls for this player: the expedition's stretches (see EXPEDITION_LIBRARY).
+    this.sql.exec("CREATE TABLE IF NOT EXISTS stretches (day TEXT PRIMARY KEY)");
+    // Games charted overnight, per UTC day (see nightExpeditions): the page says so.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS nights (day TEXT PRIMARY KEY, games INTEGER)");
+  }
+
+  /**
+   * Up to `limit` of the player's games not charted yet: played (a game never played needs no call),
+   * with nothing kept and not held after failing; the most recently played first, as the page loads them.
+   */
+  async uncharted(limit) {
+    await this.keep();
+    const all = JSON.parse(this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games ?? "{}");
+    const kept = new Set(this.sql.exec("SELECT appid FROM games").toArray().map((row) => row.appid));
+    const held = new Set(this.sql.exec("SELECT appid FROM fails WHERE until > ?", Date.now()).toArray().map((row) => row.appid));
+    return Object.entries(all)
+      .map(([appid, [played, playtime]]) => [Number(appid), played || 0, playtime || 0])
+      .filter(([appid, played, playtime]) => (played || playtime) && !kept.has(appid) && !held.has(appid))
+      .sort((a, b) => b[1] - a[1] || b[2] - a[2])
+      .slice(0, limit)
+      .map(([appid]) => appid);
+  }
+
+  /** Count `games` charted overnight on `day`. */
+  async addNight(day, games) {
+    this.sql.exec("DELETE FROM nights WHERE day <> ?", day);
+    this.sql.exec("INSERT INTO nights (day, games) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET games = games + excluded.games", day, games);
   }
 
   /** Note the player's games as Steam just listed them ([[appid, lastPlayed, playtime], …]). */
@@ -1713,13 +1963,18 @@ export class AchievementStore extends DurableObject {
     const all = JSON.parse(list ?? "{}");
     const size = Object.keys(all).length;
     const callsToday = this.sql.exec("SELECT n FROM calls WHERE day = ?", utcToday()).toArray()[0]?.n ?? 0;
+    const stretches = {
+      days: this.sql.exec("SELECT COUNT(*) AS n FROM stretches").toArray()[0]?.n ?? 0,
+      today: this.sql.exec("SELECT 1 FROM stretches WHERE day = ?", utcToday()).toArray().length > 0,
+    };
+    const night = this.sql.exec("SELECT games FROM nights WHERE day = ?", utcToday()).toArray()[0]?.games ?? 0;
     const owned = {};
     for (const appid of appids) if (all[appid]) owned[appid] = all[appid];
     const stamps = new Map(Object.entries(owned)
       .filter(([, [played, playtime]]) => played || playtime)
       .map(([appid, [played, playtime]]) => [Number(appid), String(stampOf(played, playtime))]));
     const found = {};
-    if (!stamps.size) return { listed, size, callsToday, owned, found };
+    if (!stamps.size) return { listed, size, callsToday, stretches, night, owned, found };
     for (const row of this.sql.exec("SELECT appid, stamp, data, skip FROM games WHERE appid IN (SELECT value FROM json_each(?))",
       JSON.stringify([...stamps.keys()]))) {
       if (stamps.get(row.appid) === row.stamp) {
@@ -1737,7 +1992,7 @@ export class AchievementStore extends DurableObject {
       Date.now(), JSON.stringify([...stamps.keys()]))) {
       if (stamps.get(row.appid) === row.stamp && !found[row.appid]) found[row.appid] = { failed: true };
     }
-    return { listed, size, callsToday, owned, found };
+    return { listed, size, callsToday, stretches, night, owned, found };
   }
 
   /**
@@ -1750,6 +2005,7 @@ export class AchievementStore extends DurableObject {
       const day = utcToday();
       this.sql.exec("DELETE FROM calls WHERE day <> ?", day);
       this.sql.exec("INSERT INTO calls (day, n) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET n = n + excluded.n", day, calls);
+      this.sql.exec("INSERT OR IGNORE INTO stretches (day) VALUES (?)", day);
     }
     for (const [appid, stamp, achievements, skip = []] of entries) {
       this.sql.exec(`INSERT INTO games (appid, stamp, data, skip) VALUES (?, ?, ?, ?)

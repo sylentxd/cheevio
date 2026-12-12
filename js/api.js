@@ -83,8 +83,11 @@
     if (played.length === appids.length) query.played = played.map((at) => at || 0).join(",");
     if (playtime.length === appids.length) query.playtime = playtime.map((minutes) => minutes || 0).join(",");
     const data = await request("/progress", query, signal);
-    // busy: some were held back for today, and why: "you" (this visitor's share), "big" (a big library's), "site" (everyone's).
-    return { games: data.games ?? [], failed: data.failed ?? [], busy: data.busy ? data.why || "site" : false };
+    // busy: some were held back for today, and why: "you" (this visitor's share), "expedition" (a 5,000+
+    // library's stretch for today), "big" (a big library's), "site" (everyone's).
+    // expedition: for a 5,000+ library, { day, used, limit } (which day of it, and today's stretch).
+    return { games: data.games ?? [], failed: data.failed ?? [], busy: data.busy ? data.why || "site" : false,
+      expedition: data.expedition ?? null };
   };
 
   // Steam's achievement lists still point their pictures at its old picture server, which no longer has
@@ -135,22 +138,30 @@
 
   /**
    * The player's Hunt Score history: { days: [[day, score, rank], …] (oldest first), now: { score, rank,
-   * games } or null (not on the scoreboard), total: players on the scoreboard }.
+   * games } or null (not on the scoreboard), total: players on the scoreboard, champion (the weekly
+   * challenge's reigning winner), medals ([gold, silver, bronze] or null) }.
    */
   const history = (steamid) => request("/history", { steamid });
 
   /**
-   * The weekly challenge: { week: { start, end }, game: { appid, name, header, achievements },
-   * players: [{ steamid, name, avatar, level, country, unlocks, points, done, total }],
-   * last: { game: { appid, name }, players: [the top 3] } }.
+   * The weekly challenge, "Biggest gains" (any game): { week: { start, end },
+   * players: [{ steamid, name, avatar, level, country, points, unlocks, games, last }] (points: Hunt Score
+   * gained this week, most first; champion and medals for those who have them), last: { players: [last
+   * week's top 3] }, me: { points, unlocks, games, member } for `me` (a SteamID64), or null }.
    */
-  const challenge = () => request("/challenge", {});
+  const challenge = (me = "") => request("/challenge", me ? { me } : {});
+
+  /**
+   * How big the libraries on the scoreboard are: { players, split: [under 300, 300–999, 1,000–4,999,
+   * 5,000+] (players in each), median } (for the expedition card).
+   */
+  const libraries = () => request("/libraries", {});
 
   /** The player's profile card: the picture's address, and the share link (a preview in chat apps). */
   const card = (steamid) => ({ image: `${BASE}/card/${steamid}.svg`, link: `${BASE}/u/${steamid}` });
 
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, history, challenge, card,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, history, challenge, libraries, card,
     vipLink, forgetVip,
   };
 })();

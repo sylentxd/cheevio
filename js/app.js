@@ -5,7 +5,7 @@
      ./?u=<profile>&app=<id>   one game: every achievement, unlocked or not, with how rare it is
      ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
-     ./?board&among=challenge  the weekly challenge: one game a week, the Steam group's members ranked
+     ./?board&among=challenge  the weekly challenge: the Steam group's members by Hunt Score gained this week (any game)
      ./?board&among=friends    only your Steam friends (of the ♡ profile); &among=group: Cheevio's Steam group
      ./?why                    why Cheevio: what it does differently from other achievement sites
      ./?hunt-score             the Hunt Score explained: how many points an achievement is worth
@@ -78,6 +78,7 @@
     retrying: false,      // "Try again" is loading the games that failed
     abort: null,          // cancels the current load's requests when a new one starts
     inFlight: new Set(),  // the /progress requests under way: { size, at }, for the loading bar between answers
+    expedition: null,     // a 5,000+ library: { day, used, limit, at } from the helper (see makeExpedition)
     requestMs: 1500,      // how long a /progress request takes, lately (a running average)
     onProgress: null,     // for a load not on screen (Compare's other side): called as its games arrive
   });
@@ -244,7 +245,7 @@
     // stays on screen for any game Steam doesn't answer for this time (or for all, when the lookup fails).
     const before = fresh && state.input === key && state.profile && state.savedAt
       ? { profile: state.profile, progress: state.progress, failed: state.failed, fullAt: state.fullAt,
-        savedAt: state.savedAt, outForToday: state.outForToday, busy: state.busy }
+        savedAt: state.savedAt, outForToday: state.outForToday, busy: state.busy, expedition: state.expedition }
       : null;
 
     const run = ++state.run;
@@ -253,7 +254,7 @@
     Object.assign(state, {
       input: key, profile: null, progress: new Map(), failed: new Set(), checked: 0, waitUntil: 0,
       outForToday: false, busy: false, savedAt: 0, fullAt: 0, retrying: false, abort, inFlight: new Set(),
-      todo: new Set(), refreshFailed: "",
+      todo: new Set(), refreshFailed: "", expedition: before?.expedition ?? null,
     });
     const stale = () => run !== state.run;
     // A load stopped by a limit (the daily cap, a big library's daily load, a block, Steam pausing):
@@ -269,6 +270,7 @@
       state.failed = new Set(saved.failed);
       state.outForToday = saved.outForToday || false;
       state.busy = saved.busy === true ? "site" : saved.busy || false;   // older copies: true (the site's)
+      state.expedition = saved.expedition ?? null;
       state.fullAt = savedFullAt(saved);   // records from before quick refreshes: every load was full
       state.checked = saved.profile.games.length;
       state.savedAt = saved.savedAt;
@@ -406,6 +408,7 @@
     failed: [...state.failed],
     outForToday: state.outForToday,
     busy: state.busy,
+    expedition: state.expedition,
     todo: [...(state.todo ?? [])],   // games a load hadn't got to yet (they may show older progress)
     ...extra,
   });
@@ -515,10 +518,18 @@
             state.todo?.delete(game.appid);
           }
           missed.push(...answer.failed);
+          // The expedition's day and today's stretch: the furthest answer wins (answers come out of order).
+          // (`tripped`: it was held back by a stretch at some point, so it really was an expedition;
+          // `finishedOn`: the day it was done, the only day the "complete" card shows. Both kept.)
+          if (answer.expedition && (!state.expedition || state.expedition.at !== utcDay(new Date())
+            || answer.expedition.used >= state.expedition.used)) {
+            state.expedition = { ...state.expedition, ...answer.expedition, at: utcDay(new Date()) };
+          }
+          if (answer.busy === "expedition" && state.expedition) state.expedition.tripped = true;
           if (answer.busy) {
             // Held back for today: this visitor's own share, a big library's, or the whole site's (only
             // then is the server load full). The visitor's own wins: it's the one they can act on.
-            const order = ["you", "big", "site"];
+            const order = ["you", "expedition", "big", "site"];
             if (!state.busy || order.indexOf(answer.busy) < order.indexOf(state.busy)) state.busy = answer.busy;
             if (answer.busy === "site") setFuel(0);
           }
@@ -2041,13 +2052,76 @@
     badge.title = `Hunt Score: ${format.number(total)}${done ? "" : ", still counting"}.\n\n${SCORE_RULES}`;
   }
 
-  // Flairs shown after a player's name, by SteamID64 (so they follow the account, not its custom URL).
+  // Flairs shown after a player's name (Developer, Friend of Cheevio), by SteamID64 (so they follow the account, not its custom URL).
   const FLAIRS = {
     "76561198236452270": [{ label: "Developer", kind: "developer", about: "Made Cheevio" }],
-    "76561198306793291": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],      
-    "76561198271599699": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],
-    "76561198017636421": [{ label: "VIP", kind: "vip", about: "Friend of Cheevio" }],      // Zillu
+    "76561198306793291": [{ label: "Friend of Cheevio", kind: "friend", about: "A friend of Cheevio" }],      
+    "76561198271599699": [{ label: "Friend of Cheevio", kind: "friend", about: "A friend of Cheevio" }],
+    "76561198017636421": [{ label: "Friend of Cheevio", kind: "friend", about: "A friend of Cheevio" }],      // Zillu
   };
+
+  /**
+   * The weekly challenge's honours (see /challenge in worker/cheevio.js): `champion`, last week's winner
+   * (for the week after); `medals`, [gold, silver, bronze] top-3 finishes of all weeks.
+   */
+  // A crown (our own SVG, drawn in currentColor): on the Champion flair and atop the champion's avatar.
+  const CROWN_SVG = '<svg viewBox="0 0 24 20" aria-hidden="true"><path fill="currentColor" d="M2 6.5l5 4.2L12 2l5 8.7 5-4.2-2.2 10H4.2z"/>'
+    + '<rect fill="currentColor" x="4" y="17.4" width="16" height="2.4" rx="1"/>'
+    + '<circle fill="currentColor" cx="2" cy="5.6" r="1.6"/><circle fill="currentColor" cx="12" cy="1.6" r="1.6"/>'
+    + '<circle fill="currentColor" cx="22" cy="5.6" r="1.6"/></svg>';
+  function makeChampionFlair() {
+    const flair = make("span", "flair flair--champion");
+    flair.innerHTML = CROWN_SVG;   // our own SVG
+    flair.append(make("span", "flair-text", "Champion"));
+    flair.title = "Won last week's challenge: Biggest gains";
+    return flair;
+  }
+  /** The avatar with a crown on its corner (the reigning champion), or the avatar as it is. */
+  function crownAvatar(avatar, champion) {
+    if (!champion) return avatar;
+    const wrap = make("span", "avatar-crowned");
+    const crown = make("span", "avatar-crown");
+    crown.innerHTML = CROWN_SVG;   // our own SVG
+    wrap.append(avatar, crown);
+    return wrap;
+  }
+
+  // A medal (our own SVG): a ribbon and a metal coin with a star, in gold, silver or bronze.
+  const MEDAL_METALS = {
+    gold: { light: "#fff4b8", mid: "#f5c542", dark: "#a8740a", ribbon: ["#e0435c", "#a92c42"] },
+    silver: { light: "#ffffff", mid: "#c9d1d9", dark: "#6e7781", ribbon: ["#4e8ddb", "#2f63a8"] },
+    bronze: { light: "#ffd9b5", mid: "#d08a4c", dark: "#7f4520", ribbon: ["#3fae73", "#2a7a4f"] },
+  };
+  const medalSvg = (metal) => {
+    const { light, mid, dark, ribbon } = MEDAL_METALS[metal];
+    const id = `medal-${metal}`;
+    return `<svg viewBox="0 0 20 26" aria-hidden="true"><defs><radialGradient id="${id}" cx="35%" cy="30%" r="75%">`
+      + `<stop offset="0" stop-color="${light}"/><stop offset="0.55" stop-color="${mid}"/><stop offset="1" stop-color="${dark}"/>`
+      + `</radialGradient></defs>`
+      + `<path d="M4 0h5l3 9H7z" fill="${ribbon[0]}"/><path d="M11 0h5l-3 9H8z" fill="${ribbon[1]}"/>`
+      + `<circle cx="10" cy="17" r="8" fill="url(#${id})" stroke="${dark}" stroke-width="0.8"/>`
+      + `<circle cx="10" cy="17" r="5.6" fill="none" stroke="${light}" stroke-opacity="0.55" stroke-width="0.8"/>`
+      + `<path d="M10 13.4l1.1 2.3 2.5.3-1.8 1.7.5 2.5-2.3-1.2-2.3 1.2.5-2.5-1.8-1.7 2.5-.3z" fill="${dark}" fill-opacity="0.75"/></svg>`;
+  };
+  /** The weekly challenge's medals: a coin for each place won, with how many times. Null when none. */
+  function makeMedals(medals) {
+    const [gold = 0, silver = 0, bronze = 0] = Array.isArray(medals) ? medals : [];
+    if (!gold && !silver && !bronze) return null;
+    const box = make("span", "medals");
+    const said = [];
+    for (const [count, metal, word] of [[gold, "gold", "win"], [silver, "silver", "second place"], [bronze, "bronze", "third place"]]) {
+      if (!count) continue;
+      const item = make("span", `medal medal--${metal}`);
+      const icon = make("span", "medal-icon");
+      icon.innerHTML = medalSvg(metal);   // our own SVG
+      item.append(icon);
+      if (count > 1) item.append(make("span", "medal-count", `×${format.number(count)}`));
+      box.appendChild(item);
+      said.push(`${format.number(count)} ${word}${count === 1 ? "" : "s"}`);
+    }
+    box.title = `Weekly challenge: ${said.join(", ")}`;
+    return box;
+  }
 
   /** A flair: a small labelled pill, e.g. "Developer". */
   function makeFlair({ label, kind, about }) {
@@ -2094,8 +2168,8 @@
 
   /** Avatar, name, level, country and flairs; under them the Steam link and any `actions` (links, buttons). */
   function makePlayerHeader(profile, ...actions) {
-    const header = make("header", "player");
-    header.appendChild(makeImage("player-avatar", profile.avatar));
+    const header = make("header", `player${profile.champion ? " player--champion" : ""}`);
+    header.appendChild(crownAvatar(makeImage("player-avatar", profile.avatar), profile.champion));
     const text = make("div", "player-text");
     const title = make("div", "player-title");
     title.append(make("h1", "player-name", profile.name || "Steam player"));
@@ -2109,6 +2183,31 @@
     links.append(makeLink("", profile.url, "Steam profile ↗"), ...actions);
     text.appendChild(links);
     header.appendChild(text);
+    // The weekly challenge's honours (the crown, medals) come with the player's history (/history).
+    // (before the Hunt Score pill, which stays last)
+    const place = (element) => {
+      const score = title.querySelector(".score-badge");
+      score ? title.insertBefore(element, score) : title.appendChild(element);
+    };
+    const honour = (data) => {
+      if (!data?.champion && !data?.medals) return;
+      if (data.champion && !header.classList.contains("player--champion")) {
+        header.classList.add("player--champion");
+        const avatar = header.querySelector(".player-avatar");
+        if (avatar && !avatar.parentElement.classList.contains("avatar-crowned")) {
+          const parent = avatar.parentElement, next = avatar.nextSibling;
+          parent.insertBefore(crownAvatar(avatar, true), next);   // the same picture, moved into the crowned frame
+        }
+        place(makeChampionFlair());
+      }
+      const medals = !title.querySelector(".medals") && makeMedals(data.medals);
+      if (medals) place(medals);
+    };
+    honour(profile);
+    if (api.enabled && profile.public && profile.steamid) {
+      if (!climbs.has(profile.steamid)) climbs.set(profile.steamid, api.history(profile.steamid).catch(() => null));
+      climbs.get(profile.steamid).then(honour);
+    }
     return header;
   }
 
@@ -2341,10 +2440,267 @@
     return button;
   }
 
+  // --- The expedition: a library of 5,000+ games, charted a stretch a day ---------------------------
+  // (EXPEDITION_LIBRARY and EXPEDITION_DAILY_CALLS in worker/cheevio.js: the helper holds the rest back
+  // as busy "expedition"; this card says why, how far it is, and how to say hi.)
+
+  const EXPEDITION_LIBRARY = 5000;
+  let librarySplit = null;   // the helper's /libraries answer, once asked: { players, split, median }
+  let librarySplitAsked = false;
+
+  /** Whether the player's expedition is over: every game charted (a few Steam always errors for don't count). */
+  const expeditionDone = (state, profile) => profile.games.length >= EXPEDITION_LIBRARY
+    && state.checked >= profile.games.length && state.busy !== "expedition";
+
+  /** The headline for a day of the expedition. */
+  function expeditionHeadline(day, share, last) {
+    if (day <= 1) return "This one needs an expedition.";
+    if (last) return "The final stretch.";
+    if (day === 2) return "Welcome back, explorer.";
+    if (share >= 0.4 && share <= 0.65) return "Halfway. Your backlog has a backlog.";
+    return day % 2 ? "Still charting. You really do own all of them." : "Deep in the library now.";
+  }
+
+  const COMPASS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" '
+    + 'stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>';
+  const FLAG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" '
+    + 'stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>';
+  const GEM_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4.5 2h7L15 6l-7 8-7-8z"/>'
+    + '<path d="M1 6h14M5.5 2 8 14M10.5 2 8 14" stroke="#0b2a1e" stroke-width="0.8" fill="none"/></svg>';
+
+  /** "Hoard Keeper": a lasting flair for charting a library of 5,000+ games. */
+  function makeHoardFlair() {
+    const flair = make("span", "flair flair--hoard");
+    flair.innerHTML = GEM_SVG;   // our own SVG
+    flair.append(make("span", "flair-text", "Hoard Keeper"));
+    flair.title = "Charted a library of 5,000+ games";
+    return flair;
+  }
+
+  /** "12.5%", "0.4%", "83%": a share of the scoreboard. */
+  const percent = (part, whole) => {
+    const value = whole ? (part / whole) * 100 : 0;
+    return `${value >= 10 || value === 0 ? Math.round(value) : value < 0.1 ? "<0.1" : value.toFixed(1)}%`;
+  };
+
+  /** Why the expedition: how big the libraries on Cheevio are, and where this one stands. */
+  function makeExpeditionWhy(total, open) {
+    const box = make("details", "exp-why");
+    box.open = open;
+    const summary = make("summary", "exp-why-head");
+    summary.append(make("span", "exp-why-title", "Why the expedition?"));
+    box.appendChild(summary);
+    const body = make("div", "exp-why-body");
+    box.appendChild(body);
+    const fill = () => {
+      const data = librarySplit;
+      if (!data?.players) {
+        body.replaceChildren(make("p", "exp-why-note", "Every game is its own question to Steam, and Cheevio shares one daily "
+          + "allowance between everyone: a library this big is charted a stretch a day, so everyone else keeps loading quickly."));
+        return;
+      }
+      const labels = ["under 300 games", "300 – 999", "1,000 – 4,999", "5,000 or more"];
+      const bar = make("div", "exp-split");
+      bar.setAttribute("role", "img");
+      bar.setAttribute("aria-label", data.split.map((n, i) => `${percent(n, data.players)} ${labels[i]}`).join(", "));
+      const key = make("div", "exp-key");
+      data.split.forEach((n, i) => {
+        const part = make("span", `exp-split-part s${i + 1}`);
+        part.style.width = `${(n / data.players) * 100}%`;
+        bar.appendChild(part);
+        const item = make("div", `k${i + 1}`);
+        const label = make("span");
+        label.append(make("i", `exp-swatch s${i + 1}`), labels[i]);
+        item.append(make("b", "", percent(n, data.players)), label);
+        key.appendChild(item);
+      });
+      const top = percent(data.split[3], data.players);
+      summary.replaceChildren(make("span", "exp-why-title", "Why the expedition? Libraries on Cheevio, by size"),
+        make("span", "exp-why-you", `You're in the top ${top}`));
+      const note = make("p", "exp-why-note");
+      const times = data.median ? Math.round(total / data.median) : 0;
+      note.append("Every game is its own question to Steam, and Cheevio shares one daily allowance between everyone. ");
+      if (times >= 2) {
+        note.append(`A library of ${format.number(total)} games asks as much as `, make("b", "", `about ${format.number(times)} typical players`),
+          " put together, so it's charted a stretch a day: that way everyone else keeps loading quickly.");
+      } else {
+        note.append("A library this big is charted a stretch a day: that way everyone else keeps loading quickly.");
+      }
+      body.replaceChildren(bar, key, note);
+    };
+    fill();
+    if (!librarySplitAsked) {
+      librarySplitAsked = true;
+      api.libraries().then((data) => { librarySplit = data; fill(); }).catch(() => {});
+    } else if (!librarySplit) {
+      // asked already, the answer still on its way: fill in when it comes
+      const wait = setInterval(() => { if (librarySplit || !box.isConnected) { clearInterval(wait); if (librarySplit) fill(); } }, 500);
+    }
+    return box;
+  }
+
+  /**
+   * The expedition card (a library of 5,000+ games): which day it is, the trail of days, today's stretch,
+   * why, and "Say hi". `ready`: a new day, the next stretch can start (with a button for it). Null when
+   * there's nothing to show.
+   */
+  function makeExpedition(profile, ready) {
+    const total = profile.games.length;
+    const info = player.expedition ?? { day: 1, used: 0, limit: 1000 };
+    const today = info.at === utcDay(new Date());
+    const left = player.failed.size;
+    const charted = total - left;
+    const card = make("section", "expedition");
+
+    if (expeditionDone(player, profile)) {
+      // Only for a library that really was on an expedition, and only on the day it was finished.
+      if (!info.tripped) return null;
+      info.finishedOn ??= utcDay(new Date());
+      if (info.finishedOn !== utcDay(new Date())) return null;
+      card.classList.add("exp-done");
+      const top = make("div", "exp-top");
+      const icon = make("span", "exp-icon");
+      icon.innerHTML = FLAG_SVG;   // our own SVG
+      const heading = make("div");
+      heading.append(make("p", "exp-kicker", "Expedition complete"), make("p", "exp-title", "The whole library is on the map."));
+      const days = make("div", "exp-day");
+      days.append(make("b", "", `${format.number(info.day)} ${info.day === 1 ? "day" : "days"}`), make("span", "", `${format.number(total)} games`));
+      top.append(icon, heading, days);
+      const text = make("p", "exp-text");
+      text.append("Every game charted. You've earned the ", make("em", "", "Hoard Keeper"),
+        " badge: it stays on your profile and the scoreboard, a mark of one of the biggest libraries on Cheevio. "
+        + "From here on, only what you play gets checked again.");
+      card.append(top, text);
+      return card;
+    }
+
+    // Which day: a new day that hasn't started its stretch yet is the next one.
+    const day = ready && today ? info.day : ready ? info.day + 1 : info.day;
+    const limit = info.limit || 1000;   // EXPEDITION_DAILY_CALLS (the helper says)
+    const usedToday = ready ? 0 : Math.min(limit, info.used || 0);
+    // How many days in all, about: the days so far, and a stretch for each `limit` games still to chart
+    // (fewer in practice: games never played are charted without a call).
+    const about = (ready ? day - 1 : day) + Math.ceil(left / limit);
+    const last = ready && left <= limit;   // today's stretch can finish it
+    const top = make("div", "exp-top");
+    const icon = make("span", "exp-icon");
+    icon.innerHTML = COMPASS_SVG;   // our own SVG
+    const heading = make("div");
+    heading.append(make("p", "exp-kicker", "Expedition"), make("p", "exp-title", expeditionHeadline(day, charted / total, last)));
+    const days = make("div", "exp-day");
+    days.append(make("b", "", `Day ${format.number(day)}`), make("span", "", `of about ${format.number(Math.max(day, about))}`));
+    top.append(icon, heading, days);
+
+    const text = make("p", "exp-text");
+    if (day <= 1) {
+      text.append(make("em", "", `${format.number(total)} games.`), " A library this size can't be charted in one sitting, so we'll explore it "
+        + "together: a stretch every day, until every game is mapped. Come back tomorrow and the trail goes on.");
+    } else if (last) {
+      text.append(`Only ${format.number(left)} ${left === 1 ? "game is" : "games are"} left to chart: `, make("em", "", "today's stretch can finish the map."));
+    } else {
+      text.append("Welcome back. ", make("em", "", `${format.number(charted)} games`),
+        " mapped so far, and your Hunt Score grows with every stretch.");
+    }
+
+    // The trail: one leg per day (at most 14 drawn), today's filling as its stretch is used.
+    const legs = Math.min(14, Math.max(day, about));
+    const trail = make("div", "exp-trail");
+    const names = make("div", "exp-legs-label");
+    trail.style.setProperty("--days", legs);
+    names.style.setProperty("--days", legs);
+    for (let i = 1; i <= legs; i++) {
+      const leg = make("span", "exp-leg");
+      if (i < day) leg.classList.add("exp-leg--done");
+      if (i === day) {
+        leg.classList.add("exp-leg--today");
+        leg.style.setProperty("--fill", `${(usedToday / limit) * 100}%`);
+      }
+      trail.appendChild(leg);
+      names.appendChild(make("span", i === day ? "on" : "", i === day ? "Today" : `Day ${i}`));
+    }
+
+    const stats = make("p", "exp-stats");
+    const stat = (...parts) => { const item = make("span"); item.append(...parts); return item; };
+    stats.append(stat(make("b", "", format.number(charted)), ` of ${format.number(total)} games charted`));
+    // Charted by the overnight run (worker/cheevio.js: nightExpeditions): nobody had to open the profile.
+    if (today && info.night) stats.append(stat(make("b", "", `+${format.number(info.night)}`), " charted overnight"));
+    if (ready) stats.append(stat("Today's stretch is ", make("b", "", "starting…")));
+    else stats.append(stat("Today's stretch is done · next after ", make("b", "", lookupsResetTime())));
+
+    card.append(top, text, trail, names, stats);
+    if (ready) {
+      const go = make("button", "button button--primary exp-go", "Continue the expedition");
+      go.type = "button";
+      go.addEventListener("click", () => retryFailed(player));
+      card.appendChild(go);
+    }
+    card.appendChild(makeExpeditionWhy(total, day <= 1));
+    const foot = make("div", "exp-foot");
+    const hi = make("p");
+    hi.textContent = day <= 1
+      ? "Libraries this big usually belong to the most dedicated hunters, or to bots. If you're the first kind, say hi: "
+        + "we'd love to meet you, and we'll take the brakes off."
+      : "Enjoying the trip? Say hi in Cheevio's Steam group and we'll make you a Friend of Cheevio, with longer stretches each day.";
+    foot.append(hi, makeLink("button button--primary", GROUP_URL, "Say hi"));
+    card.appendChild(foot);
+    return card;
+  }
+
+  /**
+   * The expedition goes on by itself: on a new day, opening the profile starts that day's stretch at
+   * once (once per visit: the button stays, in case); a page left open waits for the reset (midnight
+   * UTC) and then does the same.
+   */
+  let expeditionTimer = 0;
+  function continueExpedition(box, profile, onTrip, ready) {
+    clearTimeout(expeditionTimer);
+    if (!onTrip) return;
+    if (ready) {
+      if (player.expeditionGo === player.run) return;   // started once already in this visit
+      player.expeditionGo = player.run;
+      setTimeout(() => { if (box.isConnected && canRetry()) retryFailed(player); }, 600);
+      return;
+    }
+    const now = new Date();
+    const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+    const run = player.run;
+    expeditionTimer = setTimeout(() => {
+      if (box.isConnected && player.run === run) renderStatus(box, profile);   // now a new day: ready, so it starts
+    }, midnight - now.getTime() + 5000);
+  }
+
+  /** The Hoard Keeper flair in the player's header: there once their expedition is done. */
+  function syncHoardFlair(profile) {
+    const title = document.querySelector(".player .player-title");
+    if (!title) return;
+    const has = title.querySelector(".flair--hoard");
+    const done = expeditionDone(player, profile);
+    if (done && !has) {
+      const flair = makeHoardFlair();
+      const score = title.querySelector(".score-badge, .hunt-score");
+      score ? title.insertBefore(flair, score) : title.appendChild(flair);
+    } else if (!done && has) {
+      has.remove();
+    }
+  }
+
   function renderStatus(box, profile) {
     const total = profile.games.length;
+    syncHoardFlair(profile);
     if (player.checked >= total) {
       box.replaceChildren();
+      // A library of 5,000+ games on its expedition: the card says it all (held back by its stretch, or
+      // a new day with the next stretch ready, or finished today).
+      if (total >= EXPEDITION_LIBRARY && !player.refreshFailed && player.outForToday !== "steam") {
+        const onTrip = player.busy === "expedition" && player.failed.size;
+        const ready = onTrip && canRetry();
+        const card = onTrip ? makeExpedition(profile, ready) : expeditionDone(player, profile) ? makeExpedition(profile, false) : null;
+        if (card) {
+          box.append(card);
+          continueExpedition(box, profile, onTrip, ready);
+          return;
+        }
+      }
       if (player.refreshFailed) {
         box.append(make("p", "status-text status-text--warn",
           `Couldn't refresh just now: ${player.refreshFailed} Showing what was loaded before.`));
@@ -3727,13 +4083,20 @@
   function makeBoardHeading(among, players) {
     const heading = makeBoardTitle("", [], null);
     const where = heading.querySelector(".board-where");
-    where.replaceChildren(make("span", "board-where-globe", { friends: "👥", group: "🛡️", challenge: "🎯" }[among]),
+    where.replaceChildren(make("span", "board-where-globe", { friends: "👥", group: "🛡️", challenge: "📈" }[among]),
       make("span", "board-where-name", BOARD_CIRCLES[among]));
     if (players) where.append(` · ${format.number(players)} ${players === 1 ? "hunter" : "hunters"}`);
     const row = make("div", "board-title-row");
     row.appendChild(heading);
     return row;
   }
+
+  /** "1st", "2nd", "3rd", "4th", "11th", "22nd". */
+  const ordinal = (n) => {
+    const tens = n % 100;
+    const suffix = tens >= 11 && tens <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+    return `${format.number(n)}${suffix}`;
+  };
 
   /** "3 days 4 h", "5 h 12 min", "12 min": how long until `seconds` (Unix). */
   function timeUntil(seconds) {
@@ -3747,75 +4110,84 @@
   }
 
   /**
-   * The weekly challenge (?board&among=challenge): one game a week; the members of Cheevio's Steam group
-   * ranked by the points of the achievements they unlocked in it this week.
+   * The weekly challenge (?board&among=challenge): "Biggest gains". The members of Cheevio's Steam group
+   * ranked by the Hunt Score they gained this week, in any game (see /challenge in worker/cheevio.js).
    */
   async function showChallenge(tabs, mine) {
-    app.replaceChildren(makeLoading("Loading this week's challenge…"));
+    app.replaceChildren(makeLoading("Loading this week's gains…"));
     let data;
     try {
-      data = await api.challenge();
+      data = await api.challenge(mine?.steamid ?? "");
     } catch (error) {
-      app.replaceChildren(makeMessage("The challenge didn't load", error.message));
+      app.replaceChildren(makeMessage("This week's board didn't load", error.message));
       return;
     }
     const now = new URLSearchParams(location.search);
     if (!now.has("board") || now.get("among") !== "challenge") return;   // moved on meanwhile
 
-    const { game, players, last } = data;
-    const name = game.name || "this week's game";
+    const { players, last } = data;
     const intro = make("header", "board-intro");
     intro.append(makeBoardHeading("challenge", players.length), tabs);
 
-    const card = make("div", "challenge-game");
-    const art = makeArt("challenge-art", game.appid, "");
+    const card = make("div", "challenge-game challenge-game--gains");
     const text = make("div", "challenge-text");
-    text.append(make("p", "challenge-kicker", "This week's game"),
-      makeLink("challenge-name", `https://store.steampowered.com/app/${game.appid}/`, name));
-    const meta = [];
-    if (game.achievements) meta.push(`${format.number(game.achievements)} achievements`);
-    meta.push(`ends in ${timeUntil(data.week.end)}`);
-    text.appendChild(make("p", "challenge-meta", meta.join(" · ")));
-    card.append(art, text);
+    text.append(make("p", "challenge-kicker", "This week's challenge · Steam group members"),
+      make("p", "challenge-name", "Biggest gains"),
+      make("p", "challenge-meta", `Any game counts · ends in ${timeUntil(data.week.end)}`));
+    card.append(make("span", "challenge-emblem", "📈"), text);
     intro.appendChild(card);
 
     const about = make("p", "board-about");
-    about.append(`Unlock achievements in ${name} this week (Monday to Sunday, UTC). Each one earns its Hunt Score points, rarer ones more. `,
-      "Open to members of ", makeLink("", GROUP_URL, "Cheevio's Steam group"),
-      ": your progress counts whenever you open your profile on Cheevio.");
+    about.append("Play whatever you like: every achievement you unlock this week (Monday to Sunday, UTC) adds its Hunt Score points, ",
+      "rarer ones more, and finishing a game to 100% adds its perfect bonus. Open to members of ",
+      makeLink("", GROUP_URL, "Cheevio's Steam group"), ": your unlocks count whenever you open your profile on Cheevio.");
     intro.appendChild(about);
 
     if (last?.players?.length) {
       const winners = make("p", "challenge-last");
-      winners.append(`Last week in ${last.game.name || "the challenge"}: `);
+      winners.append("Last week: ");
       last.players.forEach((entry, i) => {
         if (i) winners.append(" · ");
         const link = makeNavLink("", { u: entry.steamid });
-        link.textContent = `${["🥇", "🥈", "🥉"][i]} ${entry.name || "Steam player"}`;
+        link.textContent = `${["🥇", "🥈", "🥉"][i]} ${entry.name || "Steam player"} (+${format.number(entry.points)})`;
         winners.appendChild(link);
       });
       intro.appendChild(winners);
     }
 
     const index = players.findIndex((entry) => entry.steamid === mine?.steamid);
+    const me = data.me;
     if (index >= 0) {
       intro.appendChild(makeMyPlace(mine, { rank: index + 1 }, true));
+    } else if (me && !me.member && me.points > 0) {
+      // Not in the group, but gaining: where they'd stand among the members. The pull to join.
+      const place = players.filter((entry) => entry.points > me.points).length + 1;
+      const nudge = make("div", "challenge-nudge");
+      const text = make("div", "challenge-nudge-text");
+      text.append(make("p", "challenge-nudge-title", `You'd be ${ordinal(place)} this week.`),
+        make("p", "challenge-nudge-meta", `+${format.number(me.points)} Hunt Score from ${format.number(me.unlocks)} `
+          + `${me.unlocks === 1 ? "unlock" : "unlocks"} in ${format.number(me.games)} ${me.games === 1 ? "game" : "games"}. `
+          + "Join Cheevio's Steam group to enter, and to win the crown and medals."));
+      nudge.append(make("span", "challenge-nudge-place", `#${format.number(place)}`), text,
+        makeLink("button button--primary", GROUP_URL, "Join the group"));
+      intro.appendChild(nudge);
     } else {
       const hint = make("p", "board-mine-hint");
-      hint.append(`Play ${name} this week, then open your profile on Cheevio to join in. Not in the group yet? `,
+      hint.append("Unlock something in any game this week, then open your profile on Cheevio to join in. Not in the group yet? ",
         makeLink("", GROUP_URL, "Join it"), ".");
       intro.appendChild(hint);
     }
 
     if (!players.length) {
-      app.replaceChildren(intro, make("p", "games-empty", `Nobody has unlocked anything in ${name} this week yet. The first spot is yours!`));
+      app.replaceChildren(intro, make("p", "games-empty", "Nobody has gained anything this week yet. The first spot is yours!"));
       return;
     }
     const list = make("ol", "board-list");
     players.forEach((entry, i) => {
       const row = makeBoardRow({ ...entry, score: entry.points, games: 0, counted: 0 }, i + 1, entry.steamid === mine?.steamid);
-      row.querySelector(".board-score-label").textContent = "Points";
-      row.querySelector(".board-meta").textContent = `${format.number(entry.unlocks)} unlocked this week · ${format.number(entry.done)} of ${format.number(entry.total)} in all`;
+      row.querySelector(".board-score-label").textContent = "Gained";
+      row.querySelector(".board-meta").textContent = `${format.number(entry.unlocks)} ${entry.unlocks === 1 ? "unlock" : "unlocks"} in `
+        + `${format.number(entry.games)} ${entry.games === 1 ? "game" : "games"} this week`;
       list.appendChild(row);
     });
     app.replaceChildren(intro, list);
@@ -3938,13 +4310,14 @@
   function makeBoardRow(entry, position, isMe = false) {
     const row = make("li");
     const top = position <= PODIUM;
-    const link = makeNavLink(`board-row${top ? ` board-row--top board-row--${position}` : ""}${isMe ? " board-row--me" : ""}`, { u: entry.steamid });
+    const link = makeNavLink(`board-row${top ? ` board-row--top board-row--${position}` : ""}${isMe ? " board-row--me" : ""}`
+      + `${entry.champion ? " board-row--champion" : ""}`, { u: entry.steamid });
     const pos = make("span", "board-pos", top ? "" : String(position));
     if (top) {
       pos.innerHTML = trophySvg(position);   // our own SVG, the number is an integer
       pos.setAttribute("aria-label", `Place ${position}`);
     }
-    link.append(pos, makeImage("board-avatar", entry.avatar));
+    link.append(pos, crownAvatar(makeImage("board-avatar", entry.avatar), entry.champion));
     const who = make("span", "board-who");
     // The name, then the country and level pills (as on a profile); the name gives way when space is short.
     const line = make("span", "board-line");
@@ -3952,6 +4325,10 @@
     const country = makeCountryBadge(entry.country);
     if (country) line.appendChild(country);
     if (Number.isInteger(entry.level)) line.appendChild(makeLevelBadge(entry.level));
+    if (entry.games >= EXPEDITION_LIBRARY) line.appendChild(makeHoardFlair());
+    if (entry.champion) line.appendChild(makeChampionFlair());
+    const medals = makeMedals(entry.medals);
+    if (medals) line.appendChild(medals);
     if (isMe) line.appendChild(make("span", "board-you", "You"));   // last, so a long name never hides it
     who.append(line);
     const meta = [];
