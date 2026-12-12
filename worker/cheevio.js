@@ -180,10 +180,10 @@ const BATCH = 25;                 // games per /progress request (each costs up 
 const PLAYER_SECONDS = 2 * 60;    // a player's answers are reused for 2 minutes (the page's shortest Refresh cooldown)
 // A big library's profile (BIG_LIBRARY games or more) is reused for longer: each fresh one asks Steam
 // for the owned games and then the games played since, so frequent refreshes are where a big
-// library still costs calls: at most one an hour. Kept by the Worker, so it holds for everyone, VIPs
+// library still costs calls: at most one a day. Kept by the Worker, so it holds for everyone, VIPs
 // too (the page's Refresh cooldown for these is the same, for VIPs as well). Not for the owner: their
 // requests take a kept answer only up to PLAYER_SECONDS old.
-const BIG_PLAYER_SECONDS = 3600;
+const BIG_PLAYER_SECONDS = 24 * 3600;
 const DAY = 24 * 3600;            // a game's names, icons and global percentages for a day
 
 // Requests per visitor per minute. A library of 1,000 games takes about 40 /progress requests,
@@ -194,6 +194,13 @@ const LIMITS = { all: 300, profile: 10 };
 // to Steam with the key (the global percentages need none), and the key allows about 100,000 a day:
 // 1,000 requests is about 25,000 games, a quarter of that at most.
 const DAILY_LIMITS = { all: 1000 };
+// Key calls per visitor per day (from midnight UTC): the calls for players' achievements and owned
+// games, the ones that grow with use (profile lookups have their own waits). Past it, that visitor's
+// new games are held back ("busy") until midnight; what's kept still answers. Not for the owner.
+// Loading a big library (BIG_LIBRARY+: most likely their own) may go on up to VISITOR_BIG_DAILY_KEY_CALLS,
+// counted together with the rest (so never more than that in all).
+const VISITOR_DAILY_KEY_CALLS = 1000;
+const VISITOR_BIG_DAILY_KEY_CALLS = 2000;
 
 // New profiles per visitor per day (from midnight UTC): the first LOOKUP_FREE have no wait; after
 // that, each new one may only be opened LOOKUP_WAITS minutes after the one before, longer each time
@@ -314,7 +321,7 @@ export default {
       ? url.searchParams.get("steamid") : "";
     const today = exempt ? true : await allowedToday(env.DAILY_LIMIT, visitor, player);
     if (today === "blocked") return block(visitor, cors);
-    if (today !== true) {
+    if (today === false || today === "big") {
       const big = today === "big";
       return reply({
         error: big
@@ -324,9 +331,13 @@ export default {
         big,
       }, 429, { ...cors, "Retry-After": String(secondsUntilMidnight()), "Access-Control-Expose-Headers": "Retry-After" });
     }
+    // This visitor's key calls today (see VISITOR_DAILY_KEY_CALLS: none counted for the owner), and the
+    // ones this request makes.
+    const keysUsed = exempt ? null : today?.keys ?? 0;
+    const usage = { keys: 0 };
     let response;
     try {
-      response = await answer(request, url, env, ctx, cors, { free, visitor, exempt, vip, ownerIp });
+      response = await answer(request, url, env, ctx, cors, { free, visitor, exempt, vip, ownerIp, keysUsed, usage });
     } catch (error) {
       // Steam paused on purpose (an outage, or it refuses the key): say how long, without alarm.
       const paused = error.outage || error.keyDown ? error : steamPaused();
@@ -335,6 +346,9 @@ export default {
       return reply({ error: "Steam did not answer. Try again in a minute." }, 502, cors);
     } finally {
       flushSteamCalls(env, ctx);   // the site-wide count of Steam calls, now and then
+      if (!exempt && usage.keys > 0 && env.DAILY_LIMIT) {
+        ctx.waitUntil(dailyCounter(env.DAILY_LIMIT, visitor).addKeys(usage.keys).catch((error) => console.error("daily keys:", error)));
+      }
     }
     // Strikes: a request Cheevio's page never makes (400: malformed; an address the helper doesn't have).
     const unknown = response.status === 404 && response.headers.get("X-Cheevio-Unknown") === "1";
@@ -344,12 +358,12 @@ export default {
 };
 
 /** The answer for one request that passed the limits. */
-async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip, ownerIp }) {
+async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip, ownerIp, keysUsed, usage }) {
   // The owner and VIPs: no limit on profile lookups.
   const unlimited = exempt || vip;
-  if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, visitor, unlimited, owner: exempt });
+  if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, visitor, unlimited, owner: exempt, usage });
   if (url.pathname === "/quota") return quota(env, ctx, cors, visitor, unlimited && (exempt ? "owner" : "vip"));
-  if (url.pathname === "/progress") return progress(url, env, ctx, cors);
+  if (url.pathname === "/progress") return progress(url, env, ctx, cors, { keysUsed, usage });
   if (url.pathname === "/game") return game(url, env, ctx, cors);
   if (url.pathname === "/art") return art(url, ctx, cors);
   if (url.pathname === "/wishlist") return wishlist(url, env, ctx, cors);
@@ -363,7 +377,7 @@ async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip
 
 // --- /profile -------------------------------------------------------------------------------------
 
-async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner }) {
+async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, usage }) {
   const input = (url.searchParams.get("profile") ?? "").trim().slice(0, 200);
   if (!input) return reply({ error: "Paste a Steam profile link." }, 400, cors);
 
@@ -392,6 +406,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner })
     const [games, level] = summary.public
       ? await Promise.all([ownedGames(steamid, env), steamLevel(steamid, env, ctx)])
       : [[], null];
+    if (summary.public) usage.keys++;   // the owned games (see VISITOR_DAILY_KEY_CALLS)
     fromSteam = { steamid, ...summary, level, games };
     // What /progress files each game's achievements under, from Steam's own answer (never the page's,
     // which could be made up to make every game look played and cost a key call each). Before the
@@ -545,7 +560,7 @@ async function ownedGames(steamid, env) {
 
 // --- /progress ------------------------------------------------------------------------------------
 
-async function progress(url, env, ctx, cors) {
+async function progress(url, env, ctx, cors, { keysUsed = null, usage = { keys: 0 } } = {}) {
   const steamid = url.searchParams.get("steamid") ?? "";
   if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "No Steam account in the request." }, 400, cors);
   const asked = (url.searchParams.get("appids") ?? "").split(",").map(Number);
@@ -591,6 +606,7 @@ async function progress(url, env, ctx, cors) {
           // No list yet (a load carried on without /profile, e.g. from before the list was kept):
           // the Worker asks Steam for it itself, once.
           const games = await ownedGames(steamid, env);
+          usage.keys++;
           await store.setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]));
           kept = await store.get(appids);
         }
@@ -618,6 +634,11 @@ async function progress(url, env, ctx, cors) {
       if (big && (steamCallsKnown() >= BIG_GUARD || callsBefore + callsNow >= BIG_PLAYER_DAILY_CALLS)) {
         return Promise.reject(Object.assign(new Error("Big library: today's share is used up"), { busy: true }));
       }
+      // This visitor's own share for today (VISITOR_DAILY_KEY_CALLS; for a big library, VISITOR_BIG_DAILY_KEY_CALLS) is used up.
+      if (keysUsed !== null && keysUsed + usage.keys >= (big ? VISITOR_BIG_DAILY_KEY_CALLS : VISITOR_DAILY_KEY_CALLS)) {
+        return Promise.reject(Object.assign(new Error("This visitor's key calls for today are used up"), { busy: true }));
+      }
+      usage.keys++;
       callsNow++;
       return slots(() => playerAchievements(steamid, appid, env));
     };
@@ -684,9 +705,10 @@ async function progress(url, env, ctx, cors) {
             mine = store ? await fetchMine() : await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, true);
             missing = missingFrom(mine);
           } catch (error) {
-            if (error.busy && big) {
-              // Held back (a big library's share for today, see BIG_GUARD): the kept copy answers as it
-              // is, unchanged in the store, so this is asked again on a later load.
+            if (error.busy) {
+              // Held back (a big library's share, or this visitor's, for today: see BIG_GUARD and
+              // VISITOR_DAILY_KEY_CALLS): the kept copy answers as it is, unchanged in the store, so
+              // this is asked again on a later load.
               asked = false;
             } else {
               if (error.busy || error.outage || error.keyDown) throw error;
@@ -1847,8 +1869,9 @@ export class DailyCounter extends DurableObject {
   }
 
   /**
-   * Counts one request: true, false when the visitor has used `limit` today, or "big" when `player`
-   * (a /progress request's) is a big library whose allowance for today is used up.
+   * Counts one request: { keys } (allowed, with the key calls used today), false when the visitor has
+   * used `limit` today, or "big" when `player` (a /progress request's) is a big library whose
+   * allowance for today is used up.
    */
   async take(limit, player = "") {
     const today = await this.today();
@@ -1862,7 +1885,14 @@ export class DailyCounter extends DurableObject {
     }
     today.all++;
     await this.ctx.storage.put("today", today);
-    return true;
+    return { keys: today.keys ?? 0 };   // allowed; the key calls used today (see VISITOR_DAILY_KEY_CALLS)
+  }
+
+  /** Counts `n` key calls this visitor's requests just made. */
+  async addKeys(n) {
+    const today = await this.today();
+    today.keys = (today.keys ?? 0) + n;
+    await this.ctx.storage.put("today", today);
   }
 
   /** One request refused by the per-minute limit; `limit` of them today blocks the visitor. True when blocked. */

@@ -48,7 +48,7 @@
   // Seconds between refreshes of one profile, by library size: a big one costs many more Steam calls.
   // The helper keeps its answers for the shortest of these (PLAYER_SECONDS in worker/cheevio.js).
   const REFRESH_COOLDOWNS = [
-    { games: 1000, seconds: 60 * 60 },   // 1,000 games or more (the helper keeps their profile this long)
+    { games: 1000, seconds: 24 * 3600 },   // 1,000 games or more: once a day (the helper keeps their profile this long)
     { games: 300, seconds: 5 * 60 },     // 300 to 999
     { games: 0, seconds: 2 * 60 },       // fewer than 300
   ];
@@ -1296,7 +1296,7 @@
         make("strong", "lookups-help-title", lookups.role === "owner" ? "Owner access" : "You're a Cheevio VIP"),
         make("p", "", lookups.role === "owner"
           ? "No waits between new profiles and no Refresh waits, in this browser. Happy hunting!"
-          : "No waits between new profiles, and no Refresh waits except on libraries of 1,000+ games (once an hour), in this browser. Happy hunting!"),
+          : "No waits between new profiles, and no Refresh waits except on libraries of 1,000+ games (once a day), in this browser. Happy hunting!"),
       ];
     }
     const list = make("ul", "lookups-help-list");
@@ -1432,7 +1432,7 @@
     note.append(make("span", "site-updating-dot"), make("span", "site-updating-text", role === "owner"
       ? "Owner access in this browser: no lookup waits, no Refresh waits."
       : role
-        ? "You're a Cheevio VIP in this browser: no lookup waits, no Refresh waits (1,000+ libraries: once an hour)."
+        ? "You're a Cheevio VIP in this browser: no lookup waits, no Refresh waits (1,000+ libraries: once a day)."
         : "That link isn't valid (any more). Ask for a new one."));
     document.body.appendChild(note);
     setTimeout(() => note.remove(), VIP_NOTE_MS);
@@ -1842,7 +1842,17 @@
   // --- Refresh ---------------------------------------------------------------------------------------
 
   /** "m:ss" for a number of seconds. */
-  const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  // "m:ss", or "h:mm:ss" from an hour up (a big library's day-long Refresh cooldown).
+  const clock = (seconds) => {
+    const pad = (n) => String(n).padStart(2, "0");
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    return hours ? `${hours}:${pad(minutes)}:${pad(seconds % 60)}` : `${minutes}:${pad(seconds % 60)}`;
+  };
+  /** "2 minutes", "1 hour", "24 hours": a cooldown in words. */
+  const span = (seconds) => (seconds >= 3600
+    ? `${seconds / 3600} hour${seconds === 3600 ? "" : "s"}`
+    : `${seconds / 60} minute${seconds === 60 ? "" : "s"}`);
 
   /**
    * "Updated 3 minutes ago · ↻ Refresh": loads the player again from Steam. Then it waits out
@@ -1895,8 +1905,8 @@
         ? `Not opened today, so a Refresh counts as a new profile: you can open one in ${clock(lookupsWait())}`
         : wait > 0
         ? (full
-          ? `This refresh loads every game: this profile can do that every ${refreshCooldown(player.profile) / 60} minutes (bigger libraries wait longer)`
-          : `Refreshes check the games played since, every ${nextRefreshCooldown() / 60} minutes`)
+          ? `This refresh loads every game: this profile can do that every ${span(refreshCooldown(player.profile))} (bigger libraries wait longer)`
+          : `Refreshes check the games played since, every ${span(nextRefreshCooldown())}`)
         : (full
           ? "Load every game from Steam (just this once; later refreshes only check the games played since)"
           : "Check the games played since the last update");

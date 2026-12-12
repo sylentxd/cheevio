@@ -42,7 +42,7 @@
         return;
       }
       if (answer.role === "owner") say("Done. Owner access is on!", "No waits between profiles and no Refresh waits on Cheevio, in this browser.", true);
-      else say("Done. You are now a VIP!", "No waits between profiles and no Refresh waits on Cheevio (libraries of 1,000+ games: once an hour), in this browser.", true);
+      else say("Done. You are now a VIP!", "No waits between profiles and no Refresh waits on Cheevio (libraries of 1,000+ games: once a day), in this browser.", true);
     })
     .catch(() => say("Couldn't check your link", "Cheevio's helper didn't answer. Check your connection and open the link again."));
 })();
