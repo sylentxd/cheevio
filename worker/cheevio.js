@@ -106,6 +106,15 @@
            every top-3 finish is a medal. Board rows (/scoreboard, /challenge) and /history carry
            `champion` (true) and `medals` ([gold, silver, bronze]) for the players who have them.
 
+     GET /deploy
+       200 { "id", "status", "conclusion", "started" } | { "run": null }
+           The site's latest "Deploy" run on GitHub (DEPLOY_REPO, DEPLOY_WORKFLOW), for js/updating.js
+           ("New version of Cheevio on its way"). Asked of GitHub at most every DEPLOY_SECONDS per data
+           centre, for everyone: a page asking GitHub itself would use up the 60 questions an hour GitHub
+           allows each connection (shared by all its tabs and sites). With the GITHUB_TOKEN secret (a
+           token with no permissions is enough: the repository is public) GitHub allows 5,000 an hour.
+           Served before the limits (no Steam calls, nothing to abuse).
+
      GET /libraries
        200 { "players", "split": [under 300, 300–999, 1,000–4,999, 5,000+] (players in each), "median" }
            How big the libraries on the scoreboard are (its own count of each player's games): for the
@@ -313,6 +322,8 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (request.method !== "GET") return reply({ error: "Only GET is supported." }, 405, cors);
     const url = new URL(request.url);
+    // The site's deploy status (js/updating.js): kept at the edge, so before the limits.
+    if (url.pathname === "/deploy") return deployStatus(env, ctx, cors);
     // The profile card and its share link: for any website and chat app, so before the origin check.
     const card = url.pathname.match(/^\/(card|u)\/(7656\d{13})(?:\.svg)?$/);
     if (card && (card[1] === "u") === !url.pathname.endsWith(".svg")) return publicCard(request, url, env, ctx, card[1], card[2]);
@@ -1659,6 +1670,28 @@ async function nightExpeditions(env, ctx) {
     await board(env, (it) => it.expeditionNight(steamid, day, rest ? "rest" : "ran"));
   }
   flushSteamCalls(env, ctx);
+}
+
+// --- The site's deploy status (/deploy) ---------------------------------------------------------------
+
+const DEPLOY_REPO = "sylentxd/cheevio";   // keep in step with js/updating.js and .github/workflows/deploy.yml
+const DEPLOY_WORKFLOW = "deploy.yml";
+const DEPLOY_SECONDS = 10;                // GitHub is asked at most this often per data centre
+
+async function deployStatus(env, ctx, cors) {
+  const run = await cached(ctx, "deploy", async () => {
+    const headers = { Accept: "application/vnd.github+json", "User-Agent": "cheevio-helper" };
+    if (env.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
+    const response = await fetch(
+      `https://api.github.com/repos/${DEPLOY_REPO}/actions/workflows/${DEPLOY_WORKFLOW}/runs?per_page=1`, { headers });
+    if (!response.ok) return null;   // not kept: asked again next time
+    const latest = (await response.json())?.workflow_runs?.[0];
+    return latest
+      ? { id: latest.id, status: latest.status, conclusion: latest.conclusion, started: latest.run_started_at || latest.created_at }
+      : { run: null };
+  }, DEPLOY_SECONDS).catch(() => null);
+  if (!run) return reply({ error: "GitHub didn't answer." }, 502, cors);
+  return reply(run, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 // --- Library sizes (/libraries) ---------------------------------------------------------------------
