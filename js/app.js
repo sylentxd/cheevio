@@ -1705,7 +1705,7 @@
     const status = make("p", "human-status");
     status.hidden = true;
     const box = makeNotice("shield", "Quick check",
-      "You've opened quite a few new profiles today, so Cheevio checks you're a person before the next one. Once a day, and it usually takes a second.",
+      "Before the next new profile, Cheevio checks you're a person. Once a day, and it usually takes a second.",
       widget, status,
       make("p", "message-note", "Friends of Cheevio skip this. The check is Cloudflare Turnstile: no puzzles, no ad tracking."));
     box.classList.add("human");

@@ -2183,8 +2183,8 @@ export class DailyCounter extends DurableObject {
 //    The puzzle is signed by the helper (HMAC; key PUZZLE_SECRET, or the Steam key when that isn't
 //    set) and tied to the visitor's network, so one answer can't be passed around. On while the
 //    HUMAN_PUZZLE setting is "on".
-// 2. Cloudflare Turnstile, only when a visitor looks suspicious: HUMAN_SUSPICIOUS_LOOKUPS new profiles
-//    today, or HUMAN_SUSPICIOUS_STRIKES strikes (requests Cheevio's page never makes). Most people never
+// 2. Cloudflare Turnstile, only when a visitor looks suspicious: before their 5th new profile of the
+//    day (HUMAN_SUSPICIOUS_LOOKUPS opened), or after a strike (HUMAN_SUSPICIOUS_STRIKES) (requests Cheevio's page never makes). Most people never
 //    see it. On only with both settings: TURNSTILE_SITE_KEY (a [vars] entry in wrangler.toml, public)
 //    and the TURNSTILE_SECRET secret (npx wrangler secret put TURNSTILE_SECRET). If Cloudflare's check
 //    can't be reached, the visitor is let through: their usual limits still hold, and an outage there
@@ -2192,8 +2192,8 @@ export class DailyCounter extends DurableObject {
 
 const PUZZLE_BITS = 18;              // ~262,000 tries on average
 const PUZZLE_SECONDS = 300;          // a puzzle must be answered within this
-const HUMAN_SUSPICIOUS_LOOKUPS = 6;  // new profiles today from which Turnstile is asked for
-const HUMAN_SUSPICIOUS_STRIKES = 3;
+const HUMAN_SUSPICIOUS_LOOKUPS = 4;  // new profiles already opened today: Turnstile before the 5th
+const HUMAN_SUSPICIOUS_STRIKES = 1;  // any strike (a request Cheevio's page never makes)
 const puzzleOn = (env) => env.HUMAN_PUZZLE === "on" && Boolean(env.DAILY_LIMIT && (env.PUZZLE_SECRET || env.STEAM_API_KEY));
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
