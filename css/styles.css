@@ -888,6 +888,8 @@ a.segmented-button { text-decoration: none; }
   .loader-trophy { animation: loader-fade 2.4s ease-in-out infinite; }
 }
 @keyframes loader-fade { 50% { opacity: 0.5; } }
+.profile-loading-share { max-width: 34rem; margin: 0.6rem auto 0; color: var(--text-soft); font-size: 0.875rem; line-height: 1.55; }
+.profile-loading-share b { color: var(--text); font-weight: 600; }
 .profile-loading-count { margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .profile-loading-percent { color: var(--text); font-weight: 700; }
 .bar--loading .bar-fill { background: linear-gradient(to right, var(--brand), #ff5c86); }   /* as on Wrapped */

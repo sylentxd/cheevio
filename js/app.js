@@ -876,7 +876,7 @@
     [whyIcon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
       "Your stats stay with you", "Loaded profiles are saved in your own browser, not in an account on someone else's server."],
     [whyIcon('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5" opacity=".5"/>'),
-      "Big libraries welcome", "Thousands of games? Cheevio charts every one, the biggest libraries a stretch a day, and keeps what it has when Steam needs a break."],
+      "Big libraries welcome", "Thousands of games? Cheevio explores every one, the biggest libraries a stretch a day, and keeps what it has when Steam needs a break."],
   ];
 
   // Screenshots (assets/why/), from a demo profile: [picture, title, text].
@@ -920,7 +920,7 @@
   const WHY_DOWNSIDES = [
     ["Still in development", "Cheevio is new and made by one person. Now and then something breaks, changes, or looks a little off."],
     ["Not live to the second", "To go easy on Steam, answers are kept for a while: Refresh waits a few minutes, and libraries of 1,000+ games refresh once a day."],
-    ["Huge libraries take a while", "2,500+ games are charted a stretch a day, and it keeps going overnight while you're away. "
+    ["Huge libraries take a while", "2,500+ games are explored a stretch a day, and it keeps going overnight while you're away. "
       + "The full map takes a few days, about a week for the very biggest."],
     ["Busy days happen", "Everyone shares one daily allowance from Steam. On a busy day, some games wait until the next one."],
     ["Your saved stats live in one browser", "No account means nothing syncs: another device, or cleared browser data, starts fresh. The scoreboard still remembers your score."],
@@ -1944,16 +1944,25 @@
     mark.innerHTML = LOADER_MARK;   // our own SVG
     // A quick refresh or a load carried on from last time checks only some of the games.
     const partly = (state.loadStart?.checked ?? 0) > 0;
-    const title = make("h2", "profile-loading-title", partly ? "Updating profile" : "Loading profile");
+    // An expedition (EXPEDITION_LIBRARY+ games, not a VIP): the loader goes through every game, but the
+    // helper charts only today's stretch and holds the rest back, and those count as "checked" too. So
+    // the panel says up front what share today covers, and counts charted and held back apart.
+    const expedition = profile.games.length >= EXPEDITION_LIBRARY && !lookups?.unlimited;
+    const title = make("h2", "profile-loading-title",
+      expedition ? "Exploring today's stretch" : partly ? "Updating profile" : "Loading profile");
     const count = make("p", "profile-loading-count");
     const bar = makeProgressBar(0, "bar--status bar--loading");   // built once, so its fill slides
     const note = make("p", "profile-loading-note");
-    panel.append(mark, title, count, bar, note);
+    panel.append(mark, title);
+    if (expedition) panel.append(makeStretchShare(profile, state));
+    panel.append(count, bar, note);
     app.replaceChildren(header, panel);
+    const heldAtStart = state.failed.size;
 
     // When every game is in: the bar fills, the panel holds a moment and fades away, then the page fades in.
     const finish = () => {
-      count.replaceChildren(make("span", "profile-loading-percent", "100%"), " · all games checked");
+      count.replaceChildren(make("span", "profile-loading-percent", "100%"),
+        expedition && state.busy === "expedition" ? " · today's stretch is explored" : " · all games checked");
       note.textContent = "";
       bar.setAttribute("aria-valuenow", "100");
       bar.querySelector(".bar-fill").style.width = "100%";
@@ -1978,8 +1987,10 @@
       const checked = state.checked - start;
       shown = Math.min(todo, Math.max(shown, estimatedChecked(state) - start));
       const percent = Math.min(99, Math.floor((shown / todo) * 100));   // never 100% before it's done
-      count.replaceChildren(make("span", "profile-loading-percent", `${percent}%`),
-        ` · ${format.number(checked)} of ${format.number(todo)} games ${start ? "updated" : "checked"}`);
+      const held = Math.max(0, state.failed.size - heldAtStart);
+      count.replaceChildren(make("span", "profile-loading-percent", `${percent}%`), expedition
+        ? ` · ${format.number(Math.max(0, checked - held))} games explored${held ? `, ${format.number(held)} saved for later days` : ""}`
+        : ` · ${format.number(checked)} of ${format.number(todo)} games ${start ? "updated" : "checked"}`);
       bar.setAttribute("aria-valuenow", String(percent));
       bar.querySelector(".bar-fill").style.width = `${(shown / todo) * 100}%`;
       const left = timeLeft(checked, todo, state);
@@ -2625,13 +2636,37 @@
   const expeditionDone = (state, profile) => profile.games.length >= EXPEDITION_LIBRARY
     && state.checked >= profile.games.length && state.busy !== "expedition";
 
+  /**
+   * For the loading panel of an expedition: how much of the library today's stretch covers, about.
+   * Games never played chart without a call (worker/cheevio.js: neverPlayed), so they all fit; played
+   * ones take what's left of today's EXPEDITION_DAILY_CALLS. (A game with no achievements is free too:
+   * the share can come out a little bigger.)
+   */
+  function makeStretchShare(profile, state) {
+    const total = profile.games.length;
+    const info = state.expedition;
+    const limit = info?.limit || 1000;
+    const room = Math.max(0, limit - (info?.at === utcDay(new Date()) ? info.used || 0 : 0));
+    const waiting = profile.games.filter((game) => !state.progress.has(game.appid));
+    const played = waiting.filter((game) => (Number(game.playtime) || 0) > 0 || game.lastPlayed > 0).length;
+    const today = Math.min(waiting.length, waiting.length - played + Math.min(played, room));
+    const done = total - waiting.length;
+    const percent = (value) => `${Math.max(value > 0 ? 1 : 0, Math.round((value / total) * 100))}%`;
+    const text = make("p", "profile-loading-share");
+    text.append(`Your library has ${format.number(total)} games, too many for one go, so it's explored a stretch a day. `);
+    if (done) text.append(`${format.number(done)} (${percent(done)}) are on the map already; `);
+    text.append(done ? "today adds " : "Today covers ", make("b", "", `about ${format.number(today)} (${percent(today)})`),
+      waiting.length > today ? ", and the rest follow on the next days." : ": that should finish it.");
+    return text;
+  }
+
   /** The headline for a day of the expedition. */
   function expeditionHeadline(day, share, last) {
     if (day <= 1) return "This one needs an expedition.";
     if (last) return "The final stretch.";
     if (day === 2) return "Welcome back, explorer.";
     if (share >= 0.4 && share <= 0.65) return "Halfway. Your backlog has a backlog.";
-    return day % 2 ? "Still charting. You really do own all of them." : "Deep in the library now.";
+    return day % 2 ? "Still exploring. You really do own all of them." : "Deep in the library now.";
   }
 
   const COMPASS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" '
@@ -2646,7 +2681,7 @@
     const flair = make("span", "flair flair--hoard");
     flair.innerHTML = GEM_SVG;   // our own SVG
     flair.append(make("span", "flair-text", "Grand Collector"));
-    flair.title = "Charted a library of 2,500+ games";
+    flair.title = "Explored a library of 2,500+ games";
     return flair;
   }
 
@@ -2669,7 +2704,7 @@
       const data = librarySplit;
       if (!data?.players) {
         body.replaceChildren(make("p", "exp-why-note", "Every game is its own question to Steam, and Cheevio shares one daily "
-          + "allowance between everyone: a library this big is charted a stretch a day, so everyone else keeps loading quickly."));
+          + "allowance between everyone: a library this big is explored a stretch a day, so everyone else keeps loading quickly."));
         return;
       }
       const labels = ["under 300 games", "300 – 999", "1,000 – 2,499", "2,500 or more"];
@@ -2695,9 +2730,9 @@
       note.append("Every game is its own question to Steam, and Cheevio shares one daily allowance between everyone. ");
       if (times >= 2) {
         note.append(`A library of ${format.number(total)} games asks as much as `, make("b", "", `about ${format.number(times)} typical players`),
-          " put together, so it's charted a stretch a day: that way everyone else keeps loading quickly.");
+          " put together, so it's explored a stretch a day: that way everyone else keeps loading quickly.");
       } else {
-        note.append("A library this big is charted a stretch a day: that way everyone else keeps loading quickly.");
+        note.append("A library this big is explored a stretch a day: that way everyone else keeps loading quickly.");
       }
       body.replaceChildren(bar, key, note);
     };
@@ -2740,7 +2775,7 @@
       days.append(make("b", "", `${format.number(info.day)} ${info.day === 1 ? "day" : "days"}`), make("span", "", `${format.number(total)} games`));
       top.append(icon, heading, days);
       const text = make("p", "exp-text");
-      text.append("Every game charted. You've earned the ", make("em", "", "Grand Collector"),
+      text.append("Every game explored. You've earned the ", make("em", "", "Grand Collector"),
         " badge: it stays on your profile and the scoreboard, a mark of one of the biggest libraries on Cheevio. "
         + "From here on, only what you play gets checked again.");
       card.append(top, text);
@@ -2776,10 +2811,10 @@
 
     const text = make("p", "exp-text");
     if (day <= 1) {
-      text.append(make("em", "", `${format.number(total)} games.`), " A library this size can't be charted in one sitting, so we'll explore it "
+      text.append(make("em", "", `${format.number(total)} games.`), " A library this size can't be explored in one sitting, so we'll take it on "
         + "together: a stretch every day, until every game is mapped. Come back tomorrow and the trail goes on.");
     } else if (last) {
-      text.append(`Only ${format.number(left)} ${left === 1 ? "game is" : "games are"} left to chart: `, make("em", "", "today's stretch can finish the map."));
+      text.append(`Only ${format.number(left)} ${left === 1 ? "game is" : "games are"} left to explore: `, make("em", "", "today's stretch can finish the map."));
     } else {
       text.append("Welcome back. ", make("em", "", `${format.number(charted)} games`),
         " mapped so far, and your Hunt Score grows with every stretch.");
@@ -2804,9 +2839,9 @@
 
     const stats = make("p", "exp-stats");
     const stat = (...parts) => { const item = make("span"); item.append(...parts); return item; };
-    stats.append(stat(make("b", "", format.number(charted)), ` of ${format.number(total)} games charted`));
+    stats.append(stat(make("b", "", format.number(charted)), ` of ${format.number(total)} games explored`));
     // Charted by the overnight run (worker/cheevio.js: nightExpeditions): nobody had to open the profile.
-    if (today && info.night) stats.append(stat(make("b", "", `+${format.number(info.night)}`), " charted overnight"));
+    if (today && info.night) stats.append(stat(make("b", "", `+${format.number(info.night)}`), " explored overnight"));
     if (ready) stats.append(stat("Today's stretch is ", make("b", "", "starting…")));
     else stats.append(stat("Today's stretch is done · next after ", make("b", "", lookupsResetTime())));
 
@@ -2934,7 +2969,12 @@
       if (canRetry()) box.append(makeRetryButton());
       return;
     }
-    const counted = player.retrying
+    // An expedition's next stretch: the games held back for later days count as checked too, so say them apart.
+    const stretching = player.retrying && total >= EXPEDITION_LIBRARY && !lookups?.unlimited;
+    const counted = stretching
+      ? `Exploring today's stretch: ${format.number(Math.max(0, player.checked - (player.loadStart?.checked ?? 0) - player.failed.size))} games explored`
+        + (player.failed.size ? `, ${format.number(player.failed.size)} saved for later days` : "")
+      : player.retrying
       ? `Trying again: ${format.number(player.checked - (player.loadStart?.checked ?? 0))} of ${format.number(total - (player.loadStart?.checked ?? 0))} games`
       : `Checking your games: ${format.number(player.checked)} of ${format.number(total)}`;
     const text = make("p", "status-text", player.waitUntil > Date.now()
