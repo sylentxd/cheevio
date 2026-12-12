@@ -2359,14 +2359,17 @@ a.challenge-name:hover { color: var(--perfect); }
 .exp-steps .why-downside::before { content: counter(step); color: #6fe3b5; border-color: rgba(120, 200, 170, 0.4); font-size: 0.7rem; font-weight: 700; }
 .exp-info-honest { margin-top: 2.5rem; font-style: italic; text-align: center; color: var(--text-muted); }
 
-/* Who's on Cheevio right now (js/app.js: takePulse): a breathing green dot and the count, in the energy pill and its panel. */
-.energy-online { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: 0.15rem; padding-left: 0.5rem; border-left: 1px solid var(--line); }
-.energy-online[hidden] { display: none; }
-.energy-online-dot { position: relative; display: inline-block; width: 0.42rem; height: 0.42rem; border-radius: 50%; background: #4ade80; }
-.energy-online-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #4ade80; animation: online-breathe 2.4s ease-out infinite; }
+/* Who's on Cheevio right now (js/app.js: renderOnline): its own pill beside the energy, a breathing green dot and the count. */
+.online {
+  flex: none; display: inline-flex; align-items: center; gap: 0.45rem; margin: 0;
+  padding: 0.3rem 0.65rem; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--text-soft); font-size: 0.75rem; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default;
+}
+.online[hidden] { display: none; }
+.online-dot { position: relative; display: inline-block; width: 0.42rem; height: 0.42rem; border-radius: 50%; background: #4ade80; }
+.online-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #4ade80; animation: online-breathe 2.4s ease-out infinite; }
 @keyframes online-breathe { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(2.6); opacity: 0; } }
-.lookups-help-panel .fuel-online { display: flex; align-items: center; gap: 0.45rem; margin: 0.6rem 0 0; padding-top: 0.55rem; border-top: 1px solid var(--line); color: var(--text-soft); font-size: 0.75rem; }
-@media (prefers-reduced-motion: reduce) { .energy-online-dot::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .online-dot::after { animation: none; } }
 
 /* The home page logo's secret (js/app.js: logoClicked): it pops, sparks fly from the click. */
 .hero-logo { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }

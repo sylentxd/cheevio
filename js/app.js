@@ -1409,10 +1409,7 @@
       icon.innerHTML = BOLT_SVG;   // our own SVG
       const bar = make("span", "energy-bar");
       bar.appendChild(make("span", "energy-fill"));
-      const people = make("span", "energy-online");
-      people.hidden = true;
-      people.append(make("i", "energy-online-dot"), make("span", "energy-online-count"));
-      button.append(icon, bar, make("span", "energy-value"), people);
+      button.append(icon, bar, make("span", "energy-value"));
       box.replaceChildren(button, panel);
     }
     const level = fuel === 0 ? "empty" : fuel < FUEL_LOW ? "low" : "ok";
@@ -1422,11 +1419,7 @@
     const load = 100 - fuel;
     button.querySelector(".energy-fill").style.width = `${load}%`;
     button.querySelector(".energy-value").textContent = `${load}%`;
-    const people = button.querySelector(".energy-online");
-    people.hidden = !(online > 0);
-    if (online > 0) button.querySelector(".energy-online-count").textContent = format.number(online);
-    const said = `Server load today: ${loadLevel(fuel)}, ${load}% (${fuel}% capacity left)`
-      + (online > 0 ? `. ${onlineText(online)}` : "");
+    const said = `Server load today: ${loadLevel(fuel)}, ${load}% (${fuel}% capacity left)`;
     button.setAttribute("aria-label", said);
     button.title = said;
     box.querySelector(".energy-panel").replaceChildren(makeFuel());
@@ -1439,11 +1432,23 @@
   let pulseTimer = 0;
   const onlineText = (count) => (count === 1 ? "Just you on Cheevio right now" : `${format.number(count)} hunters on Cheevio right now`);
 
+  /** The top bar's own pill for who's online: a breathing green dot and the count ("3 online"). */
+  function renderOnline() {
+    const box = document.querySelector("[data-online]");
+    if (!box) return;
+    box.hidden = !(online > 0);
+    if (!(online > 0)) return;
+    if (!box.querySelector(".online-count")) box.replaceChildren(make("i", "online-dot"), make("span", "online-count"));
+    box.querySelector(".online-count").textContent = `${format.number(online)} online`;
+    box.title = `${onlineText(online)} (updates every minute)`;
+  }
+
   async function takePulse() {
     if (!api.enabled || document.hidden) return;
     try {
       const answer = await api.pulse();
       if (Number.isFinite(answer?.online)) online = answer.online;
+      renderOnline();
       if (Number.isFinite(answer?.fuel)) setFuel(answer.fuel);   // renders the meter
       else renderEnergy();
     } catch {
@@ -1518,11 +1523,6 @@
       ? `High server load: big libraries may have to finish loading after ${lookupsResetTime()}, when capacity refills.`
       : `Steam answers a set number of questions a day, shared by everyone on Cheevio. Loading games uses that capacity; it refills at ${lookupsResetTime()}.`);
     box.append(head, bar, note);
-    if (online > 0) {
-      const live = make("p", "fuel-online");
-      live.append(make("i", "energy-online-dot"), onlineText(online));
-      box.appendChild(live);
-    }
     return box;
   }
 
