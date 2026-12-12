@@ -965,7 +965,7 @@
     ["imposter", "Imposter", "Took the ♡ off your own profile and put it on someone else's.", true, false],
     ["day-one", "Day One", "25 Steam achievements unlocked in a single day.", false, false],
     ["time-traveller", "Time Traveller", "Opened one of your own games you last played 5 or more years ago.", false, false],
-    ["amaze", "Amaze! Amaze! Amaze!", "Unlocked 3 Cheevio achievements within a minute.", false, false],
+    ["amaze", "Amaze! Amaze! Amaze!", "Unlocked 3 cheevos within a minute.", false, false],
     ["fist-my-bump", "Fist My Bump", "Compared your profile with a Steam friend's.", false, false],
     ["one-batch", "One Batch, Two Batch", "Opened two profiles, then compared them.", false, false],
     ["frank-castle", "Frank Castle", "Perfected a shooter.", false, false],
@@ -983,16 +983,16 @@
     ["coin", "Coin for the Witcher", "Perfected a game from your Closest to perfect list. Contract done.", false, false],
     ["netrunner", "Netrunner", "Jacked in through the console. Hello, choom.", true, true],
     ["friend-of-a-friend", "A Friend of a Friend", "One of your Steam friends is friends with Sylent, who made Cheevio.", true, false],
-    ["thank-you", "Thank You for Hunting", "Opened this page on the day of your 50th Cheevio achievement.", false, true],
+    ["thank-you", "Thank You for Hunting", "Opened this page on the day of your 50th cheevo.", false, true],
     ["shelby", "Shelby Company Limited", "3 profiles pinned and your own marked with the ♡.", false, false],
-    ["mentalist", "The Mentalist", "Unlocked 3 hidden achievements without ever looking at this page.", true, true],
+    ["mentalist", "The Mentalist", "Unlocked 3 hidden cheevos without ever looking at this page.", true, true],
     ["wishful-thinking", "Wishful Thinking", "Opened your wishlist on Dealium.", false, false],
     // Dates.
     ["ho-ho-ho", "Ho Ho Ho!", "Hunted in the Christmas season.", true, false],
     ["new-year", "New Year, New Hunt", "Hunted on the 1st of January.", true, false],
     ["early-adopter", "Early Adopter", "Here while Cheevio was still in beta.", true, true],
-    ["anniversary", "1st Anniversary", "A year since your first Cheevio achievement.", false, true],
-    ["completionist", "Completionist", "Unlocked every other Cheevio achievement.", true, true],
+    ["anniversary", "1st Anniversary", "A year since your first cheevo.", false, true],
+    ["completionist", "Completionist", "Unlocked every other cheevo.", true, true],
   ];
   const DRG_APPID = 548430;   // Deep Rock Galactic (Found Carl!)
   const OWNER_STEAMID = "76561198236452270";   // Sylent ([REDACTED])
@@ -1009,7 +1009,9 @@
   let boardRun = 0;           // profiles opened from the scoreboard in a row
   let sawHigherScore = false; // a profile with a higher Hunt Score than yours, this visit (Let's See Paul Allen's Card)
   let typed = "";
+  let profileOpenedAt = 0;   // when the profile page was asked for (showProfile): Speedy Delivery
   let awaySeconds = 0;   // how long since the visit before this one (noteSiteVisit): Touch Grass, Quality Time
+  const FEATS_FILTER_KEY = "cheevio.featsFilter";   // the ?achievements page's filter: all, unlocked, locked, rare, hidden
   const SITE_KEY = "cheevio.feats";   // { unlocked: { id: Unix seconds }, profiles: [steamid], days: ["2026-12-12"] }
   // (profiles: up to SITE_LIST_MAX; seen: steamid → when last opened; reveals: hidden Steam achievements revealed;
   // streak: { day, run }: days in a row with a visit.)
@@ -1018,7 +1020,7 @@
   const SITE_LIST_MAX = 50;
   // A personal note on an unlocked card, under what it's for.
   const SITE_NOTES = {
-    "thank-you": "Fifty achievements in. Thank you for hunting on Cheevio: it started as a little side project, "
+    "thank-you": "Fifty cheevos in. Thank you for hunting on Cheevio: it started as a little side project, "
       + "and people like you make it worth every late night. ♥ Sylent",
   };
   // Missable: can be gone for good (Early Adopter: after the beta; The Mentalist: once this page is seen),
@@ -1058,7 +1060,7 @@
     const overlay = make("div", "complete-overlay");
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-label", "Every Cheevio achievement unlocked");
+    overlay.setAttribute("aria-label", "Every cheevo unlocked");
     if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       const colours = ["#ff5c86", "#ffcf5c", "#6fe3b5", "#a78bfa", "#ffffff"];
       for (let i = 0; i < 90; i++) {
@@ -1082,7 +1084,7 @@
     overlay.addEventListener("keydown", (event) => { if (event.key === "Escape") done(); });
     card.append(icon,
       make("p", "complete-kicker", "100% complete"),
-      make("h2", "complete-title", "You've unlocked every Cheevio achievement."),
+      make("h2", "complete-title", "You've unlocked every cheevo."),
       make("p", "complete-text", "Every hidden one, every cat, every cheat code. "
         + "Almost nobody gets here, and you did. Thank you for hunting on Cheevio. It means a lot. ♥ Sylent"),
       close);
@@ -1317,13 +1319,13 @@
       box.replaceChildren(icon, make("span", "feats-count"));
     }
     box.querySelector(".feats-count").textContent = `${done}/${SITE_ACHIEVEMENTS.length}`;
-    box.title = `Cheevio achievements: ${done} of ${SITE_ACHIEVEMENTS.length} unlocked`;
+    box.title = `Cheevos: ${done} of ${SITE_ACHIEVEMENTS.length} unlocked`;
     box.hidden = false;
   }
 
   /** ?achievements: every site achievement, unlocked ones lit, locked ones greyed, hidden ones "???". */
   function showAchievementsPage() {
-    setTitle("Cheevio achievements");
+    setTitle("Cheevos");
     if (!Object.keys(siteState().unlocked).length) unlockSite("know-nothing");
     { const state = siteState(); if (!state.lookedAtPage) { state.lookedAtPage = true; memory.set(SITE_KEY, state); } }   // no Mentalist after this
     // (Past 50 before this achievement existed, so no day was kept: today counts as that day.)
@@ -1335,10 +1337,13 @@
     const percent = Math.round((done / SITE_ACHIEVEMENTS.length) * 100);
     const page = make("section", "feats");
     const head = make("header", "feats-head");
-    head.append(make("p", "why-kicker", "Your Cheevio achievements"),
-      make("h1", "feats-title", `${done} of ${SITE_ACHIEVEMENTS.length} unlocked`),
+    // "6 of 117 unlocked 5%": rounded down, so 100% only once every one is in.
+    const title = make("h1", "feats-title", `${done} of ${SITE_ACHIEVEMENTS.length} unlocked `);
+    title.appendChild(make("span", "feats-percent", `${done === SITE_ACHIEVEMENTS.length ? 100 : Math.floor((done / SITE_ACHIEVEMENTS.length) * 100)}%`));
+    head.append(make("p", "why-kicker", "Your cheevos"),
+      title,
       makeProgressBar(percent, "feats-bar"),
-      make("p", "feats-note", "Cheevio's own achievements, kept in this browser. Your Steam achievements live on your profile."));
+      make("p", "feats-note", "Cheevos are Cheevio's own achievements, kept in this browser. Your Steam achievements live on your profile."));
     const grid = make("ul", "feats-grid");
     // Unlocked first (newest first), then the ones still to get, the hidden ones last.
     const order = [...SITE_ACHIEVEMENTS].sort((a, b) =>
@@ -1350,7 +1355,7 @@
       const icon = make("span", "feat-icon");
       icon.innerHTML = featIcon(id, secret);   // our own SVG (js/feat-icons.js)
       const words = make("div", "feat-words");
-      words.append(make("strong", "feat-name", secret ? "???" : name), make("span", "feat-text", secret ? "Hidden achievement. Keep exploring…" : text));
+      words.append(make("strong", "feat-name", secret ? "???" : name), make("span", "feat-text", secret ? "Hidden cheevo. Keep exploring…" : text));
       if (at && SITE_NOTES[id]) words.appendChild(make("span", "feat-note", SITE_NOTES[id]));
       if (at) {
         words.appendChild(make("span", "feat-when", `Unlocked ${new Date(at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`));
@@ -1363,17 +1368,41 @@
         }
       }
       item.prepend(icon, words);
+      item.dataset.kind = [at ? "unlocked" : "locked", rare && !secret ? "rare" : "", hidden ? "hidden" : ""].join(" ");
       grid.appendChild(item);
     }
+    // The filters: All, Unlocked, Locked, Rare (not counting hidden ones still locked), Hidden. Remembered in this browser.
+    const items = [...grid.children];
+    const FEAT_FILTERS = [["all", "All"], ["unlocked", "Unlocked"], ["locked", "Locked"], ["rare", "Rare"], ["hidden", "Hidden"]];
+    const countOf = (kind) => (kind === "all" ? items.length : items.filter((li) => li.dataset.kind.split(" ").includes(kind)).length);
+    const filters = make("div", "segmented feats-filters");
+    filters.setAttribute("role", "group");
+    filters.setAttribute("aria-label", "Show");
+    const empty = make("p", "games-empty feats-empty", "Nothing here yet.");
+    const applyFilter = (kind) => {
+      memory.set(FEATS_FILTER_KEY, kind);
+      for (const li of items) li.hidden = kind !== "all" && !li.dataset.kind.split(" ").includes(kind);
+      for (const button of filters.children) button.setAttribute("aria-pressed", String(button.dataset.filter === kind));
+      empty.hidden = items.some((li) => !li.hidden);
+    };
+    for (const [kind, label] of FEAT_FILTERS) {
+      const button = make("button", "segmented-button", `${label} ${countOf(kind)}`);
+      button.type = "button";
+      button.dataset.filter = kind;
+      button.addEventListener("click", () => applyFilter(kind));
+      filters.appendChild(button);
+    }
+    const saved = memory.get(FEATS_FILTER_KEY, "all");
+    applyFilter(FEAT_FILTERS.some(([kind]) => kind === saved) ? saved : "all");
     // All of them: a gold banner over the grid, for good (and the celebration again, on a click).
     if (state.unlocked.completionist) {
       const banner = make("button", "feats-complete");
       banner.type = "button";
-      banner.append(make("strong", "", "100% complete. You've done it all."), make("span", "", "Every Cheevio achievement. Thank you! ♥"));
+      banner.append(make("strong", "", "100% complete. You've done it all."), make("span", "", "Every cheevo. Thank you! ♥"));
       banner.addEventListener("click", celebrateCompletionist);
       head.appendChild(banner);
     }
-    page.append(head, grid);
+    page.append(head, filters, grid, empty);
     app.replaceChildren(page);
 
     // Look at the Flowers: a whole minute on this page, its tab in view, no click and no key. Any of
@@ -1442,7 +1471,7 @@
     const icon = make("span", "unlock-toast-icon");
     icon.innerHTML = featIcon(id);   // our own SVG (js/feat-icons.js)
     const words = make("div", "unlock-toast-words");
-    words.append(make("span", "unlock-toast-kicker", rare ? "Rare achievement unlocked" : "Achievement unlocked"),
+    words.append(make("span", "unlock-toast-kicker", rare ? "Rare cheevo unlocked" : "Cheevo unlocked"),
       make("strong", "unlock-toast-name", name), make("span", "unlock-toast-text", text));
     toast.append(icon, words);
     document.body.appendChild(toast);
@@ -2788,7 +2817,7 @@
   // --- Player ------------------------------------------------------------------------------------------
 
   async function showProfile(input) {
-    const startedAt = performance.now();   // Speedy Delivery: fully loaded within 3 seconds of this
+    profileOpenedAt = performance.now();   // Speedy Delivery: fully loaded within 3 seconds of this
     clearInterval(viewTimer);   // Refresh shows the profile again without going through route()
     onProgress = null;
     app.replaceChildren(makeLoading("Looking up the profile…"));
@@ -2981,7 +3010,7 @@
       renderStats(stats, summaries, () => games.showFilter("perfect"));
       checkOwnProfile(profile, summaries);
       checkOtherProfile(profile);
-      if (profile.games.length >= 50 && player.checked >= profile.games.length && performance.now() - startedAt < 3000) unlockSite("speedy-delivery");
+      if (profile.games.length >= 50 && player.checked >= profile.games.length && performance.now() - profileOpenedAt < 3000) unlockSite("speedy-delivery");
       renderStatus(status, profile);
       renderSince(since, profile, summaries);
       renderSpotlight(spotlight, summaries);

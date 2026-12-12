@@ -2449,12 +2449,17 @@ a.challenge-name:hover { color: var(--perfect); }
 .feats-pill:hover, .feats-pill:focus-visible { border-color: var(--line-hover); color: var(--text); outline: none; }
 .feats-icon { display: inline-flex; width: 0.8rem; height: 0.9rem; color: #ff5c86; }
 .feats-icon svg { width: 100%; height: 100%; }
-.feats { width: min(100%, 52rem); margin: 2rem auto 0; }
+.feats { width: min(100%, 72rem); margin: 2rem auto 0; }
+.feats-filters { display: flex; width: fit-content; margin: 0 auto 1.2rem; flex-wrap: wrap; justify-content: center; }
+.feats-empty { text-align: center; }
 .feats-head { text-align: center; margin-bottom: 2rem; }
 .feats-title { margin: 0 0 0.9rem; font-size: clamp(1.6rem, 4vw, 2.2rem); }
+.feats-percent { margin-left: 0.3rem; padding: 0.1rem 0.55rem; border-radius: 999px; vertical-align: 0.25em; font-size: 0.5em; font-variant-numeric: tabular-nums; color: #ff5c86; background: color-mix(in srgb, var(--brand) 18%, transparent); }
 .feats-bar { max-width: 24rem; margin: 0 auto; }
 .feats-note { margin: 0.9rem 0 0; color: var(--text-muted); font-size: 0.85rem; }
-.feats-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; }
+.feats-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.7rem; }
+.feats-grid > [hidden] { display: none; }
+@media (max-width: 1000px) { .feats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .feats-grid { grid-template-columns: minmax(0, 1fr); } }
 .feat {
   position: relative; display: flex; align-items: center; gap: 0.85rem; padding: 0.9rem 1rem;
