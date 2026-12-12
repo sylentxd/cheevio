@@ -236,12 +236,14 @@ const KEPT_ACHIEVEMENTS_DAYS = 30;
 export default {
   /** The spending guard, every 15 minutes (see "Spending guard" above). */
   async scheduled(controller, env, ctx) {
+    gameStores = env.GAMES ?? null;
     ctx.waitUntil(guardSpending(env).catch((error) => console.error("spending guard:", error)));
     // The Hunt Score history: everyone's score and place, once a UTC day (the first run of the day).
     ctx.waitUntil(board(env, (it) => it.snapshot(utcToday())));
   },
 
   async fetch(request, env, ctx) {
+    gameStores = env.GAMES ?? null;
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (request.method !== "GET") return reply({ error: "Only GET is supported." }, 405, cors);
@@ -373,7 +375,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited }) {
     // What /progress files each game's achievements under, from Steam's own answer (never the page's,
     // which could be made up to make every game look played and cost a key call each). Before the
     // answer goes out: the page asks /progress right after.
-    if (env.ACHIEVEMENTS && games.length) {
+    if (env.ACHIEVEMENTS) {
       await achievementStore(env, steamid).setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]))
         .catch((error) => console.error("achievement store (owned):", error));
     }
@@ -428,10 +430,11 @@ async function quota(env, ctx, cors, visitor, role) {
 
 // How long the parts of a profile that rarely change are kept: a custom name's account, and the
 // name, avatar and country (a public profile's: a private one is asked again, in case it opened up),
-// and the Steam level. The owned games are always asked anew (PLAYER_SECONDS).
-const NAME_SECONDS = 5 * 60;
-const SUMMARY_SECONDS = 5 * 60;
-const LEVEL_SECONDS = 5 * 60;
+// and the Steam level. The owned games are always asked anew (PLAYER_SECONDS). Long, to spare the
+// key: a new name or avatar shows within the hour, a new level within six.
+const NAME_SECONDS = DAY;
+const SUMMARY_SECONDS = 3600;
+const LEVEL_SECONDS = 6 * 3600;
 
 /** The 17-digit account id from a profile link, a custom name or the id itself; null when there is none. */
 async function resolveSteamId(input, env, ctx) {
@@ -547,12 +550,20 @@ async function progress(url, env, ctx, cors) {
     let notOwned = new Set();   // games the player's last /profile didn't list: not asked of Steam
     if (store) {
       try {
-        const kept = await store.get(appids);
+        let kept = await store.get(appids);
+        if (!kept.listed) {
+          // No list yet (a load carried on without /profile, e.g. from before the list was kept):
+          // the Worker asks Steam for it itself, once.
+          const games = await ownedGames(steamid, env);
+          await store.setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]));
+          kept = await store.get(appids);
+        }
         played = new Map(Object.entries(kept.owned).map(([appid, [time]]) => [Number(appid), time]));
         playtimes = new Map(Object.entries(kept.owned).map(([appid, [, minutes]]) => [Number(appid), minutes]));
         stored = kept.found;
         notOwned = new Set(appids.filter((appid) => !played.has(appid)));
       } catch (error) {
+        if (error.outage || error.keyDown || error.busy) throw error;   // Steam paused: the page is told to wait
         console.error("achievement store:", error);
         store = null;
         fromPage();
@@ -712,13 +723,19 @@ async function playerAchievements(steamid, appid, env, retry = true) {
 
 /** { apiname: percent } for a game: the share of all its players who have each achievement. */
 function globalPercents(appid, ctx) {
-  return cached(ctx, `percents/${appid}`, async () => {
-    const response = await fetch(
-      `${STEAM_API}/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${appid}`);
-    if (!response.ok) return {};   // a game without achievements answers 403
-    const list = (await response.json())?.achievementpercentages?.achievements ?? [];
-    return Object.fromEntries(list.map((item) => [item.name, Number(item.percent)]));
-  }, DAY);
+  return sharedGameData(ctx, "percents", appid);
+}
+
+/**
+ * Steam's global percentages for a game ({} for one without achievements: Steam answers 403 or 400).
+ * Throws when Steam fails otherwise: then the game's store keeps its older copy, not an empty one.
+ */
+async function fetchPercents(appid) {
+  const response = await fetch(`${STEAM_API}/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${appid}`);
+  if (response.status === 403 || response.status === 400) return {};
+  if (!response.ok) throw new Error(`GetGlobalAchievementPercentagesForApp ${appid}: HTTP ${response.status}`);
+  const list = (await response.json())?.achievementpercentages?.achievements ?? [];
+  return Object.fromEntries(list.map((item) => [item.name, Number(item.percent)]));
 }
 
 // Where the store's own list keeps achievement pictures (it gives only their file names).
@@ -730,22 +747,25 @@ const ACHIEVEMENT_PICTURES = "https://shared.akamai.steamstatic.com/community_as
  * the key's daily allowance; shared by every player of the game. Throws when Steam won't say.
  */
 function gameAchievements(appid, ctx) {
-  return cached(ctx, `achievements2/${appid}`, async () => {
-    const response = await fetch(`${STEAM_API}/IPlayerService/GetGameAchievements/v1/?appid=${appid}&language=english`);
-    if (!response.ok) throw new Error(`GetGameAchievements ${appid}: HTTP ${response.status}`);
-    const data = await response.json().catch(() => null);
-    if (!data?.response) throw new Error(`GetGameAchievements ${appid}: no answer`);
-    return (data.response.achievements ?? []).filter((item) => item.internal_name).map((item) => ({
-      id: String(item.internal_name),
-      name: String(item.localized_name ?? item.internal_name),
-      description: String(item.localized_desc ?? ""),
-      icon: item.icon ? `${ACHIEVEMENT_PICTURES}${appid}/${item.icon}` : "",
-      iconGray: item.icon_gray ? `${ACHIEVEMENT_PICTURES}${appid}/${item.icon_gray}` : "",
-      hidden: item.hidden === true,
-      set: Number(item.groupid) || 0,
-      archived: item.archived === true,
-    }));
-  }, DAY);
+  return sharedGameData(ctx, "achievements", appid);
+}
+
+/** The store's own list of a game's achievements (see gameAchievements); throws when Steam won't say. */
+async function fetchGameAchievements(appid) {
+  const response = await fetch(`${STEAM_API}/IPlayerService/GetGameAchievements/v1/?appid=${appid}&language=english`);
+  if (!response.ok) throw new Error(`GetGameAchievements ${appid}: HTTP ${response.status}`);
+  const data = await response.json().catch(() => null);
+  if (!data?.response) throw new Error(`GetGameAchievements ${appid}: no answer`);
+  return (data.response.achievements ?? []).filter((item) => item.internal_name).map((item) => ({
+    id: String(item.internal_name),
+    name: String(item.localized_name ?? item.internal_name),
+    description: String(item.localized_desc ?? ""),
+    icon: item.icon ? `${ACHIEVEMENT_PICTURES}${appid}/${item.icon}` : "",
+    iconGray: item.icon_gray ? `${ACHIEVEMENT_PICTURES}${appid}/${item.icon_gray}` : "",
+    hidden: item.hidden === true,
+    set: Number(item.groupid) || 0,
+    archived: item.archived === true,
+  }));
 }
 
 /**
@@ -823,7 +843,7 @@ async function art(url, ctx, cors) {
 
 const WISHLIST_PICKS = 6;         // games answered, the first ones of "deals" on the wishlist
 const WISHLIST_DEALS = 400;       // at most this many deals asked about
-const WISHLIST_SECONDS = 5 * 60;   // a wishlist (with the key) is kept for 5 minutes
+const WISHLIST_SECONDS = 3600;     // a wishlist (with the key) is kept for an hour
 
 async function wishlist(url, env, ctx, cors) {
   const steamid = String(url.searchParams.get("steamid") ?? "");
@@ -932,7 +952,7 @@ async function scoreboard(url, env, ctx, cors) {
 const GROUP = "cheevio";
 const GROUP_PAGES = 10;           // its member list comes 1,000 a page: at most this many pages read
 const CIRCLE_SECONDS = 3600;      // the group's members are kept for an hour (no key: a new member shows soon)
-const FRIENDS_SECONDS = 5 * 60;   // a friends list (with the key) is kept for 5 minutes
+const FRIENDS_SECONDS = 3600;     // a friends list (with the key) is kept for an hour
 
 /** A board of only some players: someone's Steam friends (`among=friends&of=`), or the group's members. */
 async function circleBoard(url, among, env, ctx, cors) {
@@ -1538,21 +1558,23 @@ export class AchievementStore extends DurableObject {
   }
 
   /**
-   * For these appids: `owned`, { appid: [lastPlayed, playtime] } as the last /profile listed them (a
-   * game it didn't list is left out), and `found`, the kept achievements whose stamp still matches
+   * For these appids: `listed`, whether any list was kept yet; `owned`, { appid: [lastPlayed, playtime] }
+   * as the last /profile listed them (a game it didn't list is left out); and `found`, the kept achievements whose stamp still matches
    * that: { appid: { data, skip } }, or { appid: { failed: true } } for a game held after failing
    * (see FAILED_SECONDS). A game never played has nothing kept (nothing to unlock: no key needed).
    */
   async get(appids) {
     await this.keep();
-    const all = JSON.parse(this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games ?? "{}");
+    const list = this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games;
+    const listed = list != null;
+    const all = JSON.parse(list ?? "{}");
     const owned = {};
     for (const appid of appids) if (all[appid]) owned[appid] = all[appid];
     const stamps = new Map(Object.entries(owned)
       .filter(([, [played, playtime]]) => played || playtime)
       .map(([appid, [played, playtime]]) => [Number(appid), String(stampOf(played, playtime))]));
     const found = {};
-    if (!stamps.size) return { owned, found };
+    if (!stamps.size) return { listed, owned, found };
     for (const row of this.sql.exec("SELECT appid, stamp, data, skip FROM games WHERE appid IN (SELECT value FROM json_each(?))",
       JSON.stringify([...stamps.keys()]))) {
       if (stamps.get(row.appid) === row.stamp) found[row.appid] = { data: JSON.parse(row.data), skip: row.skip ? JSON.parse(row.skip) : [] };
@@ -1561,7 +1583,7 @@ export class AchievementStore extends DurableObject {
       Date.now(), JSON.stringify([...stamps.keys()]))) {
       if (stamps.get(row.appid) === row.stamp && !found[row.appid]) found[row.appid] = { failed: true };
     }
-    return { owned, found };
+    return { listed, owned, found };
   }
 
   /**
@@ -1765,6 +1787,95 @@ export class DailyCounter extends DurableObject {
   /** Where the visitor stands with new profiles today, without counting one: { used, next, after }. */
   async quota() {
     return this.lookupState(await this.today());
+  }
+
+  async alarm() {
+    await this.ctx.storage.deleteAll();
+  }
+}
+
+// --- Shared game data: one store per game -------------------------------------------------------------
+
+// A game's global percentages and its store's list of achievements are the same for everyone, and
+// don't need the key. Each data centre's cache keeps them (as before); behind that, the game's
+// GameStore (a Durable Object, binding GAMES) keeps one copy for every data centre, so Steam is asked
+// at most once a day per game, worldwide, instead of once a day in each data centre. Without the
+// binding, each data centre asks Steam itself.
+const GAME_DATA = {
+  percents: { cache: "percents", fetch: fetchPercents },
+  achievements: { cache: "achievements2", fetch: fetchGameAchievements },
+};
+const GAME_STORE_DAYS = 30;   // a game's store deletes itself this long after it was last used
+let gameStores = null;        // env.GAMES (set by each request: the same for all of them)
+
+/**
+ * A game's shared data (`kind`: see GAME_DATA): from this data centre's cache, else from the game's
+ * store (which asks Steam when its copy is a day old), else from Steam. Throws as the fetch does.
+ */
+async function sharedGameData(ctx, kind, appid) {
+  const { cache, fetch: fromSteam } = GAME_DATA[kind];
+  const key = `${cache}/${appid}`;
+  const kept = await cacheGet(key);
+  if (kept) return kept;
+  let value;
+  let age = 0;   // seconds since the store asked Steam
+  let answer = null;
+  if (gameStores) {
+    try {
+      answer = await gameStores.get(gameStores.idFromName(String(appid))).get(kind, appid);
+    } catch (error) {
+      console.error("game store:", error);   // the store itself failed (not Steam): ask Steam here
+    }
+  }
+  if (answer?.failed) throw new Error(answer.failed);
+  if (answer) ({ value, age } = answer);
+  else value = await fromSteam(appid);
+  // Kept here until the store's copy is a day old (an hour at least).
+  if (value != null) ctx.waitUntil(cachePut(key, value, Math.max(3600, DAY - age)));
+  return value;
+}
+
+/** One game's shared data (see sharedGameData): a row per kind, with when Steam was asked. */
+export class GameStore extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS data (kind TEXT PRIMARY KEY, value TEXT, at INTEGER)");
+    this.asking = new Map();   // kind → the request to Steam under way (many data centres may ask at once)
+  }
+
+  /**
+   * { value, age } (age: seconds since Steam was asked), asking Steam when the copy is a day old;
+   * { failed: message } when Steam won't say and there's no copy (an older copy answers meanwhile).
+   */
+  async get(kind, appid) {
+    if (!GAME_DATA[kind]) return { failed: `No such data: ${kind}` };
+    await this.keep();
+    const row = this.sql.exec("SELECT value, at FROM data WHERE kind = ?", kind).toArray()[0];
+    const now = Date.now();
+    if (row && now - row.at < DAY * 1000) return { value: JSON.parse(row.value), age: Math.floor((now - row.at) / 1000) };
+    if (!this.asking.has(kind)) {
+      this.asking.set(kind, (async () => {
+        const value = await GAME_DATA[kind].fetch(appid);
+        this.sql.exec(`INSERT INTO data (kind, value, at) VALUES (?, ?, ?)
+          ON CONFLICT (kind) DO UPDATE SET value = excluded.value, at = excluded.at`, kind, JSON.stringify(value), Date.now());
+        return value;
+      })().finally(() => this.asking.delete(kind)));
+    }
+    try {
+      return { value: await this.asking.get(kind), age: 0 };
+    } catch (error) {
+      // Steam failed: the older copy, if any, for another hour (data centres keep it that long).
+      if (row) return { value: JSON.parse(row.value), age: DAY - 3600 };
+      return { failed: String(error?.message ?? error) };
+    }
+  }
+
+  /** Used now: delete it all GAME_STORE_DAYS from now (moved on by each use, at most once a day). */
+  async keep() {
+    const at = Date.now() + GAME_STORE_DAYS * DAY * 1000;
+    const current = await this.ctx.storage.getAlarm();
+    if (!current || at - current > DAY * 1000) await this.ctx.storage.setAlarm(at);
   }
 
   async alarm() {

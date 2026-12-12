@@ -82,3 +82,13 @@ class_name = "AchievementStore"
 [[migrations]]
 tag = "v5"
 new_sqlite_classes = ["AchievementStore"]
+
+# Shared game data: one small store per game (see "Shared game data" in cheevio.js), so a game's
+# global percentages and achievement list are asked of Steam once a day worldwide, not per data centre.
+[[durable_objects.bindings]]
+name = "GAMES"
+class_name = "GameStore"
+
+[[migrations]]
+tag = "v6"
+new_sqlite_classes = ["GameStore"]
