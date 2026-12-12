@@ -121,11 +121,6 @@
            expedition card (EXPEDITION_LIBRARY), which shows why a huge library is charted a stretch a
            day. No Steam calls; kept for LIBRARIES_SECONDS.
 
-     GET /card/7656….svg   /   GET /u/7656…           (public: no Cheevio page needed, no daily limits)
-           A player's profile card as a picture (for forum signatures, READMEs), and a link that shows a
-           preview in Discord and other chats (and opens the profile on Cheevio). From the scoreboard
-           only, kept at the edge for CARD_SECONDS: no Steam calls.
-
      GET /scoreboard/hide?steamid=7656…[&undo=1]       (only for EXEMPT_IPS, typed in the address bar: the owner)
        200 { "hidden": "7656…" } / { "shown": "7656…" }
            Take a player off the scoreboard for good (they asked to be), or put them back.
@@ -324,9 +319,6 @@ export default {
     const url = new URL(request.url);
     // The site's deploy status (js/updating.js): kept at the edge, so before the limits.
     if (url.pathname === "/deploy") return deployStatus(env, ctx, cors);
-    // The profile card and its share link: for any website and chat app, so before the origin check.
-    const card = url.pathname.match(/^\/(card|u)\/(7656\d{13})(?:\.svg)?$/);
-    if (card && (card[1] === "u") === !url.pathname.endsWith(".svg")) return publicCard(request, url, env, ctx, card[1], card[2]);
     const address = request.headers.get("CF-Connecting-IP") ?? "unknown";
     // Limits count per visitor: an IPv4 address, or an IPv6 /64 (one connection gets a whole /64, so
     // counting single IPv6 addresses would let it hop past every limit).
@@ -1605,14 +1597,6 @@ async function history(url, env, ctx, cors) {
   return reply({ ...answer, champion: honours.champion ?? false, medals: honours.medals ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
-/** How many places the player climbed in the past week (negative: dropped); null when not known. */
-function weekChange(data) {
-  if (!data?.now || !data.days?.length) return null;
-  const weekAgo = new Date(Date.now() - 7 * DAY * 1000).toISOString().slice(0, 10);
-  const then = data.days.filter(([day]) => day <= weekAgo).pop();
-  return then ? then[2] - data.now.rank : null;
-}
-
 // --- Expeditions overnight (see NIGHT_ACTIVE_DAYS) ---------------------------------------------------
 
 const expeditionNoted = new Map();   // steamid → when this copy last noted it active (a few writes, not one a request)
@@ -1796,116 +1780,6 @@ function withHonours(rows, honours) {
     return { ...row, ...(honours.champion === row.steamid ? { champion: true } : {}), ...(medals ? { medals } : {}) };
   };
   return Array.isArray(rows) ? rows.map(add) : add(rows);
-}
-
-// --- Profile card (/card/<id>.svg) and its share link (/u/<id>) ------------------------------------
-
-const SITE = "https://cheevio.sylent.eu";
-const CARD_SECONDS = 600;         // a card is made again at most this often per data centre
-
-async function publicCard(request, url, env, ctx, kind, steamid) {
-  const cache = caches.default;
-  const key = new Request(`${url.origin}${url.pathname}`);   // any query ignored: one card per player
-  const hit = await cache.match(key);
-  if (hit) return hit;
-  const visitor = network(request.headers.get("CF-Connecting-IP") ?? "unknown");
-  if (!(await allowed(env.RATE_LIMIT, `card:${visitor}`, LIMITS.all))) {
-    return new Response("Too many requests. Wait a minute and try again.", { status: 429, headers: { "Retry-After": "60" } });
-  }
-  const data = await board(env, (it) => it.history(steamid));
-  const profile = `${SITE}/?u=${steamid}`;
-  const response = kind === "card"
-    ? new Response(await cardSvg(data, steamid), { headers: {
-      "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": `public, max-age=${CARD_SECONDS}`,
-      "Access-Control-Allow-Origin": "*",
-    } })
-    : new Response(cardPage(data, steamid, profile), { headers: {
-      "Content-Type": "text/html; charset=utf-8", "Cache-Control": `public, max-age=${CARD_SECONDS}`,
-    } });
-  ctx.waitUntil(cache.put(key, response.clone()));
-  return response;
-}
-
-const escapeXml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const formatNumber = (n) => Number(n).toLocaleString("en-US");
-const shorten = (text, most) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
-
-/** "#42 of 1,234 hunters" and "▲ 14 this week" for a player on the scoreboard. */
-function cardFacts(data) {
-  const change = weekChange(data);
-  return {
-    place: `#${formatNumber(data.now.rank)} of ${formatNumber(data.total)} ${data.total === 1 ? "hunter" : "hunters"}`,
-    change: !change ? "" : `${change > 0 ? "▲" : "▼"} ${formatNumber(Math.abs(change))} this week`,
-    up: change > 0,
-  };
-}
-
-/** The player's avatar as a data: address (a picture shown as an image can't load anything itself). */
-async function avatarData(address) {
-  if (!/^https:\/\/avatars\.[a-z]+\.steamstatic\.com\/[\w./-]+$/.test(address ?? "")) return "";
-  try {
-    const response = await fetch(address, { cf: { cacheTtl: DAY, cacheEverything: true } });
-    if (!response.ok) return "";
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.length > 200_000) return "";
-    let binary = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return `data:${response.headers.get("Content-Type") || "image/jpeg"};base64,${btoa(binary)}`;
-  } catch {
-    return "";
-  }
-}
-
-async function cardSvg(data, steamid) {
-  const font = "'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif";
-  const frame = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="150" viewBox="0 0 480 150" font-family="${font}">
-<defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#aa0030"/><stop offset="1" stop-color="#ff5c86"/></linearGradient>
-<clipPath id="a"><rect x="20" y="31" width="88" height="88" rx="10"/></clipPath>
-<clipPath id="c"><rect width="480" height="150" rx="14"/></clipPath></defs>
-<rect x="0.5" y="0.5" width="479" height="149" rx="14" fill="#070707" stroke="#1f1f1f"/>
-<rect width="480" height="4" fill="url(#g)" clip-path="url(#c)"/>
-<text x="460" y="30" text-anchor="end" font-size="11" font-weight="700" letter-spacing="2.5" fill="#6b6b6b">CHEEVIO</text>
-${inner}</svg>`;
-  if (!data?.now) {
-    return frame(`<text x="240" y="78" text-anchor="middle" font-size="17" font-weight="600" fill="#f2f2f2">Not on Cheevio's scoreboard yet</text>
-<text x="240" y="102" text-anchor="middle" font-size="13" fill="#a8a8a8">${escapeXml(SITE.replace("https://", ""))}/?u=${steamid}</text>`);
-  }
-  const avatar = await avatarData(data.now.avatar);
-  const facts = cardFacts(data);
-  const games = data.now.games ? ` · ${formatNumber(data.now.games)} games` : "";
-  return frame(`${avatar ? `<image href="${avatar}" x="20" y="31" width="88" height="88" clip-path="url(#a)" preserveAspectRatio="xMidYMid slice"/>` : `<rect x="20" y="31" width="88" height="88" rx="10" fill="#1f1f1f"/>`}
-<text x="128" y="52" font-size="19" font-weight="700" fill="#f2f2f2">${escapeXml(shorten(String(data.now.name || "Steam player"), 24))}</text>
-<text x="128" y="92"><tspan font-size="32" font-weight="800" fill="url(#g)">${formatNumber(data.now.score)}</tspan><tspan dx="8" font-size="11" font-weight="700" letter-spacing="1.5" fill="#a8a8a8">HUNT SCORE</tspan></text>
-<text x="128" y="119" font-size="13" fill="#a8a8a8">${escapeXml(facts.place + games)}${facts.change ? `<tspan dx="8" font-weight="700" fill="${facts.up ? "#09bc8a" : "#ff5c86"}">${escapeXml(facts.change)}</tspan>` : ""}</text>`);
-}
-
-/** The share link's page: a preview for chat apps (Open Graph), and straight on to the profile for people. */
-function cardPage(data, steamid, profile) {
-  const name = String(data?.now?.name || "A Steam player");
-  const facts = data?.now ? cardFacts(data) : null;
-  const title = data?.now ? `${name} · ${formatNumber(data.now.score)} Hunt Score` : `${name} on Cheevio`;
-  const description = facts
-    ? `${facts.place} on Cheevio's scoreboard${facts.change ? ` · ${facts.change}` : ""}. See their perfect games, rarest unlocks and more.`
-    : "Achievements, perfect games and rarest unlocks on Cheevio.";
-  const image = data?.now?.avatar && /^https:\/\//.test(data.now.avatar) ? data.now.avatar : "";
-  const e = escapeXml;
-  return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
-<title>${e(title)}</title>
-<meta name="description" content="${e(description)}">
-<meta property="og:site_name" content="Cheevio">
-<meta property="og:type" content="profile">
-<meta property="og:title" content="${e(title)}">
-<meta property="og:description" content="${e(description)}">
-<meta property="og:url" content="${e(profile)}">
-${image ? `<meta property="og:image" content="${e(image)}">\n` : ""}<meta name="twitter:card" content="summary">
-<meta name="theme-color" content="#aa0030">
-<link rel="canonical" href="${e(profile)}">
-<meta http-equiv="refresh" content="0; url=${e(profile)}">
-</head><body style="background:#000;color:#f2f2f2;font-family:sans-serif">
-<p><a style="color:#ff5c86" href="${e(profile)}">Open ${e(name)}'s profile on Cheevio</a></p>
-<script>location.replace(${JSON.stringify(profile)});</script>
-</body></html>`;
 }
 
 // --- Kept achievements: one store per player --------------------------------------------------------

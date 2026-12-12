@@ -1858,13 +1858,11 @@
     const spotlight = make("section", "spotlight");
     const highlights = make("div", "highlights");
     const calendar = make("section", "calendar");
-    const card = make("section", "card-share");
     const nearly = make("section", "nearly");
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
-    app.replaceChildren(header, stats, status, since, spotlight, highlights, calendar, card, nearly, hunt.section, games.section);
+    app.replaceChildren(header, stats, status, since, spotlight, highlights, calendar, nearly, hunt.section, games.section);
     fadeIn(app);
-    renderProfileCard(card, profile);   // once: from the scoreboard, not from the games loading
 
     const render = () => {
       const summaries = profile.games.map(summarize);
@@ -2997,69 +2995,7 @@
     scroll.scrollLeft = scroll.scrollWidth;   // on a narrow screen: the latest weeks in view
   }
 
-  // --- Player: profile card ----------------------------------------------------------------------------
-
-  const climbs = new Map();   // steamid → the promise of its history (rank, honours), asked once per visit
-
-  /**
-   * The player's profile card to share ("Show it off"). Only for players on the scoreboard (the
-   * card draws from it); nothing otherwise.
-   */
-  function renderProfileCard(box, profile) {
-    if (!api.enabled || !profile.public || !profile.steamid) return;
-    if (!climbs.has(profile.steamid)) climbs.set(profile.steamid, api.history(profile.steamid).catch(() => null));
-    climbs.get(profile.steamid).then((data) => {
-      if (!data?.now || !box.isConnected) return;
-      box.replaceChildren(makeProfileCard(profile));
-      fadeIn(box);
-    });
-  }
-
-  /** Copies `text`; true when it worked. */
-  async function copyText(text) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      const box = Object.assign(document.createElement("textarea"), { value: text });
-      box.style.cssText = "position:fixed;opacity:0";
-      document.body.appendChild(box);
-      box.select();
-      let done = false;
-      try { done = document.execCommand("copy"); } catch { /* nothing more to try */ }
-      box.remove();
-      return done;
-    }
-  }
-
-  /** The profile card: its picture, and buttons that copy it for Discord, forums and anywhere else. */
-  function makeProfileCard(profile) {
-    const { image, link } = api.card(profile.steamid);
-    const box = make("div", "profile-card");
-    const preview = makeImage("profile-card-image", image, `${profile.name}'s Cheevio profile card`);
-    const side = make("div", "profile-card-side");
-    side.append(make("h3", "profile-card-title", "Show it off"),
-      make("p", "profile-card-text", "Your card updates by itself. Paste the link in Discord or any chat for a preview, or the picture in a forum signature."));
-    const buttons = make("div", "profile-card-buttons");
-    for (const [label, text] of [
-      ["Copy link for chats", link],
-      ["Copy picture link", image],
-      ["Copy forum code", `[url=${link}][img]${image}[/img][/url]`],
-    ]) {
-      const button = make("button", "button button--small profile-card-copy", label);
-      button.type = "button";
-      let timer = 0;
-      button.addEventListener("click", async () => {
-        button.textContent = (await copyText(text)) ? "Copied!" : "Couldn't copy";
-        clearTimeout(timer);
-        timer = setTimeout(() => { button.textContent = label; }, 1600);
-      });
-      buttons.appendChild(button);
-    }
-    side.appendChild(buttons);
-    box.append(preview, side);
-    return box;
-  }
+  const climbs = new Map();   // steamid → the promise of its history (honours for the header), asked once per visit
 
   // --- Player: recently perfected ----------------------------------------------------------------------
 

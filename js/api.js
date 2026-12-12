@@ -157,11 +157,8 @@
    */
   const libraries = () => request("/libraries", {});
 
-  /** The player's profile card: the picture's address, and the share link (a preview in chat apps). */
-  const card = (steamid) => ({ image: `${BASE}/card/${steamid}.svg`, link: `${BASE}/u/${steamid}` });
-
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, history, challenge, libraries, card,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, history, challenge, libraries,
     vipLink, forgetVip,
   };
 })();

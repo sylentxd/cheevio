@@ -963,14 +963,6 @@ a.segmented-button { text-decoration: none; }
 .calendar-legend .calendar-day:first-of-type { margin-left: 0.35rem; }
 .calendar-legend .calendar-day:last-of-type { margin-right: 0.35rem; }
 
-/* The profile card to share ("Show it off"). */
-
-.profile-card { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.4rem; padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
-.profile-card-image { width: 100%; max-width: 22rem; height: auto; aspect-ratio: 480 / 150; }
-.profile-card-side { flex: 1 1 16rem; }
-.profile-card-title { margin: 0 0 0.3rem; font-size: 0.95rem; font-weight: 600; }
-.profile-card-text { margin: 0 0 0.7rem; color: var(--text-muted); font-size: 0.8rem; line-height: 1.45; }
-.profile-card-buttons { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 @media (prefers-reduced-motion: reduce) { .since-card { animation: none; } .confetti { display: none; } }
 
 .highlights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2rem; }
