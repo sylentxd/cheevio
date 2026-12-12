@@ -386,10 +386,12 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner })
   // time than Cloudflare's free plan allows.
   let fromSteam = null;   // the answer, when it was just asked of Steam (not kept from earlier)
   const answer = await cachedText(ctx, `profile2/${steamid}`, async () => {
-    const [summary, games, level] = await Promise.all([
-      playerSummary(steamid, env, ctx), ownedGames(steamid, env), steamLevel(steamid, env, ctx),
-    ]);
+    // The summary first: a private profile shows no games or level, so those two aren't asked.
+    const summary = await playerSummary(steamid, env, ctx);
     if (!summary) return null;
+    const [games, level] = summary.public
+      ? await Promise.all([ownedGames(steamid, env), steamLevel(steamid, env, ctx)])
+      : [[], null];
     fromSteam = { steamid, ...summary, level, games };
     // What /progress files each game's achievements under, from Steam's own answer (never the page's,
     // which could be made up to make every game look played and cost a key call each). Before the
@@ -456,6 +458,8 @@ async function quota(env, ctx, cors, visitor, role) {
 // key: a new name or avatar shows within the hour, a new level within six.
 const NAME_SECONDS = DAY;
 const SUMMARY_SECONDS = 3600;
+const PRIVATE_SECONDS = 10 * 60;   // a private profile's summary (and a custom name that's no one's: NO_NAME_SECONDS)
+const NO_NAME_SECONDS = 3600;
 const LEVEL_SECONDS = 6 * 3600;
 
 /** The 17-digit account id from a profile link, a custom name or the id itself; null when there is none. */
@@ -470,12 +474,20 @@ async function resolveSteamId(input, env, ctx) {
   const custom = text.match(/(?:^|\/)id\/([^/]+)/i)?.[1] ?? (/^[\w-]{2,32}$/.test(text) ? text : null);
   if (!custom) return null;
 
-  // Kept for NAME_SECONDS (a name that isn't anyone's isn't kept: it may be taken any time).
-  const found = await cached(ctx, `vanity/${custom.toLowerCase()}`, async () => {
-    const data = await steam("ISteamUser/ResolveVanityURL/v1", { key: env.STEAM_API_KEY, vanityurl: custom });
-    return data?.response?.success === 1 ? { steamid: String(data.response.steamid) } : null;
-  }, NAME_SECONDS);
-  return found?.steamid ?? null;
+  // Kept for NAME_SECONDS; a name that isn't anyone's for NO_NAME_SECONDS (someone may take it; a
+  // mistyped one would otherwise cost a call on every try).
+  const key = `vanity/${custom.toLowerCase()}`;
+  const kept = await cacheGet(key);
+  if (kept) return kept.steamid ?? null;
+  const data = await steam("ISteamUser/ResolveVanityURL/v1", { key: env.STEAM_API_KEY, vanityurl: custom });
+  const success = data?.response?.success;
+  if (success === 1) {
+    const steamid = String(data.response.steamid);
+    ctx.waitUntil(cachePut(key, { steamid }, NAME_SECONDS));
+    return steamid;
+  }
+  if (success === 42) ctx.waitUntil(cachePut(key, { steamid: null }, NO_NAME_SECONDS));   // 42: no match
+  return null;
 }
 
 /** Name, avatar and whether the profile is public; null when there is no such account. */
@@ -494,8 +506,8 @@ async function playerSummary(steamid, env, ctx, fresh = false) {
     // The country set on the Steam profile ("DE"); "" when none is set (or it's private).
     country: /^[A-Z]{2}$/i.test(player.loccountrycode ?? "") ? String(player.loccountrycode).toUpperCase() : "",
   };
-  // Only a public profile's is kept: a private one may open up any moment, and should show at once.
-  if (summary.public) ctx.waitUntil(cachePut(key, summary, SUMMARY_SECONDS));
+  // A private one is kept shorter: it may open up any moment (then it shows within PRIVATE_SECONDS).
+  ctx.waitUntil(cachePut(key, summary, summary.public ? SUMMARY_SECONDS : PRIVATE_SECONDS));
   return summary;
 }
 
@@ -633,7 +645,10 @@ async function progress(url, env, ctx, cors) {
       const keptMine = async () => {
         // Failed recently, with the same stamp: not asked again yet.
         if (stored[appid]?.failed) throw Object.assign(new Error(`${appid}: failed recently`), { held: true });
-        if (stored[appid]?.data) return stored[appid];
+        if (stored[appid]?.data) {
+          if (stored[appid].perfect) moved = true;   // kept again, under the new stamp
+          return stored[appid];
+        }
         if (!store) return { data: await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY), skip: [] };
         const old = await cacheGet(kept);
         if (old) { moved = true; return { data: old, skip: [] }; }
@@ -1644,7 +1659,16 @@ export class AchievementStore extends DurableObject {
     if (!stamps.size) return { listed, size, callsToday, owned, found };
     for (const row of this.sql.exec("SELECT appid, stamp, data, skip FROM games WHERE appid IN (SELECT value FROM json_each(?))",
       JSON.stringify([...stamps.keys()]))) {
-      if (stamps.get(row.appid) === row.stamp) found[row.appid] = { data: JSON.parse(row.data), skip: row.skip ? JSON.parse(row.skip) : [] };
+      if (stamps.get(row.appid) === row.stamp) {
+        found[row.appid] = { data: JSON.parse(row.data), skip: row.skip ? JSON.parse(row.skip) : [] };
+      } else {
+        // Played since, but every achievement was unlocked already: playing can't unlock more, so the
+        // copy still holds (`perfect`). A game that added achievements is still asked (see /progress).
+        const data = JSON.parse(row.data);
+        if (data.length && data.every((item) => item.achieved)) {
+          found[row.appid] = { data, skip: row.skip ? JSON.parse(row.skip) : [], perfect: true };
+        }
+      }
     }
     for (const row of this.sql.exec("SELECT appid, stamp FROM fails WHERE until > ? AND appid IN (SELECT value FROM json_each(?))",
       Date.now(), JSON.stringify([...stamps.keys()]))) {
