@@ -950,9 +950,9 @@
     [whyIcon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>'),
       "Every game is a question", "Cheevio asks Steam about your games one by one. A library of thousands means thousands of questions."],
     [whyIcon('<path d="M3 12a9 9 0 1 0 9-9"/><path d="M12 3v9l5 3"/>'),
-      "Steam only answers so many", "Steam gives Cheevio a daily allowance of questions, and every player shares it. One huge library in one go could use up everyone's day."],
-    [whyIcon('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'),
-      "Made by one person", "Cheevio is a one-person project, not a company with servers to spare. Spreading the biggest libraries over a few days keeps it fast and free for everyone."],
+      "Steam sets the limit", "Steam lets Cheevio ask about 100,000 questions a day, for every player together. That cap is Steam's: no bigger server can raise it."],
+    [whyIcon('<path d="M12 4v16M8 20h8M4 7h16"/><path d="M7 7l-3 7a3 3 0 0 0 6 0zM17 7l-3 7a3 3 0 0 0 6 0z"/>'),
+      "Fair for everyone", "One library of 10,000 games could take a tenth of the whole day in one go. A stretch a day leaves room for everyone else to load too."],
   ];
 
   const EXPEDITION_STEPS = [
@@ -997,8 +997,9 @@
     how.appendChild(steps);
 
     const honest = make("p", "why-lead exp-info-honest", "To be honest: I'd love to load every library in seconds. "
-      + "But Cheevio is one person and Steam's daily limit, and this is the fairest way I've found to make room for "
-      + "the biggest collections without anyone else waiting. Thanks for your patience.");
+      + "But Steam limits how many questions Cheevio can ask a day, for the whole site together, and no server changes that. "
+      + "A stretch a day is the fairest way I've found to make room for the biggest collections without anyone else waiting. "
+      + "Thanks for your patience.");
 
     page.append(intro, reasons, how, honest);
     app.replaceChildren(page);
@@ -2781,11 +2782,11 @@
     box.appendChild(summary);
     const body = make("div", "exp-why-body");
     box.appendChild(body);
-    // The honest part: a one-person project, and Steam's limits, not a choice to make big libraries wait.
-    const honest = () => make("p", "exp-why-note exp-why-honest", "To be honest: Cheevio is a one-person project, and Steam only "
-      + "answers so many questions a day. It simply isn't built to take in a library this size all at once, so this is the "
-      + "fairest way I've found to get every game in without anyone else waiting. Thanks for your patience, and for "
-      + "bringing a library worth exploring.");
+    // The honest part: the limit is Steam's (STEAM_DAILY_CALLS in worker/cheevio.js), not a choice to make big libraries wait.
+    const honest = () => make("p", "exp-why-note exp-why-honest", "To be honest: the limit is Steam's, not mine. Steam only lets "
+      + "Cheevio ask so many questions a day, for every player together, so a library this size can't come in all at once. "
+      + "A stretch a day is the fairest way I've found to get every game in without anyone else waiting. Thanks for your "
+      + "patience, and for bringing a library worth exploring.");
     const fill = () => {
       const data = librarySplit;
       if (!data?.players) {
