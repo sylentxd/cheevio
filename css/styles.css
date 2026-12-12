@@ -616,7 +616,7 @@ a.segmented-button { text-decoration: none; }
 .board-line .medals { gap: 0.45rem; }
 .board-line .medal-icon { width: 0.85rem; height: 1.1rem; }
 .board-line .medal-count { font-size: 0.68rem; }
-/* "Hoard Keeper": charted a library of 2,500+ games (the expedition). Jade, with a gem. */
+/* "Grand Collector": charted a library of 2,500+ games (the expedition). Jade, with a gem. */
 .flair--hoard {
   --glow: rgba(111, 227, 181, 0.75);
   --glow-soft: rgba(61, 220, 151, 0.3);

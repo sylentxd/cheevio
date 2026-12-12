@@ -2641,11 +2641,11 @@
   const GEM_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4.5 2h7L15 6l-7 8-7-8z"/>'
     + '<path d="M1 6h14M5.5 2 8 14M10.5 2 8 14" stroke="#0b2a1e" stroke-width="0.8" fill="none"/></svg>';
 
-  /** "Hoard Keeper": a lasting flair for charting a library of 2,500+ games. */
+  /** "Grand Collector": a lasting flair for charting a library of 2,500+ games. */
   function makeHoardFlair() {
     const flair = make("span", "flair flair--hoard");
     flair.innerHTML = GEM_SVG;   // our own SVG
-    flair.append(make("span", "flair-text", "Hoard Keeper"));
+    flair.append(make("span", "flair-text", "Grand Collector"));
     flair.title = "Charted a library of 2,500+ games";
     return flair;
   }
@@ -2740,7 +2740,7 @@
       days.append(make("b", "", `${format.number(info.day)} ${info.day === 1 ? "day" : "days"}`), make("span", "", `${format.number(total)} games`));
       top.append(icon, heading, days);
       const text = make("p", "exp-text");
-      text.append("Every game charted. You've earned the ", make("em", "", "Hoard Keeper"),
+      text.append("Every game charted. You've earned the ", make("em", "", "Grand Collector"),
         " badge: it stays on your profile and the scoreboard, a mark of one of the biggest libraries on Cheevio. "
         + "From here on, only what you play gets checked again.");
       card.append(top, text);
@@ -2842,7 +2842,7 @@
     }, midnight - now.getTime() + 5000);
   }
 
-  /** The Hoard Keeper flair in the player's header: there once their expedition is done. */
+  /** The Grand Collector flair in the player's header: there once their expedition is done. */
   function syncHoardFlair(profile) {
     const title = document.querySelector(".player .player-title");
     if (!title) return;
