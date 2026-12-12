@@ -232,8 +232,8 @@
   /**
    * The player's profile, and their games' progress, into `state`. From this browser's saved copy
    * when there is one (nothing asked of Steam), else from Steam, in the background, saved once every
-   * game is in. `fresh` (Refresh): always from Steam, past the saved copy and, for the owner and VIPs,
-   * past the helper's kept answers too. When another tab is already loading this profile from Steam,
+   * game is in. `fresh` (Refresh): always from Steam, past the saved copy (the helper may still answer
+   * from what it kept for a moment, PLAYER_SECONDS). When another tab is already loading this profile from Steam,
    * this one waits for it (`onWait` is called) and then opens what it saved.
    */
   function loadInto(state, input, { fresh = false, onWait = null } = {}) {
@@ -379,18 +379,21 @@
   }
 
   /**
-   * Whether the next Refresh reloads every game: the first of the day does (it updates the rarities
-   * and the Hunt Score, which needs all games), later ones only the games played since.
+   * Whether the next Refresh reloads every game: only when this browser never loaded them all (or
+   * only older data: SAVED_DATA). Otherwise it checks the games played since, new, or not loaded
+   * last time: a big library's full load is many calls to Steam. (The helper keeps each game's Hunt
+   * Score points, so the score stays up to date; an unplayed game's rarities update when it's played.)
    */
+  const fullRefreshDue = (fullAt) => !fullAt;
   // By the UTC date, as the helper's daily limits: a new day here is always a new day there too.
   const utcDay = (date) => date.toISOString().slice(0, 10);
-  const fullRefreshDue = (fullAt) => !fullAt || utcDay(new Date(fullAt * 1000)) !== utcDay(new Date());
 
-  // What the saved games hold: 2 = with Steam's achievement sets ("set", "archived": see summarizeFrom).
+  // What the saved games hold: 2 = with Steam's achievement sets ("set", "archived": see summarizeFrom);
+  // 3 = loaded in full since the helper keeps each game's Hunt Score points (once, to fill those in).
   // A copy saved before (or any older one) counts as never fully loaded, so the next Refresh (and the
   // own profile's daily refresh) loads every game again and brings it up to date. Bump when the
   // helper's answers gain something a quick refresh wouldn't fetch.
-  const SAVED_DATA = 2;
+  const SAVED_DATA = 3;
   /** When `saved` last had every game loaded (Unix seconds); 0 for a copy of older data (see SAVED_DATA). */
   const savedFullAt = (saved) => (saved.data === SAVED_DATA ? saved.fullAt ?? saved.savedAt ?? 0 : 0);
 
@@ -439,7 +442,7 @@
 
   /**
    * Seconds until this profile may be refreshed again: 0 when it may (always 0 for the owner and VIPs).
-   * A quick refresh (only the games played since) has the shortest cooldown; the day's full one, by library size.
+   * A quick refresh (only the games played since) has the shortest cooldown; a full one, by library size.
    */
   function refreshWait() {
     if (memory.get(FREE_KEY, false) || !player.savedAt) return 0;
@@ -1602,7 +1605,7 @@
 
   /**
    * The visitor's own profile (the heart) keeps itself up to date: the day's first visit refreshes
-   * it, as pressing Refresh would (the day's first one counts as a new profile). Only for libraries under
+   * it, as pressing Refresh would (a quick one: the games played since; it counts as a new profile). Only for libraries under
    * AUTO_REFRESH_GAMES, which load in moments; bigger ones get the "Updated … ago" nudge instead.
    * Once per visit at most, so a refresh that fails isn't tried again and again.
    */
@@ -1613,7 +1616,8 @@
       && !autoRefreshed.has(profile.steamid)
       && profile.public && profile.games.length > 0 && profile.games.length < AUTO_REFRESH_GAMES
       && player.savedAt > 0 && player.checked >= profile.games.length
-      && fullRefreshDue(player.fullAt) && !refreshWait() && !lookupWaitsFor(profile.steamid);
+      && utcDay(new Date(player.savedAt * 1000)) !== utcDay(new Date())
+      && !refreshWait() && !lookupWaitsFor(profile.steamid);
   }
 
   // The Cheevio mark (assets/mark.svg) drawn inline, so its parts can move: the ring turns around
@@ -1883,10 +1887,10 @@
         ? `Not opened today, so a Refresh counts as a new profile: you can open one in ${clock(lookupsWait())}`
         : wait > 0
         ? (full
-          ? `The day's first refresh reloads every game: this profile can do that every ${refreshCooldown(player.profile) / 60} minutes (bigger libraries wait longer)`
-          : `Refreshes after the day's first one only check the games played since, every ${nextRefreshCooldown() / 60} minutes`)
+          ? `This refresh loads every game: this profile can do that every ${refreshCooldown(player.profile) / 60} minutes (bigger libraries wait longer)`
+          : `Refreshes check the games played since, every ${nextRefreshCooldown() / 60} minutes`)
         : (full
-          ? "Reload every game from Steam (the day's first refresh; later ones only check the games played since)"
+          ? "Load every game from Steam (just this once; later refreshes only check the games played since)"
           : "Check the games played since the last update");
     }
     return { box, update };

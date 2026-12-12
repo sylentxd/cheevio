@@ -43,6 +43,10 @@
            Some profiles' last-played times are hidden (Steam says 0 for every game): those games
            are kept under their playtime instead, which grows whenever the game is played. Without
            it, such a game would show the achievements from its first load for a whole month.
+           With the player's store (ACHIEVEMENTS), &played and &playtime are ignored: the Worker uses
+           the figures Steam gave at the player's last /profile (made-up ones could otherwise make
+           every game look played, at a key call each). A game that /profile didn't list comes back
+           in "failed", unasked.
            A game never played (playtime 0, no last-played time) isn't asked of Steam with the key:
            its list comes from the store's public one (gameAchievements), all still locked.
            Kept achievements live in the player's AchievementStore (binding ACHIEVEMENTS): lasting and
@@ -143,8 +147,10 @@
    Hunt Score: the Worker counts each player's score itself, so a page can't send a made-up one.
    When /profile answers for a public profile, the Scoreboard Durable Object (binding SCOREBOARD)
    notes the games to count; as /progress answers, it scores each one (the same rules as the page's
-   js/score.js: SCORE below); once every game is in, the total is the player's score. No extra calls
-   to Steam. A count left unfinished (the page closed, the daily cap) is dropped after two days.
+   js/score.js: SCORE below) and keeps each game's latest points; once every game has points, their
+   sum is the player's score, and later answers (a quick refresh: the games played since) update it.
+   No extra calls to Steam. A count left unfinished (the page closed, the daily cap) is dropped after
+   two days; the points it got stay, so the next lookup only waits for the rest.
 
    Kept achievements: a player's achievements in a game only change when they play it, so once
    asked of Steam they're kept under the game's last-played time (or playtime, see &playtime) in the
@@ -364,6 +370,13 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited }) {
     ]);
     if (!summary) return null;
     fromSteam = { steamid, ...summary, level, games };
+    // What /progress files each game's achievements under, from Steam's own answer (never the page's,
+    // which could be made up to make every game look played and cost a key call each). Before the
+    // answer goes out: the page asks /progress right after.
+    if (env.ACHIEVEMENTS && games.length) {
+      await achievementStore(env, steamid).setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]))
+        .catch((error) => console.error("achievement store (owned):", error));
+    }
     return { text: JSON.stringify(fromSteam), note: String(games.length) };
   }, PLAYER_SECONDS);
   if (!answer) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
@@ -503,17 +516,21 @@ async function progress(url, env, ctx, cors) {
   if (!appids.length || appids.length > BATCH) {
     return reply({ error: `Ask for 1 to ${BATCH} games at a time.` }, 400, cors);
   }
-  // &played=<Unix seconds, one per appid>: when each game was last played (Steam's own figure, from
-  // /profile). Steam is asked again only for a game played since its achievements were kept.
-  const playedList = (url.searchParams.get("played") ?? "").split(",");
-  const played = new Map(asked.map((appid, i) => [appid, Number(playedList[i])])
-    .filter(([, time]) => Number.isInteger(time) && time >= 0));
-  const playtimeList = (url.searchParams.get("playtime") ?? "").split(",");
-  const playtimes = new Map(asked.map((appid, i) => [appid, Number(playtimeList[i])])
-    .filter(([, minutes]) => Number.isInteger(minutes) && minutes >= 0));
-  // What a game's kept achievements are filed under: its last-played time, or (when Steam hides that:
-  // 0) its playtime, "0-<minutes>". A known time keeps its old name, so nothing kept is lost.
-  const stamp = (appid) => played.get(appid) || (playtimes.has(appid) ? `0-${playtimes.get(appid)}` : 0);
+  // When each game was last played, and its minutes played: Steam's own figures, as the player's
+  // store noted them at /profile (see setOwned). Steam is asked again only for a game played since
+  // its achievements were kept. The page's &played and &playtime count only without the store (or
+  // when it fails): else a made-up time would make every game look played, at a key call each.
+  let played = new Map();
+  let playtimes = new Map();
+  const fromPage = () => {
+    const playedList = (url.searchParams.get("played") ?? "").split(",");
+    played = new Map(asked.map((appid, i) => [appid, Number(playedList[i])])
+      .filter(([, time]) => Number.isInteger(time) && time >= 0));
+    const playtimeList = (url.searchParams.get("playtime") ?? "").split(",");
+    playtimes = new Map(asked.map((appid, i) => [appid, Number(playtimeList[i])])
+      .filter(([, minutes]) => Number.isInteger(minutes) && minutes >= 0));
+  };
+  const stamp = (appid) => stampOf(played.get(appid), playtimes.get(appid));
 
   // One game Steam won't answer for (some always error) mustn't sink the others: answer the
   // games that worked and name the rest in `failed`. Only a complete answer is kept for reuse.
@@ -525,17 +542,28 @@ async function progress(url, env, ctx, cors) {
     // new answers from Steam go back into it at the end (one call each way per request). A game's stamp
     // changes when it's played, so an unchanged one can't have new unlocks.
     const neverPlayed = (appid) => playtimes.get(appid) === 0 && !played.get(appid);
-    const store = env.ACHIEVEMENTS && played.size ? achievementStore(env, steamid) : null;
-    const wanted = appids.filter((appid) => played.has(appid) && !neverPlayed(appid));
-    const stored = store && wanted.length
-      ? await store.get(wanted.map((appid) => [appid, String(stamp(appid))])).catch((error) => {
+    let store = env.ACHIEVEMENTS ? achievementStore(env, steamid) : null;
+    let stored = {};
+    let notOwned = new Set();   // games the player's last /profile didn't list: not asked of Steam
+    if (store) {
+      try {
+        const kept = await store.get(appids);
+        played = new Map(Object.entries(kept.owned).map(([appid, [time]]) => [Number(appid), time]));
+        playtimes = new Map(Object.entries(kept.owned).map(([appid, [, minutes]]) => [Number(appid), minutes]));
+        stored = kept.found;
+        notOwned = new Set(appids.filter((appid) => !played.has(appid)));
+      } catch (error) {
         console.error("achievement store:", error);
-        return {};
-      })
-      : {};
+        store = null;
+        fromPage();
+      }
+    } else {
+      fromPage();
+    }
     const toStore = [];
     const failedNow = [];   // [appid, stamp]: games Steam failed for just now (see FAILED_SECONDS)
     const settled = await Promise.allSettled(appids.map(async (appid) => {
+      if (notOwned.has(appid)) throw Object.assign(new Error(`${appid}: not in the library`), { held: true, notOwned: true });
       const kept = `mine/${steamid}/${appid}/${stamp(appid)}`;
       // Never played: nothing can be unlocked, so no call with the key. The store's public list
       // (no key) says what there is to unlock; Steam is asked only when that list can't be had.
@@ -634,9 +662,10 @@ async function progress(url, env, ctx, cors) {
     // The Hunt Score: these games' points, counted here from Steam's own answers. A game Steam won't
     // answer for (even after a retry) counts 0, as on the page: else one such game, and some always
     // fail, would keep the player off the scoreboard for good.
+    // (Not for a game outside the library: it isn't part of the score.)
     const points = [
       ...games.map((item) => [item.appid, gamePoints(item.achievements)]),
-      ...failed.filter((appid) => !busy.includes(appid)).map((appid) => [appid, 0]),   // not the guard's: those come later
+      ...failed.filter((appid) => !busy.includes(appid) && !notOwned.has(appid)).map((appid) => [appid, 0]),   // not the guard's: those come later
     ];
     return {
       text: JSON.stringify({ games, failed, busy: busy.length > 0 }),
@@ -983,8 +1012,11 @@ async function hidePlayer(url, env, cors, owner) {
  *   players   steamid, name, avatar, level, country, score (null until counted), games, counted (Unix seconds), rules
  *   hidden    steamids taken off the scoreboard for good (they asked): never counted again
  *   counting  one row per count in progress: steamid, the appids still to come (a JSON list), the
- *             points so far, how many games in all, since (Unix seconds)
- * One row per player, not per game, keeps the work small: a whole lookup costs about one row write
+ *             points so far (unused now: 0), how many games in all, since (Unix seconds)
+ *   points    steamid, rules, each game's latest points ({ appid: points }, JSON), complete (1: every
+ *             game of the library has points): a lookup only waits for games never scored, and a
+ *             quick refresh (the games played since) updates the score
+ * One row per player, not per game, keeps the work small: a whole lookup costs about two row writes
  * per /progress batch (Cloudflare's free plan counts rows read and written per day).
  */
 export class Scoreboard extends DurableObject {
@@ -1002,6 +1034,12 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS hidden (steamid TEXT PRIMARY KEY)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS counting (
       steamid TEXT PRIMARY KEY, pending TEXT, total INTEGER, games INTEGER, since INTEGER)`);
+    // Each player's points per game, under the SCORE_RULES they were counted with. (New: counts begun
+    // before it lack the points of games already tallied, so they start over.)
+    if (!this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'points'").toArray().length) {
+      this.sql.exec("CREATE TABLE points (steamid TEXT PRIMARY KEY, rules INTEGER, games TEXT, complete INTEGER)");
+      this.sql.exec("DELETE FROM counting");
+    }
     // The site-wide guard: the Steam key's calls per UTC day (see STEAM_GUARD).
     this.sql.exec("CREATE TABLE IF NOT EXISTS steam_calls (day TEXT PRIMARY KEY, calls INTEGER)");
     // The spending guard: the billing cycle in which it switched the Worker off ("" when it didn't).
@@ -1084,7 +1122,34 @@ export class Scoreboard extends DurableObject {
     return this.sql.exec("SELECT calls FROM steam_calls WHERE day = ?", day).toArray()[0]?.calls ?? 0;
   }
 
-  /** A player was looked up: start counting their games. Their last score stays until a new one is done. */
+  /**
+   * A player's points per game ({ appid: points }) as counted under today's SCORE_RULES, and whether
+   * every game of their library has points ({ games: {}, complete: false } when none).
+   */
+  gamePoints(steamid) {
+    const row = this.sql.exec("SELECT rules, games, complete FROM points WHERE steamid = ?", steamid).toArray()[0];
+    return row && row.rules === SCORE_RULES
+      ? { games: JSON.parse(row.games), complete: row.complete === 1 }
+      : { games: {}, complete: false };
+  }
+
+  savePoints(steamid, games, complete) {
+    this.sql.exec(`INSERT INTO points (steamid, rules, games, complete) VALUES (?, ?, ?, ?)
+      ON CONFLICT (steamid) DO UPDATE SET rules = excluded.rules, games = excluded.games, complete = excluded.complete`,
+      steamid, SCORE_RULES, JSON.stringify(games), complete ? 1 : 0);
+  }
+
+  /** The score is the sum of every game's latest points. */
+  setScore(steamid, games) {
+    const values = Object.values(games);
+    this.sql.exec("UPDATE players SET score = ?, games = ?, counted = ?, rules = ? WHERE steamid = ?",
+      values.reduce((sum, points) => sum + points, 0), values.length, Math.floor(Date.now() / 1000), SCORE_RULES, steamid);
+  }
+
+  /**
+   * A player was looked up: count the games never scored (a game's points are kept, and updated
+   * whenever /progress answers for it). Their last score stays until every game has points.
+   */
   expect(steamid, { name, avatar, level, country = "", appids }) {
     const now = Math.floor(Date.now() / 1000);
     // Someone who asked to be left off: nothing about them is kept.
@@ -1094,33 +1159,58 @@ export class Scoreboard extends DurableObject {
       ON CONFLICT (steamid) DO UPDATE SET name = excluded.name, avatar = excluded.avatar, level = excluded.level,
         country = excluded.country`,
       steamid, name, avatar, Number.isInteger(level) ? level : null, country || null);
-    // Already counting (someone looked them up a moment ago, or a reload): keep what's in.
+    // The library as it is now: games no longer in it drop out of the score.
     const unique = [...new Set(appids)];
-    this.sql.exec("INSERT OR IGNORE INTO counting (steamid, pending, total, games, since) VALUES (?, ?, 0, ?, ?)",
-      steamid, JSON.stringify(unique), unique.length, now);
-  }
-
-  /** Some of a player's games were answered: add their points, and finish the count when all are in. */
-  tally(steamid, games) {
-    const row = this.sql.exec("SELECT pending, total, games FROM counting WHERE steamid = ?", steamid).toArray()[0];
-    if (!row) return;   // not being counted
-    const pending = new Set(JSON.parse(row.pending));
-    let total = row.total;
-    let changed = false;
-    for (const { appid, points } of games) {
-      if (!pending.delete(appid)) continue;   // not on the list, or already counted
-      total += points;
-      changed = true;
-    }
-    if (!changed) return;
-    if (pending.size) {
-      this.sql.exec("UPDATE counting SET pending = ?, total = ? WHERE steamid = ?", JSON.stringify([...pending]), total, steamid);
+    const { games: kept, complete } = this.gamePoints(steamid);
+    const games = Object.fromEntries(unique.filter((appid) => appid in kept).map((appid) => [appid, kept[appid]]));
+    const dropped = Object.keys(games).length !== Object.keys(kept).length;
+    const pending = unique.filter((appid) => !(appid in games));
+    if (dropped || complete !== !pending.length) this.savePoints(steamid, games, !pending.length);
+    if (!pending.length) {
+      // Every game has points already: the score now; /progress answers update it as they come.
+      this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
+      this.setScore(steamid, games);
       return;
     }
-    // Every game is in: that's the score.
-    this.sql.exec("UPDATE players SET score = ?, games = ?, counted = ?, rules = ? WHERE steamid = ?",
-      total, row.games, Math.floor(Date.now() / 1000), SCORE_RULES, steamid);
-    this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
+    this.sql.exec(`INSERT INTO counting (steamid, pending, total, games, since) VALUES (?, ?, 0, ?, ?)
+      ON CONFLICT (steamid) DO UPDATE SET pending = excluded.pending, games = excluded.games`,
+      steamid, JSON.stringify(pending), unique.length, now);
+  }
+
+  /**
+   * Some of a player's games were answered: keep their points, and update the score once every game
+   * has points (at once, when none is still to come).
+   */
+  tally(steamid, answered) {
+    // Only players looked up (expect), and never one taken off.
+    const player = this.sql.exec("SELECT score, rules FROM players WHERE steamid = ?", steamid).toArray()[0];
+    if (!player) return;
+    const { games, complete } = this.gamePoints(steamid);
+    let changed = false;
+    for (const { appid, points } of answered) {
+      if (games[appid] === points) continue;
+      games[appid] = points;
+      changed = true;
+    }
+    const row = this.sql.exec("SELECT pending FROM counting WHERE steamid = ?", steamid).toArray()[0];
+    // No count under way and not every game has points (a count dropped unfinished): keep the points,
+    // and the score waits for the next lookup to count the rest.
+    if (!row && !complete) {
+      if (changed) this.savePoints(steamid, games, false);
+      return;
+    }
+    const pending = new Set(row ? JSON.parse(row.pending) : []);
+    let less = false;
+    for (const { appid } of answered) less = pending.delete(appid) || less;
+    if (pending.size) {
+      if (changed) this.savePoints(steamid, games, false);
+      if (less) this.sql.exec("UPDATE counting SET pending = ? WHERE steamid = ?", JSON.stringify([...pending]), steamid);
+      return;
+    }
+    if (changed || !complete) this.savePoints(steamid, games, true);
+    if (row) this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
+    // Every game has points: the score, when it changed (or was never counted under these rules).
+    if (changed || row || player.score === null || player.rules !== SCORE_RULES) this.setScore(steamid, games);
   }
 
   /** Off the scoreboard for good, with everything kept about them deleted (or back on, when `hide` is false). */
@@ -1129,6 +1219,7 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("INSERT OR IGNORE INTO hidden (steamid) VALUES (?)", steamid);
     this.sql.exec("DELETE FROM players WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
+    this.sql.exec("DELETE FROM points WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM history WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM challenge WHERE steamid = ?", steamid);
   }
@@ -1413,6 +1504,13 @@ const FAILED_SECONDS = [3600, DAY];
 const achievementStore = (env, steamid) => env.ACHIEVEMENTS.get(env.ACHIEVEMENTS.idFromName(steamid));
 
 /**
+ * What a game's kept achievements are filed under: its last-played time, or (when Steam hides that:
+ * 0) its playtime, "0-<minutes>"; 0 when neither is known. A known time keeps its old name, so
+ * nothing kept is lost.
+ */
+const stampOf = (played, playtime) => played || (Number.isInteger(playtime) ? `0-${playtime}` : 0);
+
+/**
  * One player's kept achievements: a row per game (appid, the stamp it was kept under, the
  * achievements as JSON). Called once per /progress request to read, once to write.
  */
@@ -1428,17 +1526,33 @@ export class AchievementStore extends DurableObject {
     }
     // Games Steam failed for: under which stamp, how many times in a row, and until when they're held.
     this.sql.exec("CREATE TABLE IF NOT EXISTS fails (appid INTEGER PRIMARY KEY, stamp TEXT, count INTEGER, until INTEGER)");
+    // The games the player's last /profile listed, from Steam: { appid: [lastPlayed, playtime] } (one row).
+    this.sql.exec("CREATE TABLE IF NOT EXISTS owned (id INTEGER PRIMARY KEY, games TEXT)");
+  }
+
+  /** Note the player's games as Steam just listed them ([[appid, lastPlayed, playtime], …]). */
+  async setOwned(games) {
+    await this.keep();
+    const list = JSON.stringify(Object.fromEntries(games.map(([appid, played, playtime]) => [appid, [played, playtime]])));
+    this.sql.exec("INSERT INTO owned (id, games) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET games = excluded.games", list);
   }
 
   /**
-   * The kept achievements of `wanted` ([[appid, stamp], …]) whose stamp still matches: { appid: { data, skip } },
-   * or { appid: { failed: true } } for a game held after failing (see FAILED_SECONDS).
+   * For these appids: `owned`, { appid: [lastPlayed, playtime] } as the last /profile listed them (a
+   * game it didn't list is left out), and `found`, the kept achievements whose stamp still matches
+   * that: { appid: { data, skip } }, or { appid: { failed: true } } for a game held after failing
+   * (see FAILED_SECONDS). A game never played has nothing kept (nothing to unlock: no key needed).
    */
-  async get(wanted) {
+  async get(appids) {
     await this.keep();
-    const stamps = new Map(wanted.map(([appid, stamp]) => [Number(appid), String(stamp)]));
-    if (!stamps.size) return {};
+    const all = JSON.parse(this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games ?? "{}");
+    const owned = {};
+    for (const appid of appids) if (all[appid]) owned[appid] = all[appid];
+    const stamps = new Map(Object.entries(owned)
+      .filter(([, [played, playtime]]) => played || playtime)
+      .map(([appid, [played, playtime]]) => [Number(appid), String(stampOf(played, playtime))]));
     const found = {};
+    if (!stamps.size) return { owned, found };
     for (const row of this.sql.exec("SELECT appid, stamp, data, skip FROM games WHERE appid IN (SELECT value FROM json_each(?))",
       JSON.stringify([...stamps.keys()]))) {
       if (stamps.get(row.appid) === row.stamp) found[row.appid] = { data: JSON.parse(row.data), skip: row.skip ? JSON.parse(row.skip) : [] };
@@ -1447,7 +1561,7 @@ export class AchievementStore extends DurableObject {
       Date.now(), JSON.stringify([...stamps.keys()]))) {
       if (stamps.get(row.appid) === row.stamp && !found[row.appid]) found[row.appid] = { failed: true };
     }
-    return found;
+    return { owned, found };
   }
 
   /**
