@@ -441,11 +441,14 @@
   window.addEventListener("pagehide", saveLoadsNow);
 
   /**
-   * Seconds until this profile may be refreshed again: 0 when it may (always 0 for the owner and VIPs).
+   * Seconds until this profile may be refreshed again: 0 when it may (always 0 for the owner; for VIPs
+   * too, except on a 1,000+ library: those wait like everyone, as the helper keeps their profile that long).
    * A quick refresh (only the games played since) has the shortest cooldown; a full one, by library size.
    */
   function refreshWait() {
-    if (memory.get(FREE_KEY, false) || !player.savedAt) return 0;
+    if (!player.savedAt) return 0;
+    const big = (player.profile?.games.length ?? 0) >= REFRESH_COOLDOWNS[0].games;
+    if (memory.get(FREE_KEY, false) && (!big || lookups?.role === "owner")) return 0;
     return Math.max(0, player.savedAt + nextRefreshCooldown() - Math.floor(Date.now() / 1000));
   }
   // A full load waits by library size; a quick one the shortest, except a 1,000+ library's: the helper
@@ -1291,7 +1294,9 @@
     if (lookups.unlimited) {
       return [
         make("strong", "lookups-help-title", lookups.role === "owner" ? "Owner access" : "You're a Cheevio VIP"),
-        make("p", "", "No waits between new profiles and no Refresh waits, in this browser. Happy hunting!"),
+        make("p", "", lookups.role === "owner"
+          ? "No waits between new profiles and no Refresh waits, in this browser. Happy hunting!"
+          : "No waits between new profiles, and no Refresh waits except on libraries of 1,000+ games (once an hour), in this browser. Happy hunting!"),
       ];
     }
     const list = make("ul", "lookups-help-list");
@@ -1427,7 +1432,7 @@
     note.append(make("span", "site-updating-dot"), make("span", "site-updating-text", role === "owner"
       ? "Owner access in this browser: no lookup waits, no Refresh waits."
       : role
-        ? "You're a Cheevio VIP in this browser: no lookup waits, no Refresh waits."
+        ? "You're a Cheevio VIP in this browser: no lookup waits, no Refresh waits (1,000+ libraries: once an hour)."
         : "That link isn't valid (any more). Ask for a new one."));
     document.body.appendChild(note);
     setTimeout(() => note.remove(), VIP_NOTE_MS);

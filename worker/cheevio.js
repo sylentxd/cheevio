@@ -180,8 +180,9 @@ const BATCH = 25;                 // games per /progress request (each costs up 
 const PLAYER_SECONDS = 2 * 60;    // a player's answers are reused for 2 minutes (the page's shortest Refresh cooldown)
 // A big library's profile (BIG_LIBRARY games or more) is reused for longer: each fresh one asks Steam
 // for the owned games and then the games played since, so frequent refreshes are where a big
-// library still costs calls: at most one an hour. Kept by the Worker, so it holds for everyone (the owner and VIPs too,
-// who have no Refresh cooldown on the page). The page's Refresh cooldown for these is the same.
+// library still costs calls: at most one an hour. Kept by the Worker, so it holds for everyone, VIPs
+// too (the page's Refresh cooldown for these is the same, for VIPs as well). Not for the owner: their
+// requests take a kept answer only up to PLAYER_SECONDS old.
 const BIG_PLAYER_SECONDS = 3600;
 const DAY = 24 * 3600;            // a game's names, icons and global percentages for a day
 
@@ -333,7 +334,7 @@ export default {
 async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip, ownerIp }) {
   // The owner and VIPs: no limit on profile lookups.
   const unlimited = exempt || vip;
-  if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, visitor, unlimited });
+  if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, visitor, unlimited, owner: exempt });
   if (url.pathname === "/quota") return quota(env, ctx, cors, visitor, unlimited && (exempt ? "owner" : "vip"));
   if (url.pathname === "/progress") return progress(url, env, ctx, cors);
   if (url.pathname === "/game") return game(url, env, ctx, cors);
@@ -349,7 +350,7 @@ async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip
 
 // --- /profile -------------------------------------------------------------------------------------
 
-async function profile(url, env, ctx, cors, { free, visitor, unlimited }) {
+async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner }) {
   const input = (url.searchParams.get("profile") ?? "").trim().slice(0, 200);
   if (!input) return reply({ error: "Paste a Steam profile link." }, 400, cors);
 
@@ -388,7 +389,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited }) {
       text: JSON.stringify(fromSteam), note: String(games.length),
       seconds: games.length >= BIG_LIBRARY ? BIG_PLAYER_SECONDS : PLAYER_SECONDS,
     };
-  }, PLAYER_SECONDS);
+  }, PLAYER_SECONDS, false, owner ? PLAYER_SECONDS : Infinity);   // the owner: never past PLAYER_SECONDS
   if (!answer) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
   const gameCount = Number(answer.note) || 0;
   // A big library: tell this visitor's counter its size, so its loads count towards bigAllowance()
@@ -2066,15 +2067,17 @@ async function cacheGet(key) {
  * reading and writing JSON. `make` returns { text, note?, keep? } or null: `note` is a short text
  * kept beside it (in a header), `keep: false` answers without keeping. Returns { text, note }.
  */
-async function cachedText(ctx, key, make, seconds, fresh = false) {
+async function cachedText(ctx, key, make, seconds, fresh = false, maxAge = Infinity) {
   const cache = caches.default;
   const cacheKey = new Request(`https://cheevio.cache/${key}`);
   const hit = fresh ? null : await cache.match(cacheKey);
-  if (hit) return { text: await hit.text(), note: hit.headers.get("X-Note") ?? "" };
+  // maxAge: a kept answer older than this (seconds) is made anew (and kept again) for this request.
+  const age = hit ? (Date.now() - Number(hit.headers.get("X-At") || 0)) / 1000 : 0;
+  if (hit && age <= maxAge) return { text: await hit.text(), note: hit.headers.get("X-Note") ?? "" };
   const made = await make();
   if (made && made.keep !== false) {
     ctx.waitUntil(cache.put(cacheKey, new Response(made.text, {
-      headers: { "Cache-Control": `max-age=${made.seconds ?? seconds}`, "X-Note": made.note ?? "" },
+      headers: { "Cache-Control": `max-age=${made.seconds ?? seconds}`, "X-Note": made.note ?? "", "X-At": String(Date.now()) },
     })));
   }
   return made && { text: made.text, note: made.note ?? "" };
