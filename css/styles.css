@@ -2349,3 +2349,12 @@ a.challenge-name:hover { color: var(--perfect); }
   .compare-game-name { grid-column: 1 / -1; }
   .compare-game--labels > span:nth-child(-n+2) { display: none; }
 }
+
+/* "Expedition" (js/app.js: showExpeditionInfo): the Why page's layout, in the expedition card's green. */
+.why--expedition .why-kicker { color: #6fe3b5; }
+.why--expedition .why-title, .why--expedition .why-heading { background-image: linear-gradient(to right, var(--text), #6fe3b5); }
+.why--expedition .why-promise-icon { color: #6fe3b5; background: rgba(61, 220, 151, 0.12); border-color: rgba(120, 200, 170, 0.4); }
+.exp-steps { counter-reset: step; }
+.exp-steps .why-downside { counter-increment: step; }
+.exp-steps .why-downside::before { content: counter(step); color: #6fe3b5; border-color: rgba(120, 200, 170, 0.4); font-size: 0.7rem; font-weight: 700; }
+.exp-info-honest { margin-top: 2.5rem; font-style: italic; text-align: center; color: var(--text-muted); }

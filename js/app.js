@@ -132,7 +132,8 @@
     onProgress = null;
     clearInterval(viewTimer);
     // Invisible (not removed) on the home page, so the top bar is the same height on every page.
-    topSearch.classList.toggle("search--off", !input && !params.has("board") && !params.has("why") && !params.has("hunt-score"));
+    topSearch.classList.toggle("search--off", !input && !params.has("board") && !params.has("why") && !params.has("hunt-score")
+      && !params.has("expedition"));
     // The top bar's link to this page (?board, ?why) is marked, so you can see where you are.
     for (const link of document.querySelectorAll(".topbar-nav")) {
       const [page] = new URL(link.href).searchParams.keys();
@@ -142,6 +143,7 @@
     placeSlider();
     if (params.has("board")) return showBoard();
     if (params.has("why")) return showWhy();
+    if (params.has("expedition")) return showExpeditionInfo();
     if (params.has("hunt-score")) return showHuntScore();
     if (params.has("ranks")) {   // the old address, from when there were ranks
       history.replaceState(null, "", "?hunt-score");
@@ -939,6 +941,68 @@
       "Cheevio can only see what Steam shows publicly. Set your profile and game details to Public in your ",
       ["Steam privacy settings ↗", STEAM_PRIVACY_URL]],
   ];
+
+  // --- Expedition: why a big library is explored a stretch a day ------------------------------------------
+  // Keep it true to worker/cheevio.js: EXPEDITION_LIBRARY (2,500), EXPEDITION_DAILY_CALLS (1,000),
+  // NIGHT_ACTIVE_DAYS (3) and neverPlayed (no call).
+
+  const EXPEDITION_WHY = [
+    [whyIcon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>'),
+      "Every game is a question", "Cheevio asks Steam about your games one by one. A library of thousands means thousands of questions."],
+    [whyIcon('<path d="M3 12a9 9 0 1 0 9-9"/><path d="M12 3v9l5 3"/>'),
+      "Steam only answers so many", "Steam gives Cheevio a daily allowance of questions, and every player shares it. One huge library in one go could use up everyone's day."],
+    [whyIcon('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'),
+      "Made by one person", "Cheevio is a one-person project, not a company with servers to spare. Spreading the biggest libraries over a few days keeps it fast and free for everyone."],
+  ];
+
+  const EXPEDITION_STEPS = [
+    ["Day one starts right away", "Open your profile and the first stretch begins: the games you've played most recently come first, so what matters most to you shows up first."],
+    ["Unplayed games come free", "A game you've never played can't have unlocks, so it costs Steam no question. That's why one day's stretch often covers thousands of games."],
+    ["It keeps going overnight", "Opened your profile in the last 3 days? Cheevio carries on by itself in the quiet hours, so there's more on the map when you're back."],
+    ["Your stats grow every day", "Everything explored so far counts straight away: your Hunt Score, perfect games and the scoreboard all grow with each stretch."],
+    ["Most take a few days", "The expedition card on your profile shows which day it is and how many are left. The very biggest libraries take about a week."],
+    ["A badge at the finish", "When every game is on the map, you earn the Grand Collector badge, on your profile and the scoreboard, for good."],
+  ];
+
+  function showExpeditionInfo() {
+    setTitle("Expedition");
+    const page = make("article", "why why--expedition");
+
+    const intro = make("header", "why-intro");
+    intro.append(
+      make("p", "why-kicker", "Expedition"),
+      make("h1", "why-title", "Big libraries, a stretch a day."),
+      make("p", "why-lead", `A library of ${format.number(EXPEDITION_LIBRARY)} games or more isn't loaded in one go. `
+        + "Cheevio explores it a stretch each day until every game is on the map. Here's why, and what to expect."),
+    );
+
+    const reasons = make("ul", "why-promises");
+    for (const [icon, title, text] of EXPEDITION_WHY) {
+      const item = make("li", "why-promise");
+      const mark = make("span", "why-promise-icon");
+      mark.innerHTML = icon;   // our own SVG
+      item.append(mark, make("h2", "why-promise-title", title), make("p", "why-promise-text", text));
+      reasons.appendChild(item);
+    }
+
+    const how = make("section", "why-honest");
+    how.append(make("h2", "why-heading", "How it works"),
+      make("p", "why-honest-text", "Nothing to set up. Open your profile, and come back now and then to see the map fill in."));
+    const steps = make("ol", "why-downsides exp-steps");
+    for (const [title, text] of EXPEDITION_STEPS) {
+      const item = make("li", "why-downside");
+      item.append(make("h3", "why-downside-title", title), make("p", "why-downside-text", text));
+      steps.appendChild(item);
+    }
+    how.appendChild(steps);
+
+    const honest = make("p", "why-lead exp-info-honest", "To be honest: I'd love to load every library in seconds. "
+      + "But Cheevio is one person and Steam's daily limit, and this is the fairest way I've found to make room for "
+      + "the biggest collections without anyone else waiting. Thanks for your patience.");
+
+    page.append(intro, reasons, how, honest);
+    app.replaceChildren(page);
+  }
 
   function showWhy() {
     setTitle("Why Cheevio?");
@@ -2878,9 +2942,9 @@
     const foot = make("div", "exp-foot");
     const hi = make("p");
     hi.textContent = day <= 1
-      ? "Libraries this big usually belong to the most dedicated hunters, or to bots. If you're the first kind, say hi: "
-        + "we'd love to meet you, and we'll take the brakes off."
-      : "Enjoying the trip? Say hi in Cheevio's Steam group and we'll make you a Friend of Cheevio, with longer stretches each day.";
+      ? "Libraries this big usually belong to the most dedicated hunters. Come say hi in Cheevio's Steam group: "
+        + "I'd love to meet you."
+      : "Welcome back, explorer. Come say hi in Cheevio's Steam group while the next stretch gets ready.";
     foot.append(hi, makeLink("button button--primary", GROUP_URL, "Say hi"));
     card.appendChild(foot);
     return card;
