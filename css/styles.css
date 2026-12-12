@@ -2110,6 +2110,24 @@ a.challenge-name:hover { color: var(--perfect); }
 /* The comparison has many columns: wider than the rest of the page, as wide as the screen allows. */
 .why-compare { margin-inline: calc(50% - min(50vw - 1rem, 32rem)); }
 
+/* The honest part: the trade-offs, each with a quiet minus (not an alarm: just plain facts). */
+.why-honest { width: min(100%, 52rem); margin: 0 auto; }
+.why-honest > .why-heading { margin-bottom: 0.5rem; }
+.why-honest-text { margin: 0 auto 1.5rem; color: var(--text-soft); font-size: 0.95rem; line-height: 1.55; text-align: center; }
+.why-downsides { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+.why-downside {
+  position: relative; padding: 0.95rem 1.1rem 0.95rem 2.6rem;
+  border: 1px solid var(--line); border-radius: 12px; background: #0a0a0a;
+}
+.why-downside::before {
+  content: "−"; position: absolute; left: 1rem; top: 0.85rem; display: grid; place-items: center;
+  width: 1.1rem; height: 1.1rem; border: 1px solid var(--line-hover); border-radius: 50%;
+  color: var(--text-soft); font-size: 0.85rem; line-height: 1;
+}
+.why-downside-title { margin: 0 0 0.3rem; color: var(--text); font-size: 0.92rem; font-weight: 600; }
+.why-downside-text { margin: 0; color: var(--text-muted); font-size: 0.84rem; line-height: 1.5; }
+@media (max-width: 40rem) { .why-downsides { grid-template-columns: minmax(0, 1fr); } }
+
 /* Good to know: questions that open on a click, a plus turning into a minus. */
 .why-faq { width: min(100%, 44rem); margin: 0 auto; }
 .why-faq > .why-heading { margin-bottom: 1.5rem; }

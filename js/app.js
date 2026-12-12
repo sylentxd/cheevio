@@ -873,7 +873,7 @@
     [whyIcon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
       "Your stats stay with you", "Loaded profiles are saved in your own browser, not in an account on someone else's server."],
     [whyIcon('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5" opacity=".5"/>'),
-      "Big libraries welcome", "4,000 games? Cheevio loads them all, and keeps what it has when Steam needs a break."],
+      "Big libraries welcome", "5,000 games? Cheevio charts every one, the biggest libraries a stretch a day, and keeps what it has when Steam needs a break."],
   ];
 
   // Screenshots (assets/why/), from a demo profile: [picture, title, text].
@@ -912,6 +912,18 @@
   ];
   // Questions people have before pasting their profile: [question, answer]. An answer may end in a
   // link: [text, address]. Keep them true to what the site and worker/cheevio.js do.
+  // The honest part: what Cheevio can't do (yet), or does slower than you might like. Keep it true:
+  // when a limit changes (worker/cheevio.js), change it here too.
+  const WHY_DOWNSIDES = [
+    ["Still in development", "Cheevio is new and made by one person. Now and then something breaks, changes, or looks a little off."],
+    ["Not live to the second", "To go easy on Steam, answers are kept for a while: Refresh waits a few minutes, and libraries of 1,000+ games refresh once a day."],
+    ["Huge libraries take a while", "5,000+ games are charted a stretch a day, and it keeps going overnight while you're away. "
+      + "The full map takes about a week."],
+    ["Busy days happen", "Everyone shares one daily allowance from Steam. On a busy day, some games wait until the next one."],
+    ["Your saved stats live in one browser", "No account means nothing syncs: another device, or cleared browser data, starts fresh. The scoreboard still remembers your score."],
+    ["Only as good as Steam's data", "Rarity updates on Steam's schedule, and a few games never answer on Steam's side."],
+  ];
+
   const WHY_FAQ = [
     ["Do you need my Steam login?",
       "No. Cheevio only reads what Steam shows to everyone. It never asks for your password, and there's nothing to sign in to."],
@@ -1010,6 +1022,18 @@
     notes.append(legend, report);
     compare.appendChild(notes);
 
+    // The honest part: the trade-offs, said plainly.
+    const honest = make("section", "why-honest");
+    honest.append(make("h2", "why-heading", "The honest part"),
+      make("p", "why-honest-text", "Every site has trade-offs. Here are ours, so nothing catches you by surprise."));
+    const downsides = make("ul", "why-downsides");
+    for (const [title, text] of WHY_DOWNSIDES) {
+      const item = make("li", "why-downside");
+      item.append(make("h3", "why-downside-title", title), make("p", "why-downside-text", text));
+      downsides.appendChild(item);
+    }
+    honest.appendChild(downsides);
+
     // Questions, each one opening on a click.
     const faq = make("section", "why-faq");
     faq.appendChild(make("h2", "why-heading", "Good to know"));
@@ -1044,7 +1068,7 @@
       makeLookups("lookups--home"),
     );
 
-    page.append(intro, promises, shots, compare, faq, start);
+    page.append(intro, promises, shots, compare, honest, faq, start);
     app.replaceChildren(page);
     renderLookups();
 
