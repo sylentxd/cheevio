@@ -38,6 +38,11 @@
            (TURNSTILE_VERIFY), and the visitor's day record notes it for the rest of the UTC day.
            Nothing of either check is kept in the browser: the visitor can't skip them by editing anything.
 
+     GET /pulse
+       200 { "fuel", "online" }   today's server load (as /quota's "fuel") and how many visitors had a
+           Cheevio page open in the last few minutes (null when unknown). Asked every minute by each
+           open page: not counted towards the daily requests, only the limit per minute.
+
      GET /quota
        200 { "used", "free", "next", "wait", "after", "fuel" } | { "unlimited": true, "role": "owner" | "vip", "fuel" }   this
            visitor's new profiles today, as in /profile (not counted). "role": who has no wait (the
@@ -374,6 +379,10 @@ export default {
       return reply({ error: "Too many requests. Wait a minute and try again." }, 429,
         { ...cors, "Retry-After": "60", "Access-Control-Expose-Headers": "Retry-After" });
     }
+    // The live pulse (server load, who's online): asked once a minute by every open page, so not counted
+    // towards the visitor's daily requests (a tab left open all day would use them up). The limit per
+    // minute above still holds.
+    if (url.pathname === "/pulse") return pulse(env, ctx, cors, visitor);
     // A /progress request also counts towards its player's big-library allowance (when that applies;
     // never for VIPs).
     const loading = url.pathname === "/progress" && /^7656\d{13}$/.test(url.searchParams.get("steamid") ?? "")
@@ -527,6 +536,21 @@ const lookupFields = ({ used, next, after }) => ({
  * This visitor's new profiles today: { used, free, next, wait, after }, or for the owner and VIPs (`role`:
  * "owner" or "vip") { unlimited: true, role }.
  */
+// --- The live pulse (/pulse) ---------------------------------------------------------------------------
+// Each open page asks every PULSE_SECONDS while it's visible: today's server load (fuel, as /quota) and
+// how many visitors (networks, as the limits count them) had a page open in the last ONLINE_WINDOW_MS.
+// A household or office on one address counts once. Kept in the Scoreboard's memory only (presence).
+const ONLINE_WINDOW_MS = 3 * 60 * 1000;   // the page asks every minute: three missed asks and it's gone
+const ONLINE_MAX = 20000;                 // at most this many remembered (a flood can't fill the memory)
+
+async function pulse(env, ctx, cors, visitor) {
+  const [fuel, online] = await Promise.all([
+    steamFuel(env, ctx).catch(() => null),
+    board(env, (it) => it.presence(visitor, Date.now())),
+  ]);
+  return reply({ fuel, online: Number.isFinite(online) ? online : null }, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
 async function quota(env, ctx, cors, visitor, role) {
   const fuel = await steamFuel(env, ctx);
   let answer = { unlimited: true, ...(role ? { role } : {}) };
@@ -1228,6 +1252,9 @@ export class Scoreboard extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    // Who's on Cheevio right now (see pulse): visitor network → when last seen. In memory only, never
+    // stored: it starts empty again whenever this object restarts, and fills back up within a minute.
+    this.online = new Map();
     this.sql.exec(`CREATE TABLE IF NOT EXISTS players (
       steamid TEXT PRIMARY KEY, name TEXT, avatar TEXT, level INTEGER,
       score INTEGER, games INTEGER, counted INTEGER, rules INTEGER)`);
@@ -1431,6 +1458,14 @@ export class Scoreboard extends DurableObject {
   }
 
   /** `day`'s Steam calls so far (0 when none), without counting any. */
+  /** A page open on Cheevio just now (`visitor`): how many were, in the last ONLINE_WINDOW_MS. */
+  presence(visitor, now) {
+    this.online.set(visitor, now);
+    if (this.online.size > ONLINE_MAX) this.online.delete(this.online.keys().next().value);   // the oldest
+    for (const [who, at] of this.online) if (now - at > ONLINE_WINDOW_MS) this.online.delete(who);
+    return this.online.size;
+  }
+
   steamCallsToday(day) {
     return this.sql.exec("SELECT calls FROM steam_calls WHERE day = ?", day).toArray()[0]?.calls ?? 0;
   }

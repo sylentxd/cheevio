@@ -805,8 +805,67 @@
     lockup.alt = "Cheevio";
     lockup.width = 2849;
     lockup.height = 558;
-    title.appendChild(lockup);
+    // A little secret: the logo can be clicked. It pops, sparks fly, and a few clicks "unlock" achievements.
+    const button = make("button", "hero-logo");
+    button.type = "button";
+    button.title = "Go on, click it";
+    button.appendChild(lockup);
+    button.addEventListener("click", (event) => logoClicked(button, event));
+    title.appendChild(button);
     return title;
+  }
+
+  // The logo's hidden achievements: [clicks, name, what it says, rare (gold)]. Counted per visit.
+  const LOGO_UNLOCKS = [
+    [10, "Curious Hunter", "Clicked the Cheevio logo 10 times.", false],
+    [30, "Grinder", "30 clicks. Sadly, this one doesn't count towards your Hunt Score.", true],
+    [69, "69 clicks", "Nice.", true],
+  ];
+  let logoClicks = 0;
+
+  function logoClicked(button, event) {
+    logoClicks++;
+    const unlock = LOGO_UNLOCKS.find(([clicks]) => clicks === logoClicks);
+    // The pop: restarted on every click (the reflow lets the same animation run again).
+    button.classList.remove("hero-logo--pop");
+    void button.offsetWidth;
+    button.classList.add("hero-logo--pop");
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      // Sparks from where it was clicked (the middle, from the keyboard): more for an unlock.
+      const box = button.getBoundingClientRect();
+      const x = event.clientX ? event.clientX - box.left : box.width / 2;
+      const y = event.clientY ? event.clientY - box.top : box.height / 2;
+      const count = unlock ? 26 : 12;
+      for (let i = 0; i < count; i++) {
+        const spark = make("span", `logo-spark${i % 3 === 0 ? " logo-spark--gold" : ""}`, i % 2 ? "✦" : "");
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.5;
+        const distance = (unlock ? 90 : 55) + Math.random() * 60;
+        spark.style.left = `${x}px`;
+        spark.style.top = `${y}px`;
+        spark.style.setProperty("--dx", `${Math.cos(angle) * distance}px`);
+        spark.style.setProperty("--dy", `${Math.sin(angle) * distance}px`);
+        spark.style.setProperty("--spin", `${Math.round(Math.random() * 360 - 180)}deg`);
+        spark.addEventListener("animationend", () => spark.remove());
+        button.appendChild(spark);
+      }
+    }
+    if (unlock) showUnlockToast(unlock[1], unlock[2], unlock[3]);
+  }
+
+  /** An "Achievement unlocked" toast that slides in at the bottom right, and leaves after a few seconds. */
+  function showUnlockToast(name, text, rare) {
+    document.querySelector(".unlock-toast")?.remove();
+    const toast = make("div", `unlock-toast${rare ? " unlock-toast--rare" : ""}`);
+    toast.setAttribute("role", "status");
+    const icon = make("span", "unlock-toast-icon");
+    icon.innerHTML = trophySvg("");   // our own SVG (no number on the cup)
+    const words = make("div", "unlock-toast-words");
+    words.append(make("span", "unlock-toast-kicker", rare ? "Rare achievement unlocked" : "Achievement unlocked"),
+      make("strong", "unlock-toast-name", name), make("span", "unlock-toast-text", text));
+    toast.append(icon, words);
+    document.body.appendChild(toast);
+    setTimeout(() => toast.classList.add("unlock-toast--out"), 4200);
+    setTimeout(() => toast.remove(), 4800);
   }
 
   function makeTagline() {
@@ -1345,23 +1404,59 @@
         button.setAttribute("aria-expanded", String(open));
       });
       panel.addEventListener("click", (event) => event.stopPropagation());
+      // Built once and then only updated, so the bar slides when the live pulse moves it.
+      const icon = make("span", "energy-icon");
+      icon.innerHTML = BOLT_SVG;   // our own SVG
+      const bar = make("span", "energy-bar");
+      bar.appendChild(make("span", "energy-fill"));
+      const people = make("span", "energy-online");
+      people.hidden = true;
+      people.append(make("i", "energy-online-dot"), make("span", "energy-online-count"));
+      button.append(icon, bar, make("span", "energy-value"), people);
       box.replaceChildren(button, panel);
     }
     const level = fuel === 0 ? "empty" : fuel < FUEL_LOW ? "low" : "ok";
     box.className = `energy energy--${level}`;
     const button = box.querySelector(".energy-button");
-    const icon = make("span", "energy-icon");
-    icon.innerHTML = BOLT_SVG;   // our own SVG
-    const bar = make("span", "energy-bar");
-    const fill = make("span", "energy-fill");
     // Shown as load (the share of today's capacity used), so a quiet day reads low and a full one 100%.
     const load = 100 - fuel;
-    fill.style.width = `${load}%`;
-    bar.appendChild(fill);
-    button.replaceChildren(icon, bar, make("span", "energy-value", `${load}%`));
-    button.setAttribute("aria-label", `Server load today: ${loadLevel(fuel)}, ${load}% (${fuel}% capacity left)`);
-    button.title = `Server load today: ${loadLevel(fuel)}, ${load}% (${fuel}% capacity left)`;
+    button.querySelector(".energy-fill").style.width = `${load}%`;
+    button.querySelector(".energy-value").textContent = `${load}%`;
+    const people = button.querySelector(".energy-online");
+    people.hidden = !(online > 0);
+    if (online > 0) button.querySelector(".energy-online-count").textContent = format.number(online);
+    const said = `Server load today: ${loadLevel(fuel)}, ${load}% (${fuel}% capacity left)`
+      + (online > 0 ? `. ${onlineText(online)}` : "");
+    button.setAttribute("aria-label", said);
+    button.title = said;
     box.querySelector(".energy-panel").replaceChildren(makeFuel());
+  }
+
+  // --- The live pulse: server load and who's online, every PULSE_MS while the page is in view ---------
+  // (GET /pulse in worker/cheevio.js: not counted towards the daily requests.)
+  const PULSE_MS = 60 * 1000;
+  let online = null;   // visitors with Cheevio open right now (by network, so a household counts once)
+  let pulseTimer = 0;
+  const onlineText = (count) => (count === 1 ? "Just you on Cheevio right now" : `${format.number(count)} hunters on Cheevio right now`);
+
+  async function takePulse() {
+    if (!api.enabled || document.hidden) return;
+    try {
+      const answer = await api.pulse();
+      if (Number.isFinite(answer?.online)) online = answer.online;
+      if (Number.isFinite(answer?.fuel)) setFuel(answer.fuel);   // renders the meter
+      else renderEnergy();
+    } catch {
+      // Quietly: the meter keeps its last reading, and the next pulse tries again.
+    }
+  }
+
+  function startPulse() {
+    if (!api.enabled || pulseTimer) return;
+    pulseTimer = setInterval(takePulse, PULSE_MS);
+    // A tab in the background doesn't ask (or count as online); back in view, it asks at once.
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) takePulse(); });
+    takePulse();
   }
 
   /** Fill every place the count is shown: the top bar and the home page (a running wait counts down). */
@@ -1423,6 +1518,11 @@
       ? `High server load: big libraries may have to finish loading after ${lookupsResetTime()}, when capacity refills.`
       : `Steam answers a set number of questions a day, shared by everyone on Cheevio. Loading games uses that capacity; it refills at ${lookupsResetTime()}.`);
     box.append(head, bar, note);
+    if (online > 0) {
+      const live = make("p", "fuel-online");
+      live.append(make("i", "energy-online-dot"), onlineText(online));
+      box.appendChild(live);
+    }
     return box;
   }
 
@@ -2324,6 +2424,7 @@
     "76561198306793291": [{ label: "Friend of Cheevio", kind: "friend", about: "A friend of Cheevio" }],      
     "76561198271599699": [{ label: "Friend of Cheevio", kind: "friend", about: "A friend of Cheevio" }],
     "76561198017636421": [{ label: "Friend of Cheevio", kind: "friend", about: "A friend of Cheevio" }],      // Zillu
+    "76561198085092150": [{ label: "Friend of Cheevio", kind: "friend", about: "A friend of Cheevio" }],
   };
 
   /**
@@ -5087,4 +5188,5 @@
   wireSearch(topSearch);
   route();
   fetchLookups();
+  startPulse();
 })();

@@ -2358,3 +2358,56 @@ a.challenge-name:hover { color: var(--perfect); }
 .exp-steps .why-downside { counter-increment: step; }
 .exp-steps .why-downside::before { content: counter(step); color: #6fe3b5; border-color: rgba(120, 200, 170, 0.4); font-size: 0.7rem; font-weight: 700; }
 .exp-info-honest { margin-top: 2.5rem; font-style: italic; text-align: center; color: var(--text-muted); }
+
+/* Who's on Cheevio right now (js/app.js: takePulse): a breathing green dot and the count, in the energy pill and its panel. */
+.energy-online { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: 0.15rem; padding-left: 0.5rem; border-left: 1px solid var(--line); }
+.energy-online[hidden] { display: none; }
+.energy-online-dot { position: relative; display: inline-block; width: 0.42rem; height: 0.42rem; border-radius: 50%; background: #4ade80; }
+.energy-online-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #4ade80; animation: online-breathe 2.4s ease-out infinite; }
+@keyframes online-breathe { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(2.6); opacity: 0; } }
+.lookups-help-panel .fuel-online { display: flex; align-items: center; gap: 0.45rem; margin: 0.6rem 0 0; padding-top: 0.55rem; border-top: 1px solid var(--line); color: var(--text-soft); font-size: 0.75rem; }
+@media (prefers-reduced-motion: reduce) { .energy-online-dot::after { animation: none; } }
+
+/* The home page logo's secret (js/app.js: logoClicked): it pops, sparks fly from the click. */
+.hero-logo { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.hero-logo:focus-visible { outline: 2px solid var(--line-hover); outline-offset: 6px; border-radius: 8px; }
+.hero-logo .hero-lockup { transition: transform 0.25s ease, filter 0.25s ease; }
+.hero-logo:hover .hero-lockup { transform: scale(1.015); filter: drop-shadow(0 0 18px color-mix(in srgb, var(--brand) 35%, transparent)); }
+.hero-logo--pop .hero-lockup { animation: logo-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes logo-pop { 0% { transform: scale(1); } 30% { transform: scale(0.94, 0.9); } 65% { transform: scale(1.05); } 100% { transform: scale(1); } }
+.logo-spark {
+  position: absolute; width: 0.4rem; height: 0.4rem; margin: -0.2rem 0 0 -0.2rem; border-radius: 50%;
+  background: #ff5c86; color: #ff5c86; font-size: 0.85rem; line-height: 0.4rem; text-align: center; pointer-events: none;
+  animation: logo-spark 0.8s cubic-bezier(0.15, 0.7, 0.3, 1) forwards;
+}
+.logo-spark:not(:empty) { background: none; }
+.logo-spark--gold { background: #ffcf5c; color: #ffcf5c; }
+.logo-spark--gold:not(:empty) { background: none; }
+@keyframes logo-spark {
+  0% { transform: translate(0, 0) rotate(0) scale(1); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) rotate(var(--spin)) scale(0.3); opacity: 0; }
+}
+
+/* "Achievement unlocked": a toast at the bottom right, like a game's. Gold for a rare one. */
+.unlock-toast {
+  position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 60; display: flex; align-items: center; gap: 0.8rem;
+  width: min(21rem, calc(100vw - 2.5rem)); padding: 0.75rem 1rem 0.75rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent); border-radius: 12px;
+  background: linear-gradient(135deg, #1a0a10, #0a0a0a 70%); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+  animation: unlock-in 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+.unlock-toast--out { animation: unlock-out 0.5s ease forwards; }
+@keyframes unlock-in { from { transform: translateY(120%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes unlock-out { to { transform: translateY(120%); opacity: 0; } }
+.unlock-toast-icon { flex: none; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 10px; color: #ff5c86; background: color-mix(in srgb, var(--brand) 18%, transparent); }
+.unlock-toast-icon svg { width: 1.6rem; height: 1.6rem; }
+.unlock-toast-words { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; text-align: left; }
+.unlock-toast-kicker { color: var(--text-muted); font-size: 0.65rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.unlock-toast-name { color: var(--text); font-size: 0.95rem; }
+.unlock-toast-text { color: var(--text-soft); font-size: 0.78rem; line-height: 1.4; }
+.unlock-toast--rare { border-color: rgba(255, 207, 92, 0.5); background: linear-gradient(135deg, #1d1608, #0a0a0a 70%); }
+.unlock-toast--rare .unlock-toast-icon { color: #ffcf5c; background: rgba(255, 207, 92, 0.14); }
+.unlock-toast--rare .unlock-toast-kicker { color: #ffcf5c; }
+@media (prefers-reduced-motion: reduce) {
+  .hero-logo--pop .hero-lockup, .unlock-toast, .unlock-toast--out { animation: none; }
+}

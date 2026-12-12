@@ -138,6 +138,9 @@
    */
   const quota = () => request("/quota", {});
 
+  /** { fuel, online }: today's server load (as quota's fuel) and how many visitors are on Cheevio right now (null: unknown). */
+  const pulse = () => request("/pulse", {});
+
   /**
    * The player's Hunt Score history: { days: [[day, score, rank], …] (oldest first), now: { score, rank,
    * games } or null (not on the scoreboard), total: players on the scoreboard, champion (the weekly
@@ -170,7 +173,7 @@
     expires: given.expires, signature: given.signature, n } : {});
 
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, history, challenge, libraries, human, puzzle,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, pulse, history, challenge, libraries, human, puzzle,
     vipLink, forgetVip,
   };
 })();
