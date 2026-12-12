@@ -4500,6 +4500,8 @@
     const country = makeCountryBadge(entry.country);
     if (country) line.appendChild(country);
     if (Number.isInteger(entry.level)) line.appendChild(makeLevelBadge(entry.level));
+    // Every flair the player has, as on their profile: Developer, Friend of Cheevio, then Grand Collector.
+    for (const flair of FLAIRS[entry.steamid] ?? []) line.appendChild(makeFlair(flair));
     if (entry.games >= EXPEDITION_LIBRARY) line.appendChild(makeHoardFlair());
     if (entry.champion) line.appendChild(makeChampionFlair());
     const medals = makeMedals(entry.medals);
