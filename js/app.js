@@ -2751,17 +2751,27 @@
     const day = ready && today ? info.day : ready ? info.day + 1 : info.day;
     const limit = info.limit || 1000;   // EXPEDITION_DAILY_CALLS (the helper says)
     const usedToday = ready ? 0 : Math.min(limit, info.used || 0);
-    // How many days in all, about: the days so far, and a stretch for each `limit` games still to chart
-    // (fewer in practice: games never played are charted without a call).
-    const about = (ready ? day - 1 : day) + Math.ceil(left / limit);
-    const last = ready && left <= limit;   // today's stretch can finish it
+    // How many days in all: only the games still to chart that were ever played cost a call (a game never
+    // played is charted from its public list, worker/cheevio.js: neverPlayed), so those set the pace:
+    // what's left of today's stretch takes the first ones, then `limit` a day. (Played games load first,
+    // so a big library's tail is mostly free.) A game with no achievements is free too: at most this many.
+    const byApp = new Map(profile.games.map((game) => [game.appid, game]));
+    const calls = [...player.failed].filter((appid) => {
+      const game = byApp.get(appid);
+      return game && ((Number(game.playtime) || 0) > 0 || game.lastPlayed > 0);
+    }).length;
+    const roomToday = ready ? limit : Math.max(0, limit - usedToday);
+    const about = left === 0 ? day
+      : roomToday === 0 ? day + Math.max(1, Math.ceil(calls / limit))   // today's done: the rest from tomorrow
+      : day + Math.ceil(Math.max(0, calls - roomToday) / limit);
+    const last = ready && calls <= limit;   // today's stretch can finish it
     const top = make("div", "exp-top");
     const icon = make("span", "exp-icon");
     icon.innerHTML = COMPASS_SVG;   // our own SVG
     const heading = make("div");
     heading.append(make("p", "exp-kicker", "Expedition"), make("p", "exp-title", expeditionHeadline(day, charted / total, last)));
     const days = make("div", "exp-day");
-    days.append(make("b", "", `Day ${format.number(day)}`), make("span", "", `of about ${format.number(Math.max(day, about))}`));
+    days.append(make("b", "", `Day ${format.number(day)}`), make("span", "", `of ${format.number(Math.max(day, about))}`));
     top.append(icon, heading, days);
 
     const text = make("p", "exp-text");
