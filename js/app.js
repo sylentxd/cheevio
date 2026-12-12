@@ -131,6 +131,7 @@
     const appid = Number(params.get("app"));
     onProgress = null;
     clearInterval(viewTimer);
+    placeCat();
     // Invisible (not removed) on the home page, so the top bar is the same height on every page.
     topSearch.classList.toggle("search--off", !input && !params.has("board") && !params.has("why") && !params.has("hunt-score")
       && !params.has("expedition"));
@@ -145,6 +146,7 @@
     if (params.has("why")) return showWhy();
     if (params.has("expedition")) return showExpeditionInfo();
     if (params.has("vips")) return showVipPanel();
+    if (params.has("achievements")) return showAchievementsPage();
     if (params.has("hunt-score")) return showHuntScore();
     if (params.has("ranks")) {   // the old address, from when there were ranks
       history.replaceState(null, "", "?hunt-score");
@@ -816,17 +818,13 @@
     return title;
   }
 
-  // The logo's hidden achievements: [clicks, name, what it says, rare (gold)]. Counted per visit.
-  const LOGO_UNLOCKS = [
-    [10, "Curious Hunter", "Clicked the Cheevio logo 10 times.", false],
-    [30, "Grinder", "30 clicks. Sadly, this one doesn't count towards your Hunt Score.", true],
-    [69, "69 clicks", "Nice.", true],
-  ];
+  // The logo's hidden site achievements (SITE_ACHIEVEMENTS): clicks in one visit → the achievement.
+  const LOGO_UNLOCKS = { 10: "curious", 30: "grinder", 69: "nice", 100: "cookie-clicker" };
   let logoClicks = 0;
 
   function logoClicked(button, event) {
     logoClicks++;
-    const unlock = LOGO_UNLOCKS.find(([clicks]) => clicks === logoClicks);
+    const unlock = LOGO_UNLOCKS[logoClicks] && !siteUnlocked(LOGO_UNLOCKS[logoClicks]) ? LOGO_UNLOCKS[logoClicks] : "";
     // The pop: restarted on every click (the reflow lets the same animation run again).
     button.classList.remove("hero-logo--pop");
     void button.offsetWidth;
@@ -850,11 +848,202 @@
         button.appendChild(spark);
       }
     }
-    if (unlock) showUnlockToast(unlock[1], unlock[2], unlock[3]);
+    if (unlock) unlockSite(unlock);
+  }
+
+  // --- Site achievements: Cheevio's own, kept in this browser (shown at ?achievements) ---------------------
+  // [id, name, what it says, hidden ("???" until unlocked), rare (gold), progress goal]. The ids are kept
+  // in the browser: never rename one (that would lose it), only add.
+  const SITE_ACHIEVEMENTS = [
+    ["first-hunt", "First Hunt", "Opened your first profile.", false, false],
+    ["know-thyself", "Know Thyself", "Marked your own profile with the ♡.", false, false],
+    ["collector", "Collector", "Opened 10 different profiles.", false, false, 10],
+    ["rival", "Rival", "Compared two profiles.", false, false],
+    ["lurker", "Leaderboard Lurker", "Opened the scoreboard.", false, false],
+    ["look-back", "Look Back", "Opened a Wrapped.", false, false],
+    ["explorer", "Explorer", "Read about expeditions.", false, false],
+    ["regular", "Regular", "Visited Cheevio on 7 different days.", false, false, 7],
+    ["show-off", "Show Off", "Made a share image.", false, false],
+    ["night-owl", "Night Owl", "Hunting between 2 and 5 in the morning.", true, false],
+    ["spoiler", "Spoiler Alert", "Revealed a hidden Steam achievement.", true, false],
+    ["among-friends", "Among Friends", "Saw where you rank among your Steam friends.", true, false],
+    ["curious", "Curious Hunter", "Clicked the Cheevio logo 10 times.", true, false],
+    ["grinder", "Grinder", "30 logo clicks. Sadly, this one doesn't count towards your Hunt Score.", true, true],
+    ["nice", "69 clicks", "Nice.", true, true],
+    ["cookie-clicker", "Cookie Clicker Enthusiast", "Clicked the Cheevio logo 100 times. Are you okay?", true, true],
+    ["among-the-best", "Among the Best", "Made the top 10 of your country's scoreboard.", false, false],
+    ["very-best", "The Very Best", "Number one in your country. Like no one ever was.", false, true],
+    ["home-alone", "Home Alone", "The only hunter on Cheevio right now.", true, false],
+    ["group-activity", "Group Activity", "On Cheevio with at least 5 other hunters at once.", false, false],
+    ["credits", "Curious", "Wondered who made this.", true, false],
+    ["meow", "Meow!", "Found the hidden cat.", true, true],
+    // From Sylent's other sites (a cookie on .sylent.eu they leave, read by readSiteCookie):
+    ["ball-knower", "Ball-Knower", "Opened a deal on Dealium.", false, false],
+    ["tanker", "Tanker", "Looked up a player on Spotted.", false, false],
+    ["best-user", "Best User", "Reported an issue. Thank you!", false, false],
+    ["carl", "Found Carl!", "Owns Deep Rock Galactic. Rock and stone!", true, false],
+    ["completionist", "Completionist", "Unlocked every other Cheevio achievement.", true, true],
+  ];
+  const DRG_APPID = 548430;   // Deep Rock Galactic (Found Carl!)
+  const SITE_KEY = "cheevio.feats";   // { unlocked: { id: Unix seconds }, profiles: [steamid], days: ["2026-12-12"] }
+  const siteState = () => ({ unlocked: {}, profiles: [], days: [], ...memory.get(SITE_KEY, {}) });
+  const siteUnlocked = (id) => Boolean(siteState().unlocked[id]);
+
+  /** Unlock a site achievement (once): saved, the top bar's count updated, and its toast shown. */
+  function unlockSite(id) {
+    const state = siteState();
+    const item = SITE_ACHIEVEMENTS.find(([key]) => key === id);
+    if (!item || state.unlocked[id]) return;
+    state.unlocked[id] = Math.floor(Date.now() / 1000);
+    memory.set(SITE_KEY, state);
+    showUnlockToast(item[1], item[2], item[4]);
+    // Every other one unlocked: Completionist.
+    if (id !== "completionist" && SITE_ACHIEVEMENTS.every(([key]) => key === "completionist" || state.unlocked[key])) unlockSite("completionist");
+    renderSiteCount();
+  }
+
+  /** Count towards one with a goal (`list`: "profiles" or "days"), unlocking it when reached. */
+  function countSite(list, value, id, goal) {
+    const state = siteState();
+    if (state[list].includes(value)) return;
+    state[list] = [...state[list], value].slice(-goal);   // only up to the goal is ever needed
+    memory.set(SITE_KEY, state);
+    if (state[list].length >= goal) unlockSite(id);
+  }
+
+  /** How far towards a goal: [done, goal], for the achievements page. */
+  function siteProgress(id) {
+    const state = siteState();
+    if (id === "collector") return [Math.min(10, state.profiles.length), 10];
+    if (id === "regular") return [Math.min(7, state.days.length), 7];
+    return null;
+  }
+
+  // Sylent's other sites leave what was done there in a cookie for every sylent.eu site ("sylent_feats":
+  // ids, comma-separated; see cheevioFeat in Dealium's js/helpers.js, Spotted's js/app.js and sylent.eu).
+  const SITE_COOKIE_FEATS = ["ball-knower", "tanker", "best-user"];
+  function readSiteCookie() {
+    const value = document.cookie.match(/(?:^|;\s*)sylent_feats=([^;]*)/)?.[1];
+    if (!value) return;
+    let ids = [];
+    try { ids = decodeURIComponent(value).split(","); } catch { return; }
+    for (const id of ids) if (SITE_COOKIE_FEATS.includes(id)) unlockSite(id);
+  }
+
+  /** On every visit: the day counts towards Regular, the hour may be Night Owl's, a marked ♡ is Know Thyself. */
+  function noteSiteVisit() {
+    const now = new Date();
+    countSite("days", `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`, "regular", 7);
+    if (now.getHours() >= 2 && now.getHours() < 5) unlockSite("night-owl");
+    if (memory.get(MINE_KEY)) unlockSite("know-thyself");
+    readSiteCookie();
+    // Back from another sylent.eu site's tab: what was done there unlocks at once.
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) readSiteCookie(); });
+    document.querySelector(".footer-credit")?.addEventListener("click", () => unlockSite("credits"));
+    // What this browser did before site achievements existed: the profiles it remembers count too.
+    const seen = [...memory.get(RECENT_KEY, []), ...memory.get(SAVED_KEY, []), memory.get(MINE_KEY)]
+      .map((item) => item?.steamid).filter(Boolean);
+    if (seen.length) unlockSite("first-hunt");
+    for (const steamid of new Set(seen)) countSite("profiles", steamid, "collector", 10);
+    renderSiteCount();
+  }
+
+  /** The top bar's trophy pill: "4/16", a link to the achievements page. */
+  function renderSiteCount() {
+    const box = document.querySelector("[data-feats]");
+    if (!box) return;
+    const done = Object.keys(siteState().unlocked).filter((id) => SITE_ACHIEVEMENTS.some(([key]) => key === id)).length;
+    if (!box.querySelector(".feats-count")) {
+      const icon = make("span", "feats-icon");
+      icon.innerHTML = trophySvg("");   // our own SVG
+      box.replaceChildren(icon, make("span", "feats-count"));
+    }
+    box.querySelector(".feats-count").textContent = `${done}/${SITE_ACHIEVEMENTS.length}`;
+    box.title = `Cheevio achievements: ${done} of ${SITE_ACHIEVEMENTS.length} unlocked`;
+    box.hidden = false;
+  }
+
+  /** ?achievements: every site achievement, unlocked ones lit, locked ones greyed, hidden ones "???". */
+  function showAchievementsPage() {
+    setTitle("Cheevio achievements");
+    const state = siteState();
+    const done = SITE_ACHIEVEMENTS.filter(([id]) => state.unlocked[id]).length;
+    const percent = Math.round((done / SITE_ACHIEVEMENTS.length) * 100);
+    const page = make("section", "feats");
+    const head = make("header", "feats-head");
+    head.append(make("p", "why-kicker", "Your Cheevio achievements"),
+      make("h1", "feats-title", `${done} of ${SITE_ACHIEVEMENTS.length} unlocked`),
+      makeProgressBar(percent, "feats-bar"),
+      make("p", "feats-note", "Cheevio's own achievements, kept in this browser. Your Steam achievements live on your profile."));
+    const grid = make("ul", "feats-grid");
+    // Unlocked first (newest first), then the ones still to get, the hidden ones last.
+    const order = [...SITE_ACHIEVEMENTS].sort((a, b) =>
+      (state.unlocked[b[0]] ?? 0) - (state.unlocked[a[0]] ?? 0) || Number(a[3]) - Number(b[3]));
+    for (const [id, name, text, hidden, rare] of order) {
+      const at = state.unlocked[id];
+      const secret = hidden && !at;
+      const item = make("li", `feat${at ? " feat--on" : ""}${at && rare ? " feat--rare" : ""}${secret ? " feat--secret" : ""}`);
+      const icon = make("span", "feat-icon");
+      icon.innerHTML = trophySvg("");   // our own SVG
+      const words = make("div", "feat-words");
+      words.append(make("strong", "feat-name", secret ? "???" : name), make("span", "feat-text", secret ? "Hidden achievement. Keep exploring…" : text));
+      if (at) {
+        words.appendChild(make("span", "feat-when", `Unlocked ${new Date(at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`));
+      } else {
+        const progress = siteProgress(id);
+        if (progress) {
+          const [have, goal] = progress;
+          words.appendChild(makeProgressBar((have / goal) * 100, "feat-bar"));
+          item.appendChild(make("span", "feat-count", `${have} / ${goal}`));
+        }
+      }
+      item.prepend(icon, words);
+      grid.appendChild(item);
+    }
+    page.append(head, grid);
+    app.replaceChildren(page);
+  }
+
+  // Meow!: now and then (CAT_CHANCE of the pages shown) a very small cat sits somewhere on the page, faint,
+  // at a random place. Clicking it unlocks Meow! (and it says so). Gone on the next page.
+  const CAT_CHANCE = 0.2;
+  const CAT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 3l4 4h8l4-4v9a8 8 0 0 1-16 0z"/>'
+    + '<circle cx="9" cy="12" r="1.2" fill="#000"/><circle cx="15" cy="12" r="1.2" fill="#000"/></svg>';
+  function placeCat() {
+    document.querySelector(".hidden-cat")?.remove();
+    if (siteUnlocked("meow") ? Math.random() > CAT_CHANCE / 4 : Math.random() > CAT_CHANCE) return;   // rarer once found
+    // Once the page is drawn, so it can sit anywhere on it (not off its end).
+    setTimeout(() => {
+      const height = Math.max(document.documentElement.scrollHeight - 160, 400);
+      const cat = make("button", "hidden-cat");
+      cat.type = "button";
+      cat.innerHTML = CAT_SVG;   // our own SVG
+      cat.setAttribute("aria-label", "A cat");
+      cat.style.left = `${4 + Math.random() * 90}%`;
+      cat.style.top = `${140 + Math.random() * (height - 140)}px`;
+      cat.addEventListener("click", () => {
+        cat.classList.add("hidden-cat--found");
+        unlockSite("meow");
+        setTimeout(() => cat.remove(), 900);
+      }, { once: true });
+      document.body.appendChild(cat);
+    }, 1500);
+  }
+
+  // Toasts wait their turn: two unlocks at once (e.g. the last one and Completionist) show one after the other.
+  const toastQueue = [];
+  let toastShowing = false;
+  function showUnlockToast(name, text, rare) {
+    toastQueue.push([name, text, rare]);
+    if (!toastShowing) nextUnlockToast();
   }
 
   /** An "Achievement unlocked" toast that slides in at the bottom right, and leaves after a few seconds. */
-  function showUnlockToast(name, text, rare) {
+  function nextUnlockToast() {
+    const next = toastQueue.shift();
+    toastShowing = Boolean(next);
+    if (!next) return;
+    const [name, text, rare] = next;
     document.querySelector(".unlock-toast")?.remove();
     const toast = make("div", `unlock-toast${rare ? " unlock-toast--rare" : ""}`);
     toast.setAttribute("role", "status");
@@ -866,7 +1055,7 @@
     toast.append(icon, words);
     document.body.appendChild(toast);
     setTimeout(() => toast.classList.add("unlock-toast--out"), 4200);
-    setTimeout(() => toast.remove(), 4800);
+    setTimeout(() => { toast.remove(); nextUnlockToast(); }, 4800);
   }
 
   function makeTagline() {
@@ -1026,6 +1215,7 @@
 
   function showExpeditionInfo() {
     setTitle("Expedition");
+    unlockSite("explorer");
     const page = make("article", "why why--expedition");
 
     const intro = make("header", "why-intro");
@@ -1576,6 +1766,8 @@
       const answer = await api.pulse();
       if (Number.isFinite(answer?.online)) online = answer.online;
       renderOnline();
+      if (online === 1) unlockSite("home-alone");
+      if (online >= 6) unlockSite("group-activity");
       if (Number.isFinite(answer?.fuel)) setFuel(answer.fuel);   // renders the meter
       else renderEnergy();
     } catch {
@@ -2056,6 +2248,10 @@
   /** Note a profile that was just shown, at the top of the recent ones (and refresh "My profile"'s name). */
   function rememberProfile(profile, input = player.input) {
     if (!profile?.steamid) return;
+    unlockSite("first-hunt");
+    countSite("profiles", profile.steamid, "collector", 10);
+    // Your own profile (the ♡) owns Deep Rock Galactic: Found Carl!
+    if (myProfile()?.steamid === profile.steamid && profile.games?.some((game) => game.appid === DRG_APPID)) unlockSite("carl");
     const entry = { input, steamid: profile.steamid, name: profile.name, avatar: profile.avatar };
     const recent = memory.get(RECENT_KEY, []).filter((item) => item?.steamid && item.steamid !== entry.steamid);
     memory.set(RECENT_KEY, [entry, ...recent].slice(0, RECENT_MAX));
@@ -2115,6 +2311,7 @@
         if (isMine) memory.set(MINE_KEY, null);
         else {
           memory.set(MINE_KEY, item);
+          unlockSite("know-thyself");
           memory.set(SAVED_KEY, saved.filter((other) => !same(other, item)));   // it has its own place now
           store.persist();   // they'll be back: ask the browser to keep the saved stats
         }
@@ -2256,7 +2453,7 @@
     // An expedition (EXPEDITION_LIBRARY+ games, not a VIP): the loader goes through every game, but the
     // helper charts only today's stretch and holds the rest back, and those count as "checked" too. So
     // the panel says up front what share today covers, and counts charted and held back apart.
-    const expedition = profile.games.length >= EXPEDITION_LIBRARY && !lookups?.unlimited;
+    const expedition = profile.games.length >= EXPEDITION_LIBRARY && lookups?.role !== "vip";   // (the owner has the stretch too)
     const title = make("h2", "profile-loading-title",
       expedition ? "Exploring today's stretch" : partly ? "Updating profile" : "Loading profile");
     const count = make("p", "profile-loading-count");
@@ -2784,7 +2981,7 @@
       + 'stroke-width="1.5" stroke-linejoin="round"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h1.8l1.1-1.5h3.2L10.7 4h1.8A1.5 1.5 0 0 1 14 5.5v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"/>'
       + '<circle cx="8" cy="8.5" r="2.4"/></svg>';
     button.append("Share image");
-    button.addEventListener("click", () => share.show(card()));
+    button.addEventListener("click", () => { share.show(card()); unlockSite("show-off"); });
     return button;
   }
 
@@ -3309,7 +3506,7 @@
       return;
     }
     // An expedition's next stretch: the games held back for later days count as checked too, so say them apart.
-    const stretching = player.retrying && total >= EXPEDITION_LIBRARY && !lookups?.unlimited;
+    const stretching = player.retrying && total >= EXPEDITION_LIBRARY && lookups?.role !== "vip";
     const counted = stretching
       ? `Exploring today's stretch: ${format.number(Math.max(0, player.checked - (player.loadStart?.checked ?? 0) - player.failed.size))} games explored`
         + (player.failed.size ? `, ${format.number(player.failed.size)} saved for later days` : "")
@@ -4319,6 +4516,7 @@
       row.setAttribute("role", "button");
       row.setAttribute("aria-label", "Hidden achievement, click to reveal");
       const reveal = () => {
+        unlockSite("spoiler");
         row.classList.remove("achievement--secret");
         row.removeAttribute("role");
         row.removeAttribute("aria-label");
@@ -4337,6 +4535,7 @@
   const BOARD_SIZE = 100;
 
   async function showBoard() {
+    unlockSite("lurker");
     // ?board&country=DE: only that country's players (ranked among themselves); without it, everyone.
     // ?board&among=friends / group: only your Steam friends, or the members of Cheevio's Steam group.
     const params = new URLSearchParams(location.search);
@@ -4375,6 +4574,7 @@
           chip.append(make("span", "again-name", item.name || item.input));
           chip.addEventListener("click", () => {
             memory.set(MINE_KEY, item);   // as the heart on the home page does
+            unlockSite("know-thyself");
             memory.set(SAVED_KEY, memory.get(SAVED_KEY, []).filter((other) => other?.steamid !== item.steamid));
             store.persist();
             showBoard();
@@ -4451,6 +4651,8 @@
       const list = make("ol", "board-list");
       players.forEach((entry, i) => list.appendChild(makeBoardRow(entry, i + 1, entry.steamid === mine?.steamid)));
       const index = players.findIndex((entry) => entry.steamid === mine?.steamid);
+      // You and at least one friend on it: Among Friends.
+      if (among === "friends" && index >= 0 && players.length > 1) unlockSite("among-friends");
       if (index >= 0) intro.appendChild(makeMyPlace(mine, { rank: index + 1 }, true));
       else if (among === "group" && mine?.steamid) {
         const join = make("p", "board-mine-hint");
@@ -4484,6 +4686,11 @@
       }
       // In one country's list, only when the player is one of them (no "isn't on the scoreboard" otherwise).
       if (me || !country) intro.appendChild(makeMyPlace(mine, me, inTop));
+      // Your own country's board (the helper only gives `me` there when you're from it): the top 10, and the top.
+      if (country && Number.isInteger(me?.rank)) {
+        if (me.rank <= 10) unlockSite("among-the-best");
+        if (me.rank === 1) unlockSite("very-best");
+      }
     } else {
       intro.appendChild(make("p", "board-mine-hint",
         "Mark your own profile with the ♡ on the home page to see your place here."));
@@ -4831,6 +5038,7 @@
    * a lookup unless it was opened before), then their numbers and the games they both own.
    */
   async function showCompare(inputA, inputB) {
+    unlockSite("rival");
     clearInterval(viewTimer);
     onProgress = null;
     topSearch.elements.profile.value = "";
@@ -5119,6 +5327,7 @@
   }
 
   async function showWrapped(input, year) {
+    unlockSite("look-back");
     app.replaceChildren(makeLoading("Looking up the profile…"));
     let profile;
     try {
@@ -5340,5 +5549,6 @@
   route();
   fetchLookups();
   startPulse();
+  noteSiteVisit();
   fetchVipIds();
 })();

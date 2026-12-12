@@ -361,8 +361,6 @@ export default {
     const exempt = ownerIp || (code !== "" && list(env.OWNER_CODES).includes(code));
     // VIPs (Friends of Cheevio): by their personal link's code, given in the owner's panel (the Scoreboard's
     // `vips`, see VIP_CODE_LENGTH) or, the older way, in VIP_CODES or a VIP_CODE_<name> secret; or by address (VIP_IPS).
-    const vip = !exempt && ((code !== "" && (vipCodes(env).includes(code) || await isVipCode(env, code)))
-      || list(env.VIP_IPS).includes(address));
     const free = exempt;   // no Refresh cooldown: the owner only (VIPs wait like everyone, since 2026-12-12)
     // Blocked for spamming (see SPAM_STRIKES): known in this copy's memory, so no database call per request.
     if (!exempt && (blocked.get(visitor) ?? 0) > Date.now()) return blockedReply(cors);
@@ -389,6 +387,10 @@ export default {
       return reply({ error: "Too many requests. Wait a minute and try again." }, 429,
         { ...cors, "Retry-After": "60", "Access-Control-Expose-Headers": "Retry-After" });
     }
+    // VIPs (Friends of Cheevio), only now, past the limit per minute: a code that isn't kept here costs a
+    // database call (isVipCode), and made-up codes mustn't get one each without being limited.
+    const vip = !exempt && ((code !== "" && (vipCodes(env).includes(code) || await isVipCode(env, code)))
+      || list(env.VIP_IPS).includes(address));
     // The live pulse (server load, who's online): asked once a minute by every open page, so not counted
     // towards the visitor's daily requests (a tab left open all day would use them up). The limit per
     // minute above still holds.

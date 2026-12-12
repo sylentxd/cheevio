@@ -2438,3 +2438,49 @@ a.challenge-name:hover { color: var(--perfect); }
 .vip-copy, .vip-remove { flex: none; padding: 0.4rem 0.8rem; font-size: 0.78rem; }
 .vip-remove:hover { border-color: #ff6b6b; color: #ff6b6b; }
 .vip-empty { color: var(--text-muted); font-size: 0.85rem; text-align: center; padding: 1rem; }
+
+/* Cheevio's own achievements (js/app.js: SITE_ACHIEVEMENTS): the top bar's trophy pill and the ?achievements page. */
+.feats-pill {
+  flex: none; display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.65rem;
+  border: 1px solid var(--line); border-radius: 999px; color: var(--text-soft); font-size: 0.75rem;
+  font-variant-numeric: tabular-nums; text-decoration: none; transition: border-color 0.2s, color 0.2s;
+}
+.feats-pill[hidden] { display: none; }
+.feats-pill:hover, .feats-pill:focus-visible { border-color: var(--line-hover); color: var(--text); outline: none; }
+.feats-icon { display: inline-flex; width: 0.8rem; height: 0.9rem; color: #ff5c86; }
+.feats-icon svg { width: 100%; height: 100%; }
+.feats { width: min(100%, 52rem); margin: 2rem auto 0; }
+.feats-head { text-align: center; margin-bottom: 2rem; }
+.feats-title { margin: 0 0 0.9rem; font-size: clamp(1.6rem, 4vw, 2.2rem); }
+.feats-bar { max-width: 24rem; margin: 0 auto; }
+.feats-note { margin: 0.9rem 0 0; color: var(--text-muted); font-size: 0.85rem; }
+.feats-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; }
+@media (max-width: 640px) { .feats-grid { grid-template-columns: minmax(0, 1fr); } }
+.feat {
+  position: relative; display: flex; align-items: center; gap: 0.85rem; padding: 0.9rem 1rem;
+  border: 1px solid var(--line); border-radius: 12px; background: #0a0a0a; opacity: 0.6;
+}
+.feat-icon { flex: none; display: grid; place-items: center; width: 2.8rem; height: 2.8rem; border-radius: 10px; color: #3a3a3a; background: #141414; }
+.feat-icon svg { width: 1.7rem; height: 1.7rem; }
+.feat-words { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; flex: 1; }
+.feat-name { color: var(--text); font-size: 0.95rem; }
+.feat-text { color: var(--text-muted); font-size: 0.8rem; line-height: 1.4; }
+.feat-when { color: var(--text-muted); font-size: 0.7rem; margin-top: 0.15rem; }
+.feat-bar { margin-top: 0.4rem; }
+.feat-count { position: absolute; top: 0.8rem; right: 1rem; color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+.feat--secret .feat-name { letter-spacing: 0.15em; color: var(--text-muted); }
+.feat--on { opacity: 1; border-color: color-mix(in srgb, var(--brand) 40%, transparent); background: linear-gradient(135deg, #160910, #0a0a0a 70%); }
+.feat--on .feat-icon { color: #ff5c86; background: color-mix(in srgb, var(--brand) 18%, transparent); }
+.feat--rare { border-color: rgba(255, 207, 92, 0.5); background: linear-gradient(135deg, #1d1608, #0a0a0a 70%); }
+.feat--rare .feat-icon { color: #ffcf5c; background: rgba(255, 207, 92, 0.14); }
+
+/* Meow!: the hidden cat (js/app.js: placeCat). Tiny and faint, so it takes a sharp eye. */
+.hidden-cat {
+  position: absolute; z-index: 5; width: 11px; height: 11px; padding: 0; border: 0; background: none;
+  color: #3a3a3a; opacity: 0.55; cursor: pointer; transition: color 0.3s, opacity 0.3s;
+}
+.hidden-cat svg { display: block; width: 100%; height: 100%; }
+.hidden-cat:hover { color: #ff5c86; opacity: 1; }
+.hidden-cat--found { color: #ffcf5c; opacity: 1; animation: cat-found 0.9s ease forwards; }
+.hidden-cat--found::after { content: "meow!"; position: absolute; left: 50%; bottom: 140%; transform: translateX(-50%); color: #ffcf5c; font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
+@keyframes cat-found { 30% { transform: scale(2.2) rotate(-12deg); } 100% { transform: scale(2.2) translateY(-14px); opacity: 0; } }
