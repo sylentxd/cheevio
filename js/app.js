@@ -1746,13 +1746,30 @@
 
   // --- Recent profiles, and "My profile" ----------------------------------------------------------------
 
+  /**
+   * "My profile" (the heart), with its steamid: one marked from an older entry may have only the input
+   * (what was typed), so it's found among the recent and saved profiles by that, and kept fixed.
+   */
+  function myProfile() {
+    const mine = memory.get(MINE_KEY);
+    if (!mine || mine.steamid) return mine;
+    const known = [...memory.get(RECENT_KEY, []), ...memory.get(SAVED_KEY, [])]
+      .find((item) => item?.steamid && item.input === mine.input)
+      // (The input may be the Steam ID itself, as a profile link's is.)
+      ?? (/^7656119\d{10}$/.test(String(mine.input)) ? { ...mine, steamid: String(mine.input) } : null);
+    if (known) memory.set(MINE_KEY, known);
+    return known ?? mine;
+  }
+
   /** Note a profile that was just shown, at the top of the recent ones (and refresh "My profile"'s name). */
   function rememberProfile(profile, input = player.input) {
     if (!profile?.steamid) return;
     const entry = { input, steamid: profile.steamid, name: profile.name, avatar: profile.avatar };
     const recent = memory.get(RECENT_KEY, []).filter((item) => item?.steamid && item.steamid !== entry.steamid);
     memory.set(RECENT_KEY, [entry, ...recent].slice(0, RECENT_MAX));
-    if (memory.get(MINE_KEY)?.steamid === entry.steamid) memory.set(MINE_KEY, entry);
+    const mine = memory.get(MINE_KEY);
+    // (Or "My profile" marked without its steamid, from an older entry: the same input fills it in.)
+    if (mine && (mine.steamid === entry.steamid || (!mine.steamid && mine.input === input))) memory.set(MINE_KEY, entry);
     const saved = memory.get(SAVED_KEY, []);
     if (saved.some((item) => item?.steamid === entry.steamid)) {
       memory.set(SAVED_KEY, saved.map((item) => (item?.steamid === entry.steamid ? entry : item)));
@@ -1895,7 +1912,7 @@
   const AUTO_REFRESH_GAMES = 300;
   const autoRefreshed = new Set();   // steamids refreshed by themselves this visit
   function autoRefreshDue(profile) {
-    return memory.get(MINE_KEY)?.steamid === profile.steamid
+    return myProfile()?.steamid === profile.steamid
       && !autoRefreshed.has(profile.steamid)
       && profile.public && profile.games.length > 0 && profile.games.length < AUTO_REFRESH_GAMES
       && player.savedAt > 0 && player.checked >= profile.games.length
@@ -3039,7 +3056,7 @@
     if (box.dataset.shown === `${profile.steamid}:${gains.since}`) return;   // already on screen
     box.dataset.shown = `${profile.steamid}:${gains.since}`;
 
-    const own = memory.get(MINE_KEY)?.steamid === profile.steamid;
+    const own = myProfile()?.steamid === profile.steamid;
     const card = make("div", "since-card");
     const head = make("p", "since-head");
     head.append(make("span", "since-title", own ? "Since your last visit" : "Since you last looked"),
@@ -4009,16 +4026,50 @@
     const among = ["friends", "group", "challenge"].includes(params.get("among")) ? params.get("among") : "";
     const country = !among && /^[A-Z]{2}$/i.test(params.get("country") ?? "") ? params.get("country").toUpperCase() : "";
     setTitle(among ? `Scoreboard · ${BOARD_CIRCLES[among]}` : country ? `Scoreboard · ${countryName(country)}` : "Scoreboard");
-    const mine = memory.get(MINE_KEY);   // "My profile" (the heart on the home page)
+    const mine = myProfile();   // "My profile" (the heart on the home page)
     const tabs = makeBoardTabs(among);
     if (among === "challenge") return showChallenge(tabs, mine);
 
-    // Friends: whose? Your own profile's (the heart).
+    // Friends: whose? Your own profile's (the heart), kept in this browser only. Not marked here yet: the
+    // profiles opened in this browser, to pick yours from in one click (it's marked as the heart would).
     if (among === "friends" && !mine?.steamid) {
       const intro = make("header", "board-intro");
       intro.append(makeBoardHeading(among, null), tabs);
-      app.replaceChildren(intro, make("p", "games-empty",
-        "Mark your own profile with the ♡ on the home page to see how you rank among your Steam friends."));
+      const seen = new Map();
+      for (const item of [...memory.get(SAVED_KEY, []), ...memory.get(RECENT_KEY, [])]) {
+        if (item?.steamid && item.input && !seen.has(item.steamid)) seen.set(item.steamid, item);
+      }
+      const shown = [intro];
+      if (mine?.input) {
+        // Marked, but from an older entry without its Steam ID: opening it once fills that in.
+        const again = makeNavLink("again", { u: mine.input });
+        if (mine.avatar) again.appendChild(makeImage("again-avatar", mine.avatar));
+        again.append(make("span", "again-name", mine.name || mine.input));
+        const box = make("div", "recent-profiles");
+        box.appendChild(again);
+        shown.push(make("p", "games-empty", "Open your profile once more and Cheevio can find your Steam friends."), box);
+      } else if (seen.size) {
+        shown.push(make("p", "games-empty", "Which one is you? Pick your profile to see how you rank among your Steam friends."));
+        const pick = make("div", "recent-profiles board-pick");
+        for (const item of seen.values()) {
+          const chip = make("button", "again");
+          chip.type = "button";
+          if (item.avatar) chip.appendChild(makeImage("again-avatar", item.avatar));
+          chip.append(make("span", "again-name", item.name || item.input));
+          chip.addEventListener("click", () => {
+            memory.set(MINE_KEY, item);   // as the heart on the home page does
+            memory.set(SAVED_KEY, memory.get(SAVED_KEY, []).filter((other) => other?.steamid !== item.steamid));
+            store.persist();
+            showBoard();
+          });
+          pick.appendChild(chip);
+        }
+        shown.push(pick, make("p", "games-empty board-pick-note", "Not there? Open your profile first. Cheevio remembers it in this browser only."));
+      } else {
+        shown.push(make("p", "games-empty",
+          "Open your own profile first, then come back here to see how you rank among your Steam friends."));
+      }
+      app.replaceChildren(...shown);
       return;
     }
     app.replaceChildren(makeLoading("Loading the scoreboard…"));
@@ -4445,7 +4496,7 @@
     });
     box.appendChild(form);
     // "With me": the visitor's own profile (the heart on the home page) on the left.
-    const mine = memory.get(MINE_KEY);
+    const mine = myProfile();
     if (mine?.input && mine.steamid !== profile.steamid) {
       const me = makeNavLink("compare-me", { u: mine.input, vs: profileKey(input) });
       if (mine.avatar) me.appendChild(makeImage("compare-me-avatar", mine.avatar));

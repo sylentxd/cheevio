@@ -472,6 +472,8 @@ a.segmented-button { text-decoration: none; }
   transition: border-color 0.2s, color 0.2s;
 }
 .again:hover, .again:focus-visible { color: var(--text); border-color: var(--line-hover); outline: none; }
+.board-pick button.again { background: none; font: inherit; font-size: 0.85rem; cursor: pointer; }
+.board-pick-note { margin-top: 1rem; font-size: 0.78rem; }
 /* Profiles on the home page: "My profile" (the heart), then saved ones (the pin), then recent ones.
    Heart and pin are outlined when off, filled in when on: pink for the heart, gold for the pin. */
 .recent-profiles { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem; margin-top: 1.25rem; }
