@@ -178,6 +178,11 @@ import { DurableObject } from "cloudflare:workers";
 const STEAM_API = "https://api.steampowered.com";
 const BATCH = 25;                 // games per /progress request (each costs up to ~8 outside calls and some CPU time: fine on Workers Paid)
 const PLAYER_SECONDS = 2 * 60;    // a player's answers are reused for 2 minutes (the page's shortest Refresh cooldown)
+// A big library's profile (BIG_LIBRARY games or more) is reused for longer: each fresh one asks Steam
+// for the owned games and then the games played since, so frequent refreshes are where a big
+// library still costs calls: at most one an hour. Kept by the Worker, so it holds for everyone (the owner and VIPs too,
+// who have no Refresh cooldown on the page). The page's Refresh cooldown for these is the same.
+const BIG_PLAYER_SECONDS = 3600;
 const DAY = 24 * 3600;            // a game's names, icons and global percentages for a day
 
 // Requests per visitor per minute. A library of 1,000 games takes about 40 /progress requests,
@@ -379,7 +384,10 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited }) {
       await achievementStore(env, steamid).setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]))
         .catch((error) => console.error("achievement store (owned):", error));
     }
-    return { text: JSON.stringify(fromSteam), note: String(games.length) };
+    return {
+      text: JSON.stringify(fromSteam), note: String(games.length),
+      seconds: games.length >= BIG_LIBRARY ? BIG_PLAYER_SECONDS : PLAYER_SECONDS,
+    };
   }, PLAYER_SECONDS);
   if (!answer) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
   const gameCount = Number(answer.note) || 0;
@@ -2066,7 +2074,7 @@ async function cachedText(ctx, key, make, seconds, fresh = false) {
   const made = await make();
   if (made && made.keep !== false) {
     ctx.waitUntil(cache.put(cacheKey, new Response(made.text, {
-      headers: { "Cache-Control": `max-age=${seconds}`, "X-Note": made.note ?? "" },
+      headers: { "Cache-Control": `max-age=${made.seconds ?? seconds}`, "X-Note": made.note ?? "" },
     })));
   }
   return made && { text: made.text, note: made.note ?? "" };

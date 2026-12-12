@@ -48,7 +48,7 @@
   // Seconds between refreshes of one profile, by library size: a big one costs many more Steam calls.
   // The helper keeps its answers for the shortest of these (PLAYER_SECONDS in worker/cheevio.js).
   const REFRESH_COOLDOWNS = [
-    { games: 1000, seconds: 10 * 60 },   // 1,000 games or more
+    { games: 1000, seconds: 60 * 60 },   // 1,000 games or more (the helper keeps their profile this long)
     { games: 300, seconds: 5 * 60 },     // 300 to 999
     { games: 0, seconds: 2 * 60 },       // fewer than 300
   ];
@@ -448,8 +448,11 @@
     if (memory.get(FREE_KEY, false) || !player.savedAt) return 0;
     return Math.max(0, player.savedAt + nextRefreshCooldown() - Math.floor(Date.now() / 1000));
   }
+  // A full load waits by library size; a quick one the shortest, except a 1,000+ library's: the helper
+  // keeps its profile for that long (BIG_PLAYER_SECONDS in worker/cheevio.js), so sooner shows nothing new.
   const nextRefreshCooldown = () =>
-    (fullRefreshDue(player.fullAt) ? refreshCooldown(player.profile) : REFRESH_COOLDOWNS.at(-1).seconds);
+    (fullRefreshDue(player.fullAt) || (player.profile?.games.length ?? 0) >= REFRESH_COOLDOWNS[0].games
+      ? refreshCooldown(player.profile) : REFRESH_COOLDOWNS.at(-1).seconds);
 
   const PARTIAL_SAVE_MS = 15000;   // a load in progress is saved this often
   const RETRY_PAUSE_MS = 3000;     // before trying the games that failed once more, at the end of a load
