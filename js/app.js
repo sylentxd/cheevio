@@ -330,7 +330,8 @@
       } catch (error) {
         release();
         // A Refresh Steam (or the helper) turned down: the profile stays as it was, with a note why.
-        if (before && !error.aborted && !stale()) {
+        // (Not the human checks: those are their own pages, see showPuzzleCheck and showHumanCheck.)
+        if (before && !error.aborted && !error.human && !error.puzzle && !stale()) {
           if (error.lookups) setLookups(error.lookups);
           Object.assign(state, {
             profile: before.profile, progress: before.progress, failed: before.failed, fullAt: before.fullAt,
@@ -725,6 +726,8 @@
     user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>'),
     library: svg('<rect x="3" y="4" width="4" height="16" rx="1"/><rect x="9" y="4" width="4" height="16" rx="1"/><path d="m15.5 5.2 3.9-1 3 15-3.9 1z"/>'),
     bolt: svg('<path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-6.5z"/>'),
+    check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+    shield: svg('<path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/>'),
     stopwatch: svg('<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5M12 2.5V6M18.5 6.5l1.5-1.5"/>'),
     calendar: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9.5 15.5l2 2 3.5-3.5"/>'),
   };
@@ -1509,6 +1512,14 @@
   }
 
   function showProfileError(error) {
+    if (error.status === 403 && error.puzzle) {
+      showPuzzleCheck();
+      return;
+    }
+    if (error.status === 403 && error.human && error.sitekey) {
+      showHumanCheck(error.sitekey);
+      return;
+    }
     if (error.status === 503 && error.steamDown) {
       setTitle("Steam isn't answering");
       app.replaceChildren(makeMessage("Steam isn't answering",
@@ -1591,6 +1602,146 @@
     }
     setTitle("Profile not found");
     app.replaceChildren(makeMessage(error.status === 404 ? "No such Steam profile" : "Something went wrong", error.message));
+  }
+
+  // --- The human checks: the background puzzle, and Cloudflare Turnstile -------------------------------
+
+  // Before a visitor's first new profile of the day, the helper asks the page to solve a small puzzle
+  // (worker/cheevio.js: "Human checks"); a visitor who looks suspicious also gets Cloudflare Turnstile.
+  // The helper keeps the results, not this page.
+
+  // SHA-256 of a short text (at most 55 bytes: one block), only its first 32 bits: the puzzle wants
+  // leading zero bits. Plain JavaScript, much faster than crypto.subtle for a million small hashes.
+  const SHA_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
+    0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+    0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08,
+    0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
+  const shaW = new Uint32Array(64);
+  function sha256First(text) {
+    const w = shaW;
+    w.fill(0, 0, 16);
+    for (let i = 0; i < text.length; i++) w[i >> 2] |= text.charCodeAt(i) << (24 - (i & 3) * 8);
+    w[text.length >> 2] |= 0x80 << (24 - (text.length & 3) * 8);
+    w[15] = text.length * 8;
+    for (let i = 16; i < 64; i++) {
+      const a = w[i - 15], b = w[i - 2];
+      const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);
+      const s1 = ((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+    let a = 0x6a09e667, b = 0xbb67ae85, c = 0x3c6ef372, d = 0xa54ff53a, e = 0x510e527f, f = 0x9b05688c, g = 0x1f83d9ab, h = 0x5be0cd19;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + SHA_K[i] + w[i]) | 0;
+      const t2 = ((((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    return (0x6a09e667 + a) >>> 0;
+  }
+
+  /** Solves the helper's puzzle a slice at a time (the page stays responsive); `onProgress(0–1)` as it goes. */
+  async function solvePuzzle({ salt, bits }, onProgress) {
+    const expected = 2 ** bits;
+    const shift = 32 - bits;
+    for (let n = 0; ; ) {
+      const end = n + 20000;
+      for (; n < end; n++) if (sha256First(salt + n) >>> shift === 0) return n;
+      onProgress(1 - Math.exp(-n / expected));   // how likely it'd be done by now
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+  }
+
+  function showPuzzleCheck() {
+    clearInterval(viewTimer);
+    setTitle("A quick check");
+    const box = make("section", "pow");
+    const ring = make("div", "pow-ring");
+    ring.innerHTML = ICONS.shield;
+    const title = make("p", "pow-title", "A quick check…");
+    const text = make("p", "pow-text", "Your browser solves a tiny puzzle so Cheevio knows it isn't a bot. Nothing to click, once a day.");
+    box.append(ring, title, text);
+    app.replaceChildren(box);
+    const progress = (share) => box.style.setProperty("--pow", (Math.min(0.94, share) * 100).toFixed(1));
+    (async () => {
+      const given = await api.puzzle();
+      if (given.solved) return location.reload();   // the helper has the puzzle switched off
+      const n = await solvePuzzle(given, progress);
+      if (!box.isConnected) return;
+      await api.puzzle(given, n);
+      box.style.setProperty("--pow", "100");
+      box.classList.add("pow--done");
+      title.textContent = "All good";
+      text.textContent = "Opening the profile…";
+      setTimeout(() => { if (box.isConnected) location.reload(); }, 600);
+    })().catch((error) => {
+      if (!box.isConnected) return;
+      box.classList.add("pow--bad");
+      title.textContent = "The quick check didn't work out";
+      text.textContent = error.message || "Reload the page to try again.";
+    });
+  }
+  const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+  let turnstileReady = null;   // the promise of Cloudflare's script, loaded once when first needed
+
+  function loadTurnstile() {
+    turnstileReady ??= new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = TURNSTILE_SCRIPT;
+      script.async = true;
+      script.addEventListener("load", () => (window.turnstile ? resolve(window.turnstile) : reject(new Error("no turnstile"))));
+      script.addEventListener("error", () => { turnstileReady = null; reject(new Error("blocked")); });
+      document.head.appendChild(script);
+    });
+    return turnstileReady;
+  }
+
+  function showHumanCheck(sitekey) {
+    clearInterval(viewTimer);
+    setTitle("Quick check");
+    const widget = make("div", "human-widget");
+    const status = make("p", "human-status");
+    status.hidden = true;
+    const box = makeNotice("shield", "Quick check",
+      "You've opened quite a few new profiles today, so Cheevio checks you're a person before the next one. Once a day, and it usually takes a second.",
+      widget, status,
+      make("p", "message-note", "Friends of Cheevio skip this. The check is Cloudflare Turnstile: no puzzles, no ad tracking."));
+    box.classList.add("human");
+    app.replaceChildren(box);
+    fadeIn(box);
+
+    const say = (text, kind = "") => {
+      status.className = `human-status${kind ? ` human-status--${kind}` : ""}`;
+      status.replaceChildren(...(kind === "done" ? [makeIcon("check", "human-status-icon")] : []), text);
+      status.hidden = false;
+    };
+    loadTurnstile().then((turnstile) => {
+      if (!box.isConnected) return;
+      const id = turnstile.render(widget, {
+        sitekey, theme: "dark",
+        callback: async (token) => {
+          say("Checking…");
+          try {
+            await api.human(token);
+            widget.hidden = true;
+            say("You're through. Opening the profile…", "done");
+            setTimeout(() => { if (box.isConnected) location.reload(); }, 700);
+          } catch (error) {
+            say(error.message || "The check didn't go through. Try it once more.", "bad");
+            turnstile.reset(id);
+          }
+        },
+        "expired-callback": () => turnstile.reset(id),
+        "error-callback": () => { say("The check hit a snag. It tries again by itself; reloading the page helps too.", "bad"); },
+      });
+    }).catch(() => {
+      if (!box.isConnected) return;
+      widget.hidden = true;
+      say("The check couldn't load. An ad blocker or privacy extension may be blocking challenges.cloudflare.com: "
+        + "allow it for this site and reload.", "bad");
+    });
   }
 
   // --- Recent profiles, and "My profile" ----------------------------------------------------------------

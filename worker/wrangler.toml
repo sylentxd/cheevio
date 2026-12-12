@@ -18,6 +18,13 @@ ALLOWED_ORIGINS = "https://cheevio.sylent.eu,https://www.sylent.eu,https://sylen
 # bought, when each billing cycle starts. Also set the CF_ACCOUNT_ID and CF_API_TOKEN secrets.
 BILLING_DAY = "11"
 
+# The human checks before new profiles (see "Human checks" in cheevio.js).
+# The background puzzle, for everyone: "on" or "off". Turn it on once the site that solves it is live.
+HUMAN_PUZZLE = "off"
+# Cloudflare Turnstile, for suspicious visitors only: its site key (public). Off while either this or
+# the TURNSTILE_SECRET secret is missing. Set the secret with: npx wrangler secret put TURNSTILE_SECRET
+TURNSTILE_SITE_KEY = ""
+
 # The Steam Web API key is a secret, not a setting here. Set it once with:
 #   npx wrangler secret put STEAM_API_KEY
 

@@ -54,6 +54,8 @@
       if (data?.daily || data?.big === false) error.daily = true;
       if (data?.blocked) error.blocked = true;           // blocked for spamming until midnight UTC
       if (data?.steamDown) error.steamDown = true;       // Steam isn't answering: the helper paused asking it
+      if (data?.human) { error.human = true; error.sitekey = String(data.sitekey ?? ""); }   // the human check first (Turnstile)
+      if (data?.puzzle) error.puzzle = true;             // the background puzzle first (see puzzle below)
       // 429: too many requests, 503: Steam paused; Retry-After says how many seconds to wait.
       if (response.status === 429 || response.status === 503) error.retryAfter = Number(response.headers.get("Retry-After")) || 60;
       throw error;
@@ -157,8 +159,18 @@
    */
   const libraries = () => request("/libraries", {});
 
+  /** Confirms a passed human check (a Cloudflare Turnstile token): { human: true }, or throws (error.human: try again). */
+  const human = (token) => request("/human", { token });
+
+  /**
+   * The background puzzle (worker/cheevio.js: "Human checks"): puzzle() gives { salt, bits, expires,
+   * signature }; puzzle(that, n) sends the answer: { solved: true }, or throws (error.puzzle).
+   */
+  const puzzle = (given, n) => request("/puzzle", given ? { salt: given.salt, bits: given.bits,
+    expires: given.expires, signature: given.signature, n } : {});
+
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, history, challenge, libraries,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, history, challenge, libraries, human, puzzle,
     vipLink, forgetVip,
   };
 })();

@@ -19,7 +19,24 @@
            new one will start. A profile not
            opened today is a new one (a Refresh of it too); opening or refreshing one already opened
            today is free. Too soon: 429 with the same "lookups" (Retry-After: the seconds left).
-           See LOOKUP_FREE and LOOKUP_WAITS.
+           See LOOKUP_FREE and LOOKUP_WAITS. The human checks (see "Human checks" below): a new profile
+           from a visitor who hasn't solved today's puzzle is 403 { "error", "puzzle": true }; from one
+           who looks suspicious and hasn't passed Turnstile today, 403 { "error", "human": true, "sitekey" }.
+
+     GET /puzzle
+       200 { "salt", "bits", "expires", "signature" }
+           A puzzle for the page to solve in the background: a number n such that SHA-256(salt + n)
+           starts with `bits` zero bits. Signed by the helper and tied to this visitor; good for
+           PUZZLE_SECONDS.
+     GET /puzzle?salt=…&bits=…&expires=…&signature=…&n=…
+       200 { "solved": true } | 403 { "error", "puzzle": true } (wrong, expired, or someone else's)
+           The answer. The visitor's day record notes it: new profiles open for the rest of the UTC day.
+
+     GET /human?token=<Cloudflare Turnstile token>
+       200 { "human": true } | 403 { "error", "human": true, "sitekey" } (the check didn't pass)
+           The page's "Quick check", for suspicious visitors only: Cloudflare confirms the token
+           (TURNSTILE_VERIFY), and the visitor's day record notes it for the rest of the UTC day.
+           Nothing of either check is kept in the browser: the visitor can't skip them by editing anything.
 
      GET /quota
        200 { "used", "free", "next", "wait", "after", "fuel" } | { "unlimited": true, "role": "owner" | "vip", "fuel" }   this
@@ -350,7 +367,7 @@ export default {
     }
     if (!env.STEAM_API_KEY) return reply({ error: "The helper has no Steam API key." }, 502, cors);
     const limited = !exempt && (!(await allowed(env.RATE_LIMIT, `all:${visitor}`, LIMITS.all))
-      || (url.pathname === "/profile" && !(await allowed(env.PROFILE_LIMIT, `profile:${visitor}`, LIMITS.profile))));
+      || (["/profile", "/human", "/puzzle"].includes(url.pathname) && !(await allowed(env.PROFILE_LIMIT, `profile:${visitor}`, LIMITS.profile))));
     if (limited) {
       // Cheevio's page waits when told to; carrying on regardless is spam, and enough of it blocks the day.
       if (await strikeToday(env.DAILY_LIMIT, visitor)) return block(visitor, cors);
@@ -407,6 +424,8 @@ async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip
   // The owner and VIPs: no limit on profile lookups.
   const unlimited = exempt || vip;
   if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, visitor, unlimited, owner: exempt, usage });
+  if (url.pathname === "/human") return humanCheck(url, env, cors, visitor, request.headers.get("CF-Connecting-IP") ?? "");
+  if (url.pathname === "/puzzle") return puzzle(url, env, cors, visitor);
   if (url.pathname === "/quota") return quota(env, ctx, cors, visitor, unlimited && (exempt ? "owner" : "vip"));
   if (url.pathname === "/progress") return progress(url, env, ctx, cors, { keysUsed, grace, vip, usage });
   if (url.pathname === "/game") return game(url, env, ctx, cors);
@@ -432,7 +451,16 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
 
   // A new profile today waits its turn (LOOKUP_WAITS; the owner and VIPs: never). Reopening or
   // refreshing one already opened today is free.
-  const lookups = unlimited ? null : await lookupToday(env.DAILY_LIMIT, visitor, steamid);
+  const lookups = unlimited ? null
+    : await lookupToday(env.DAILY_LIMIT, visitor, steamid, { puzzle: puzzleOn(env), turnstile: humanCheckOn(env) });
+  if (lookups?.puzzle) {
+    // Not counted: the profile opens once the page has solved today's puzzle (GET /puzzle).
+    return reply({ error: "A quick check first: your browser solves a tiny puzzle.", puzzle: true }, 403, cors);
+  }
+  if (lookups?.human) {
+    // Not counted: the profile opens once the visitor has passed the check (GET /human).
+    return reply({ error: "Quick check first: show Cheevio you're a person.", human: true, sitekey: env.TURNSTILE_SITE_KEY }, 403, cors);
+  }
   if (lookups && !lookups.allowed) {
     const seconds = Math.max(1, lookups.next - Math.floor(Date.now() / 1000));
     return reply({
@@ -2020,10 +2048,10 @@ async function allowedToday(namespace, visitor, player = "", loading = "") {
  * Whether this visitor may open `steamid` now: { allowed, used, next, after } (see DailyCounter.lookup).
  * Null without the binding or when it fails (let through).
  */
-async function lookupToday(namespace, visitor, steamid) {
+async function lookupToday(namespace, visitor, steamid, check = {}) {
   if (!namespace) return null;
   try {
-    return await dailyCounter(namespace, visitor).lookup(steamid);
+    return await dailyCounter(namespace, visitor).lookup(steamid, check);
   } catch (error) {
     console.error("daily lookups:", error);
     return null;
@@ -2104,17 +2132,32 @@ export class DailyCounter extends DurableObject {
 
   /**
    * Opens `steamid`: { allowed, used, next, after }. A profile already opened today is always
-   * allowed and not counted again; a new one only once the wait after the last new one is over.
+   * allowed and not counted again; a new one only once the wait after the last new one is over,
+   * and once the visitor has passed today's human checks (`check`: which are on): { allowed: false,
+   * puzzle: true } or { allowed: false, human: true } until then.
    */
-  async lookup(steamid) {
+  async lookup(steamid, check = {}) {
     const today = await this.today();
     if (today.profiles.includes(steamid)) return { allowed: true, ...this.lookupState(today) };
     const state = this.lookupState(today);
     if (state.next) return { allowed: false, ...state };
+    // The human checks first (see "Human checks"): today's puzzle, then Turnstile when this visitor
+    // looks suspicious.
+    if (check.puzzle && !today.solved) return { allowed: false, puzzle: true, ...state };
+    const suspicious = today.profiles.length >= HUMAN_SUSPICIOUS_LOOKUPS || (today.strikes ?? 0) >= HUMAN_SUSPICIOUS_STRIKES;
+    if (check.turnstile && suspicious && !today.human) return { allowed: false, human: true, ...state };
     today.profiles.push(steamid);
     today.lastLookup = Date.now();
     await this.ctx.storage.put("today", today);
     return { allowed: true, ...this.lookupState(today) };
+  }
+
+  /** The visitor passed a human check: "solved" (the puzzle) or "human" (Turnstile), for the rest of today. */
+  async markHuman(kind = "human") {
+    const today = await this.today();
+    if (today[kind]) return;
+    today[kind] = true;
+    await this.ctx.storage.put("today", today);
   }
 
   /** Where the visitor stands with new profiles today, without counting one: { used, next, after }. */
@@ -2125,6 +2168,97 @@ export class DailyCounter extends DurableObject {
   async alarm() {
     await this.ctx.storage.deleteAll();
   }
+}
+
+// --- Human checks ------------------------------------------------------------------------------------
+//
+// Before a new profile opens, the helper wants to know a person is asking, not a script driving it to
+// spend the Steam key. Both checks are noted in the visitor's DailyCounter record (on the server:
+// nothing in the browser to edit) and hold for the rest of the UTC day. The owner and VIPs never see
+// them; profiles already opened today don't ask.
+//
+// 1. The puzzle, for everyone, before their first new profile of the day: the page finds a number n
+//    such that SHA-256(salt + n) starts with PUZZLE_BITS zero bits (about half a second on a phone,
+//    nothing to click). It costs a script the same, so it stops lazy scripts, not determined ones.
+//    The puzzle is signed by the helper (HMAC; key PUZZLE_SECRET, or the Steam key when that isn't
+//    set) and tied to the visitor's network, so one answer can't be passed around. On while the
+//    HUMAN_PUZZLE setting is "on".
+// 2. Cloudflare Turnstile, only when a visitor looks suspicious: HUMAN_SUSPICIOUS_LOOKUPS new profiles
+//    today, or HUMAN_SUSPICIOUS_STRIKES strikes (requests Cheevio's page never makes). Most people never
+//    see it. On only with both settings: TURNSTILE_SITE_KEY (a [vars] entry in wrangler.toml, public)
+//    and the TURNSTILE_SECRET secret (npx wrangler secret put TURNSTILE_SECRET). If Cloudflare's check
+//    can't be reached, the visitor is let through: their usual limits still hold, and an outage there
+//    mustn't lock everyone out.
+
+const PUZZLE_BITS = 18;              // ~262,000 tries on average
+const PUZZLE_SECONDS = 300;          // a puzzle must be answered within this
+const HUMAN_SUSPICIOUS_LOOKUPS = 6;  // new profiles today from which Turnstile is asked for
+const HUMAN_SUSPICIOUS_STRIKES = 3;
+const puzzleOn = (env) => env.HUMAN_PUZZLE === "on" && Boolean(env.DAILY_LIMIT && (env.PUZZLE_SECRET || env.STEAM_API_KEY));
+
+const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** The helper's signature over `text` (hex). */
+async function puzzleSignature(env, text) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(`cheevio-puzzle:${env.PUZZLE_SECRET || env.STEAM_API_KEY}`),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text)));
+}
+
+/** True when `hash` (bytes) starts with `bits` zero bits. */
+function leadingZeros(hash, bits) {
+  const bytes = new Uint8Array(hash);
+  for (let i = 0; i < bits; i++) if (bytes[i >> 3] & (0x80 >> (i & 7))) return false;
+  return true;
+}
+
+async function puzzle(url, env, cors, visitor) {
+  if (!puzzleOn(env)) return reply({ solved: true }, 200, cors);
+  const now = Math.floor(Date.now() / 1000);
+  const q = url.searchParams;
+  if (!q.has("n")) {
+    const salt = hex(crypto.getRandomValues(new Uint8Array(8)));
+    const expires = now + PUZZLE_SECONDS;
+    const signature = await puzzleSignature(env, `${visitor}|${salt}|${PUZZLE_BITS}|${expires}`);
+    return reply({ salt, bits: PUZZLE_BITS, expires, signature }, 200, cors);
+  }
+  const salt = q.get("salt") ?? "", bits = Number(q.get("bits")), expires = Number(q.get("expires"));
+  const n = q.get("n") ?? "", signature = q.get("signature") ?? "";
+  const wrong = () => reply({ error: "The quick check didn't work out. Reload to try again.", puzzle: true }, 403, cors);
+  if (!/^[0-9a-f]{16}$/.test(salt) || !/^\d{1,12}$/.test(n) || bits !== PUZZLE_BITS || !(expires >= now)) return wrong();
+  if (signature !== await puzzleSignature(env, `${visitor}|${salt}|${bits}|${expires}`)) return wrong();
+  if (!leadingZeros(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + n)), bits)) return wrong();
+  await dailyCounter(env.DAILY_LIMIT, visitor).markHuman("solved");
+  return reply({ solved: true }, 200, cors);
+}
+
+const TURNSTILE_VERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const humanCheckOn = (env) => Boolean(env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY && env.DAILY_LIMIT);
+
+async function humanCheck(url, env, cors, visitor, address) {
+  if (!humanCheckOn(env)) return reply({ human: true }, 200, cors);
+  const token = url.searchParams.get("token") ?? "";
+  if (!token || token.length > 2048) return reply({ error: "No check to confirm." }, 400, cors);
+  let passed;
+  try {
+    const body = new FormData();
+    body.append("secret", env.TURNSTILE_SECRET);
+    body.append("response", token);
+    if (address) body.append("remoteip", address);
+    const response = await fetch(TURNSTILE_VERIFY, { method: "POST", body });
+    if (!response.ok) throw new Error(`Turnstile answered ${response.status}`);
+    const result = await response.json();
+    passed = result.success === true;
+    if (!passed) console.log("human check failed:", (result["error-codes"] ?? []).join(","));
+  } catch (error) {
+    console.error("human check (let through):", error);   // Cloudflare's check is down: don't lock people out
+    passed = true;
+  }
+  if (!passed) {
+    return reply({ error: "The check didn't go through. Try it once more.", human: true, sitekey: env.TURNSTILE_SITE_KEY }, 403, cors);
+  }
+  await dailyCounter(env.DAILY_LIMIT, visitor).markHuman("human");
+  return reply({ human: true }, 200, cors);
 }
 
 // --- Shared game data: one store per game -------------------------------------------------------------
