@@ -355,7 +355,7 @@ export default {
     // or stops after); the visitor's next request finds the block.
     const strike = () => {
       if (exempt) return;
-      ctx.waitUntil(strikeToday(env.DAILY_LIMIT, visitor).then((now) => { if (now) block(visitor, cors); }));
+      ctx.waitUntil(strikeToday(env.DAILY_LIMIT, visitor, true).then((now) => { if (now) block(visitor, cors); }));
     };
     // The owner may open /scoreboard and /scoreboard/hide straight in the browser (no Cheevio page around it).
     // (By address only: the owner's link code doesn't count here, so a leaked link can't hide players.)
@@ -2019,10 +2019,12 @@ const DAILY_GENERATION = "2";
 const dailyCounter = (namespace, visitor) => namespace.get(namespace.idFromName(`${DAILY_GENERATION}:${visitor}`));
 
 /** Counts one request refused by the per-minute limit: true when that makes the visitor blocked for the day. */
-async function strikeToday(namespace, visitor) {
+// `odd`: a request Cheevio's page never makes (malformed, or an address the helper doesn't have), as
+// opposed to a per-minute refusal, which the page can meet once before it waits.
+async function strikeToday(namespace, visitor, odd = false) {
   if (!namespace) return false;
   try {
-    return await dailyCounter(namespace, visitor).strike(SPAM_STRIKES);
+    return await dailyCounter(namespace, visitor).strike(SPAM_STRIKES, odd);
   } catch (error) {
     console.error("daily strikes:", error);
     return false;
@@ -2103,10 +2105,11 @@ export class DailyCounter extends DurableObject {
   }
 
   /** One request refused by the per-minute limit; `limit` of them today blocks the visitor. True when blocked. */
-  async strike(limit) {
+  async strike(limit, odd = false) {
     const today = await this.today();
     if (today.blocked) return true;
     today.strikes = (today.strikes ?? 0) + 1;
+    if (odd) today.odd = (today.odd ?? 0) + 1;   // requests Cheevio's page never makes (see HUMAN_SUSPICIOUS_STRIKES)
     if (today.strikes >= limit) today.blocked = true;
     await this.ctx.storage.put("today", today);
     return Boolean(today.blocked);
@@ -2144,7 +2147,8 @@ export class DailyCounter extends DurableObject {
     // The human checks first (see "Human checks"): today's puzzle, then Turnstile when this visitor
     // looks suspicious.
     if (check.puzzle && !today.solved) return { allowed: false, puzzle: true, ...state };
-    const suspicious = today.profiles.length >= HUMAN_SUSPICIOUS_LOOKUPS || (today.strikes ?? 0) >= HUMAN_SUSPICIOUS_STRIKES;
+    const suspicious = today.profiles.length >= HUMAN_SUSPICIOUS_LOOKUPS || (today.odd ?? 0) >= HUMAN_SUSPICIOUS_STRIKES
+      || (today.strikes ?? 0) >= HUMAN_SUSPICIOUS_SLOWDOWNS;
     if (check.turnstile && suspicious && !today.human) return { allowed: false, human: true, ...state };
     today.profiles.push(steamid);
     today.lastLookup = Date.now();
@@ -2184,7 +2188,8 @@ export class DailyCounter extends DurableObject {
 //    set) and tied to the visitor's network, so one answer can't be passed around. On while the
 //    HUMAN_PUZZLE setting is "on".
 // 2. Cloudflare Turnstile, only when a visitor looks suspicious: before their 5th new profile of the
-//    day (HUMAN_SUSPICIOUS_LOOKUPS opened), or after a strike (HUMAN_SUSPICIOUS_STRIKES) (requests Cheevio's page never makes). Most people never
+//    day (HUMAN_SUSPICIOUS_LOOKUPS opened), after one request Cheevio's page never makes
+//    (HUMAN_SUSPICIOUS_STRIKES), or after HUMAN_SUSPICIOUS_SLOWDOWNS per-minute refusals (requests Cheevio's page never makes). Most people never
 //    see it. On only with both settings: TURNSTILE_SITE_KEY (a [vars] entry in wrangler.toml, public)
 //    and the TURNSTILE_SECRET secret (npx wrangler secret put TURNSTILE_SECRET). If Cloudflare's check
 //    can't be reached, the visitor is let through: their usual limits still hold, and an outage there
@@ -2193,7 +2198,8 @@ export class DailyCounter extends DurableObject {
 const PUZZLE_BITS = 18;              // ~262,000 tries on average
 const PUZZLE_SECONDS = 300;          // a puzzle must be answered within this
 const HUMAN_SUSPICIOUS_LOOKUPS = 4;  // new profiles already opened today: Turnstile before the 5th
-const HUMAN_SUSPICIOUS_STRIKES = 1;  // any strike (a request Cheevio's page never makes)
+const HUMAN_SUSPICIOUS_STRIKES = 1;  // requests Cheevio's page never makes (malformed, unknown address)
+const HUMAN_SUSPICIOUS_SLOWDOWNS = 3; // per-minute refusals: the page meets one at most, then waits
 const puzzleOn = (env) => env.HUMAN_PUZZLE === "on" && Boolean(env.DAILY_LIMIT && (env.PUZZLE_SECRET || env.STEAM_API_KEY));
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");

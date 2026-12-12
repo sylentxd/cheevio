@@ -127,7 +127,7 @@
 
   function route() {
     const params = new URLSearchParams(location.search);
-    const input = params.get("u");
+    const input = params.get("u")?.trim();   // (an address with only spaces: the home page, not an empty lookup)
     const appid = Number(params.get("app"));
     onProgress = null;
     clearInterval(viewTimer);

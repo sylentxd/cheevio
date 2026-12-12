@@ -23,7 +23,7 @@ BILLING_DAY = "11"
 HUMAN_PUZZLE = "off"
 # Cloudflare Turnstile, for suspicious visitors only: its site key (public). Off while either this or
 # the TURNSTILE_SECRET secret is missing. Set the secret with: npx wrangler secret put TURNSTILE_SECRET
-TURNSTILE_SITE_KEY = ""
+TURNSTILE_SITE_KEY = "0x4AAAAAAGsMrkbAzh64VHIz"
 
 # The Steam Web API key is a secret, not a setting here. Set it once with:
 #   npx wrangler secret put STEAM_API_KEY
