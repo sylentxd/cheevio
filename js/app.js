@@ -892,7 +892,7 @@
     // From Sylent's other sites (a cookie on .sylent.eu they leave, read by readSiteCookie):
     ["ball-knower", "Ball-Knower", "Opened a deal on Dealium.", false, false],
     ["tanker", "Tanker", "Looked up a player on Spotted.", false, false],
-    ["best-user", "Best User", "Reported an issue. Thank you!", false, false],
+    ["best-user", "The Hero We Deserve", "Reported an issue. Thank you!", false, false],
     ["carl", "Found Carl!", "Owns Deep Rock Galactic. Rock and stone!", true, false],
     // Your own profile (the ♡), once it's loaded: checkOwnProfile.
     ["perfectionist", "Perfectionist", "Your first perfect game.", false, false],
@@ -945,8 +945,9 @@
     ["videotapes", "I Have to Return Some Videotapes", "Left a profile while it was still loading.", true, false],
     ["paul-allen", "Let's See Paul Allen's Card", "Saw a higher Hunt Score than yours, then made a share image of your own.", true, false],
     ["ithaca", "Ithaca", "Came back to Cheevio after 20 days or more away.", false, false],
-    ["why-so-serious", "Why So Serious?", "Found the cat while the server load was high.", true, true],
-    ["hero-we-deserve", "The Hero We Deserve", "Reported an issue twice.", false, false],
+    ["touch-grass", "Touch Grass", "Came back after 7 days or more away. Hope it was nice out there.", false, false],
+    ["weekend-off", "Weekend Off", "Here on a Friday and the Monday after, but not once in between.", false, false],
+    ["quality-time", "Quality Time", "Came back after 3 days or more away with a new perfect game on your ♡ profile.", false, false],
     ["amaze", "Amaze! Amaze! Amaze!", "Unlocked 3 Cheevio achievements within a minute.", false, false],
     ["fist-my-bump", "Fist My Bump", "Compared your profile with a Steam friend's.", false, false],
     ["one-batch", "One Batch, Two Batch", "Opened two profiles, then compared them.", false, false],
@@ -967,7 +968,6 @@
     ["friend-of-a-friend", "A Friend of a Friend", "One of your Steam friends is friends with Sylent, who made Cheevio.", true, false],
     ["thank-you", "Thank You for Hunting", "Opened this page on the day of your 50th Cheevio achievement.", false, true],
     ["shelby", "Shelby Company Limited", "3 profiles pinned and your own marked with the ♡.", false, false],
-    ["diabolical", "Diabolical!", "Unlocked half of all Cheevio achievements.", false, true],
     ["mentalist", "The Mentalist", "Unlocked 3 hidden achievements without ever looking at this page.", true, true],
     ["wishful-thinking", "Wishful Thinking", "Opened your wishlist on Dealium.", false, false],
     // Dates.
@@ -992,6 +992,7 @@
   let boardRun = 0;           // profiles opened from the scoreboard in a row
   let sawHigherScore = false; // a profile with a higher Hunt Score than yours, this visit (Let's See Paul Allen's Card)
   let typed = "";
+  let awaySeconds = 0;   // how long since the visit before this one (noteSiteVisit): Touch Grass, Quality Time
   const SITE_KEY = "cheevio.feats";   // { unlocked: { id: Unix seconds }, profiles: [steamid], days: ["2026-12-12"] }
   // (profiles: up to SITE_LIST_MAX; seen: steamid → when last opened; reveals: hidden Steam achievements revealed;
   // streak: { day, run }: days in a row with a visit.)
@@ -1009,6 +1010,11 @@
   const siteUnlocked = (id) => Boolean(siteState().unlocked[id]);
 
   /** Unlock a site achievement (once): saved, the top bar's count updated, and its toast shown. */
+  /** An achievement's own picture (js/feat-icons.js); the trophy if that file didn't load. secret: hidden still, a "?". */
+  function featIcon(id, secret = false) {
+    return window.cheevioFeatIcon?.(id, secret) ?? trophySvg("");
+  }
+
   function unlockSite(id) {
     const state = siteState();
     const item = SITE_ACHIEVEMENTS.find(([key]) => key === id);
@@ -1016,12 +1022,11 @@
     state.unlocked[id] = Math.floor(Date.now() / 1000);
     if (Object.keys(state.unlocked).length === 50) state.fiftyDay = new Date().toDateString();   // Thank You for Hunting
     memory.set(SITE_KEY, state);
-    showUnlockToast(item[1], item[2], item[4]);
+    showUnlockToast(item[1], item[2], item[4], id);
     // Every other one unlocked: Completionist.
     recentUnlocks.push(Date.now());
     while (recentUnlocks.length && Date.now() - recentUnlocks[0] > 60000) recentUnlocks.shift();
     if (recentUnlocks.length >= 3) setTimeout(() => unlockSite("amaze"), 0);
-    if (Object.keys(state.unlocked).length >= SITE_ACHIEVEMENTS.length / 2) setTimeout(() => unlockSite("diabolical"), 0);
     // Three hidden ones, and the achievements page never opened: The Mentalist.
     if (!state.lookedAtPage && SITE_ACHIEVEMENTS.filter(([key, , , hidden]) => hidden && state.unlocked[key]).length >= 3) unlockSite("mentalist");
     if (id !== "completionist" && SITE_ACHIEVEMENTS.every(([key]) => key === "completionist" || SITE_MISSABLE.includes(key)
@@ -1092,7 +1097,7 @@
 
   // Sylent's other sites leave what was done there in a cookie for every sylent.eu site ("sylent_feats":
   // ids, comma-separated; see cheevioFeat in Dealium's js/helpers.js, Spotted's js/app.js and sylent.eu).
-  const SITE_COOKIE_FEATS = ["ball-knower", "tanker", "best-user", "wishful-thinking", "hero-we-deserve"];
+  const SITE_COOKIE_FEATS = ["ball-knower", "tanker", "best-user", "wishful-thinking"];
   function readSiteCookie() {
     const value = document.cookie.match(/(?:^|;\s*)sylent_feats=([^;]*)/)?.[1];
     if (!value) return;
@@ -1154,6 +1159,12 @@
       memory.set(SITE_KEY, { ...siteState(), contracts: [...new Set([...now, ...contracts])].filter((appid) =>
         !summaries.find((game) => game.appid === appid)?.perfect).slice(-SITE_LIST_MAX) });
     }
+    // Quality Time: more perfect games than last time every game was in, on a visit after 3+ days away.
+    if (player.checked >= profile.games.length) {
+      const state = siteState();
+      if (state.myPerfect != null && perfect > state.myPerfect && awaySeconds >= 3 * 86400) unlockSite("quality-time");
+      if (state.myPerfect !== perfect) memory.set(SITE_KEY, { ...siteState(), myPerfect: perfect });
+    }
     // Your Hunt Score, once every game is in: for Let's See Paul Allen's Card.
     if (player.checked >= profile.games.length) {
       const state = siteState();
@@ -1204,7 +1215,14 @@
   /** On every visit: the day counts towards Regular, the hour may be Night Owl's, a marked ♡ is Know Thyself. */
   function noteSiteVisit() {
     const now = new Date();
-    countSite("days", `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`, "regular", 7);
+    const dayKey = (at) => `${at.getFullYear()}-${at.getMonth() + 1}-${at.getDate()}`;
+    // Weekend Off: a Monday, with a visit on the Friday before and none on the Saturday or Sunday (checked before today counts).
+    if (now.getDay() === 1) {
+      const daysAgo = (n) => dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+      const seen = siteState().days;
+      if (seen.includes(daysAgo(3)) && !seen.includes(daysAgo(2)) && !seen.includes(daysAgo(1))) unlockSite("weekend-off");
+    }
+    countSite("days", dayKey(now), "regular", 7);
     if (now.getHours() >= 2 && now.getHours() < 5) unlockSite("night-owl");
     if (memory.get(MINE_KEY)) unlockSite("know-thyself");
     readSiteCookie();
@@ -1212,7 +1230,9 @@
     if (document.documentElement.classList.contains("christmas")) unlockSite("ho-ho-ho");   // js/season.js
     {
       const state = siteState();
-      if (state.lastVisit && Date.now() / 1000 - state.lastVisit >= 20 * 86400) unlockSite("ithaca");
+      awaySeconds = state.lastVisit ? Date.now() / 1000 - state.lastVisit : 0;
+      if (awaySeconds >= 7 * 86400) unlockSite("touch-grass");
+      if (awaySeconds >= 20 * 86400) unlockSite("ithaca");
       memory.set(SITE_KEY, { ...siteState(), lastVisit: Math.floor(Date.now() / 1000) });
     }
     checkClock();
@@ -1293,7 +1313,7 @@
       const secret = hidden && !at;
       const item = make("li", `feat${at ? " feat--on" : ""}${at && rare ? " feat--rare" : ""}${secret ? " feat--secret" : ""}`);
       const icon = make("span", "feat-icon");
-      icon.innerHTML = trophySvg("");   // our own SVG
+      icon.innerHTML = featIcon(id, secret);   // our own SVG (js/feat-icons.js)
       const words = make("div", "feat-words");
       words.append(make("strong", "feat-name", secret ? "???" : name), make("span", "feat-text", secret ? "Hidden achievement. Keep exploring…" : text));
       if (at && SITE_NOTES[id]) words.appendChild(make("span", "feat-note", SITE_NOTES[id]));
@@ -1361,7 +1381,6 @@
       cat.addEventListener("click", () => {
         cat.classList.add("hidden-cat--found");
         unlockSite("meow");
-        if (fuel != null && fuel < FUEL_LOW) unlockSite("why-so-serious");
         setTimeout(() => cat.remove(), 900);
       }, { once: true });
       document.body.appendChild(cat);
@@ -1371,8 +1390,8 @@
   // Toasts wait their turn: two unlocks at once (e.g. the last one and Completionist) show one after the other.
   const toastQueue = [];
   let toastShowing = false;
-  function showUnlockToast(name, text, rare) {
-    toastQueue.push([name, text, rare]);
+  function showUnlockToast(name, text, rare, id) {
+    toastQueue.push([name, text, rare, id]);
     if (!toastShowing) nextUnlockToast();
   }
 
@@ -1381,12 +1400,12 @@
     const next = toastQueue.shift();
     toastShowing = Boolean(next);
     if (!next) return;
-    const [name, text, rare] = next;
+    const [name, text, rare, id] = next;
     document.querySelector(".unlock-toast")?.remove();
     const toast = make("div", `unlock-toast${rare ? " unlock-toast--rare" : ""}`);
     toast.setAttribute("role", "status");
     const icon = make("span", "unlock-toast-icon");
-    icon.innerHTML = trophySvg("");   // our own SVG (no number on the cup)
+    icon.innerHTML = featIcon(id);   // our own SVG (js/feat-icons.js)
     const words = make("div", "unlock-toast-words");
     words.append(make("span", "unlock-toast-kicker", rare ? "Rare achievement unlocked" : "Achievement unlocked"),
       make("strong", "unlock-toast-name", name), make("span", "unlock-toast-text", text));

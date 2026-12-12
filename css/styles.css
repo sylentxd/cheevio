@@ -2462,6 +2462,10 @@ a.challenge-name:hover { color: var(--perfect); }
 }
 .feat-icon { flex: none; display: grid; place-items: center; width: 2.8rem; height: 2.8rem; border-radius: 10px; color: #3a3a3a; background: #141414; }
 .feat-icon svg { width: 1.7rem; height: 1.7rem; }
+/* The drawn achievement pictures (js/feat-icons.js): a touch bigger, with a soft fill (.a) and a solid one (.s). */
+.feat-icon svg.feat-art, .unlock-toast-icon svg.feat-art { width: 2.05rem; height: 2.05rem; }
+.feat-art .a { fill: currentColor; fill-opacity: 0.22; }
+.feat-art .s { fill: currentColor; stroke: none; }
 .feat-words { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; flex: 1; }
 .feat-name { color: var(--text); font-size: 0.95rem; }
 .feat-text { color: var(--text-muted); font-size: 0.8rem; line-height: 1.4; }
