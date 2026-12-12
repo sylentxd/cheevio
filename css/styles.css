@@ -100,6 +100,24 @@ img.is-broken { visibility: hidden; }
   border-bottom: 1px solid var(--line);
 }
 .logo { display: inline-flex; text-decoration: none; font-size: 1.4rem; }
+/* "Beta" beside the logo: a small glowing icy-blue pill (cool, so it reads apart from the crimson logo), level with the top of the letters. */
+.beta-tag {
+  align-self: flex-start;
+  margin: 0.12rem 0 0 0.4rem;
+  padding: 0.2rem 0.42rem 0.18rem;
+  border-radius: 0.3rem;
+  background: linear-gradient(135deg, #3a8dff, #5ce1ff);
+  box-shadow: 0 0 10px rgba(92, 190, 255, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #04162e;
+  font-size: 0.52rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  text-transform: uppercase;
+  cursor: help;
+  transition: box-shadow 0.2s;
+}
+.logo:hover .beta-tag, .logo:focus-visible .beta-tag { box-shadow: 0 0 14px rgba(92, 190, 255, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 /* "Scoreboard" next to the logo. */
 .topbar-nav { margin-right: auto; margin-left: 0.5rem; color: var(--text-muted); font-size: 0.875rem; text-decoration: none; transition: color 0.2s; }
 .topbar-nav:hover, .topbar-nav:focus-visible { color: var(--text); outline: none; }

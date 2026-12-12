@@ -1038,8 +1038,9 @@ function friendIds(steamid, env, ctx) {
   return cached(ctx, `friends/${steamid}`, async () => {
     // Not through steam(): a private friends list answers 401, which mustn't count against the key.
     steamGate();
-    countSteamCall();
-    const response = await fetch(`${STEAM_API}/ISteamUser/GetFriendList/v1/?${new URLSearchParams({ key: env.STEAM_API_KEY, steamid, relationship: "friend" })}`);
+    const url = `${STEAM_API}/ISteamUser/GetFriendList/v1/?${new URLSearchParams({ key: env.STEAM_API_KEY, steamid, relationship: "friend" })}`;
+    countSteamCall(url);
+    const response = await fetch(url);
     if (response.status === 401 || response.status === 403) return { ids: [], private: true };
     noteSteam(response.status);
     if (!response.ok) throw new Error(`GetFriendList: HTTP ${response.status}`);
@@ -1119,6 +1120,9 @@ export class Scoreboard extends DurableObject {
     }
     // The site-wide guard: the Steam key's calls per UTC day (see STEAM_GUARD).
     this.sql.exec("CREATE TABLE IF NOT EXISTS steam_calls (day TEXT PRIMARY KEY, calls INTEGER)");
+    // The same calls by Steam method, and by the player they were about (for /guard; STEAM_REPORT_DAYS kept).
+    this.sql.exec("CREATE TABLE IF NOT EXISTS steam_kinds (day TEXT, kind TEXT, calls INTEGER, PRIMARY KEY (day, kind))");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS steam_players (day TEXT, steamid TEXT, calls INTEGER, PRIMARY KEY (day, steamid))");
     // The spending guard: the billing cycle in which it switched the Worker off ("" when it didn't).
     this.sql.exec("CREATE TABLE IF NOT EXISTS guard (key TEXT PRIMARY KEY, value TEXT)");
     // The Hunt Score history: everyone's score and place at the start of each UTC day.
@@ -1206,12 +1210,36 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("INSERT INTO guard (key, value) VALUES ('off', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", cycle);
   }
 
-  /** Adds `calls` to `day`'s Steam calls; the day's total so far. */
-  addSteamCalls(day, calls) {
+  /**
+   * Adds `calls` to `day`'s Steam calls, with how many of them each method (`kinds`, { method: n }) and
+   * each player (`players`, { steamid: n }) took; the day's total so far.
+   */
+  addSteamCalls(day, calls, kinds = {}, players = {}) {
     this.sql.exec(`INSERT INTO steam_calls (day, calls) VALUES (?, ?)
       ON CONFLICT (day) DO UPDATE SET calls = calls + excluded.calls`, day, calls);
-    this.sql.exec("DELETE FROM steam_calls WHERE day < ?", day);   // older days: not needed any more
+    for (const [kind, n] of Object.entries(kinds)) {
+      this.sql.exec(`INSERT INTO steam_kinds (day, kind, calls) VALUES (?, ?, ?)
+        ON CONFLICT (day, kind) DO UPDATE SET calls = calls + excluded.calls`, day, kind, n);
+    }
+    for (const [steamid, n] of Object.entries(players)) {
+      this.sql.exec(`INSERT INTO steam_players (day, steamid, calls) VALUES (?, ?, ?)
+        ON CONFLICT (day, steamid) DO UPDATE SET calls = calls + excluded.calls`, day, steamid, n);
+    }
+    // Older days: only the last STEAM_REPORT_DAYS are kept (for /guard).
+    const oldest = new Date(Date.parse(day) - (STEAM_REPORT_DAYS - 1) * DAY * 1000).toISOString().slice(0, 10);
+    for (const table of ["steam_calls", "steam_kinds", "steam_players"]) this.sql.exec(`DELETE FROM ${table} WHERE day < ?`, oldest);
     return this.sql.exec("SELECT calls FROM steam_calls WHERE day = ?", day).toArray()[0]?.calls ?? calls;
+  }
+
+  /** `day`'s Steam calls for /guard: { calls, byMethod: { method: n }, topPlayers: [{ steamid, name, games, calls }] }. */
+  steamReport(day) {
+    const calls = this.steamCallsToday(day);
+    const byMethod = Object.fromEntries(this.sql.exec("SELECT kind, calls FROM steam_kinds WHERE day = ? ORDER BY calls DESC", day)
+      .toArray().map((row) => [row.kind, row.calls]));
+    const topPlayers = this.sql.exec(`SELECT s.steamid, p.name, p.games, s.calls FROM steam_players s
+      LEFT JOIN players p ON p.steamid = s.steamid WHERE s.day = ? ORDER BY s.calls DESC LIMIT ?`, day, STEAM_REPORT_TOP).toArray()
+      .map((row) => ({ steamid: row.steamid, name: row.name ?? "", games: row.games ?? null, calls: row.calls }));
+    return { calls, byMethod, topPlayers };
   }
 
   /** `day`'s Steam calls so far (0 when none), without counting any. */
@@ -1995,15 +2023,26 @@ const STEAM_GUARD = 99000;        // 99%: the last 1,000 left for profile lookup
 // total that comes back tells this copy where the whole site stands.
 const FLUSH_CALLS = 50;
 const FLUSH_MS = 20000;
-const steamCalls = { day: "", pending: 0, total: 0, flushedAt: 0 };
+const steamCalls = { day: "", pending: 0, total: 0, flushedAt: 0, kinds: {}, players: {} };
+const STEAM_REPORT_DAYS = 7;   // days of calls by method and by player kept for /guard
+const STEAM_REPORT_TOP = 20;   // players listed there
 
 const utcToday = () => new Date().toISOString().slice(0, 10);
 
-/** One call to Steam with the key. */
-function countSteamCall() {
+/** One call to Steam with the key (`url`: what was asked; its method and player are counted too). */
+function countSteamCall(url = "") {
   const day = utcToday();
-  if (steamCalls.day !== day) Object.assign(steamCalls, { day, pending: 0, total: 0, flushedAt: 0 });
+  if (steamCalls.day !== day) Object.assign(steamCalls, { day, pending: 0, total: 0, flushedAt: 0, kinds: {}, players: {} });
   steamCalls.pending++;
+  let kind = "other";
+  let steamid = "";
+  try {
+    const parsed = new URL(url);
+    kind = parsed.pathname.split("/").filter(Boolean).at(-2) ?? "other";   // …/ISteamUserStats/GetPlayerAchievements/v1/
+    steamid = parsed.searchParams.get("steamid") ?? parsed.searchParams.get("steamids") ?? "";
+  } catch { /* not a URL: counted as "other" */ }
+  steamCalls.kinds[kind] = (steamCalls.kinds[kind] ?? 0) + 1;
+  if (/^7656\d{13}$/.test(steamid)) steamCalls.players[steamid] = (steamCalls.players[steamid] ?? 0) + 1;
 }
 
 /** The day's key calls site-wide, as far as this copy knows. */
@@ -2042,10 +2081,9 @@ async function steamFuel(env, ctx) {
 function flushSteamCalls(env, ctx) {
   if (!env.SCOREBOARD || !steamCalls.pending) return;
   if (steamCalls.pending < FLUSH_CALLS && Date.now() - steamCalls.flushedAt < FLUSH_MS) return;
-  const { day, pending } = steamCalls;
-  steamCalls.pending = 0;
-  steamCalls.flushedAt = Date.now();
-  ctx.waitUntil(board(env, (it) => it.addSteamCalls(day, pending)).then((total) => {
+  const { day, pending, kinds, players } = steamCalls;
+  Object.assign(steamCalls, { pending: 0, flushedAt: Date.now(), kinds: {}, players: {} });
+  ctx.waitUntil(board(env, (it) => it.addSteamCalls(day, pending, kinds, players)).then((total) => {
     if (Number.isFinite(total) && steamCalls.day === day) steamCalls.total = total;
   }));
 }
@@ -2116,7 +2154,7 @@ function steamPausedReply(error, cors) {
 /** fetch() for a call to Steam with the key: gated, counted, and its outcome noted. */
 async function steamFetch(url, keyRefusal = false) {
   steamGate();
-  countSteamCall();
+  countSteamCall(url);
   let response;
   try {
     response = await fetch(url);
@@ -2241,13 +2279,20 @@ async function guardReport(env, cors, owner) {
   if (!owner) return reply({ error: "Not found." }, 404, cors);
   // The Steam key's calls today: the site's total so far, with this copy's not yet added.
   const day = utcToday();
-  const counted = (await board(env, (it) => it.steamCallsToday(day))) ?? 0;
+  const yesterday = new Date(Date.parse(day) - DAY * 1000).toISOString().slice(0, 10);
+  const [today, before] = await Promise.all([day, yesterday].map((which) => board(env, (it) => it.steamReport(which))));
+  const counted = today?.calls ?? 0;
   const steam = {
     day,
     calls: counted + (steamCalls.day === day ? steamCalls.pending : 0),
     guard: STEAM_GUARD,
+    bigLibraryGuard: BIG_GUARD,
     limit: STEAM_DAILY_CALLS,
     resetsIn: `${Math.floor(secondsUntilMidnight() / 3600)} h ${Math.floor((secondsUntilMidnight() % 3600) / 60)} min`,
+    // By Steam method and by player (counted from now on; this copy's last few calls not added yet).
+    byMethod: today?.byMethod ?? {},
+    topPlayers: today?.topPlayers ?? [],
+    yesterday: before ? { day: yesterday, ...before } : null,
   };
   if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID) {
     return reply({ steam, spending: "Set the CF_ACCOUNT_ID and CF_API_TOKEN secrets to see it." }, 200, { ...cors, "Cache-Control": "no-store" });
