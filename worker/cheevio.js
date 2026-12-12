@@ -211,6 +211,19 @@ const lookupWait = (used) => (used < LOOKUP_FREE ? 0 : LOOKUP_WAITS[Math.min(use
 const BIG_LIBRARY = 1000;
 const bigAllowance = (games) => Math.ceil(Math.ceil(games / BATCH) * 1.2) + 30;
 
+// Keeping big libraries (BIG_LIBRARY+, by the player's own list, kept at /profile) from hurting everyone
+// else: a big library's first load can need thousands of key calls, all from the one daily allowance.
+// - They may use the key only while the day's calls (site-wide) are under BIG_GUARD: the rest of the
+//   day's allowance is kept for smaller libraries.
+// - Each such player gets at most BIG_PLAYER_DAILY_CALLS key calls a UTC day, whoever loads them
+//   (counted in their AchievementStore): a huge first load spreads over a few days.
+// - Each /progress request for one asks Steam at most BIG_PARALLEL at a time (not all BATCH at once),
+//   so their bursts don't trip Steam's rate limit, which would pause Steam for everyone (KEY_ERRORS).
+// Games held back come back as "busy" (the page: "Cheevio's busy today"), and load on a later day.
+const BIG_GUARD = 70000;
+const BIG_PLAYER_DAILY_CALLS = 3000;
+const BIG_PARALLEL = 5;
+
 // Spam: strikes per visitor per day, for requests Cheevio's own page doesn't make: asking on past the
 // per-minute limit, malformed requests, an address the helper doesn't have. (Not a request from
 // another site: any site could send those from its visitors' browsers and get them blocked.) (Past the day's limit or lookups is no strike: those are refused anyway, at no
@@ -557,6 +570,8 @@ async function progress(url, env, ctx, cors) {
     let store = env.ACHIEVEMENTS ? achievementStore(env, steamid) : null;
     let stored = {};
     let notOwned = new Set();   // games the player's last /profile didn't list: not asked of Steam
+    let big = false;            // a big library (see BIG_GUARD)
+    let callsBefore = 0;        // the player's key calls today, before this request
     if (store) {
       try {
         let kept = await store.get(appids);
@@ -571,6 +586,8 @@ async function progress(url, env, ctx, cors) {
         playtimes = new Map(Object.entries(kept.owned).map(([appid, [, minutes]]) => [Number(appid), minutes]));
         stored = kept.found;
         notOwned = new Set(appids.filter((appid) => !played.has(appid)));
+        big = kept.size >= BIG_LIBRARY;
+        callsBefore = kept.callsToday;
       } catch (error) {
         if (error.outage || error.keyDown || error.busy) throw error;   // Steam paused: the page is told to wait
         console.error("achievement store:", error);
@@ -582,6 +599,16 @@ async function progress(url, env, ctx, cors) {
     }
     const toStore = [];
     const failedNow = [];   // [appid, stamp]: games Steam failed for just now (see FAILED_SECONDS)
+    // Each key call for this player's achievements goes through here (counted; for a big library, limited).
+    let callsNow = 0;
+    const slots = limiter(big ? BIG_PARALLEL : BATCH);
+    const askSteam = (appid) => {
+      if (big && (steamCallsKnown() >= BIG_GUARD || callsBefore + callsNow >= BIG_PLAYER_DAILY_CALLS)) {
+        return Promise.reject(Object.assign(new Error("Big library: today's share is used up"), { busy: true }));
+      }
+      callsNow++;
+      return slots(() => playerAchievements(steamid, appid, env));
+    };
     const settled = await Promise.allSettled(appids.map(async (appid) => {
       if (notOwned.has(appid)) throw Object.assign(new Error(`${appid}: not in the library`), { held: true, notOwned: true });
       const kept = `mine/${steamid}/${appid}/${stamp(appid)}`;
@@ -599,7 +626,7 @@ async function progress(url, env, ctx, cors) {
           return list.map((item) => ({ id: item.id, name: item.name, description: item.description, achieved: false, time: 0 }));
         }
         asked = true;
-        return playerAchievements(steamid, appid, env);
+        return askSteam(appid);
       };
       // Kept ({ data, skip }): in the player's store; else (kept before the store existed, or
       // without it) in this data centre's cache, which then moves into the store; else asked of Steam.
@@ -642,11 +669,17 @@ async function progress(url, env, ctx, cors) {
             mine = store ? await fetchMine() : await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, true);
             missing = missingFrom(mine);
           } catch (error) {
-            if (error.busy || error.outage || error.keyDown) throw error;
-            // Kept as checked (the missing ones skipped), so a game that always fails isn't asked on
-            // every load; it's asked again once it's played.
-            asked = false;
-            moved = true;
+            if (error.busy && big) {
+              // Held back (a big library's share for today, see BIG_GUARD): the kept copy answers as it
+              // is, unchanged in the store, so this is asked again on a later load.
+              asked = false;
+            } else {
+              if (error.busy || error.outage || error.keyDown) throw error;
+              // Kept as checked (the missing ones skipped), so a game that always fails isn't asked on
+              // every load; it's asked again once it's played.
+              asked = false;
+              moved = true;
+            }
           }
         }
       }
@@ -661,8 +694,8 @@ async function progress(url, env, ctx, cors) {
         })),
       };
     }));
-    if (store && (toStore.length || failedNow.length)) {
-      ctx.waitUntil(store.put(toStore, failedNow).catch((error) => console.error("achievement store:", error)));
+    if (store && (toStore.length || failedNow.length || callsNow)) {
+      ctx.waitUntil(store.put(toStore, failedNow, callsNow).catch((error) => console.error("achievement store:", error)));
     }
     const games = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
     const failed = appids.filter((_, i) => settled[i].status === "rejected");
@@ -1081,6 +1114,26 @@ export class Scoreboard extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS challenge (
       week TEXT, steamid TEXT, appid INTEGER, unlocks INTEGER, points INTEGER, done INTEGER, total INTEGER,
       last INTEGER, PRIMARY KEY (week, steamid))`);
+    this.purgeHugeLibraries();
+  }
+
+  /**
+   * Once (2026-12-12, the owner's call; not a rule): everyone counted with more than 5,000 games, or
+   * being counted with that many, is taken off with everything kept about them. Not hidden: a new
+   * lookup puts them back. Marked done in `guard`, so it never runs again; safe to delete later.
+   */
+  purgeHugeLibraries() {
+    const done = "purge-5000-games";
+    if (this.sql.exec("SELECT 1 FROM guard WHERE key = ?", done).toArray().length) return;
+    const ids = this.sql.exec(`SELECT steamid FROM players WHERE games > 5000
+      UNION SELECT steamid FROM counting WHERE games > 5000`).toArray().map((row) => row.steamid);
+    for (const steamid of ids) {
+      for (const table of ["players", "counting", "points", "history", "challenge"]) {
+        this.sql.exec(`DELETE FROM ${table} WHERE steamid = ?`, steamid);
+      }
+    }
+    this.sql.exec("INSERT INTO guard (key, value) VALUES (?, ?)", done, `${ids.length} removed ${new Date().toISOString()}`);
+    if (ids.length) console.log(`scoreboard: took off ${ids.length} players with 5,000+ games:`, ids.join(","));
   }
 
   /** Everyone's score and place today (once a day: false when today's is taken already). */
@@ -1557,6 +1610,8 @@ export class AchievementStore extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS fails (appid INTEGER PRIMARY KEY, stamp TEXT, count INTEGER, until INTEGER)");
     // The games the player's last /profile listed, from Steam: { appid: [lastPlayed, playtime] } (one row).
     this.sql.exec("CREATE TABLE IF NOT EXISTS owned (id INTEGER PRIMARY KEY, games TEXT)");
+    // Key calls for this player's achievements today (UTC; one row, for BIG_PLAYER_DAILY_CALLS).
+    this.sql.exec("CREATE TABLE IF NOT EXISTS calls (day TEXT PRIMARY KEY, n INTEGER)");
   }
 
   /** Note the player's games as Steam just listed them ([[appid, lastPlayed, playtime], …]). */
@@ -1567,7 +1622,8 @@ export class AchievementStore extends DurableObject {
   }
 
   /**
-   * For these appids: `listed`, whether any list was kept yet; `owned`, { appid: [lastPlayed, playtime] }
+   * For these appids: `listed`, whether any list was kept yet; `size`, how many games it lists;
+   * `callsToday`, the key calls for this player today; `owned`, { appid: [lastPlayed, playtime] }
    * as the last /profile listed them (a game it didn't list is left out); and `found`, the kept achievements whose stamp still matches
    * that: { appid: { data, skip } }, or { appid: { failed: true } } for a game held after failing
    * (see FAILED_SECONDS). A game never played has nothing kept (nothing to unlock: no key needed).
@@ -1577,13 +1633,15 @@ export class AchievementStore extends DurableObject {
     const list = this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games;
     const listed = list != null;
     const all = JSON.parse(list ?? "{}");
+    const size = Object.keys(all).length;
+    const callsToday = this.sql.exec("SELECT n FROM calls WHERE day = ?", utcToday()).toArray()[0]?.n ?? 0;
     const owned = {};
     for (const appid of appids) if (all[appid]) owned[appid] = all[appid];
     const stamps = new Map(Object.entries(owned)
       .filter(([, [played, playtime]]) => played || playtime)
       .map(([appid, [played, playtime]]) => [Number(appid), String(stampOf(played, playtime))]));
     const found = {};
-    if (!stamps.size) return { listed, owned, found };
+    if (!stamps.size) return { listed, size, callsToday, owned, found };
     for (const row of this.sql.exec("SELECT appid, stamp, data, skip FROM games WHERE appid IN (SELECT value FROM json_each(?))",
       JSON.stringify([...stamps.keys()]))) {
       if (stamps.get(row.appid) === row.stamp) found[row.appid] = { data: JSON.parse(row.data), skip: row.skip ? JSON.parse(row.skip) : [] };
@@ -1592,15 +1650,20 @@ export class AchievementStore extends DurableObject {
       Date.now(), JSON.stringify([...stamps.keys()]))) {
       if (stamps.get(row.appid) === row.stamp && !found[row.appid]) found[row.appid] = { failed: true };
     }
-    return { listed, owned, found };
+    return { listed, size, callsToday, owned, found };
   }
 
   /**
    * Keep these games' achievements ([[appid, stamp, achievements, skip], …]), replacing older ones,
-   * and note the games Steam just failed for ([[appid, stamp], …]).
+   * note the games Steam just failed for ([[appid, stamp], …]), and count `calls` key calls today.
    */
-  async put(entries, failed = []) {
+  async put(entries, failed = [], calls = 0) {
     await this.keep();
+    if (calls > 0) {
+      const day = utcToday();
+      this.sql.exec("DELETE FROM calls WHERE day <> ?", day);
+      this.sql.exec("INSERT INTO calls (day, n) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET n = n + excluded.n", day, calls);
+    }
     for (const [appid, stamp, achievements, skip = []] of entries) {
       this.sql.exec(`INSERT INTO games (appid, stamp, data, skip) VALUES (?, ?, ?, ?)
         ON CONFLICT (appid) DO UPDATE SET stamp = excluded.stamp, data = excluded.data, skip = excluded.skip`,
@@ -1917,6 +1980,22 @@ function countSteamCall() {
   const day = utcToday();
   if (steamCalls.day !== day) Object.assign(steamCalls, { day, pending: 0, total: 0, flushedAt: 0 });
   steamCalls.pending++;
+}
+
+/** The day's key calls site-wide, as far as this copy knows. */
+const steamCallsKnown = () => (steamCalls.day === utcToday() ? steamCalls.total + steamCalls.pending : 0);
+
+/** A runner that lets at most `size` of the functions given to it run at once (the rest queue). */
+function limiter(size) {
+  let running = 0;
+  const queue = [];
+  const next = () => {
+    if (running >= size || !queue.length) return;
+    running++;
+    const { make, resolve, reject } = queue.shift();
+    make().then(resolve, reject).finally(() => { running--; next(); });
+  };
+  return (make) => new Promise((resolve, reject) => { queue.push({ make, resolve, reject }); next(); });
 }
 
 /** Whether the day's calls are past STEAM_GUARD, as far as this copy knows. */
