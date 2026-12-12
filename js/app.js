@@ -5,6 +5,7 @@
      ./?u=<profile>&app=<id>   one game: every achievement, unlocked or not, with how rare it is
      ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
+     ./?board&among=challenge  the weekly challenge: one game a week, the Steam group's members ranked
      ./?board&among=friends    only your Steam friends (of the ♡ profile); &among=group: Cheevio's Steam group
      ./?why                    why Cheevio: what it does differently from other achievement sites
      ./?hunt-score             the Hunt Score explained: how many points an achievement is worth
@@ -323,7 +324,7 @@
 
       let profile;
       try {
-        profile = await api.profile(input, { fresh });
+        profile = await api.profile(input);
       } catch (error) {
         release();
         // A Refresh Steam (or the helper) turned down: the profile stays as it was, with a note why.
@@ -584,7 +585,7 @@
     for (let waits = 0; waits < 10 && failures < 3; ) {
       if (signal?.aborted) return null;
       try {
-        return await api.progress(steamid, appids, { fresh, played, playtime: minutes, signal });
+        return await api.progress(steamid, appids, { played, playtime: minutes, signal });
       } catch (error) {
         if (error.aborted || signal?.aborted) return null;   // a newer load took over
         if (error.status === 503 && error.steamDown && error.retryAfter > 120) {
@@ -1418,7 +1419,7 @@
     const note = make("div", `site-updating vip-note${role ? "" : " vip-note--bad"}`);
     note.setAttribute("role", "status");
     note.append(make("span", "site-updating-dot"), make("span", "site-updating-text", role === "owner"
-      ? "Owner access in this browser: no limits."
+      ? "Owner access in this browser: no lookup waits, no Refresh waits."
       : role
         ? "You're a Cheevio VIP in this browser: no lookup waits, no Refresh waits."
         : "That link isn't valid (any more). Ask for a new one."));
@@ -1721,11 +1722,13 @@
     const spotlight = make("section", "spotlight");
     const highlights = make("div", "highlights");
     const calendar = make("section", "calendar");
+    const climb = make("section", "climb");
     const nearly = make("section", "nearly");
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
-    app.replaceChildren(header, stats, status, since, spotlight, highlights, calendar, nearly, hunt.section, games.section);
+    app.replaceChildren(header, stats, status, since, spotlight, highlights, calendar, climb, nearly, hunt.section, games.section);
     fadeIn(app);
+    renderClimb(climb, profile);   // once: from the scoreboard, not from the games loading
 
     const render = () => {
       const summaries = profile.games.map(summarize);
@@ -2497,6 +2500,177 @@
     legend.append("Less", ...[0, 1, 2, 3, 4].map((level) => make("span", `calendar-day calendar-day--${level}`)), "More");
     box.replaceChildren(make("h2", "section-title", "Hunting calendar"), facts, scroll, legend);
     scroll.scrollLeft = scroll.scrollWidth;   // on a narrow screen: the latest weeks in view
+  }
+
+  // --- Player: Hunt Score history and profile card -----------------------------------------------------
+
+  const climbs = new Map();   // steamid → the promise of its history, asked once per visit
+
+  /**
+   * The player's climb: their place now, how it moved this week, their Hunt Score over time (the
+   * scoreboard notes everyone once a day), and their profile card to share. Only for players on the
+   * scoreboard; nothing otherwise.
+   */
+  function renderClimb(box, profile) {
+    if (!api.enabled || !profile.public || !profile.steamid) return;
+    if (!climbs.has(profile.steamid)) climbs.set(profile.steamid, api.history(profile.steamid).catch(() => null));
+    climbs.get(profile.steamid).then((data) => {
+      if (!data?.now || !box.isConnected) return;
+      const { now, total } = data;
+      const days = data.days.filter(([, score]) => Number.isFinite(score));
+      const ago = (count) => new Date(Date.now() - count * 86400000).toISOString().slice(0, 10);
+      const before = (count) => days.filter(([day]) => day <= ago(count)).pop();
+
+      const facts = make("p", "calendar-facts");
+      const fact = (value, label, className = "") => {
+        const item = make("span", `calendar-fact ${className}`.trim());
+        item.append(make("strong", "", value), ` ${label}`);
+        return item;
+      };
+      facts.appendChild(fact(`#${format.number(now.rank)}`, `of ${format.number(total)} ${total === 1 ? "hunter" : "hunters"}`));
+      const weekAgo = before(7);
+      if (weekAgo) {
+        const moved = weekAgo[2] - now.rank;
+        facts.appendChild(moved
+          ? fact(`${moved > 0 ? "▲" : "▼"} ${format.number(Math.abs(moved))}`, `${Math.abs(moved) === 1 ? "place" : "places"} this week`,
+            moved > 0 ? "climb-up" : "climb-down")
+          : fact("=", "same place as a week ago"));
+      }
+      const monthAgo = before(30) ?? days[0];
+      if (monthAgo && monthAgo[0] < ago(0)) {
+        const gained = now.score - monthAgo[1];
+        const since = before(30) ? "in 30 days" : `since ${format.date(Date.parse(monthAgo[0]) / 1000)}`;
+        facts.appendChild(fact(`${gained >= 0 ? "+" : "−"}${format.number(Math.abs(gained))}`, `points ${since}`));
+      }
+
+      // The line: each day's score, and now.
+      const points = days.filter(([day]) => day < ago(0)).map(([day, score, rank]) => ({ at: Date.parse(day), score, rank }));
+      points.push({ at: Date.now(), score: now.score, rank: now.rank, now: true });
+      const chart = points.length >= 2
+        ? makeClimbChart(points)
+        : make("p", "climb-note", "Your climb draws itself here as the days go by: Cheevio notes everyone's place once a day.");
+
+      box.replaceChildren(make("h2", "section-title", "Hunt Score history"), facts, chart, makeProfileCard(profile));
+      fadeIn(box);
+    });
+  }
+
+  /** The Hunt Score over time: one line, with a crosshair and the day's numbers on hover. */
+  function makeClimbChart(points) {
+    const W = 600;
+    const H = 150;
+    const first = points[0].at;
+    const span = Math.max(1, points.at(-1).at - first);
+    const low = Math.min(...points.map((p) => p.score));
+    const high = Math.max(...points.map((p) => p.score));
+    const pad = Math.max(1, (high - low) * 0.12);
+    const bottom = Math.max(0, low - pad);
+    const top = high + pad;
+    const x = (p) => ((p.at - first) / span) * W;
+    const y = (p) => H - ((p.score - bottom) / (top - bottom)) * H;
+    const line = points.map((p, i) => `${i ? "L" : "M"}${x(p).toFixed(1)},${y(p).toFixed(1)}`).join("");
+
+    const box = make("div", "climb-chart");
+    const plot = make("div", "climb-plot");
+    // Drawn stretched to the box (the strokes keep their width); the dot and the labels are HTML.
+    plot.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="climb-fill" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stop-color="#ff5c86" stop-opacity="0.22"/><stop offset="1" stop-color="#ff5c86" stop-opacity="0"/>
+      </linearGradient></defs>
+      <path d="${line}L${W},${H}L0,${H}Z" fill="url(#climb-fill)"/>
+      <path d="${line}" fill="none" stroke="#ff5c86" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+    </svg>`;
+    const cross = make("span", "climb-cross");
+    const dot = make("span", "climb-dot");
+    const tip = make("span", "climb-tip");
+    cross.hidden = dot.hidden = tip.hidden = true;
+    plot.append(cross, dot, tip);
+    const axis = make("div", "climb-axis");
+    const dayLabel = (p) => (p.now ? "Now" : format.date(p.at / 1000));
+    axis.append(make("span", "", dayLabel(points[0])), make("span", "", dayLabel(points.at(-1))));
+    const scale = make("div", "climb-scale");
+    scale.append(make("span", "", format.number(Math.round(top))), make("span", "", format.number(Math.round(bottom))));
+
+    const show = (p) => {
+      const left = `${(x(p) / W) * 100}%`;
+      const topAt = `${(y(p) / H) * 100}%`;
+      cross.style.left = dot.style.left = tip.style.left = left;
+      dot.style.top = topAt;
+      tip.replaceChildren(make("strong", "", format.number(p.score)), ` points · #${format.number(p.rank)}`,
+        make("span", "climb-tip-day", dayLabel(p)));
+      tip.classList.toggle("climb-tip--left", x(p) > W * 0.6);
+      cross.hidden = dot.hidden = tip.hidden = false;
+    };
+    const hide = () => { cross.hidden = dot.hidden = tip.hidden = true; };
+    plot.addEventListener("pointermove", (event) => {
+      const rect = plot.getBoundingClientRect();
+      const at = first + ((event.clientX - rect.left) / rect.width) * span;
+      show(points.reduce((best, p) => (Math.abs(p.at - at) < Math.abs(best.at - at) ? p : best)));
+    });
+    plot.addEventListener("pointerleave", hide);
+    // Keyboard: the arrows step through the days.
+    plot.tabIndex = 0;
+    plot.setAttribute("role", "img");
+    plot.setAttribute("aria-label", `Hunt Score from ${format.number(points[0].score)} on ${dayLabel(points[0])} to ${format.number(points.at(-1).score)} now`);
+    let index = points.length - 1;
+    plot.addEventListener("focus", () => show(points[index]));
+    plot.addEventListener("blur", hide);
+    plot.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      index = Math.min(points.length - 1, Math.max(0, index + (event.key === "ArrowRight" ? 1 : -1)));
+      show(points[index]);
+    });
+    const body = make("div", "climb-body");
+    body.append(scale, plot);
+    box.append(body, axis);
+    return box;
+  }
+
+  /** Copies `text`; true when it worked. */
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const box = Object.assign(document.createElement("textarea"), { value: text });
+      box.style.cssText = "position:fixed;opacity:0";
+      document.body.appendChild(box);
+      box.select();
+      let done = false;
+      try { done = document.execCommand("copy"); } catch { /* nothing more to try */ }
+      box.remove();
+      return done;
+    }
+  }
+
+  /** The profile card: its picture, and buttons that copy it for Discord, forums and anywhere else. */
+  function makeProfileCard(profile) {
+    const { image, link } = api.card(profile.steamid);
+    const box = make("div", "profile-card");
+    const preview = makeImage("profile-card-image", image, `${profile.name}'s Cheevio profile card`);
+    const side = make("div", "profile-card-side");
+    side.append(make("h3", "profile-card-title", "Show it off"),
+      make("p", "profile-card-text", "Your card updates by itself. Paste the link in Discord or any chat for a preview, or the picture in a forum signature."));
+    const buttons = make("div", "profile-card-buttons");
+    for (const [label, text] of [
+      ["Copy link for chats", link],
+      ["Copy picture link", image],
+      ["Copy forum code", `[url=${link}][img]${image}[/img][/url]`],
+    ]) {
+      const button = make("button", "button button--small profile-card-copy", label);
+      button.type = "button";
+      let timer = 0;
+      button.addEventListener("click", async () => {
+        button.textContent = (await copyText(text)) ? "Copied!" : "Couldn't copy";
+        clearTimeout(timer);
+        timer = setTimeout(() => { button.textContent = label; }, 1600);
+      });
+      buttons.appendChild(button);
+    }
+    side.appendChild(buttons);
+    box.append(preview, side);
+    return box;
   }
 
   // --- Player: recently perfected ----------------------------------------------------------------------
@@ -3302,11 +3476,12 @@
     // ?board&country=DE: only that country's players (ranked among themselves); without it, everyone.
     // ?board&among=friends / group: only your Steam friends, or the members of Cheevio's Steam group.
     const params = new URLSearchParams(location.search);
-    const among = ["friends", "group"].includes(params.get("among")) ? params.get("among") : "";
+    const among = ["friends", "group", "challenge"].includes(params.get("among")) ? params.get("among") : "";
     const country = !among && /^[A-Z]{2}$/i.test(params.get("country") ?? "") ? params.get("country").toUpperCase() : "";
     setTitle(among ? `Scoreboard · ${BOARD_CIRCLES[among]}` : country ? `Scoreboard · ${countryName(country)}` : "Scoreboard");
     const mine = memory.get(MINE_KEY);   // "My profile" (the heart on the home page)
     const tabs = makeBoardTabs(among);
+    if (among === "challenge") return showChallenge(tabs, mine);
 
     // Friends: whose? Your own profile's (the heart).
     if (among === "friends" && !mine?.steamid) {
@@ -3418,13 +3593,13 @@
     app.replaceChildren(...shown);
   }
 
-  const BOARD_CIRCLES = { friends: "Friends", group: "Steam group" };
+  const BOARD_CIRCLES = { friends: "Friends", group: "Steam group", challenge: "Weekly challenge" };
 
   /** Everyone · Friends · Steam group: which players the board ranks. */
   function makeBoardTabs(current) {
     const tabs = make("nav", "board-tabs");
     tabs.setAttribute("aria-label", "Which players");
-    for (const [among, label] of [["", "Everyone"], ["friends", "Friends"], ["group", "Steam group"]]) {
+    for (const [among, label] of [["", "Everyone"], ["friends", "Friends"], ["group", "Steam group"], ["challenge", "Weekly challenge"]]) {
       const link = makeNavLink(`board-tab${among === current ? " board-tab--on" : ""}`, among ? { board: "", among } : { board: "" });
       link.textContent = label;
       if (among === current) link.setAttribute("aria-current", "page");
@@ -3437,12 +3612,98 @@
   function makeBoardHeading(among, players) {
     const heading = makeBoardTitle("", [], null);
     const where = heading.querySelector(".board-where");
-    where.replaceChildren(make("span", "board-where-globe", among === "friends" ? "👥" : "🛡️"),
+    where.replaceChildren(make("span", "board-where-globe", { friends: "👥", group: "🛡️", challenge: "🎯" }[among]),
       make("span", "board-where-name", BOARD_CIRCLES[among]));
     if (players) where.append(` · ${format.number(players)} ${players === 1 ? "hunter" : "hunters"}`);
     const row = make("div", "board-title-row");
     row.appendChild(heading);
     return row;
+  }
+
+  /** "3 days 4 h", "5 h 12 min", "12 min": how long until `seconds` (Unix). */
+  function timeUntil(seconds) {
+    const left = Math.max(0, Math.round(seconds - Date.now() / 1000));
+    const days = Math.floor(left / 86400);
+    const hours = Math.floor((left % 86400) / 3600);
+    const minutes = Math.floor((left % 3600) / 60);
+    if (days) return `${days} ${days === 1 ? "day" : "days"}${hours ? ` ${hours} h` : ""}`;
+    if (hours) return `${hours} h${minutes ? ` ${minutes} min` : ""}`;
+    return `${Math.max(1, minutes)} min`;
+  }
+
+  /**
+   * The weekly challenge (?board&among=challenge): one game a week; the members of Cheevio's Steam group
+   * ranked by the points of the achievements they unlocked in it this week.
+   */
+  async function showChallenge(tabs, mine) {
+    app.replaceChildren(makeLoading("Loading this week's challenge…"));
+    let data;
+    try {
+      data = await api.challenge();
+    } catch (error) {
+      app.replaceChildren(makeMessage("The challenge didn't load", error.message));
+      return;
+    }
+    const now = new URLSearchParams(location.search);
+    if (!now.has("board") || now.get("among") !== "challenge") return;   // moved on meanwhile
+
+    const { game, players, last } = data;
+    const name = game.name || "this week's game";
+    const intro = make("header", "board-intro");
+    intro.append(makeBoardHeading("challenge", players.length), tabs);
+
+    const card = make("div", "challenge-game");
+    const art = makeArt("challenge-art", game.appid, "");
+    const text = make("div", "challenge-text");
+    text.append(make("p", "challenge-kicker", "This week's game"),
+      makeLink("challenge-name", `https://store.steampowered.com/app/${game.appid}/`, name));
+    const meta = [];
+    if (game.achievements) meta.push(`${format.number(game.achievements)} achievements`);
+    meta.push(`ends in ${timeUntil(data.week.end)}`);
+    text.appendChild(make("p", "challenge-meta", meta.join(" · ")));
+    card.append(art, text);
+    intro.appendChild(card);
+
+    const about = make("p", "board-about");
+    about.append(`Unlock achievements in ${name} this week (Monday to Sunday, UTC). Each one earns its Hunt Score points, rarer ones more. `,
+      "Open to members of ", makeLink("", GROUP_URL, "Cheevio's Steam group"),
+      ": your progress counts whenever you open your profile on Cheevio.");
+    intro.appendChild(about);
+
+    if (last?.players?.length) {
+      const winners = make("p", "challenge-last");
+      winners.append(`Last week in ${last.game.name || "the challenge"}: `);
+      last.players.forEach((entry, i) => {
+        if (i) winners.append(" · ");
+        const link = makeNavLink("", { u: entry.steamid });
+        link.textContent = `${["🥇", "🥈", "🥉"][i]} ${entry.name || "Steam player"}`;
+        winners.appendChild(link);
+      });
+      intro.appendChild(winners);
+    }
+
+    const index = players.findIndex((entry) => entry.steamid === mine?.steamid);
+    if (index >= 0) {
+      intro.appendChild(makeMyPlace(mine, { rank: index + 1 }, true));
+    } else {
+      const hint = make("p", "board-mine-hint");
+      hint.append(`Play ${name} this week, then open your profile on Cheevio to join in. Not in the group yet? `,
+        makeLink("", GROUP_URL, "Join it"), ".");
+      intro.appendChild(hint);
+    }
+
+    if (!players.length) {
+      app.replaceChildren(intro, make("p", "games-empty", `Nobody has unlocked anything in ${name} this week yet. The first spot is yours!`));
+      return;
+    }
+    const list = make("ol", "board-list");
+    players.forEach((entry, i) => {
+      const row = makeBoardRow({ ...entry, score: entry.points, games: 0, counted: 0 }, i + 1, entry.steamid === mine?.steamid);
+      row.querySelector(".board-score-label").textContent = "Points";
+      row.querySelector(".board-meta").textContent = `${format.number(entry.unlocks)} unlocked this week · ${format.number(entry.done)} of ${format.number(entry.total)} in all`;
+      list.appendChild(row);
+    });
+    app.replaceChildren(intro, list);
   }
 
   /**

@@ -27,10 +27,6 @@
            page confirms a link with it). "fuel": how much of today's Steam allowance is left for
            loading achievements, 0–100 (%; see STEAM_GUARD), for the page's meter; null when unknown.
 
-     &fresh=1 on /profile and /progress: skip the answers kept for PLAYER_SECONDS and ask Steam
-           again (the owned games, and the achievements of games played since). Only for the owner
-           (EXEMPT_IPS); ignored for everyone else.
-
      GET /progress?steamid=7656…&appids=440,570,…[&played=1733500000,0,…]      (at most BATCH app ids per request)
        200 { "games": [{ "appid", "achievements": [
              { "id", "name", "description", "achieved", "time", "percent"[, "set"][, "archived"] }, … ] }, …] }
@@ -82,8 +78,27 @@
        200 { "players": [...as above, highest first], "me": null, "countries": [], "total": how many,
              "private": true when the player's friends list isn't public }
            Only some players, ranked among themselves: `of`'s Steam friends (and `of`), or the members
-           of Cheevio's Steam group (GROUP). The friends list is kept for an hour (one call with the
-           key); the group's member list is public (no key), also kept for an hour.
+           of Cheevio's Steam group (GROUP). The friends list is kept for 5 minutes (one call with the
+           key); the group's member list is public (no key), kept for an hour.
+
+     GET /history?steamid=7656…
+       200 { "days": [["2026-12-11", score, rank], …] oldest first, "now": { score, rank, games } or null,
+             "total": players on the scoreboard }
+           The player's Hunt Score and place, as the scoreboard stood at the start of each UTC day (the
+           scheduled run takes a snapshot of everyone once a day; HISTORY_DAYS kept). No Steam calls.
+
+     GET /challenge
+       200 { "week": { "start", "end" } (Unix seconds), "game": { appid, name, header, achievements },
+             "players": [{ steamid, name, avatar, level, country, unlocks, points, done, total, last }],
+             "last": { "game": { appid, name }, "players": [the top 3] } }
+           The weekly challenge (CHALLENGE_GAMES, one a week from Monday 00:00 UTC): the members of
+           Cheevio's Steam group ranked by the Hunt Score points of the game's achievements they unlocked
+           this week. Counted from the /progress answers the page asks anyway: no Steam calls of its own.
+
+     GET /card/7656….svg   /   GET /u/7656…           (public: no Cheevio page needed, no daily limits)
+           A player's profile card as a picture (for forum signatures, READMEs), and a link that shows a
+           preview in Discord and other chats (and opens the profile on Cheevio). From the scoreboard
+           only, kept at the edge for CARD_SECONDS: no Steam calls.
 
      GET /scoreboard/hide?steamid=7656…[&undo=1]       (only for EXEMPT_IPS, typed in the address bar: the owner)
        200 { "hidden": "7656…" } / { "shown": "7656…" }
@@ -113,7 +128,8 @@
    Addresses in the EXEMPT_IPS secret (separated by commas) skip both limits: for the owner. TEST_IPS
    (also a secret) works the same, for the owner's test machines: remove it with wrangler secret delete TEST_IPS.
    VIPs (the owner's friends) have no Refresh cooldown on the page, no wait between new profiles and
-   no big-library allowance (BIG_LIBRARY). Not fresh answers (&fresh=1): those are the owner's. They keep
+   no big-library allowance (BIG_LIBRARY). Like everyone (the owner too), they get the answers kept
+   for PLAYER_SECONDS (there is no way to skip those). They keep
    the limits per minute and the daily cap on requests, which protect the Steam key. A VIP is
    recognised by a personal link: cheevio.sylent.eu/?vip=<code>, with the code in the VIP_CODES
    secret (codes separated by commas, e.g. "zillu-7fk2q9,anna-m3x8p1"; one per VIP, so one can be
@@ -121,7 +137,7 @@
    Addresses in the VIP_IPS secret are VIPs too (the older way).
    The owner's own link works the same way, from any connection: a code in the OWNER_CODES secret
    (the page's 404.html turns cheevio.sylent.eu/<code> into ?vip=<code>) counts as EXEMPT_IPS for
-   the page's requests: no limits, fresh answers. Never for /scoreboard/hide and /guard: those only
+   the page's requests: no limits. Never for /scoreboard/hide and /guard: those only
    answer EXEMPT_IPS (and TEST_IPS), so a leaked link can't hide players or read the guard.
 
    Hunt Score: the Worker counts each player's score itself, so a page can't send a made-up one.
@@ -215,6 +231,8 @@ export default {
   /** The spending guard, every 15 minutes (see "Spending guard" above). */
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(guardSpending(env).catch((error) => console.error("spending guard:", error)));
+    // The Hunt Score history: everyone's score and place, once a UTC day (the first run of the day).
+    ctx.waitUntil(board(env, (it) => it.snapshot(utcToday())));
   },
 
   async fetch(request, env, ctx) {
@@ -222,6 +240,9 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (request.method !== "GET") return reply({ error: "Only GET is supported." }, 405, cors);
     const url = new URL(request.url);
+    // The profile card and its share link: for any website and chat app, so before the origin check.
+    const card = url.pathname.match(/^\/(card|u)\/(7656\d{13})(?:\.svg)?$/);
+    if (card && (card[1] === "u") === !url.pathname.endsWith(".svg")) return publicCard(request, url, env, ctx, card[1], card[2]);
     const address = request.headers.get("CF-Connecting-IP") ?? "unknown";
     // Limits count per visitor: an IPv4 address, or an IPv6 /64 (one connection gets a whole /64, so
     // counting single IPv6 addresses would let it hop past every limit).
@@ -235,7 +256,6 @@ export default {
     // VIPs: by their personal link's code (VIP_CODES) or their address (VIP_IPS).
     const vip = !exempt && ((code !== "" && list(env.VIP_CODES).includes(code)) || list(env.VIP_IPS).includes(address));
     const free = exempt || vip;   // no Refresh cooldown: the owner and VIPs
-    const fresh = exempt && url.searchParams.has("fresh");     // skip the kept answers: the owner only
     // Blocked for spamming (see SPAM_STRIKES): known in this copy's memory, so no database call per request.
     if (!exempt && (blocked.get(visitor) ?? 0) > Date.now()) return blockedReply(cors);
     // A strike towards a spam block, counted after answering (a refusal Cheevio's own page doesn't cause,
@@ -279,7 +299,7 @@ export default {
     }
     let response;
     try {
-      response = await answer(request, url, env, ctx, cors, { free, fresh, visitor, exempt, vip, ownerIp });
+      response = await answer(request, url, env, ctx, cors, { free, visitor, exempt, vip, ownerIp });
     } catch (error) {
       // Steam paused on purpose (an outage, or it refuses the key): say how long, without alarm.
       const paused = error.outage || error.keyDown ? error : steamPaused();
@@ -297,16 +317,18 @@ export default {
 };
 
 /** The answer for one request that passed the limits. */
-async function answer(request, url, env, ctx, cors, { free, fresh, visitor, exempt, vip, ownerIp }) {
+async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip, ownerIp }) {
   // The owner and VIPs: no limit on profile lookups.
   const unlimited = exempt || vip;
-  if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, fresh, visitor, unlimited });
+  if (url.pathname === "/profile") return profile(url, env, ctx, cors, { free, visitor, unlimited });
   if (url.pathname === "/quota") return quota(env, ctx, cors, visitor, unlimited && (exempt ? "owner" : "vip"));
-  if (url.pathname === "/progress") return progress(url, env, ctx, cors, fresh);
+  if (url.pathname === "/progress") return progress(url, env, ctx, cors);
   if (url.pathname === "/game") return game(url, env, ctx, cors);
   if (url.pathname === "/art") return art(url, ctx, cors);
   if (url.pathname === "/wishlist") return wishlist(url, env, ctx, cors);
   if (url.pathname === "/scoreboard") return scoreboard(url, env, ctx, cors);
+  if (url.pathname === "/history") return history(url, env, ctx, cors);
+  if (url.pathname === "/challenge") return challenge(env, ctx, cors);
   if (url.pathname === "/scoreboard/hide") return hidePlayer(url, env, cors, ownerIp && typedIn(request));
   if (url.pathname === "/guard") return guardReport(env, cors, ownerIp && typedIn(request));
   return reply({ error: "Not found." }, 404, { ...cors, "X-Cheevio-Unknown": "1" });
@@ -314,7 +336,7 @@ async function answer(request, url, env, ctx, cors, { free, fresh, visitor, exem
 
 // --- /profile -------------------------------------------------------------------------------------
 
-async function profile(url, env, ctx, cors, { free, fresh, visitor, unlimited }) {
+async function profile(url, env, ctx, cors, { free, visitor, unlimited }) {
   const input = (url.searchParams.get("profile") ?? "").trim().slice(0, 200);
   if (!input) return reply({ error: "Paste a Steam profile link." }, 400, cors);
 
@@ -343,7 +365,7 @@ async function profile(url, env, ctx, cors, { free, fresh, visitor, unlimited })
     if (!summary) return null;
     fromSteam = { steamid, ...summary, level, games };
     return { text: JSON.stringify(fromSteam), note: String(games.length) };
-  }, PLAYER_SECONDS, fresh);
+  }, PLAYER_SECONDS);
   if (!answer) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
   const gameCount = Number(answer.note) || 0;
   // A big library: tell this visitor's counter its size, so its loads count towards bigAllowance()
@@ -473,7 +495,7 @@ async function ownedGames(steamid, env) {
 
 // --- /progress ------------------------------------------------------------------------------------
 
-async function progress(url, env, ctx, cors, fresh = false) {
+async function progress(url, env, ctx, cors) {
   const steamid = url.searchParams.get("steamid") ?? "";
   if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "No Steam account in the request." }, 400, cors);
   const asked = (url.searchParams.get("appids") ?? "").split(",").map(Number);
@@ -500,8 +522,8 @@ async function progress(url, env, ctx, cors, fresh = false) {
   const key = `progress2/${steamid}/${appids.join(",")}`;
   const answer = await cachedText(ctx, key, async () => {
     // The player's kept achievements for these games (each under its stamp), from their store; the
-    // new answers from Steam go back into it at the end (one call each way per request). Used by a
-    // fresh answer too: a game's stamp changes when it's played, so an unchanged one can't have new unlocks.
+    // new answers from Steam go back into it at the end (one call each way per request). A game's stamp
+    // changes when it's played, so an unchanged one can't have new unlocks.
     const neverPlayed = (appid) => playtimes.get(appid) === 0 && !played.get(appid);
     const store = env.ACHIEVEMENTS && played.size ? achievementStore(env, steamid) : null;
     const wanted = appids.filter((appid) => played.has(appid) && !neverPlayed(appid));
@@ -512,6 +534,7 @@ async function progress(url, env, ctx, cors, fresh = false) {
       })
       : {};
     const toStore = [];
+    const failedNow = [];   // [appid, stamp]: games Steam failed for just now (see FAILED_SECONDS)
     const settled = await Promise.allSettled(appids.map(async (appid) => {
       const kept = `mine/${steamid}/${appid}/${stamp(appid)}`;
       // Never played: nothing can be unlocked, so no call with the key. The store's public list
@@ -533,11 +556,18 @@ async function progress(url, env, ctx, cors, fresh = false) {
       // Kept ({ data, skip }): in the player's store; else (kept before the store existed, or
       // without it) in this data centre's cache, which then moves into the store; else asked of Steam.
       const keptMine = async () => {
-        if (stored[appid]) return stored[appid];
-        if (!store) return { data: await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, fresh), skip: [] };
+        // Failed recently, with the same stamp: not asked again yet.
+        if (stored[appid]?.failed) throw Object.assign(new Error(`${appid}: failed recently`), { held: true });
+        if (stored[appid]?.data) return stored[appid];
+        if (!store) return { data: await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY), skip: [] };
         const old = await cacheGet(kept);
         if (old) { moved = true; return { data: old, skip: [] }; }
-        return { data: await fetchMine(), skip: [] };
+        try {
+          return { data: await fetchMine(), skip: [] };
+        } catch (error) {
+          if (error.gameFails) failedNow.push([appid, String(stamp(appid))]);
+          throw error;
+        }
       };
       let [copy, percents, sets] = await Promise.all([
         keepable ? keptMine() : fetchMine().then((data) => ({ data, skip: [] })),
@@ -559,8 +589,17 @@ async function progress(url, env, ctx, cors, fresh = false) {
       if (keepable && !asked && !steamBusy()) {
         const skip = new Set(copy.skip ?? []);
         if (missing.some((id) => !skip.has(id))) {
-          mine = store ? await fetchMine() : await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, true);
-          missing = missingFrom(mine);
+          // When that fails, the kept copy answers.
+          try {
+            mine = store ? await fetchMine() : await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, true);
+            missing = missingFrom(mine);
+          } catch (error) {
+            if (error.busy || error.outage || error.keyDown) throw error;
+            // Kept as checked (the missing ones skipped), so a game that always fails isn't asked on
+            // every load; it's asked again once it's played.
+            asked = false;
+            moved = true;
+          }
         }
       }
       if (store && keepable && (asked || moved)) toStore.push([appid, String(stamp(appid)), mine, missing]);
@@ -574,20 +613,24 @@ async function progress(url, env, ctx, cors, fresh = false) {
         })),
       };
     }));
-    if (store && toStore.length) {
-      ctx.waitUntil(store.put(toStore).catch((error) => console.error("achievement store:", error)));
+    if (store && (toStore.length || failedNow.length)) {
+      ctx.waitUntil(store.put(toStore, failedNow).catch((error) => console.error("achievement store:", error)));
     }
     const games = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
     const failed = appids.filter((_, i) => settled[i].status === "rejected");
     // The site-wide guard stopped some: the page says Cheevio is busy today, not that Steam failed.
     const busy = appids.filter((_, i) => settled[i].status === "rejected" && settled[i].reason?.busy);
-    const quiet = (reason) => reason?.busy || reason?.outage || reason?.keyDown;   // paused on purpose: logged once
+    const quiet = (reason) => reason?.busy || reason?.outage || reason?.keyDown || reason?.held;   // paused on purpose: logged once
     for (const item of settled) if (item.status === "rejected" && !quiet(item.reason)) console.warn(String(item.reason));
-    if (!games.length && !busy.length) {
+    if (!games.length && !busy.length && !settled.every((item) => item.reason?.held)) {
       // Steam paused (see steamGate): throw that, so the page is told how long to wait.
       const paused = settled.find((item) => item.reason?.keyDown || item.reason?.outage)?.reason;
       throw paused ?? new Error("Steam answered for none of the games");
     }
+    // The weekly challenge: this week's game, when it's among these (from the answer itself: no calls).
+    const week = challengeWeek();
+    const entry = games.find((item) => item.appid === week.appid);
+    if (entry) ctx.waitUntil(board(env, (it) => it.challengeNote(week.key, steamid, challengeResult(entry.achievements, week))));
     // The Hunt Score: these games' points, counted here from Steam's own answers. A game Steam won't
     // answer for (even after a retry) counts 0, as on the page: else one such game, and some always
     // fail, would keep the player off the scoreboard for good.
@@ -600,7 +643,7 @@ async function progress(url, env, ctx, cors, fresh = false) {
       note: JSON.stringify(points),
       keep: !failed.length,
     };
-  }, PLAYER_SECONDS, fresh);
+  }, PLAYER_SECONDS);
   const points = JSON.parse(answer.note || "[]");
   if (points.length) {
     ctx.waitUntil(board(env, (it) => it.tally(steamid, points.map(([appid, value]) => ({ appid, points: value })))));
@@ -625,7 +668,8 @@ async function playerAchievements(steamid, appid, env, retry = true) {
       await new Promise((resolve) => setTimeout(resolve, 700));
       return playerAchievements(steamid, appid, env, false);
     }
-    throw new Error(`GetPlayerAchievements ${appid}: HTTP ${response.status}`);
+    // A failure of this game's own (not the key's limit): its store remembers it (see FAILED_SECONDS).
+    throw Object.assign(new Error(`GetPlayerAchievements ${appid}: HTTP ${response.status}`), { gameFails: response.status !== 429 });
   }
   const list = (await response.json())?.playerstats?.achievements ?? [];
   return list.map((item) => ({
@@ -962,6 +1006,59 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS steam_calls (day TEXT PRIMARY KEY, calls INTEGER)");
     // The spending guard: the billing cycle in which it switched the Worker off ("" when it didn't).
     this.sql.exec("CREATE TABLE IF NOT EXISTS guard (key TEXT PRIMARY KEY, value TEXT)");
+    // The Hunt Score history: everyone's score and place at the start of each UTC day.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS history (
+      steamid TEXT, day TEXT, score INTEGER, rank INTEGER, PRIMARY KEY (steamid, day))`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS history_by_day ON history (day)");
+    // The weekly challenge: each player's progress in the week's game (see CHALLENGE_GAMES).
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS challenge (
+      week TEXT, steamid TEXT, appid INTEGER, unlocks INTEGER, points INTEGER, done INTEGER, total INTEGER,
+      last INTEGER, PRIMARY KEY (week, steamid))`);
+  }
+
+  /** Everyone's score and place today (once a day: false when today's is taken already). */
+  snapshot(day) {
+    if (this.sql.exec("SELECT 1 FROM history WHERE day = ? LIMIT 1", day).toArray().length) return false;
+    this.sql.exec(`INSERT INTO history (steamid, day, score, rank)
+      SELECT steamid, ?, score, RANK() OVER (ORDER BY score DESC) FROM players
+      WHERE rules = ? AND score IS NOT NULL`, day, SCORE_RULES);
+    const oldest = new Date(Date.parse(day) - HISTORY_DAYS * DAY * 1000).toISOString().slice(0, 10);
+    this.sql.exec("DELETE FROM history WHERE day < ?", oldest);
+    return true;
+  }
+
+  /** One player's history ([[day, score, rank], …], oldest first), with where they stand now. */
+  history(steamid) {
+    const days = this.sql.exec("SELECT day, score, rank FROM history WHERE steamid = ? ORDER BY day", steamid)
+      .toArray().map((row) => [row.day, row.score, row.rank]);
+    const place = this.standing(steamid);
+    const now = place ? {
+      score: place.score, rank: place.rank, games: place.games,
+      name: place.name, avatar: place.avatar, country: place.country,
+    } : null;
+    return { days, now, total: this.total().players };
+  }
+
+  /** Note a player's progress in the week's challenge game (nothing for a player taken off the scoreboard). */
+  challengeNote(week, steamid, { appid, unlocks, points, done, total, last }) {
+    if (this.sql.exec("SELECT 1 FROM hidden WHERE steamid = ?", steamid).toArray().length) return;
+    this.sql.exec(`INSERT INTO challenge (week, steamid, appid, unlocks, points, done, total, last)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (week, steamid) DO UPDATE SET appid = excluded.appid, unlocks = excluded.unlocks,
+        points = excluded.points, done = excluded.done, total = excluded.total, last = excluded.last`,
+      week, steamid, appid, unlocks, points, done, total, last);
+    // Weeks older than CHALLENGE_WEEKS: not shown any more.
+    const oldest = new Date(Date.parse(week) - CHALLENGE_WEEKS * 7 * DAY * 1000).toISOString().slice(0, 10);
+    this.sql.exec("DELETE FROM challenge WHERE week < ?", oldest);
+  }
+
+  /** The week's challenge among `steamids`: those with an unlock this week, most points first. */
+  challengeBoard(week, steamids, limit = 100) {
+    return this.sql.exec(`SELECT c.steamid, p.name, p.avatar, p.level, p.country, c.unlocks, c.points, c.done,
+        c.total, c.last
+      FROM challenge c JOIN players p ON p.steamid = c.steamid
+      WHERE c.week = ? AND c.unlocks > 0 AND c.steamid IN (SELECT value FROM json_each(?))
+      ORDER BY c.points DESC, c.unlocks DESC, c.last ASC LIMIT ?`, week, JSON.stringify(steamids), limit).toArray();
   }
 
   /** The cycle (its start, ISO) in which the spending guard switched the Worker off; "" when it didn't. */
@@ -1032,6 +1129,8 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("INSERT OR IGNORE INTO hidden (steamid) VALUES (?)", steamid);
     this.sql.exec("DELETE FROM players WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
+    this.sql.exec("DELETE FROM history WHERE steamid = ?", steamid);
+    this.sql.exec("DELETE FROM challenge WHERE steamid = ?", steamid);
   }
 
   /**
@@ -1092,9 +1191,223 @@ export class Scoreboard extends DurableObject {
   }
 }
 
+// --- Hunt Score history (/history) ------------------------------------------------------------------
+
+const HISTORY_DAYS = 400;         // days of history kept per player
+
+async function history(url, env, ctx, cors) {
+  const steamid = String(url.searchParams.get("steamid") ?? "");
+  if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "No Steam account in the request." }, 400, cors);
+  if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
+  const answer = await cached(ctx, `history/${SCORE_RULES}/${steamid}`,
+    () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).history(steamid), 600);
+  return reply(answer, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
+/** How many places the player climbed in the past week (negative: dropped); null when not known. */
+function weekChange(data) {
+  if (!data?.now || !data.days?.length) return null;
+  const weekAgo = new Date(Date.now() - 7 * DAY * 1000).toISOString().slice(0, 10);
+  const then = data.days.filter(([day]) => day <= weekAgo).pop();
+  return then ? then[2] - data.now.rank : null;
+}
+
+// --- Weekly challenge (/challenge) ------------------------------------------------------------------
+
+// One game a week, in this order (then again from the top): well-known games with plenty of
+// achievements that many players own. Edit freely: the current week's game is the list's
+// (week number since WEEK_ZERO) mod its length.
+const CHALLENGE_GAMES = [
+  620,      // Portal 2
+  367520,   // Hollow Knight
+  105600,   // Terraria
+  413150,   // Stardew Valley
+  1145360,  // Hades
+  504230,   // Celeste
+  1794680,  // Vampire Survivors
+  588650,   // Dead Cells
+  646570,   // Slay the Spire
+  632360,   // Risk of Rain 2
+  268910,   // Cuphead
+  550,      // Left 4 Dead 2
+  548430,   // Deep Rock Galactic
+  892970,   // Valheim
+  391540,   // Undertale
+  250900,   // The Binding of Isaac: Rebirth
+  1086940,  // Baldur's Gate 3
+  292030,   // The Witcher 3
+  374320,   // Dark Souls III
+  1245620,  // Elden Ring
+];
+const WEEK_ZERO = Date.UTC(2024, 0, 1) / 1000;   // a Monday, 00:00 UTC: weeks count from here
+const CHALLENGE_WEEKS = 8;        // weeks of results kept
+
+/** The challenge week around `at` (Unix seconds): { key (its Monday, "2026-12-07"), start, end, appid }. */
+function challengeWeek(at = Date.now() / 1000) {
+  const index = Math.floor((at - WEEK_ZERO) / (7 * DAY));
+  const start = WEEK_ZERO + index * 7 * DAY;
+  const appid = CHALLENGE_GAMES[((index % CHALLENGE_GAMES.length) + CHALLENGE_GAMES.length) % CHALLENGE_GAMES.length];
+  return { key: new Date(start * 1000).toISOString().slice(0, 10), start, end: start + 7 * DAY, appid };
+}
+
+/** A player's challenge result from their achievements in the week's game. */
+function challengeResult(achievements, week) {
+  let unlocks = 0;
+  let points = 0;
+  let done = 0;
+  let last = 0;
+  for (const item of achievements) {
+    if (!item.achieved) continue;
+    done++;
+    if (item.time >= week.start && item.time < week.end) {
+      unlocks++;
+      points += achievementPoints(item.percent);
+      last = Math.max(last, item.time);
+    }
+  }
+  return { appid: week.appid, unlocks, points, done, total: achievements.length, last };
+}
+
+async function challenge(env, ctx, cors) {
+  if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
+  const week = challengeWeek();
+  const before = challengeWeek(week.start - 1);
+  const it = () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global"));
+  const [members, info, beforeInfo, list] = await Promise.all([
+    groupIds(ctx),
+    storeInfo(week.appid, ctx).catch(() => ({ name: "", header: "" })),
+    storeInfo(before.appid, ctx).catch(() => ({ name: "" })),
+    gameAchievements(week.appid, ctx).catch(() => []),
+  ]);
+  const [players, winners] = await Promise.all([
+    cached(ctx, `challenge/${week.key}`, () => it().challengeBoard(week.key, members.ids), 60),
+    cached(ctx, `challenge/${before.key}`, () => it().challengeBoard(before.key, members.ids, 3), 3600),
+  ]);
+  return reply({
+    week: { start: week.start, end: week.end },
+    game: { appid: week.appid, name: info.name || null, header: info.header || null, achievements: list.length },
+    players: players ?? [],
+    last: { game: { appid: before.appid, name: beforeInfo.name || null }, players: winners ?? [] },
+  }, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
+// --- Profile card (/card/<id>.svg) and its share link (/u/<id>) ------------------------------------
+
+const SITE = "https://cheevio.sylent.eu";
+const CARD_SECONDS = 600;         // a card is made again at most this often per data centre
+
+async function publicCard(request, url, env, ctx, kind, steamid) {
+  const cache = caches.default;
+  const key = new Request(`${url.origin}${url.pathname}`);   // any query ignored: one card per player
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  const visitor = network(request.headers.get("CF-Connecting-IP") ?? "unknown");
+  if (!(await allowed(env.RATE_LIMIT, `card:${visitor}`, LIMITS.all))) {
+    return new Response("Too many requests. Wait a minute and try again.", { status: 429, headers: { "Retry-After": "60" } });
+  }
+  const data = await board(env, (it) => it.history(steamid));
+  const profile = `${SITE}/?u=${steamid}`;
+  const response = kind === "card"
+    ? new Response(await cardSvg(data, steamid), { headers: {
+      "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": `public, max-age=${CARD_SECONDS}`,
+      "Access-Control-Allow-Origin": "*",
+    } })
+    : new Response(cardPage(data, steamid, profile), { headers: {
+      "Content-Type": "text/html; charset=utf-8", "Cache-Control": `public, max-age=${CARD_SECONDS}`,
+    } });
+  ctx.waitUntil(cache.put(key, response.clone()));
+  return response;
+}
+
+const escapeXml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const formatNumber = (n) => Number(n).toLocaleString("en-US");
+const shorten = (text, most) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
+
+/** "#42 of 1,234 hunters" and "▲ 14 this week" for a player on the scoreboard. */
+function cardFacts(data) {
+  const change = weekChange(data);
+  return {
+    place: `#${formatNumber(data.now.rank)} of ${formatNumber(data.total)} ${data.total === 1 ? "hunter" : "hunters"}`,
+    change: !change ? "" : `${change > 0 ? "▲" : "▼"} ${formatNumber(Math.abs(change))} this week`,
+    up: change > 0,
+  };
+}
+
+/** The player's avatar as a data: address (a picture shown as an image can't load anything itself). */
+async function avatarData(address) {
+  if (!/^https:\/\/avatars\.[a-z]+\.steamstatic\.com\/[\w./-]+$/.test(address ?? "")) return "";
+  try {
+    const response = await fetch(address, { cf: { cacheTtl: DAY, cacheEverything: true } });
+    if (!response.ok) return "";
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length > 200_000) return "";
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return `data:${response.headers.get("Content-Type") || "image/jpeg"};base64,${btoa(binary)}`;
+  } catch {
+    return "";
+  }
+}
+
+async function cardSvg(data, steamid) {
+  const font = "'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif";
+  const frame = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="150" viewBox="0 0 480 150" font-family="${font}">
+<defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#aa0030"/><stop offset="1" stop-color="#ff5c86"/></linearGradient>
+<clipPath id="a"><rect x="20" y="31" width="88" height="88" rx="10"/></clipPath>
+<clipPath id="c"><rect width="480" height="150" rx="14"/></clipPath></defs>
+<rect x="0.5" y="0.5" width="479" height="149" rx="14" fill="#070707" stroke="#1f1f1f"/>
+<rect width="480" height="4" fill="url(#g)" clip-path="url(#c)"/>
+<text x="460" y="30" text-anchor="end" font-size="11" font-weight="700" letter-spacing="2.5" fill="#6b6b6b">CHEEVIO</text>
+${inner}</svg>`;
+  if (!data?.now) {
+    return frame(`<text x="240" y="78" text-anchor="middle" font-size="17" font-weight="600" fill="#f2f2f2">Not on Cheevio's scoreboard yet</text>
+<text x="240" y="102" text-anchor="middle" font-size="13" fill="#a8a8a8">${escapeXml(SITE.replace("https://", ""))}/?u=${steamid}</text>`);
+  }
+  const avatar = await avatarData(data.now.avatar);
+  const facts = cardFacts(data);
+  const games = data.now.games ? ` · ${formatNumber(data.now.games)} games` : "";
+  return frame(`${avatar ? `<image href="${avatar}" x="20" y="31" width="88" height="88" clip-path="url(#a)" preserveAspectRatio="xMidYMid slice"/>` : `<rect x="20" y="31" width="88" height="88" rx="10" fill="#1f1f1f"/>`}
+<text x="128" y="52" font-size="19" font-weight="700" fill="#f2f2f2">${escapeXml(shorten(String(data.now.name || "Steam player"), 24))}</text>
+<text x="128" y="92"><tspan font-size="32" font-weight="800" fill="url(#g)">${formatNumber(data.now.score)}</tspan><tspan dx="8" font-size="11" font-weight="700" letter-spacing="1.5" fill="#a8a8a8">HUNT SCORE</tspan></text>
+<text x="128" y="119" font-size="13" fill="#a8a8a8">${escapeXml(facts.place + games)}${facts.change ? `<tspan dx="8" font-weight="700" fill="${facts.up ? "#09bc8a" : "#ff5c86"}">${escapeXml(facts.change)}</tspan>` : ""}</text>`);
+}
+
+/** The share link's page: a preview for chat apps (Open Graph), and straight on to the profile for people. */
+function cardPage(data, steamid, profile) {
+  const name = String(data?.now?.name || "A Steam player");
+  const facts = data?.now ? cardFacts(data) : null;
+  const title = data?.now ? `${name} · ${formatNumber(data.now.score)} Hunt Score` : `${name} on Cheevio`;
+  const description = facts
+    ? `${facts.place} on Cheevio's scoreboard${facts.change ? ` · ${facts.change}` : ""}. See their perfect games, rarest unlocks and more.`
+    : "Achievements, perfect games and rarest unlocks on Cheevio.";
+  const image = data?.now?.avatar && /^https:\/\//.test(data.now.avatar) ? data.now.avatar : "";
+  const e = escapeXml;
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>${e(title)}</title>
+<meta name="description" content="${e(description)}">
+<meta property="og:site_name" content="Cheevio">
+<meta property="og:type" content="profile">
+<meta property="og:title" content="${e(title)}">
+<meta property="og:description" content="${e(description)}">
+<meta property="og:url" content="${e(profile)}">
+${image ? `<meta property="og:image" content="${e(image)}">\n` : ""}<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#aa0030">
+<link rel="canonical" href="${e(profile)}">
+<meta http-equiv="refresh" content="0; url=${e(profile)}">
+</head><body style="background:#000;color:#f2f2f2;font-family:sans-serif">
+<p><a style="color:#ff5c86" href="${e(profile)}">Open ${e(name)}'s profile on Cheevio</a></p>
+<script>location.replace(${JSON.stringify(profile)});</script>
+</body></html>`;
+}
+
 // --- Kept achievements: one store per player --------------------------------------------------------
 
 const STORE_DAYS = 90;   // a player's store deletes itself this long after it was last used
+// A game Steam fails for (some always do) isn't asked again for an hour, and for a day once it has
+// failed twice in a row; sooner when it's played again (a new stamp). Else such a game would cost
+// a few calls on every load.
+const FAILED_SECONDS = [3600, DAY];
 
 /** The player's AchievementStore. */
 const achievementStore = (env, steamid) => env.ACHIEVEMENTS.get(env.ACHIEVEMENTS.idFromName(steamid));
@@ -1113,9 +1426,14 @@ export class AchievementStore extends DurableObject {
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('games') WHERE name = 'skip'").toArray().length) {
       this.sql.exec("ALTER TABLE games ADD COLUMN skip TEXT");
     }
+    // Games Steam failed for: under which stamp, how many times in a row, and until when they're held.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS fails (appid INTEGER PRIMARY KEY, stamp TEXT, count INTEGER, until INTEGER)");
   }
 
-  /** The kept achievements of `wanted` ([[appid, stamp], …]) whose stamp still matches: { appid: { data, skip } }. */
+  /**
+   * The kept achievements of `wanted` ([[appid, stamp], …]) whose stamp still matches: { appid: { data, skip } },
+   * or { appid: { failed: true } } for a game held after failing (see FAILED_SECONDS).
+   */
   async get(wanted) {
     await this.keep();
     const stamps = new Map(wanted.map(([appid, stamp]) => [Number(appid), String(stamp)]));
@@ -1125,16 +1443,32 @@ export class AchievementStore extends DurableObject {
       JSON.stringify([...stamps.keys()]))) {
       if (stamps.get(row.appid) === row.stamp) found[row.appid] = { data: JSON.parse(row.data), skip: row.skip ? JSON.parse(row.skip) : [] };
     }
+    for (const row of this.sql.exec("SELECT appid, stamp FROM fails WHERE until > ? AND appid IN (SELECT value FROM json_each(?))",
+      Date.now(), JSON.stringify([...stamps.keys()]))) {
+      if (stamps.get(row.appid) === row.stamp && !found[row.appid]) found[row.appid] = { failed: true };
+    }
     return found;
   }
 
-  /** Keep these games' achievements ([[appid, stamp, achievements, skip], …]), replacing older ones. */
-  async put(entries) {
+  /**
+   * Keep these games' achievements ([[appid, stamp, achievements, skip], …]), replacing older ones,
+   * and note the games Steam just failed for ([[appid, stamp], …]).
+   */
+  async put(entries, failed = []) {
     await this.keep();
     for (const [appid, stamp, achievements, skip = []] of entries) {
       this.sql.exec(`INSERT INTO games (appid, stamp, data, skip) VALUES (?, ?, ?, ?)
         ON CONFLICT (appid) DO UPDATE SET stamp = excluded.stamp, data = excluded.data, skip = excluded.skip`,
         Number(appid), String(stamp), JSON.stringify(achievements), JSON.stringify(skip));
+      this.sql.exec("DELETE FROM fails WHERE appid = ?", Number(appid));
+    }
+    for (const [appid, stamp] of failed) {
+      const before = this.sql.exec("SELECT stamp, count FROM fails WHERE appid = ?", Number(appid)).toArray()[0];
+      const count = before?.stamp === String(stamp) ? before.count + 1 : 1;
+      const until = Date.now() + FAILED_SECONDS[Math.min(count, FAILED_SECONDS.length) - 1] * 1000;
+      this.sql.exec(`INSERT INTO fails (appid, stamp, count, until) VALUES (?, ?, ?, ?)
+        ON CONFLICT (appid) DO UPDATE SET stamp = excluded.stamp, count = excluded.count, until = excluded.until`,
+        Number(appid), String(stamp), count, until);
     }
   }
 

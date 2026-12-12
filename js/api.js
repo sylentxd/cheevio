@@ -59,15 +59,11 @@
     return window.cheevio.printable(data);
   }
 
-  // { fresh: true }: skip the helper's kept answers. It only does so for the owner (by IP).
-  const freshly = (params, fresh) => (fresh ? { ...params, fresh: "1" } : params);
-
   /**
-   * { steamid, name, avatar, url, public, level, games: [{ appid, name, icon, playtime, lastPlayed }],
-   *   free }: free is true when this visitor (the owner or a VIP) has no Refresh cooldown.
+   * { steamid, name, avatar, url, public, level, games: [{ appid, name, icon, playtime, lastPlayed }], lookups,
+   *   free } (free: this visitor, the owner or a VIP, has no Refresh cooldown; a Refresh of a profile not opened today counts as a new one; see /profile's "lookups").
    */
-  // fresh: the Refresh button (a profile not opened today counts as a new one; see /profile's "lookups").
-  const profile = (input, { fresh = false } = {}) => request("/profile", freshly({ profile: input }, fresh));
+  const profile = (input) => request("/profile", { profile: input });
 
   /**
    * { games: [{ appid, achievements: [{ id, name, description, achieved, time, percent }] }], failed: [appid, …] }
@@ -80,11 +76,11 @@
    * keeps hidden (all 0), the helper goes by these instead.
    * signal: cancels the request (see request()).
    */
-  const progress = async (steamid, appids, { fresh = false, played = [], playtime = [], signal } = {}) => {
+  const progress = async (steamid, appids, { played = [], playtime = [], signal } = {}) => {
     const query = { steamid, appids: appids.join(",") };
     if (played.length === appids.length) query.played = played.map((at) => at || 0).join(",");
     if (playtime.length === appids.length) query.playtime = playtime.map((minutes) => minutes || 0).join(",");
-    const data = await request("/progress", freshly(query, fresh), signal);
+    const data = await request("/progress", query, signal);
     return { games: data.games ?? [], failed: data.failed ?? [], busy: Boolean(data.busy) };   // busy: the site-wide guard held some back
   };
 
@@ -134,5 +130,24 @@
    */
   const quota = () => request("/quota", {});
 
-  window.cheevio.api = { enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, vipLink, forgetVip };
+  /**
+   * The player's Hunt Score history: { days: [[day, score, rank], …] (oldest first), now: { score, rank,
+   * games } or null (not on the scoreboard), total: players on the scoreboard }.
+   */
+  const history = (steamid) => request("/history", { steamid });
+
+  /**
+   * The weekly challenge: { week: { start, end }, game: { appid, name, header, achievements },
+   * players: [{ steamid, name, avatar, level, country, unlocks, points, done, total }],
+   * last: { game: { appid, name }, players: [the top 3] } }.
+   */
+  const challenge = () => request("/challenge", {});
+
+  /** The player's profile card: the picture's address, and the share link (a preview in chat apps). */
+  const card = (steamid) => ({ image: `${BASE}/card/${steamid}.svg`, link: `${BASE}/u/${steamid}` });
+
+  window.cheevio.api = {
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, history, challenge, card,
+    vipLink, forgetVip,
+  };
 })();
