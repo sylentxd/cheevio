@@ -2700,11 +2700,16 @@
     box.appendChild(summary);
     const body = make("div", "exp-why-body");
     box.appendChild(body);
+    // The honest part: a one-person project, and Steam's limits, not a choice to make big libraries wait.
+    const honest = () => make("p", "exp-why-note exp-why-honest", "To be honest: Cheevio is a one-person project, and Steam only "
+      + "answers so many questions a day. It simply isn't built to take in a library this size all at once, so this is the "
+      + "fairest way I've found to get every game in without anyone else waiting. Thanks for your patience, and for "
+      + "bringing a library worth exploring.");
     const fill = () => {
       const data = librarySplit;
       if (!data?.players) {
         body.replaceChildren(make("p", "exp-why-note", "Every game is its own question to Steam, and Cheevio shares one daily "
-          + "allowance between everyone: a library this big is explored a stretch a day, so everyone else keeps loading quickly."));
+          + "allowance between everyone: a library this big is explored a stretch a day, so everyone else keeps loading quickly."), honest());
         return;
       }
       const labels = ["under 300 games", "300 – 999", "1,000 – 2,499", "2,500 or more"];
@@ -2734,7 +2739,7 @@
       } else {
         note.append("A library this big is explored a stretch a day: that way everyone else keeps loading quickly.");
       }
-      body.replaceChildren(bar, key, note);
+      body.replaceChildren(bar, key, note, honest());
     };
     fill();
     if (!librarySplitAsked) {
