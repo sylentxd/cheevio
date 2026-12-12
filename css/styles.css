@@ -2254,6 +2254,9 @@ a.challenge-name:hover { color: var(--perfect); }
 }
 .compare-me:hover, .compare-me:focus-visible { border-color: #ff5c86; color: var(--text); outline: none; }
 .compare-me-avatar { width: 1.5rem; height: 1.5rem; border-radius: 50%; background: #111; }
+/* Opened from a friend's "Challenge a friend" link: who's asking, above the form. */
+.compare-invite { flex-basis: 100%; margin: 0; color: var(--text-soft); font-size: 0.85rem; }
+.player-action--challenge svg { flex: none; width: 1.05em; height: 1.05em; }
 
 /* The page: side A in pink, side B in cyan. */
 .compare { --side-a: #ff5c86; --side-b: #38bdf8; margin-top: 1.5rem; }

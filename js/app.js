@@ -2990,7 +2990,25 @@
     const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
     wrapped.textContent = `${wrappedYear()} Wrapped`;
     const refresh = makeRefresh(input);
-    const header = makePlayerHeader(profile, wrapped, shareButton, makeCompareAction(input, profile), makeCopyLink(), refresh.box);
+    // Your own profile (the heart) gets "Challenge a friend": a link to it with an empty vs=, which opens
+    // with the compare form ready, so the friend only types their own profile.
+    const own = myProfile()?.steamid === profile.steamid;
+    const challenge = own && makeCopyLink(() => `${location.origin}${location.pathname}?${new URLSearchParams({ u: profile.steamid, vs: "" })}`,
+      "Challenge a friend", "Copy a link that invites a friend to compare with you");
+    if (challenge) {
+      challenge.classList.add("player-action--challenge");
+      challenge.querySelector("svg").outerHTML = COMPARE_ICON;
+    }
+    const compare = makeCompareAction(input, profile);
+    const header = makePlayerHeader(profile, wrapped, shareButton, compare, makeCopyLink(), ...(challenge ? [challenge] : []), refresh.box);
+    // Opened from someone's challenge link (?u=…&vs=): the compare form, open, with a note on who's asking.
+    const params = new URLSearchParams(location.search);
+    if (!own && params.has("vs") && !params.get("vs")) {
+      const form = makeCompareForm(input, profile);
+      form.prepend(make("p", "compare-invite", `${profile.name || "This player"} challenged you. Enter your Steam profile to see how you compare.`));
+      header.querySelector(".player-text").appendChild(form);
+      compare.setAttribute("aria-expanded", "true");
+    }
     const scoreBadge = make("span", "score-badge");
     header.querySelector(".player-title").appendChild(scoreBadge);   // last: after the level and the flairs
     const stats = make("section", "stats");
@@ -3413,16 +3431,17 @@
   // --- Share image ------------------------------------------------------------------------------------
 
   /** "Copy link": puts a link to this player's Cheevio page (or `address()`) on the clipboard, and says so for a moment. */
-  function makeCopyLink(address = () => `${location.origin}${location.pathname}?${new URLSearchParams({ u: player.input })}`) {
+  function makeCopyLink(address = () => `${location.origin}${location.pathname}?${new URLSearchParams({ u: player.input })}`,
+    text = "Copy link", hint = "Copy a link to this page") {
     const button = make("button", "player-action player-action--copy");
     button.type = "button";
-    const label = make("span", "", "Copy link");
+    const label = make("span", "", text);
     // A chain link.
     button.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
       + 'stroke-width="1.5" stroke-linecap="round"><path d="M6.8 9.2a2.8 2.8 0 0 0 4 0l2-2a2.8 2.8 0 0 0-4-4l-.7.7"/>'
       + '<path d="M9.2 6.8a2.8 2.8 0 0 0-4 0l-2 2a2.8 2.8 0 0 0 4 4l.7-.7"/></svg>';
     button.appendChild(label);
-    button.title = "Copy a link to this page";
+    button.title = hint;
     let timer = 0;
     button.addEventListener("click", async () => {
       const url = address();
@@ -3443,7 +3462,7 @@
       button.classList.toggle("player-action--copied", done);
       clearTimeout(timer);
       timer = setTimeout(() => {
-        label.textContent = "Copy link";
+        label.textContent = text;
         button.classList.remove("player-action--copied");
       }, 1800);
     });
