@@ -948,6 +948,23 @@
     ["touch-grass", "Touch Grass", "Came back after 7 days or more away. Hope it was nice out there.", false, false],
     ["weekend-off", "Weekend Off", "Here on a Friday and the Monday after, but not once in between.", false, false],
     ["quality-time", "Quality Time", "Came back after 3 days or more away with a new perfect game on your ♡ profile.", false, false],
+    ["necromancer", "Necromancer", "Unlocked a Steam achievement today in a game you hadn't touched for a year.", false, false],
+    ["pile-of-shame", "Pile of Shame", "100 or more games in your library never launched. No judgement.", false, false],
+    ["glass-half-full", "Glass Half Full", "Your average completion is above 50%.", false, false],
+    ["im-back-baby", "I'm Back, Baby", "Perfected a game whose first achievement you got 3 or more years earlier.", false, false],
+    ["friday-hunter", "Friday Hunter", "100 Steam achievements unlocked on Fridays.", false, false],
+    ["matchmaker", "Matchmaker", "Compared two profiles, neither of them yours.", false, false],
+    ["underdog", "Underdog", "Compared yourself with someone whose Hunt Score is at least double yours.", false, false],
+    ["tourist", "Tourist", "Opened the scoreboard of a country that isn't yours.", false, false],
+    ["dethroned", "Dethroned", "You were number one among your Steam friends, then someone passed you.", true, false],
+    ["speedy-delivery", "Speedy Delivery", "A profile with 50 or more games loaded fully in under 3 seconds.", false, false],
+    ["ghost-town", "Ghost Town", "Opened the scoreboard while you were the only one on Cheevio.", true, false],
+    ["friday-13", "Friday the 13th", "On Cheevio on a Friday the 13th.", true, false],
+    ["hello-there", "Hello There", "Typed hello there. Well, hello to you too.", true, false],
+    ["is-anyone-there", "Is Anyone There?", "Typed hello while you were the only one on Cheevio.", true, false],
+    ["imposter", "Imposter", "Took the ♡ off your own profile and put it on someone else's.", true, false],
+    ["day-one", "Day One", "25 Steam achievements unlocked in a single day.", false, false],
+    ["time-traveller", "Time Traveller", "Opened one of your own games you last played 5 or more years ago.", false, false],
     ["amaze", "Amaze! Amaze! Amaze!", "Unlocked 3 Cheevio achievements within a minute.", false, false],
     ["fist-my-bump", "Fist My Bump", "Compared your profile with a Steam friend's.", false, false],
     ["one-batch", "One Batch, Two Batch", "Opened two profiles, then compared them.", false, false],
@@ -1136,12 +1153,27 @@
     let run = 0, longest = 0;
     days.forEach((day, i) => { run = i && day === days[i - 1] + 1 ? run + 1 : 1; longest = Math.max(longest, run); });
     if (longest >= 7) unlockSite("weekend-warrior");
+    // Day One: 25 or more unlocks on a single day (this device's days).
+    const perDay = new Map();
+    for (const item of all) if (item.time) { const day = new Date(item.time * 1000).toDateString(); perDay.set(day, (perDay.get(day) ?? 0) + 1); }
+    if ([...perDay.values()].some((count) => count >= 25)) unlockSite("day-one");
     if (longest >= 30) unlockSite("on-fire");
     if (expeditionDone(player, profile) && player.expedition?.tripped) unlockSite("grand-collector");
     if (all.length >= 1000) unlockSite("saving-people");
+    if (profile.games.filter((game) => !(Number(game.playtime) > 0)).length >= 100) unlockSite("pile-of-shame");
+    if (all.filter((item) => item.time && new Date(item.time * 1000).getDay() === 5).length >= 100) unlockSite("friday-hunter");
+    if (profile.country && siteState().myCountry !== profile.country) memory.set(SITE_KEY, { ...siteState(), myCountry: profile.country });   // for Tourist
+    // Per game, the unlock times: Necromancer (today's unlock after a year's gap), I'm Back, Baby (perfect, 3+ years from first to last).
+    for (const game of summaries) {
+      const times = (player.progress.get(game.appid) ?? []).filter((item) => item.achieved && item.time).map((item) => item.time).sort((a, b) => b - a);
+      if (times.length >= 2 && new Date(times[0] * 1000).toDateString() === today && times[0] - times[1] >= 365 * 86400) unlockSite("necromancer");
+      if (game.perfect && times.length && times[0] - times[times.length - 1] >= 3 * 365 * 86400) unlockSite("im-back-baby");
+    }
     // The average completion of the games started (at least 10 of them, so a handful can't do it).
     const started = summaries.filter((game) => game.unlocked > 0);
-    if (started.length >= 10 && started.reduce((sum, game) => sum + game.completion, 0) / started.length >= 99.1) unlockSite("pure");
+    const average = started.length >= 10 ? started.reduce((sum, game) => sum + game.completion, 0) / started.length : 0;
+    if (average > 50) unlockSite("glass-half-full");
+    if (average >= 99.1) unlockSite("pure");
     // A perfect game (10+ achievements) whose every unlock was on one day.
     for (const game of summaries) {
       if (!game.perfect || game.total < 10) continue;
@@ -1238,6 +1270,7 @@
     checkClock();
     checkShelby();
     if (now.getMonth() === 0 && now.getDate() === 1) unlockSite("new-year");
+    if (now.getDay() === 5 && now.getDate() === 13) unlockSite("friday-13");
     if (document.querySelector(".beta-tag")) unlockSite("early-adopter");   // only while the Beta tag is up
     const first = Math.min(...Object.values(siteState().unlocked));
     if (Number.isFinite(first) && Date.now() / 1000 - first >= 365 * 86400) unlockSite("anniversary");
@@ -1248,6 +1281,8 @@
       if (typed.endsWith("fsociety")) unlockSite("fsociety");
       if (typed.endsWith("coral")) unlockSite("coral");
       if (typed.endsWith("rock and stone")) unlockSite("rock-and-stone");
+      if (typed.endsWith("hello there")) unlockSite("hello-there");
+      if (typed.endsWith("hello") && online === 1) unlockSite("is-anyone-there");
     });
     // Back from another sylent.eu site's tab: what was done there unlocks at once.
     document.addEventListener("visibilitychange", () => { if (!document.hidden) readSiteCookie(); });
@@ -2696,8 +2731,13 @@
       if (where === "mine") link.appendChild(make("span", "again-mine", "My profile"));
       const isMine = where === "mine";
       const heart = button("heart", isMine, isMine ? "Not my profile" : "This is my profile", () => {
-        if (isMine) memory.set(MINE_KEY, null);
-        else {
+        if (isMine) {
+          memory.set(MINE_KEY, null);
+          memory.set(SITE_KEY, { ...siteState(), formerMine: item.steamid });   // for Imposter
+        } else {
+          // Imposter: the ♡ moved from the profile you had marked to someone else's.
+          const before = memory.get(MINE_KEY)?.steamid ?? siteState().formerMine;
+          if (before && item.steamid && before !== item.steamid) unlockSite("imposter");
           memory.set(MINE_KEY, item);
           unlockSite("know-thyself");
           memory.set(SAVED_KEY, saved.filter((other) => !same(other, item)));   // it has its own place now
@@ -2748,6 +2788,7 @@
   // --- Player ------------------------------------------------------------------------------------------
 
   async function showProfile(input) {
+    const startedAt = performance.now();   // Speedy Delivery: fully loaded within 3 seconds of this
     clearInterval(viewTimer);   // Refresh shows the profile again without going through route()
     onProgress = null;
     app.replaceChildren(makeLoading("Looking up the profile…"));
@@ -2940,6 +2981,7 @@
       renderStats(stats, summaries, () => games.showFilter("perfect"));
       checkOwnProfile(profile, summaries);
       checkOtherProfile(profile);
+      if (profile.games.length >= 50 && player.checked >= profile.games.length && performance.now() - startedAt < 3000) unlockSite("speedy-delivery");
       renderStatus(status, profile);
       renderSince(since, profile, summaries);
       renderSpotlight(spotlight, summaries);
@@ -4690,6 +4732,8 @@
     if (!owned) return showUnownedGame(profile, appid);
     const game = owned;
     setTitle(`${game.name} · ${profile.name}`);
+    // Time Traveller: one of your own games, last played 5 or more years ago.
+    if (myProfile()?.steamid === profile.steamid && game.lastPlayed > 0 && Date.now() / 1000 - game.lastPlayed >= 5 * 365 * 86400) unlockSite("time-traveller");
 
     // This game first, even when the background load hasn't reached it yet.
     const [mine, info] = await Promise.all([
@@ -4965,6 +5009,9 @@
     const country = !among && /^[A-Z]{2}$/i.test(params.get("country") ?? "") ? params.get("country").toUpperCase() : "";
     setTitle(among ? `Scoreboard · ${BOARD_CIRCLES[among]}` : country ? `Scoreboard · ${countryName(country)}` : "Scoreboard");
     const mine = myProfile();   // "My profile" (the heart on the home page)
+    const myCountry = siteState().myCountry;   // from your own profile (checkOwnProfile)
+    if (country && myCountry && country !== myCountry.toUpperCase()) unlockSite("tourist");
+    if (online === 1) unlockSite("ghost-town");
     const tabs = makeBoardTabs(among);
     if (among === "challenge") return showChallenge(tabs, mine);
 
@@ -5077,6 +5124,12 @@
       if (among === "friends" && index >= 0) unlockSite("among-friends");
       if (among === "friends" && index >= 0 && players.length > 1) unlockSite("together");
       if (among === "friends" && index === 0 && players.length > 1) unlockSite("one-who-knocks");
+      // Dethroned: number one among your friends once (seen here), and now someone's above you.
+      if (among === "friends" && index >= 0 && players.length > 1) {
+        const top = index === 0;
+        if (!top && siteState().friendsTop) unlockSite("dethroned");
+        if (Boolean(siteState().friendsTop) !== top) memory.set(SITE_KEY, { ...siteState(), friendsTop: top });
+      }
       if (among === "friends" && index >= 0 && players.length - 1 >= 5) unlockSite("samcro");
       if (index === 0 && players.length > 1) unlockSite("place-of-power");   // #1 among friends or in the group
       // Your friends on Cheevio, remembered for Fist My Bump.
@@ -5533,6 +5586,12 @@
     const ids = sides.map((side) => side.profile.steamid);
     if (ids.every((id) => seenBefore[id])) unlockSite("one-batch");
     const me = myProfile()?.steamid;
+    if (me && !ids.includes(me)) unlockSite("matchmaker");
+    if (me && ids.includes(me)) {
+      // Underdog: the other side's Hunt Score at least double yours.
+      const [mine, theirs] = (ids[0] === me ? sides : [...sides].reverse()).map((side) => scoreOf(side.profile, side.progress));
+      if (mine > 0 && theirs >= 2 * mine) unlockSite("underdog");
+    }
     const friends = siteState().friends ?? [];
     const friend = me && ids.includes(me) ? ids.find((id) => id !== me && friends.includes(id)) : null;
     if (friend) {
