@@ -2716,7 +2716,7 @@ async function vipsAdmin(url, env, ctx, cors, owner) {
     const summary = await playerSummary(steamid, env, ctx).catch(() => null);
     const added = await board(env, (it) => it.vipAdd(steamid, summary?.name ?? "", summary?.avatar ?? "", newVipCode(),
       Math.floor(Date.now() / 1000)));
-    return done({ added, friends: await all() });
+    return done({ added, vips: await all() });
   }
   if (url.pathname === "/vips/remove") {
     const steamid = url.searchParams.get("steamid") ?? "";

@@ -1133,7 +1133,8 @@
           if (!window.confirm(`Take back ${row.name || row.steamid}'s Friend of Cheevio? Their link stops working.`)) return;
           remove.disabled = true;
           try {
-            draw((await api.vipRemove(row.steamid)).vips);
+            const answer = await api.vipRemove(row.steamid);
+            draw(answer.vips ?? answer.friends ?? []);
             status.textContent = `${row.name || row.steamid} is no longer a Friend of Cheevio.`;
           } catch (error) {
             remove.disabled = false;
@@ -1145,7 +1146,23 @@
       }));
       if (!rows.length) list.appendChild(make("li", "vip-empty", "No friends yet. Add one above."));
     };
-    draw(vips);
+    draw(vips ?? []);
+
+    // Friends of Cheevio from before the panel (hand-written in FLAIRS, their links in the VIP_CODES
+    // secrets): brought in once, so every friend is listed here. Their old links keep working too.
+    const listed = new Set((vips ?? []).map((row) => row.steamid));
+    const older = Object.entries(FLAIRS)
+      .filter(([steamid, flairs]) => flairs.some((flair) => flair.kind === "friend") && !listed.has(steamid))
+      .map(([steamid]) => steamid);
+    if (older.length) {
+      status.textContent = `Bringing in ${older.length} earlier ${older.length === 1 ? "friend" : "friends"}…`;
+      let latest = null;
+      for (const steamid of older) {
+        try { latest = await api.vipAdd(steamid); } catch { /* one that fails stays out; the next visit tries again */ }
+      }
+      if (latest) draw(latest.vips ?? latest.friends ?? []);
+      status.textContent = latest ? "Earlier friends brought in: each has a new link (their old one still works)." : "";
+    }
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -1155,7 +1172,7 @@
       status.textContent = "Adding…";
       try {
         const answer = await api.vipAdd(profile);
-        draw(answer.vips, answer.added?.steamid);
+        draw(answer.vips ?? answer.friends ?? [], answer.added?.steamid);   // (an older helper called the list "friends")
         input.value = "";
         status.replaceChildren(`${answer.added?.name || "They"} ${answer.added ? "is a Friend of Cheevio. " : ""}`);
         if (answer.added?.code) {
