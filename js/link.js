@@ -36,13 +36,13 @@
       }
       try {
         localStorage.setItem(VIP_KEY, JSON.stringify(code));
-        localStorage.setItem(FREE_KEY, "true");
+        if (answer.role === "owner") localStorage.setItem(FREE_KEY, "true");   // no Refresh cooldown: the owner only
       } catch {
         say("Couldn't save it", "This browser won't let Cheevio remember it (a private window?). Try a normal one.");
         return;
       }
       if (answer.role === "owner") say("Done. Owner access is on!", "No waits between profiles and no Refresh waits on Cheevio, in this browser.", true);
-      else say("Done. You are now a VIP!", "No waits between profiles and no Refresh waits on Cheevio (libraries of 1,000+ games: once a day), in this browser.", true);
+      else say("Done. You're a Friend of Cheevio!", "No waits between profiles, and big libraries skip the daily stretch, in this browser.", true);
     })
     .catch(() => say("Couldn't check your link", "Cheevio's helper didn't answer. Check your connection and open the link again."));
 })();

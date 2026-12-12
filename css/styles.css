@@ -91,7 +91,7 @@ img.is-broken { visibility: hidden; }
 .loading { color: var(--text-muted); font-size: 0.9rem; text-align: center; margin: 4rem 0; }
 
 .topbar {
-  width: min(100%, var(--content-width));
+  width: min(100%, calc(var(--content-width) + 10rem));   /* wider than the page: room for the nav, search, energy and online pills */
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2414,3 +2414,27 @@ a.challenge-name:hover { color: var(--perfect); }
 @media (prefers-reduced-motion: reduce) {
   .hero-logo--pop .hero-lockup, .unlock-toast, .unlock-toast--out { animation: none; }
 }
+
+/* Between phone and wide screens the top bar may not fit on one line any more: the pills wrap onto a second row instead of spilling out. */
+@media (max-width: 1240px) {
+  .topbar { flex-wrap: wrap; row-gap: 0.6rem; }
+}
+
+/* The owner's panel: Friends of Cheevio (js/app.js: showVipPanel). */
+.vip-panel { width: min(100%, 44rem); margin: 2rem auto 0; }
+.vip-panel-title { margin: 0 0 0.4rem; font-size: 1.6rem; }
+.vip-panel-text { margin: 0 0 1.25rem; color: var(--text-soft); font-size: 0.9rem; line-height: 1.55; }
+.vip-panel-add { width: 100%; }
+.vip-panel-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-height: 1.4em; margin: 0.75rem 0 1rem; color: var(--text-soft); font-size: 0.85rem; }
+.vip-link { padding: 0.2rem 0.5rem; border: 1px solid var(--line); border-radius: 6px; background: #0a0a0a; color: var(--text); font-size: 0.8rem; user-select: all; }
+.vip-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.vip-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 12px; background: #0a0a0a; }
+.vip-row--new { border-color: rgba(167, 139, 250, 0.6); box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.25); }
+.vip-who { display: flex; align-items: center; gap: 0.7rem; flex: 1; min-width: 0; color: var(--text); text-decoration: none; }
+.vip-avatar { width: 2.3rem; height: 2.3rem; border-radius: 8px; flex: none; }
+.vip-words { display: flex; flex-direction: column; min-width: 0; }
+.vip-words strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; }
+.vip-added { color: var(--text-muted); font-size: 0.75rem; }
+.vip-copy, .vip-remove { flex: none; padding: 0.4rem 0.8rem; font-size: 0.78rem; }
+.vip-remove:hover { border-color: #ff6b6b; color: #ff6b6b; }
+.vip-empty { color: var(--text-muted); font-size: 0.85rem; text-align: center; padding: 1rem; }

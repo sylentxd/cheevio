@@ -38,6 +38,11 @@
            (TURNSTILE_VERIFY), and the visitor's day record notes it for the rest of the UTC day.
            Nothing of either check is kept in the browser: the visitor can't skip them by editing anything.
 
+     GET /vips
+       200 { "ids": [steamid] }   the Friends of Cheevio (VIPs given in the owner's panel), for their flair.
+     GET /vips/list | /vips/add?profile= | /vips/remove?steamid=   the owner's panel (?vips): only from the
+           owner's address; anyone else gets 404. See VIP_CODE_LENGTH.
+
      GET /pulse
        200 { "fuel", "online" }   today's server load (as /quota's "fuel") and how many visitors had a
            Cheevio page open in the last few minutes (null when unknown). Asked every minute by each
@@ -354,9 +359,11 @@ export default {
     // nor for the owner's own link (OWNER_CODES).
     const ownerIp = [...list(env.EXEMPT_IPS), ...list(env.TEST_IPS)].includes(address);
     const exempt = ownerIp || (code !== "" && list(env.OWNER_CODES).includes(code));
-    // VIPs: by their personal link's code (VIP_CODES, or a VIP_CODE_<name> secret) or their address (VIP_IPS).
-    const vip = !exempt && ((code !== "" && vipCodes(env).includes(code)) || list(env.VIP_IPS).includes(address));
-    const free = exempt || vip;   // no Refresh cooldown: the owner and VIPs
+    // VIPs (Friends of Cheevio): by their personal link's code, given in the owner's panel (the Scoreboard's
+    // `vips`, see VIP_CODE_LENGTH) or, the older way, in VIP_CODES or a VIP_CODE_<name> secret; or by address (VIP_IPS).
+    const vip = !exempt && ((code !== "" && (vipCodes(env).includes(code) || await isVipCode(env, code)))
+      || list(env.VIP_IPS).includes(address));
+    const free = exempt;   // no Refresh cooldown: the owner only (VIPs wait like everyone, since 2026-12-12)
     // Blocked for spamming (see SPAM_STRIKES): known in this copy's memory, so no database call per request.
     if (!exempt && (blocked.get(visitor) ?? 0) > Date.now()) return blockedReply(cors);
     // A strike towards a spam block, counted after answering (a refusal Cheevio's own page doesn't cause,
@@ -446,6 +453,8 @@ async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip
   if (url.pathname === "/scoreboard") return scoreboard(url, env, ctx, cors);
   if (url.pathname === "/history") return history(url, env, ctx, cors);
   if (url.pathname === "/libraries") return libraries(env, ctx, cors);
+  if (url.pathname === "/vips") return vipIds(env, ctx, cors);
+  if (url.pathname.startsWith("/vips/")) return vipsAdmin(url, env, ctx, cors, ownerIp);
   if (url.pathname === "/challenge") return challenge(url, env, ctx, cors);
   if (url.pathname === "/scoreboard/hide") return hidePlayer(url, env, cors, ownerIp && typedIn(request));
   if (url.pathname === "/guard") return guardReport(env, cors, ownerIp && typedIn(request));
@@ -1258,6 +1267,9 @@ export class Scoreboard extends DurableObject {
     // Who's on Cheevio right now (see pulse): visitor network → when last seen. In memory only, never
     // stored: it starts empty again whenever this object restarts, and fills back up within a minute.
     this.online = new Map();
+    // Friends of Cheevio (VIPs, see VIP_CODE_LENGTH): one row each, added and taken back in the owner's panel.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS vips (
+      steamid TEXT PRIMARY KEY, code TEXT UNIQUE, name TEXT, avatar TEXT, added INTEGER)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS players (
       steamid TEXT PRIMARY KEY, name TEXT, avatar TEXT, level INTEGER,
       score INTEGER, games INTEGER, counted INTEGER, rules INTEGER)`);
@@ -1461,6 +1473,33 @@ export class Scoreboard extends DurableObject {
   }
 
   /** `day`'s Steam calls so far (0 when none), without counting any. */
+  /** A Friend of Cheevio by their link's code; null when it's no one's. */
+  vipByCode(code) {
+    return this.sql.exec("SELECT steamid FROM vips WHERE code = ?", code).toArray()[0] ?? null;
+  }
+
+  /** Every Friend of Cheevio, newest first, with their codes (the owner's panel only). */
+  vipList() {
+    return this.sql.exec("SELECT steamid, code, name, avatar, added FROM vips ORDER BY added DESC").toArray();
+  }
+
+  /** The Friends of Cheevio's Steam IDs (for the flair). */
+  vipSteamIds() {
+    return this.sql.exec("SELECT steamid FROM vips").toArray().map((row) => row.steamid);
+  }
+
+  /** Make a Friend of Cheevio (one already: their name and avatar updated, the same code kept). */
+  vipAdd(steamid, name, avatar, code, now) {
+    this.sql.exec(`INSERT INTO vips (steamid, code, name, avatar, added) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (steamid) DO UPDATE SET name = excluded.name, avatar = excluded.avatar`, steamid, code, name, avatar, now);
+    return this.sql.exec("SELECT steamid, code, name, avatar, added FROM vips WHERE steamid = ?", steamid).toArray()[0];
+  }
+
+  /** Take a Friend of Cheevio back: their link stops working. */
+  vipRemove(steamid) {
+    this.sql.exec("DELETE FROM vips WHERE steamid = ?", steamid);
+  }
+
   /** A page open on Cheevio just now (`visitor`): how many were, in the last ONLINE_WINDOW_MS. */
   presence(visitor, now) {
     this.online.set(visitor, now);
@@ -2627,6 +2666,67 @@ function network(address) {
 
 /** A setting with several values separated by commas → a list ("a, b" → ["a", "b"]). */
 const list = (setting) => String(setting ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+
+// --- Friends of Cheevio (VIPs), managed in the owner's panel (?vips on the page) --------------------
+// Each one: a Steam profile and a personal link's code (VIP_CODE_LENGTH letters and digits, random),
+// kept in the Scoreboard's `vips` table. The code makes its browser a VIP (X-Cheevio-Vip); the Steam
+// ID gives the profile the Friend of Cheevio flair (GET /vips: the IDs only, never the codes).
+// Only the owner's address (EXEMPT_IPS, TEST_IPS) may list, add or take back (/vips/list, /add,
+// /remove): not the owner's link code, so a leaked link can't make VIPs.
+const VIP_CODE_LENGTH = 16;
+const VIP_CODE_SECONDS = 60;   // how long this copy trusts what it found for a code (a revoked one stops within this)
+const VIP_IDS_SECONDS = 60;    // GET /vips is kept this long at the edge
+const vipCodeCache = new Map();    // code → { ok, at }: this copy's memory, so a VIP's requests don't each ask the database
+
+/** Whether `code` is a Friend of Cheevio's (asked of the Scoreboard at most every VIP_CODE_SECONDS per code). */
+async function isVipCode(env, code) {
+  if (!/^[A-Za-z0-9]{12,40}$/.test(code)) return false;
+  const known = vipCodeCache.get(code);
+  if (known && Date.now() - known.at < VIP_CODE_SECONDS * 1000) return known.ok;
+  const ok = Boolean(await board(env, (it) => it.vipByCode(code)));
+  if (vipCodeCache.size > 1000) vipCodeCache.clear();
+  vipCodeCache.set(code, { ok, at: Date.now() });
+  return ok;
+}
+
+/** A new random code: letters and digits. */
+function newVipCode() {
+  const letters = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";   // no 0/O, 1/l/I
+  const bytes = crypto.getRandomValues(new Uint8Array(VIP_CODE_LENGTH));
+  return Array.from(bytes, (byte) => letters[byte % letters.length]).join("");
+}
+
+/** GET /vips: the Friends of Cheevio's Steam IDs, for their flair (public; never the codes). */
+async function vipIds(env, ctx, cors) {
+  const ids = await cached(ctx, "vips", async () => ({ ids: (await board(env, (it) => it.vipSteamIds())) ?? [] }), VIP_IDS_SECONDS)
+    .catch(() => ({ ids: [] }));
+  return reply(ids ?? { ids: [] }, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
+/** The owner's panel: /vips/list, /vips/add?profile=<link, name or ID>, /vips/remove?steamid=. */
+async function vipsAdmin(url, env, ctx, cors, owner) {
+  if (!owner) return reply({ error: "Not found." }, 404, cors);
+  if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
+  const done = (body) => reply(body, 200, { ...cors, "Cache-Control": "no-store" });
+  const all = async () => (await board(env, (it) => it.vipList())) ?? [];
+  if (url.pathname === "/vips/list") return done({ vips: await all() });
+  if (url.pathname === "/vips/add") {
+    const steamid = await resolveSteamId(url.searchParams.get("profile") ?? "", env, ctx);
+    if (!steamid) return reply({ error: "No Steam profile found for that." }, 400, cors);
+    const summary = await playerSummary(steamid, env, ctx).catch(() => null);
+    const added = await board(env, (it) => it.vipAdd(steamid, summary?.name ?? "", summary?.avatar ?? "", newVipCode(),
+      Math.floor(Date.now() / 1000)));
+    return done({ added, friends: await all() });
+  }
+  if (url.pathname === "/vips/remove") {
+    const steamid = url.searchParams.get("steamid") ?? "";
+    if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "Give ?steamid= (the 17-digit id)." }, 400, cors);
+    await board(env, (it) => it.vipRemove(steamid));
+    vipCodeCache.clear();   // this copy forgets at once; others within VIP_CODE_SECONDS
+    return done({ vips: await all() });
+  }
+  return reply({ error: "Not found." }, 404, { ...cors, "X-Cheevio-Unknown": "1" });
+}
 
 /** Every VIP code: the VIP_CODES list, and each VIP_CODE_<name> secret (one VIP's code each). */
 const vipCodes = (env) => [

@@ -144,6 +144,7 @@
     if (params.has("board")) return showBoard();
     if (params.has("why")) return showWhy();
     if (params.has("expedition")) return showExpeditionInfo();
+    if (params.has("vips")) return showVipPanel();
     if (params.has("hunt-score")) return showHuntScore();
     if (params.has("ranks")) {   // the old address, from when there were ranks
       history.replaceState(null, "", "?hunt-score");
@@ -1064,6 +1065,115 @@
     app.replaceChildren(page);
   }
 
+  // --- The owner's panel: Friends of Cheevio (?vips) -----------------------------------------------------
+  // Not linked anywhere. Only the owner's address gets an answer (worker/cheevio.js: vipsAdmin); anyone
+  // else sees "Page not found". Each friend gets a personal link (?vip=<code>): unlimited lookups, no
+  // expedition stretch, and the Friend of Cheevio flair.
+
+  const VIP_LINK = (code) => `https://cheevio.sylent.eu/?vip=${code}`;
+
+  async function showVipPanel() {
+    setTitle("Friends of Cheevio");
+    app.replaceChildren(makeLoading("Loading…"));
+    let vips;
+    try {
+      ({ vips } = await api.vipList());
+    } catch {
+      app.replaceChildren(makeMessage("Page not found", "There's nothing here."));
+      return;
+    }
+    if (!new URLSearchParams(location.search).has("vips")) return;   // moved on meanwhile
+
+    const page = make("section", "vip-panel");
+    page.append(make("h1", "vip-panel-title", "Friends of Cheevio"),
+      make("p", "vip-panel-text", "Each friend gets a personal link: unlimited profile lookups, no expedition stretch, "
+        + "and the Friend of Cheevio flair. Only you can see this page."));
+
+    const form = make("form", "search vip-panel-add");
+    const input = make("input");
+    input.type = "text";
+    input.placeholder = "Their Steam profile link, id/name or SteamID64";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    const add = make("button", "button button--primary", "Add friend");
+    add.type = "submit";
+    form.append(input, add);
+    const status = make("p", "vip-panel-status");
+    const list = make("ul", "vip-list");
+    page.append(form, status, list);
+
+    const copy = async (text, button) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = "Copied!";
+        setTimeout(() => { button.textContent = "Copy link"; }, 1500);
+      } catch {
+        window.prompt("Copy their link:", text);
+      }
+    };
+
+    const draw = (rows, fresh = "") => {
+      vipIds = new Set(rows.map((row) => row.steamid));   // the flairs follow at once in this tab
+      memory.set(VIPS_KEY, [...vipIds]);
+      list.replaceChildren(...rows.map((row) => {
+        const item = make("li", `vip-row${row.steamid === fresh ? " vip-row--new" : ""}`);
+        const who = makeNavLink("vip-who", { u: row.steamid });
+        if (row.avatar) who.appendChild(makeImage("vip-avatar", row.avatar));
+        const words = make("span", "vip-words");
+        words.append(make("strong", "", row.name || row.steamid),
+          make("span", "vip-added", `Added ${new Date(row.added * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`));
+        who.appendChild(words);
+        const link = make("button", "button vip-copy", "Copy link");
+        link.type = "button";
+        link.title = VIP_LINK(row.code);
+        link.addEventListener("click", () => copy(VIP_LINK(row.code), link));
+        const remove = make("button", "button vip-remove", "Revoke");
+        remove.type = "button";
+        remove.addEventListener("click", async () => {
+          if (!window.confirm(`Take back ${row.name || row.steamid}'s Friend of Cheevio? Their link stops working.`)) return;
+          remove.disabled = true;
+          try {
+            draw((await api.vipRemove(row.steamid)).vips);
+            status.textContent = `${row.name || row.steamid} is no longer a Friend of Cheevio.`;
+          } catch (error) {
+            remove.disabled = false;
+            status.textContent = error.message;
+          }
+        });
+        item.append(who, link, remove);
+        return item;
+      }));
+      if (!rows.length) list.appendChild(make("li", "vip-empty", "No friends yet. Add one above."));
+    };
+    draw(vips);
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const profile = input.value.trim();
+      if (!profile) return;
+      add.disabled = true;
+      status.textContent = "Adding…";
+      try {
+        const answer = await api.vipAdd(profile);
+        draw(answer.vips, answer.added?.steamid);
+        input.value = "";
+        status.replaceChildren(`${answer.added?.name || "They"} ${answer.added ? "is a Friend of Cheevio. " : ""}`);
+        if (answer.added?.code) {
+          const button = make("button", "button button--primary vip-copy", "Copy link");
+          button.type = "button";
+          button.addEventListener("click", () => copy(VIP_LINK(answer.added.code), button));
+          status.append(make("code", "vip-link", VIP_LINK(answer.added.code)), button);
+        }
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        add.disabled = false;
+      }
+    });
+    app.replaceChildren(page);
+    input.focus();
+  }
+
   function showWhy() {
     setTitle("Why Cheevio?");
     const page = make("article", "why");
@@ -1531,10 +1641,10 @@
     const item = (text) => make("li", "", text);
     if (lookups.unlimited) {
       return [
-        make("strong", "lookups-help-title", lookups.role === "owner" ? "Owner access" : "You're a Cheevio VIP"),
+        make("strong", "lookups-help-title", lookups.role === "owner" ? "Owner access" : "You're a Friend of Cheevio"),
         make("p", "", lookups.role === "owner"
           ? "No waits between new profiles and no Refresh waits, in this browser. Happy hunting!"
-          : "No waits between new profiles, and no Refresh waits except on libraries of 1,000+ games (once a day), in this browser. Happy hunting!"),
+          : "No waits between new profiles, and big libraries skip the daily stretch, in this browser. Happy hunting!"),
       ];
     }
     const list = make("ul", "lookups-help-list");
@@ -1663,14 +1773,14 @@
 
   const VIP_NOTE_MS = 6000;
   function confirmVip(role) {
-    if (role) memory.set(FREE_KEY, true);   // no Refresh cooldown from now on, before the next lookup says so
-    else api.forgetVip();
+    if (role === "owner") memory.set(FREE_KEY, true);   // the owner: no Refresh cooldown from now on, before the next lookup says so
+    if (!role) api.forgetVip();
     const note = make("div", `site-updating vip-note${role ? "" : " vip-note--bad"}`);
     note.setAttribute("role", "status");
     note.append(make("span", "site-updating-dot"), make("span", "site-updating-text", role === "owner"
       ? "Owner access in this browser: no lookup waits, no Refresh waits."
       : role
-        ? "You're a Cheevio VIP in this browser: no lookup waits, no Refresh waits (1,000+ libraries: once a day)."
+        ? "You're a Friend of Cheevio in this browser: no waits between profiles, and big libraries skip the daily stretch."
         : "That link isn't valid (any more). Ask for a new one."));
     document.body.appendChild(note);
     setTimeout(() => note.remove(), VIP_NOTE_MS);
@@ -2427,6 +2537,30 @@
     "76561198085092150": [{ label: "Friend of Cheevio", kind: "friend", about: "A friend of Cheevio" }],
   };
 
+  // Friends of Cheevio given in the owner's panel (?vips; GET /vips): their Steam IDs, kept in this browser
+  // so the flair shows at once, and asked again in the background on every visit.
+  const VIPS_KEY = "cheevio.vips";
+  let vipIds = new Set(memory.get(VIPS_KEY, []));
+  const FRIEND_FLAIR = { label: "Friend of Cheevio", kind: "friend", about: "A friend of Cheevio" };
+
+  /** Every flair a player has: the hand-given ones (FLAIRS), and Friend of Cheevio from the panel. */
+  function flairsFor(steamid) {
+    const own = FLAIRS[steamid] ?? [];
+    return vipIds.has(steamid) && !own.some((flair) => flair.kind === "friend") ? [...own, FRIEND_FLAIR] : own;
+  }
+
+  async function fetchVipIds() {
+    if (!api.enabled) return;
+    try {
+      const answer = await api.vips();
+      if (!Array.isArray(answer?.ids)) return;
+      vipIds = new Set(answer.ids);
+      memory.set(VIPS_KEY, answer.ids);
+    } catch {
+      // The kept list does until next time.
+    }
+  }
+
   /**
    * The weekly challenge's honours (see /challenge in worker/cheevio.js): `champion`, last week's winner
    * (for the week after); `medals`, [gold, silver, bronze] top-3 finishes of all weeks.
@@ -2544,7 +2678,7 @@
     const country = makeCountryBadge(profile.country);
     if (country) title.appendChild(country);
     if (Number.isInteger(profile.level)) title.appendChild(makeLevelBadge(profile.level));
-    for (const flair of FLAIRS[profile.steamid] ?? []) title.appendChild(makeFlair(flair));
+    for (const flair of flairsFor(profile.steamid)) title.appendChild(makeFlair(flair));
     text.appendChild(title);
     const links = make("p", "player-links");
     links.append(makeLink("", profile.url, "Steam profile ↗"), ...actions);
@@ -4602,7 +4736,7 @@
     if (country) line.appendChild(country);
     if (Number.isInteger(entry.level)) line.appendChild(makeLevelBadge(entry.level));
     // Every flair the player has, as on their profile: Developer, Friend of Cheevio, then Grand Collector.
-    for (const flair of FLAIRS[entry.steamid] ?? []) line.appendChild(makeFlair(flair));
+    for (const flair of flairsFor(entry.steamid)) line.appendChild(makeFlair(flair));
     if (entry.games >= EXPEDITION_LIBRARY) line.appendChild(makeHoardFlair());
     if (entry.champion) line.appendChild(makeChampionFlair());
     const medals = makeMedals(entry.medals);
@@ -5189,4 +5323,5 @@
   route();
   fetchLookups();
   startPulse();
+  fetchVipIds();
 })();

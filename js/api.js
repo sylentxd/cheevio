@@ -138,6 +138,15 @@
    */
   const quota = () => request("/quota", {});
 
+  /** The Friends of Cheevio's Steam IDs (their flair): { ids: [steamid] }. */
+  const vips = () => request("/vips", {});
+  /** The owner's panel (only from the owner's address): every Friend of Cheevio with their link's code. */
+  const vipList = () => request("/vips/list", {});
+  /** Make the player behind a profile link, name or ID a Friend of Cheevio: { added, vips }. */
+  const vipAdd = (profile) => request("/vips/add", { profile });
+  /** Take one back (their link stops working): { vips }. */
+  const vipRemove = (steamid) => request("/vips/remove", { steamid });
+
   /** { fuel, online }: today's server load (as quota's fuel) and how many visitors are on Cheevio right now (null: unknown). */
   const pulse = () => request("/pulse", {});
 
@@ -173,7 +182,7 @@
     expires: given.expires, signature: given.signature, n } : {});
 
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, pulse, history, challenge, libraries, human, puzzle,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, pulse, vips, vipList, vipAdd, vipRemove, history, challenge, libraries, human, puzzle,
     vipLink, forgetVip,
   };
 })();
