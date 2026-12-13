@@ -280,10 +280,21 @@ const EXPEDITION_DAILY_CALLS = 1000;
 // NIGHT_HOURS); the same limits as a visit (EXPEDITION_DAILY_CALLS a player, nothing past BIG_GUARD);
 // and small portions (NIGHT_GAMES a player, NIGHT_PLAYERS players a run), as one run may only make so
 // many requests.
+// The loading queue (since 2026-12-13), on top of the overnight run: every profile under
+// EXPEDITION_LIBRARY opened but not fully loaded (a closed tab, a daily cap), at any hour, smallest
+// library first. It gets the run's player slots the expeditions left (NIGHT_PLAYERS in all, so a run is
+// no bigger than before). By day it spends only budget the day hasn't needed: it stops once the site's
+// calls reach BIG_GUARD × the share of the UTC day gone by (queueCap), so visitors later in the day
+// still find theirs. In the quiet hours it may go up to BIG_GUARD, as the night run can.
 const NIGHT_ACTIVE_DAYS = 3;
 const NIGHT_HOURS = 6;
 const NIGHT_GAMES = 100;
 const NIGHT_PLAYERS = 3;
+/** How far the loading queue may take the site's calls today, now (see above). */
+function queueCap(now = new Date()) {
+  const hours = now.getUTCHours() + now.getUTCMinutes() / 60;
+  return hours < NIGHT_HOURS ? BIG_GUARD : Math.floor(BIG_GUARD * hours / 24);
+}
 
 const bigAllowance = (games) => Math.ceil(Math.ceil(games / BATCH) * 1.2) + 30;
 
@@ -332,11 +343,20 @@ export default {
   /** The spending guard, every 15 minutes (see "Spending guard" above). */
   async scheduled(controller, env, ctx) {
     gameStores = env.GAMES ?? null;
+    // The end-of-day preload's own trigger (every minute of PRELOAD_HOUR): nothing else.
+    if (controller.cron === PRELOAD_CRON) {
+      ctx.waitUntil(preloadHour(env, ctx).catch((error) => console.error("preload:", error)));
+      return;
+    }
     ctx.waitUntil(guardSpending(env).catch((error) => console.error("spending guard:", error)));
     // The Hunt Score history: everyone's score and place, once a UTC day (the first run of the day).
     ctx.waitUntil(board(env, (it) => it.snapshot(utcToday())));
-    // Active expeditions go on overnight (see NIGHT_ACTIVE_DAYS).
-    ctx.waitUntil(nightExpeditions(env, ctx).catch((error) => console.error("night expeditions:", error)));
+    // Active expeditions go on overnight (see NIGHT_ACTIVE_DAYS); then the loading queue, in the slots
+    // they left (see queueCap).
+    ctx.waitUntil((async () => {
+      const ran = await nightExpeditions(env, ctx).catch((error) => (console.error("night expeditions:", error), NIGHT_PLAYERS));
+      await loadingQueue(env, ctx, NIGHT_PLAYERS - ran).catch((error) => console.error("loading queue:", error));
+    })());
     // The weekly challenge's honours: last week's top 3, once it's closed (see HONOURS_GRACE).
     ctx.waitUntil(closeLastWeek(env, ctx).catch((error) => console.error("honours:", error)));
   },
@@ -349,6 +369,13 @@ export default {
     const url = new URL(request.url);
     // The site's deploy status (js/updating.js): kept at the edge, so before the limits.
     if (url.pathname === "/deploy") return deployStatus(env, ctx, cors);
+    // One of the end-of-day preload's runs (see PRELOAD_HOUR): only from the Worker itself (SELF), which
+    // alone knows the header; anything else gets the same 404 as an unknown address.
+    if (url.pathname === "/internal/preload") {
+      const token = request.headers.get("X-Cheevio-Internal") ?? "";
+      if (env.STEAM_API_KEY && token && token === await internalToken(env)) return preloadRun(url.searchParams, env, ctx);
+      return reply({ error: "Not found." }, 404, cors);
+    }
     const address = request.headers.get("CF-Connecting-IP") ?? "unknown";
     // Limits count per visitor: an IPv4 address, or an IPv6 /64 (one connection gets a whole /64, so
     // counting single IPv6 addresses would let it hop past every limit).
@@ -672,7 +699,12 @@ async function ownedGames(steamid, env) {
 
 // --- /progress ------------------------------------------------------------------------------------
 
-async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip = false, night = false, usage = { keys: 0 } } = {}) {
+// night: the overnight run's or the loading queue's own run (not a visit). cap: how far it may take the site's calls today
+// (see queueCap). bigGuard: BIG_GUARD, raised for the end-of-day preload (see PRELOAD_HOUR). quiet: a
+// preload for someone who never opened Cheevio: kept in their store, but nothing goes to the scoreboard
+// or the weekly challenge (that happens when they open their profile, from the same kept answers).
+async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip = false, night = false, cap = null,
+  bigGuard = BIG_GUARD, quiet = false, usage = { keys: 0 } } = {}) {
   const steamid = url.searchParams.get("steamid") ?? "";
   if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "No Steam account in the request." }, 400, cors);
   const asked = (url.searchParams.get("appids") ?? "").split(",").map(Number);
@@ -700,7 +732,8 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
   // games that worked and name the rest in `failed`. Only a complete answer is kept for reuse.
   // It's kept as text, with each game's Hunt Score points beside it (the note), and sent back
   // unread: reading and writing it again would cost CPU time for nothing.
-  const key = `progress2/${steamid}/${appids.join(",")}`;
+  // (A quiet answer is kept apart: one kept from a visit must count its weekly gains.)
+  const key = `progress2${quiet ? "q" : ""}/${steamid}/${appids.join(",")}`;
   const answer = await cachedText(ctx, key, async () => {
     // The player's kept achievements for these games (each under its stamp), from their store; the
     // new answers from Steam go back into it at the end (one call each way per request). A game's stamp
@@ -714,6 +747,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     let expedition = false;     // a library of EXPEDITION_LIBRARY+ games: charted a stretch a day
     let stretches = { days: 0, today: false };   // the days that had a stretch (from the store)
     let charted = 0;            // games charted overnight today (see nightExpeditions)
+    let size = 0;               // games in the player's library (for the loading queue's order)
     if (store) {
       try {
         let kept = await store.get(appids);
@@ -729,6 +763,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
         playtimes = new Map(Object.entries(kept.owned).map(([appid, [, minutes]]) => [Number(appid), minutes]));
         stored = kept.found;
         notOwned = new Set(appids.filter((appid) => !played.has(appid)));
+        size = kept.size;
         big = kept.size >= BIG_LIBRARY;
         expedition = kept.size >= EXPEDITION_LIBRARY;
         callsBefore = kept.callsToday;
@@ -752,7 +787,11 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     const stretch = expedition && !vip;
     const playerCap = stretch ? EXPEDITION_DAILY_CALLS : BIG_PLAYER_DAILY_CALLS;
     const askSteam = (appid) => {
-      if (big && steamCallsKnown() >= BIG_GUARD) {
+      // The loading queue: only the day's spare budget (see queueCap).
+      if (cap !== null && steamCallsKnown() >= cap) {
+        return Promise.reject(Object.assign(new Error("Loading queue: no spare budget now"), { busy: true, why: "queue" }));
+      }
+      if (big && steamCallsKnown() >= bigGuard) {
         return Promise.reject(Object.assign(new Error("Big library: today's share is used up"), { busy: true, why: "big" }));
       }
       if (big && callsBefore + callsNow >= playerCap) {
@@ -876,7 +915,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     const week = challengeWeek();
     const gained = games.map((item) => ({ appid: item.appid, ...weekGain(item.achievements, week) }))
       .filter((item) => item.unlocks > 0);
-    if (gained.length) ctx.waitUntil(board(env, (it) => it.gainsNote(week.key, steamid, gained)));
+    if (gained.length && !quiet) ctx.waitUntil(board(env, (it) => it.gainsNote(week.key, steamid, gained)));
     // The Hunt Score: these games' points, counted here from Steam's own answers. A game Steam won't
     // answer for (even after a retry) counts 0, as on the page: else one such game, and some always
     // fail, would keep the player off the scoreboard for good.
@@ -888,15 +927,16 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     // Why games were held back, for the page to say: this visitor's own share ("you"), a big library's
     // ("big"), or the whole site's ("site"); the visitor's own first, as it's the one they can act on.
     const reasons = new Set(settled.map((item) => item.reason?.why).filter(Boolean));
-    const why = ["you", "expedition", "big", "site"].find((reason) => reasons.has(reason)) ?? "site";
+    const why = ["you", "expedition", "big", "queue", "site"].find((reason) => reasons.has(reason)) ?? "site";
     // The expedition, for the page's card: which day of it this is (the days that had a stretch, today
     // included once it has one), and today's stretch so far.
     const trip = expedition ? {
       day: stretches.today ? Math.max(1, stretches.days) : stretches.days + 1,   // today is always one of its days
       used: callsBefore + callsNow, limit: playerCap, ...(charted ? { night: charted } : {}),
     } : null;
-    // An expedition opened on the page (not the overnight run): noted as active, for the night.
-    if (expedition && !night) noteExpedition(env, ctx, steamid);
+    // A profile loading on the page (not the queue's own run): noted as active, for the loading queue
+    // (any size; with the store, which knows the library's size and what's loaded).
+    if (store && !night) noteExpedition(env, ctx, steamid, size);
     return {
       text: JSON.stringify({ games, failed, busy: busy.length > 0, ...(busy.length ? { why } : {}), ...(trip ? { expedition: trip } : {}) }),
       note: JSON.stringify(points),
@@ -904,7 +944,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     };
   }, PLAYER_SECONDS);
   const points = JSON.parse(answer.note || "[]");
-  if (points.length) {
+  if (points.length && !quiet) {
     ctx.waitUntil(board(env, (it) => it.tally(steamid, points.map(([appid, value]) => ({ appid, points: value })))));
   }
   return replyText(answer.text, 200, { ...cors, "Cache-Control": "no-store" });
@@ -1310,6 +1350,17 @@ export class Scoreboard extends DurableObject {
     // night it last rested (its stretch used up), when it was last run, and whether it's done.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS expeditions (
       steamid TEXT PRIMARY KEY, seen INTEGER, rested TEXT, ran INTEGER, done INTEGER)`);
+    // Since the loading queue (2026-12-13) every loading profile is noted here, with its library's size
+    // (smallest first). Rows from before have none: they count as big (expeditions, the only ones then).
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('expeditions') WHERE name = 'size'").toArray().length) {
+      this.sql.exec("ALTER TABLE expeditions ADD COLUMN size INTEGER");
+    }
+    // The end-of-day preload (see PRELOAD_HOUR): each day's decision (the calls when its hour began,
+    // whether it's on, whether today's list was made), and the profiles to preload: tier 1 the group,
+    // 2 the owner's friends, 3 visitors' friends; state new, loading, done or skip (private, too big).
+    this.sql.exec("CREATE TABLE IF NOT EXISTS preload_days (day TEXT PRIMARY KEY, start INTEGER, active INTEGER, found INTEGER)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS preload (
+      steamid TEXT PRIMARY KEY, tier INTEGER, state TEXT, size INTEGER, added INTEGER, ran INTEGER)`);
     // The weekly challenge's honours, kept for good: each closed week's top 3 (see closeLastWeek).
     this.sql.exec(`CREATE TABLE IF NOT EXISTS honours (
       week TEXT, place INTEGER, steamid TEXT, points INTEGER, PRIMARY KEY (week, place))`);
@@ -1374,17 +1425,86 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("DELETE FROM gains WHERE week < ?", oldest);
   }
 
-  /** An expedition opened on the page just now: active again (and not done: it may have new games). */
-  expeditionSeen(steamid, at) {
-    this.sql.exec(`INSERT INTO expeditions (steamid, seen, ran, done) VALUES (?, ?, 0, 0)
-      ON CONFLICT (steamid) DO UPDATE SET seen = excluded.seen, done = 0`, steamid, at);
+  /** A profile loading on the page just now (`size`: its games): active again (and not done: it may have new games). */
+  expeditionSeen(steamid, at, size = null) {
+    this.sql.exec(`INSERT INTO expeditions (steamid, seen, ran, done, size) VALUES (?, ?, 0, 0, ?)
+      ON CONFLICT (steamid) DO UPDATE SET seen = excluded.seen, done = 0, size = COALESCE(excluded.size, size)`,
+      steamid, at, size);
   }
 
-  /** Up to `limit` expeditions to run tonight: opened since `since`, not done, not resting today; the longest waiting first. */
-  activeExpeditions(since, day, limit) {
+  /**
+   * Up to `limit` profiles opened since `since`, not done, not resting today. kind "big": expeditions
+   * (EXPEDITION_LIBRARY+, or size unknown) for the overnight run, the longest waiting first. "small": the
+   * loading queue's (under EXPEDITION_LIBRARY), the smallest library first (most players get a whole
+   * profile soon), then the longest waiting. Otherwise both, the smallest first (the end-of-day preload).
+   */
+  activeExpeditions(since, day, limit, kind = null) {
     this.sql.exec("DELETE FROM expeditions WHERE seen < ?", since - 30 * DAY * 1000);   // long gone: forgotten
+    const big = EXPEDITION_LIBRARY;
+    const [which, whichArgs] = kind === "big" ? ["AND COALESCE(size, ?) >= ?", [big, big]] : kind === "small" ? ["AND size < ?", [big]] : ["", []];
+    const [order, orderArgs] = kind === "big" ? ["ran ASC", []] : ["COALESCE(size, ?) ASC, ran ASC", [big]];
     return this.sql.exec(`SELECT steamid FROM expeditions WHERE seen >= ? AND done = 0 AND (rested IS NULL OR rested <> ?)
-      ORDER BY ran ASC LIMIT ?`, since, day, limit).toArray().map((row) => row.steamid);
+      ${which} ORDER BY ${order} LIMIT ?`, since, day, ...whichArgs, ...orderArgs, limit).toArray().map((row) => row.steamid);
+  }
+
+  /** Profiles opened lately (the loading queue's), the latest first: for the preload's friends of visitors. */
+  recentVisitors(since, limit) {
+    return this.sql.exec("SELECT steamid FROM expeditions WHERE seen >= ? ORDER BY seen DESC LIMIT ?", since, limit)
+      .toArray().map((row) => row.steamid);
+  }
+
+  /**
+   * Today's preload: decided once, by the first ask in PRELOAD_HOUR, from the day's calls then (`total`):
+   * on when under PRELOAD_BELOW of Steam's allowance. { start, on, found }.
+   */
+  preloadDay(day, total) {
+    this.sql.exec("DELETE FROM preload_days WHERE day < ?", new Date(Date.now() - 7 * DAY * 1000).toISOString().slice(0, 10));
+    this.sql.exec("INSERT OR IGNORE INTO preload_days (day, start, active, found) VALUES (?, ?, ?, 0)",
+      day, total, total < STEAM_DAILY_CALLS * PRELOAD_BELOW ? 1 : 0);
+    const row = this.sql.exec("SELECT start, active, found FROM preload_days WHERE day = ?", day).one();
+    return { start: row.start, on: row.active === 1, found: row.found === 1 };
+  }
+
+  /** Today's preload list is made. */
+  preloadFound(day) {
+    this.sql.exec("UPDATE preload_days SET found = 1 WHERE day = ?", day);
+  }
+
+  /**
+   * Profiles to preload, at `tier` (a lower tier wins). Not anyone on the scoreboard (they opened Cheevio:
+   * the loading queue has them) or taken off it. One done or skipped PRELOAD_KEEP_DAYS ago is due again.
+   */
+  preloadAdd(ids, tier) {
+    const now = Date.now();
+    const old = now - PRELOAD_KEEP_DAYS * DAY * 1000;
+    for (const steamid of new Set(ids)) {
+      if (!/^7656\d{13}$/.test(steamid)) continue;
+      if (this.sql.exec("SELECT 1 FROM players WHERE steamid = ? UNION SELECT 1 FROM hidden WHERE steamid = ?", steamid, steamid)
+        .toArray().length) continue;
+      this.sql.exec(`INSERT INTO preload (steamid, tier, state, size, added, ran) VALUES (?, ?, 'new', NULL, ?, NULL)
+        ON CONFLICT (steamid) DO UPDATE SET tier = MIN(tier, excluded.tier),
+          state = CASE WHEN state IN ('done', 'skip') AND added < ? THEN 'new' ELSE state END,
+          added = CASE WHEN state IN ('done', 'skip') AND added < ? THEN excluded.added ELSE added END`,
+        steamid, tier, now, old, old);
+    }
+  }
+
+  /**
+   * Up to `limit` profiles to preload now ({ steamid, state }): lowest tier first, then the longest
+   * listed; not one a run took in the last 2 minutes (still under way), nor one who opened Cheevio since.
+   */
+  preloadNext(limit) {
+    const now = Date.now();
+    const rows = this.sql.exec(`SELECT steamid, state FROM preload WHERE state IN ('new', 'loading')
+      AND (ran IS NULL OR ran < ?) AND steamid NOT IN (SELECT steamid FROM players)
+      ORDER BY tier ASC, added ASC LIMIT ?`, now - 2 * 60 * 1000, limit).toArray();
+    for (const row of rows) this.sql.exec("UPDATE preload SET ran = ? WHERE steamid = ?", now, row.steamid);
+    return rows.map((row) => ({ steamid: row.steamid, state: row.state }));
+  }
+
+  /** A preload's state: "loading", "done" or "skip" (with its library's size, when known). */
+  preloadMark(steamid, state, size = null) {
+    this.sql.exec("UPDATE preload SET state = ?, size = COALESCE(?, size) WHERE steamid = ?", state, size, steamid);
   }
 
   /** How an overnight run went: "ran" (more to do tonight), "rest" (today's stretch used up), "done" (all charted). */
@@ -1616,6 +1736,7 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("DELETE FROM gains WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM honours WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM expeditions WHERE steamid = ?", steamid);
+    this.sql.exec("DELETE FROM preload WHERE steamid = ?", steamid);
   }
 
   /**
@@ -1704,63 +1825,237 @@ async function history(url, env, ctx, cors) {
   return reply({ ...answer, champion: honours.champion ?? false, medals: honours.medals ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
-// --- Expeditions overnight (see NIGHT_ACTIVE_DAYS) ---------------------------------------------------
+// --- Expeditions overnight (see NIGHT_ACTIVE_DAYS), and the loading queue (see queueCap) ---------------
 
 const expeditionNoted = new Map();   // steamid → when this copy last noted it active (a few writes, not one a request)
 
-/** Note an expedition as opened just now (at most every 10 minutes from one copy). */
-function noteExpedition(env, ctx, steamid) {
+/** Note a profile as loading just now, with its library's size (at most every 10 minutes from one copy). */
+function noteExpedition(env, ctx, steamid, size = null) {
   const now = Date.now();
   if (now - (expeditionNoted.get(steamid) ?? 0) < 10 * 60 * 1000) return;
   if (expeditionNoted.size > 5000) expeditionNoted.clear();
   expeditionNoted.set(steamid, now);
-  ctx.waitUntil(board(env, (it) => it.expeditionSeen(steamid, now)));
+  ctx.waitUntil(board(env, (it) => it.expeditionSeen(steamid, now, size || null)));
 }
 
 /**
  * The overnight stretch: in the quiet hours, a portion of each active expedition's games not charted
  * yet, through /progress as a visit would ask (the same limits; its points go to the scoreboard the
  * same way). A player whose stretch is used up rests till the next night; one with nothing left is done.
+ * Returns how many players it ran (their slots aren't the loading queue's this run).
  */
 async function nightExpeditions(env, ctx) {
-  if (!env.ACHIEVEMENTS || !env.SCOREBOARD || new Date().getUTCHours() >= NIGHT_HOURS) return;
+  if (!env.ACHIEVEMENTS || !env.SCOREBOARD || new Date().getUTCHours() >= NIGHT_HOURS) return 0;
   const day = utcToday();
-  const players = await board(env, (it) => it.activeExpeditions(Date.now() - NIGHT_ACTIVE_DAYS * DAY * 1000, day, NIGHT_PLAYERS));
-  if (!players?.length) return;
+  const players = await board(env, (it) => it.activeExpeditions(Date.now() - NIGHT_ACTIVE_DAYS * DAY * 1000, day, NIGHT_PLAYERS, "big"));
+  if (!players?.length) return 0;
   // The site's calls today, so BIG_GUARD holds here too (this copy may not have counted any yet).
-  const total = await board(env, (it) => it.steamCallsToday(day));
-  if (Number.isFinite(total)) {
-    if (steamCalls.day !== day) Object.assign(steamCalls, { day, pending: 0, total: 0, flushedAt: 0, kinds: {}, players: {} });
-    steamCalls.total = Math.max(steamCalls.total, total);
-  }
+  await seedSteamCalls(env, day);
+  let ran = 0;
   for (const steamid of players) {
-    const store = achievementStore(env, steamid);
-    const todo = await store.uncharted(NIGHT_GAMES);
-    if (!todo.length) {
-      await board(env, (it) => it.expeditionNight(steamid, day, "done"));
-      continue;
+    let result;
+    try {
+      result = await chartPlayer(env, ctx, steamid, { cap: null, games: NIGHT_GAMES });
+    } catch (error) {
+      // Steam paused (an outage, or it refuses the key): stop for tonight; the next run tries again.
+      console.warn("night expedition:", String(error));
+      flushSteamCalls(env, ctx);   // the calls made so far still count
+      return NIGHT_PLAYERS;        // nothing for the loading queue this run either
     }
-    let done = 0;
-    let rest = false;
-    for (let i = 0; i < todo.length && !rest; i += BATCH) {
-      const batch = todo.slice(i, i + BATCH);
-      const url = new URL(`https://cheevio.night/progress?${new URLSearchParams({ steamid, appids: batch.join(",") })}`);
-      try {
-        const response = await progress(url, env, ctx, {}, { night: true });
-        const answer = await response.json().catch(() => null);
-        done += answer?.games?.length ?? 0;
-        if (!response.ok || answer?.busy) rest = true;   // today's stretch (or the site's share) is used up
-      } catch (error) {
-        // Steam paused (an outage, or it refuses the key): stop for tonight; the next run tries again.
-        console.warn("night expedition:", String(error));
-        flushSteamCalls(env, ctx);   // the calls made so far still count
-        return;
-      }
+    ran++;
+    if (result.done) await achievementStore(env, steamid).addNight(day, result.done);
+    await board(env, (it) => it.expeditionNight(steamid, day, result.none ? "done" : result.rest ? "rest" : "ran"));
+    if (result.stop) {
+      flushSteamCalls(env, ctx);
+      return NIGHT_PLAYERS;        // the site's budget is used up: the queue would stop at once
     }
-    if (done) await store.addNight(day, done);
-    await board(env, (it) => it.expeditionNight(steamid, day, rest ? "rest" : "ran"));
   }
   flushSteamCalls(env, ctx);
+  return ran;
+}
+
+/**
+ * The loading queue: every scheduled run, a portion of the games not loaded yet of up to `slots`
+ * profiles under EXPEDITION_LIBRARY opened lately, through /progress as a visit would ask (the same
+ * limits; its points go to the scoreboard the same way), within the day's spare budget (queueCap). A
+ * player whose share is used up rests till the next day; one with nothing left is done (until opened again).
+ */
+async function loadingQueue(env, ctx, slots) {
+  if (slots <= 0 || !env.ACHIEVEMENTS || !env.SCOREBOARD) return;
+  const day = utcToday();
+  // The site's calls today, so the caps hold here too (this copy may not have counted any yet).
+  const total = await seedSteamCalls(env, day);
+  if (!Number.isFinite(total)) return;   // unknown: no spending blind
+  // The end-of-day preload has the last hour to itself when it's on (it runs the queue first).
+  if (new Date().getUTCHours() === PRELOAD_HOUR && (await board(env, (it) => it.preloadDay(day, total)))?.on) return;
+  const cap = queueCap();
+  if (steamCallsKnown() >= cap) return;   // no spare budget yet: visitors first
+  const players = await board(env, (it) => it.activeExpeditions(Date.now() - NIGHT_ACTIVE_DAYS * DAY * 1000, day, slots, "small"));
+  if (!players?.length) return;
+  for (const steamid of players) {
+    let result;
+    try {
+      result = await chartPlayer(env, ctx, steamid, { cap, games: NIGHT_GAMES });
+    } catch (error) {
+      // Steam paused (an outage, or it refuses the key): stop this run; the next one tries again.
+      console.warn("loading queue:", String(error));
+      break;
+    }
+    await board(env, (it) => it.expeditionNight(steamid, day, result.none ? "done" : result.rest ? "rest" : "ran"));
+    if (result.stop) break;
+  }
+  flushSteamCalls(env, ctx);   // the calls made still count
+}
+
+/** The site's calls today (from the Scoreboard), into this copy's count; null when unknown. */
+async function seedSteamCalls(env, day = utcToday()) {
+  const total = await board(env, (it) => it.steamCallsToday(day));
+  if (!Number.isFinite(total)) return null;
+  if (steamCalls.day !== day) Object.assign(steamCalls, { day, pending: 0, total: 0, flushedAt: 0, kinds: {}, players: {} });
+  steamCalls.total = Math.max(steamCalls.total, total);
+  return total;
+}
+
+/**
+ * Load up to `games` of a player's games not loaded yet, through /progress as a visit would ask (see
+ * progress's night, cap, bigGuard and quiet). { none } when nothing was left; else { done: games
+ * answered, rest: this player's own share for today is used up, stop: the budget (`cap`, or the
+ * site's) is used up or Steam pushed back, so the whole run stops }. Throws while Steam is paused.
+ */
+async function chartPlayer(env, ctx, steamid, { cap, bigGuard = BIG_GUARD, quiet = false, games }) {
+  const todo = await achievementStore(env, steamid).uncharted(games);
+  if (!todo.length) return { none: true, done: 0 };
+  let done = 0;
+  let rest = false;
+  let stop = false;
+  for (let i = 0; i < todo.length && !rest && !stop; i += BATCH) {
+    const batch = todo.slice(i, i + BATCH);
+    const url = new URL(`https://cheevio.night/progress?${new URLSearchParams({ steamid, appids: batch.join(",") })}`);
+    const response = await progress(url, env, ctx, {}, { night: true, cap, bigGuard, quiet });
+    const answer = await response.json().catch(() => null);
+    done += answer?.games?.length ?? 0;
+    if (!response.ok || answer?.busy) {
+      if (answer?.why === "queue" || answer?.why === "site") stop = true;
+      else rest = true;   // the expedition's stretch, or the big-library share
+    }
+    // Steam said "slow down" (429) even once: stop before the key gets paused for visitors too.
+    if (steamHealth.keyErrors.length) stop = true;
+  }
+  return { done, rest, stop };
+}
+
+// --- The end-of-day preload (since 2026-12-13) --------------------------------------------------------
+// Steam's daily allowance starts again at midnight UTC, and what's left of it then is lost. When the
+// day has used less than PRELOAD_BELOW of it by PRELOAD_HOUR (the last hour), up to PRELOAD_EXTRA more
+// goes on loading profiles, past BIG_GUARD and the queue's pacing (never past STEAM_GUARD): first the
+// loading queue's profiles (opened, not fully loaded), then profiles nobody opened yet, so they open
+// fast the day they do: Cheevio's Steam group members, then the owner's Steam friends, then the friends
+// of people who opened Cheevio lately (PRELOAD_FRIENDS_OF of them a day). Only public profiles of up to
+// PRELOAD_MAX_LIBRARY games. A preloaded profile isn't put on the scoreboard or the weekly challenge
+// (quiet): that waits until its owner opens it. The burst: a cron every minute of that hour (wrangler.toml)
+// starts PRELOAD_RUNS runs at once, each its own invocation (the SELF service binding: an invocation may
+// only use the Cache API about 1,000 times, ~5 a game), PRELOAD_RUN_GAMES games each.
+const PRELOAD_HOUR = 23;
+const PRELOAD_CRON = "* 23 * * *";       // keep in step with wrangler.toml and PRELOAD_HOUR
+const PRELOAD_BELOW = 0.2;
+const PRELOAD_EXTRA = 0.7;
+const PRELOAD_MAX_LIBRARY = 1000;
+const PRELOAD_RUNS = 8;
+const PRELOAD_RUN_GAMES = 150;           // 8 runs × 150 games × 60 minutes: up to ~72,000 calls in the hour
+const PRELOAD_FRIENDS_OF = 50;
+const PRELOAD_KEEP_DAYS = 30;            // a preloaded profile isn't preloaded again for this long
+const OWNER_STEAMID = "76561198236452270";   // the owner (js/app.js: OWNER_STEAMID)
+
+/** The minute's preload: decide whether today has one (once, at the hour's first run), then start the runs. */
+async function preloadHour(env, ctx) {
+  if (!env.ACHIEVEMENTS || !env.SCOREBOARD || new Date().getUTCHours() !== PRELOAD_HOUR) return;
+  const day = utcToday();
+  const total = await seedSteamCalls(env, day);
+  if (!Number.isFinite(total)) return;
+  const today = await board(env, (it) => it.preloadDay(day, total));
+  if (!today?.on) return;
+  const cap = Math.min(today.start + STEAM_DAILY_CALLS * PRELOAD_EXTRA, STEAM_GUARD);
+  if (total >= cap) return;
+  if (!today.found) await findPreloads(env, ctx, day);
+  // The loading queue's profiles first (people who opened Cheevio), then the preloads.
+  const queued = await board(env, (it) => it.activeExpeditions(Date.now() - NIGHT_ACTIVE_DAYS * DAY * 1000, day, PRELOAD_RUNS)) ?? [];
+  const fresh = queued.length < PRELOAD_RUNS ? await board(env, (it) => it.preloadNext(PRELOAD_RUNS - queued.length)) ?? [] : [];
+  const jobs = [
+    ...queued.map((steamid) => ({ steamid, kind: "queue" })),
+    ...fresh.map(({ steamid, state }) => ({ steamid, kind: state === "new" ? "new" : "preload" })),
+  ];
+  const token = await internalToken(env);
+  await Promise.allSettled(jobs.map((job) => {
+    const params = new URLSearchParams({ ...job, cap: String(cap) });
+    // Each run its own invocation; without the binding (not set up), in this one.
+    if (!env.SELF) return preloadRun(params, env, ctx);
+    return env.SELF.fetch(new Request(`https://cheevio.internal/internal/preload?${params}`, { headers: { "X-Cheevio-Internal": token } }));
+  }));
+}
+
+/** Today's preload list: the group, the owner's friends, recent visitors' friends (see above). */
+async function findPreloads(env, ctx, day) {
+  const add = async (tier, find) => {
+    try {
+      const ids = await find();
+      if (ids?.length) await board(env, (it) => it.preloadAdd(ids, tier));
+    } catch (error) {
+      if (error.outage || error.keyDown) throw error;
+      console.warn("preload list:", String(error));
+    }
+  };
+  await add(1, async () => (await groupIds(ctx)).ids);
+  await add(2, async () => (await friendIds(OWNER_STEAMID, env, ctx)).ids);
+  const visitors = await board(env, (it) => it.recentVisitors(Date.now() - NIGHT_ACTIVE_DAYS * DAY * 1000, PRELOAD_FRIENDS_OF)) ?? [];
+  for (const steamid of visitors) await add(3, async () => (await friendIds(steamid, env, ctx)).ids);
+  await board(env, (it) => it.preloadFound(day));
+}
+
+/** The header the preload's own runs carry: from the Steam key, so no one else can start one. */
+let internalTokenMemo = null;
+async function internalToken(env) {
+  if (!internalTokenMemo) {
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`cheevio-preload/${env.STEAM_API_KEY}`));
+    internalTokenMemo = [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  return internalTokenMemo;
+}
+
+/**
+ * One preload run (its own invocation, from preloadHour): one player's next PRELOAD_RUN_GAMES games.
+ * kind "queue": a profile someone opened (the loading queue's rules); "new": a preload not looked at
+ * yet (public? small enough? its games listed); "preload": one under way.
+ */
+async function preloadRun(params, env, ctx) {
+  const steamid = params.get("steamid") ?? "";
+  const kind = params.get("kind");
+  const cap = Number(params.get("cap"));
+  if (!/^7656\d{13}$/.test(steamid) || !Number.isFinite(cap)) return reply({ error: "bad run" }, 400, {});
+  const day = utcToday();
+  if (!Number.isFinite(await seedSteamCalls(env, day)) || steamCallsKnown() >= cap) return reply({ stop: true }, 200, {});
+  try {
+    if (kind === "new") {
+      // Two calls to see whether it's worth it (both kept for /profile too, when its owner comes).
+      const summary = await playerSummary(steamid, env, ctx);
+      const games = summary?.public ? await ownedGames(steamid, env) : [];
+      if (!games.length || games.length > PRELOAD_MAX_LIBRARY) {
+        await board(env, (it) => it.preloadMark(steamid, "skip", games.length));
+        return reply({ skipped: true }, 200, {});
+      }
+      await achievementStore(env, steamid).setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]));
+      await board(env, (it) => it.preloadMark(steamid, "loading", games.length));
+    }
+    const queue = kind === "queue";
+    const result = await chartPlayer(env, ctx, steamid, { cap, bigGuard: cap, quiet: !queue, games: PRELOAD_RUN_GAMES });
+    if (queue) await board(env, (it) => it.expeditionNight(steamid, day, result.none ? "done" : result.rest ? "rest" : "ran"));
+    else if (result.none) await board(env, (it) => it.preloadMark(steamid, "done"));
+    return reply({ done: result.done ?? 0, stop: Boolean(result.stop) }, 200, {});
+  } catch (error) {
+    console.warn("preload:", String(error));
+    return reply({ stop: true }, 200, {});
+  } finally {
+    flushSteamCalls(env, ctx);
+  }
 }
 
 // --- The site's deploy status (/deploy) ---------------------------------------------------------------

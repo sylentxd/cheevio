@@ -32,7 +32,15 @@ TURNSTILE_SITE_KEY = "0x4AAAAAAGsMrkbAzh64VHIz"
 # The numbers must match LIMITS in cheevio.js. namespace_id is any number unique in your account.
 # The spending guard's check, every 15 minutes.
 [triggers]
-crons = ["*/15 * * * *"]
+# Every 15 minutes: the spending guard, the loading queue, history and honours.
+# Every minute of 23:00 UTC: the end-of-day preload (PRELOAD_CRON in cheevio.js: keep the two in step).
+crons = ["*/15 * * * *", "* 23 * * *"]
+
+# The Worker itself, so the end-of-day preload can start its runs as separate invocations (each has its
+# own limits: an invocation may only use the Cache API about 1,000 times).
+[[services]]
+binding = "SELF"
+service = "cheevio"
 
 [[ratelimits]]
 name = "RATE_LIMIT"
