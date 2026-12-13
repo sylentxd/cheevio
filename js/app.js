@@ -1631,6 +1631,7 @@
     ["It keeps going overnight", "Opened your profile in the last 3 days? Cheevio carries on by itself in the quiet hours, so there's more on the map when you're back."],
     ["Your stats grow every day", "Everything explored so far counts straight away: your Hunt Score, perfect games and the scoreboard all grow with each stretch."],
     ["Most take a few days", "The expedition card on your profile shows which day it is and how many are left. The very biggest libraries take about a week."],
+    ["Only the first time", "The days are only for the first load. Once every game is on the map, a refresh only asks about what changed, so it takes a few seconds, like any other profile."],
     ["A badge at the finish", "When every game is on the map, you earn the Grand Collector badge, on your profile and the scoreboard, for good."],
   ];
 
@@ -1644,7 +1645,8 @@
       make("p", "why-kicker", "Expedition"),
       make("h1", "why-title", "Big libraries, a stretch a day."),
       make("p", "why-lead", `A library of ${format.number(EXPEDITION_LIBRARY)} games or more isn't loaded in one go. `
-        + "Cheevio explores it a stretch each day until every game is on the map. Here's why, and what to expect."),
+        + "Cheevio explores it a stretch each day until every game is on the map. That's only the first load: "
+        + "after that, a refresh takes a few seconds. Here's why, and what to expect."),
     );
 
     const reasons = make("ul", "why-promises");
