@@ -1629,6 +1629,7 @@
     ["Day one starts right away", "Open your profile and the first stretch begins: the games you've played most recently come first, so what matters most to you shows up first."],
     ["Unplayed games come free", "A game you've never played can't have unlocks, so it costs Steam no question. That's why one day's stretch often covers thousands of games."],
     ["It keeps going overnight", "Opened your profile in the last 3 days? Cheevio carries on by itself in the quiet hours, so there's more on the map when you're back."],
+    ["Away for a while? It waits", "After 3 days without a visit, the overnight runs pause. Nothing explored is lost: open your profile again and it picks up where it left off."],
     ["Your stats grow every day", "Everything explored so far counts straight away: your Hunt Score, perfect games and the scoreboard all grow with each stretch."],
     ["Most take a few days", "The expedition card on your profile shows which day it is and how many are left. The very biggest libraries take about a week."],
     ["Only the first time", "The days are only for the first load. Once every game is on the map, a refresh only asks about what changed, so it takes a few seconds, like any other profile."],
