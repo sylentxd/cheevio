@@ -4174,6 +4174,26 @@
     [7000, "new game", "new games"],
     [56900, "Steam Deck", "Steam Decks"],
     [30, "banana", "bananas"],
+    [100, "pack of gum", "packs of gum"],
+    [75, "AA battery", "AA batteries"],
+    [220, "cheeseburger", "cheeseburgers"],
+    [4350000, "bitcoin", "bitcoin"],   // about €43,500 (December 2026): a fraction, shown with decimals
+    [10980000, "gold bar (1 kg)", "gold bars (1 kg)"],   // about €109,800 (December 2026): decimals too
+    [800, "döner kebab", "döner kebabs"],
+    [120, "can of cola", "cans of cola"],
+    [180, "croissant", "croissants"],
+    [120, "Kinder egg", "Kinder eggs"],
+    [79999, "PS5 Pro", "PS5 Pros"],
+    [236900, "RTX 5090", "RTX 5090s"],
+    [7999, "copy of GTA VI", "copies of GTA VI"],
+    [999, "month of Nitro", "months of Nitro"],   // Discord Nitro
+    [1099, "month of Spotify", "months of Spotify"],   // Premium
+    [50000000, "Lambo Revuelto", "Lambo Revueltos"],   // a Lamborghini Revuelto, about €500,000
+    [300, "fidget spinner", "fidget spinners"],
+    [10, "LEGO brick", "LEGO bricks"],   // a single brick
+    [10, "potato", "potatoes"],
+    [1700000, "honey badger", "honey badgers"],   // a $20,000 listing (exoticanimalsforsale.net, November 2026)
+    [600000, "otter", "otters"],   // a pet otter in Japan, about ¥1 million
   ];
   let valueView = 0;
 
@@ -4192,14 +4212,29 @@
     item.type = "button";
     const show = () => {
       const [cents, one, many] = VALUE_AS[valueView];
-      const count = cents ? Math.floor(value / cents) : 0;
-      item.replaceChildren(make("span", "stat-value", cents ? `≈ ${format.number(count)}` : euros),
+      // Under 1 (bitcoin): decimals instead of 0.
+      const exact = cents ? value / cents : 0;
+      const count = exact >= 1 ? Math.floor(exact) : exact;
+      const shown = exact >= 1 ? format.number(count) : exact.toFixed(exact < 0.01 ? 4 : 3);
+      item.replaceChildren(make("span", "stat-value", cents ? `≈ ${shown}` : euros),
         make("span", "stat-label", cents ? (count === 1 ? one : many) : "Library value"));
       item.title = cents
-        ? `The library's ${euros}, in ${many} at about €${(cents / 100).toFixed(2)} each. Click for another.`
+        ? `The library's ${euros}, in ${many} at about €${cents >= 10000 ? format.number(cents / 100) : (cents / 100).toFixed(2)} each. Click for another.`
         : `${about} Click to see it in coffees, pizzas and more.`;
     };
-    item.addEventListener("click", () => { valueView = (valueView + 1) % VALUE_AS.length; show(); });
+    // The tile keeps its size whatever it shows: text too wide for it is drawn smaller instead (not under
+    // 60%; past that, cut with "…"). Again when the tile itself changes size.
+    const fit = () => {
+      for (const text of item.children) {
+        text.style.fontSize = "";
+        const wide = text.scrollWidth, room = text.clientWidth;
+        if (!room || wide <= room) continue;
+        const size = parseFloat(getComputedStyle(text).fontSize);
+        text.style.fontSize = `${Math.max(size * 0.6, Math.floor(size * room / wide * 10) / 10)}px`;
+      }
+    };
+    new ResizeObserver(fit).observe(item);
+    item.addEventListener("click", () => { valueView = (valueView + 1) % VALUE_AS.length; show(); fit(); });
     show();
     return item;
   }
