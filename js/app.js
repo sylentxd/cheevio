@@ -4171,7 +4171,7 @@
     [300, "coffee", "coffees"],
     [1000, "pizza", "pizzas"],
     [1200, "cinema ticket", "cinema tickets"],
-    [7000, "new full-price game", "new full-price games"],
+    [7000, "new game", "new games"],
     [56900, "Steam Deck", "Steam Decks"],
     [30, "banana", "bananas"],
   ];
