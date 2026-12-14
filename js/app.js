@@ -2370,15 +2370,17 @@
     const row = (...buttons) => { const out = make("div", "account-actions"); out.append(...buttons); return out; };
 
     // Signed in: from here on, the account's cheevos and this browser's are one.
-    const afterSignIn = async (answer) => {
+    // `created`: a new account, so its profile is opened with a little celebration first (showCreated).
+    const afterSignIn = async (answer, created = false) => {
       noteAccount(answer.account);
       await syncAccount();
-      if (answer.recovery) return showRecovery(answer.recovery, true);
+      if (answer.recovery) return showRecovery(answer.recovery, true, created);
+      if (created) return showCreated();
       toProfile();
     };
 
     // The recovery code, shown once: the way back in without a passkey.
-    function showRecovery(code, isNew) {
+    function showRecovery(code, isNew, created = false) {
       const shown = make("code", "account-code", code);
       const copy = action("Copy", false, async () => {
         await navigator.clipboard.writeText(code).catch(() => {});
@@ -2388,7 +2390,34 @@
       show(title(isNew ? "Your recovery code" : "A new recovery code"),
         words("Keep it somewhere safe. With your name and this code you can sign in if you forget your password or lose your passkey. It's shown only this once."
           + (isNew ? "" : " The old code no longer works.")),
-        shown, row(copy, action("I've saved it", true, async () => (isNew ? toProfile() : redraw()))));
+        shown, row(copy, action("I've saved it", true, async () => (created ? showCreated() : isNew ? toProfile() : redraw()))));
+    }
+
+    // A new account: the ring of the quick check (showPuzzleCheck) fills up, turns green with its tick,
+    // then the new profile opens.
+    function showCreated() {
+      const name = accountInfo?.name ?? memory.get(ACCOUNT_NAME_KEY) ?? "";
+      const done = make("div", "pow account-made");
+      const ring = make("div", "pow-ring");
+      ring.innerHTML = ICONS.shield;
+      const heading = make("p", "pow-title", "Making your profile…");
+      const text = make("p", "pow-text", `cheevio.sylent.eu/?p=${name}`);
+      done.append(ring, heading, text);
+      show(done);
+      onName(name);   // (the popup's card: the new name)
+      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const start = performance.now(), fill = calm ? 0 : 900;
+      const step = (now) => {
+        if (!done.isConnected) return;
+        const share = fill ? Math.min(1, (now - start) / fill) : 1;
+        done.style.setProperty("--pow", (100 * (1 - (1 - share) ** 3)).toFixed(1));   // (eases out)
+        if (share < 1) return requestAnimationFrame(step);
+        done.classList.add("pow--done");
+        heading.textContent = "Profile created!";
+        text.textContent = "Opening your profile…";
+        setTimeout(() => { if (done.isConnected) toProfile(); }, calm ? 400 : 900);
+      };
+      requestAnimationFrame(step);
     }
 
     function showSignedOut() {
@@ -2439,7 +2468,7 @@
       const create = action("Create account", true, async () => {
         const wanted = wantedName();
         checkNew(password.value, again.value, wanted);
-        await afterSignIn(await api.account("register-password", { name: wanted, password: password.value }));
+        await afterSignIn(await api.account("register-password", { name: wanted, password: password.value }), true);
       });
       const buttons = [create];
       // Or no password at all: a passkey (the device's fingerprint, face or PIN).
@@ -2448,7 +2477,7 @@
           const wanted = wantedName();
           const { challengeId, options } = await api.account("register-options", { name: wanted });
           const response = await api.makePasskey(options);
-          await afterSignIn(await api.account("register-verify", { challengeId, response }));
+          await afterSignIn(await api.account("register-verify", { challengeId, response }), true);
         }));
       }
       buttons.push(action("Back", false, async () => showSignedOut()));
@@ -3214,7 +3243,12 @@
       const title = make("strong", "feat-name", secret ? "???" : name);
       if (fresh) title.appendChild(make("span", "feat-new", "New"));
       words.append(title, make("span", "feat-text", secret ? "Hidden cheevo. Keep exploring…" : text));
-      if (at && SITE_NOTES[id]) words.appendChild(make("span", "feat-note", SITE_NOTES[id]));
+      // The note folds away behind "Read the note", so its card stays the size of the others in its row.
+      if (at && SITE_NOTES[id]) {
+        const note = make("details", "feat-note-box");
+        note.append(make("summary", "feat-note-toggle", "✉ Read the note"), make("span", "feat-note", SITE_NOTES[id]));
+        words.appendChild(note);
+      }
       if (at) {
         words.appendChild(make("span", "feat-when", `Unlocked ${new Date(at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`));
       } else if (!secret) {

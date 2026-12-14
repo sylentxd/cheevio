@@ -2555,7 +2555,12 @@ a.challenge-name:hover { color: var(--perfect); }
 .hidden-cat--found::after { content: "meow!"; position: absolute; left: 50%; bottom: 140%; transform: translateX(-50%); color: #ffcf5c; font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
 @keyframes cat-found { 30% { transform: scale(2.2) rotate(-12deg); } 100% { transform: scale(2.2) translateY(-14px); opacity: 0; } }
 
-.feat-note { margin-top: 0.35rem; padding-left: 0.6rem; border-left: 2px solid rgba(255, 207, 92, 0.5); color: var(--text-soft); font-size: 0.78rem; font-style: italic; line-height: 1.5; }
+.feat-note-box { margin-top: 0.3rem; }
+.feat-note-toggle { width: fit-content; color: #ffcf5c; font-size: 0.78rem; cursor: pointer; list-style: none; opacity: 0.85; transition: opacity 0.2s; }
+.feat-note-toggle::-webkit-details-marker { display: none; }
+.feat-note-toggle:hover, .feat-note-toggle:focus-visible { opacity: 1; outline: none; text-decoration: underline; text-underline-offset: 0.2em; }
+.feat-note-box[open] .feat-note-toggle { margin-bottom: 0.1rem; }
+.feat-note { display: block; margin-top: 0.35rem; padding-left: 0.6rem; border-left: 2px solid rgba(255, 207, 92, 0.5); color: var(--text-soft); font-size: 0.78rem; font-style: italic; line-height: 1.5; }
 
 /* Press F to Pay Respects (js/app.js, payRespects): an F rises, the page goes grey for a moment. */
 .respect-f {
@@ -2936,3 +2941,9 @@ button.social-number:hover span, button.social-number:focus-visible span { color
   .social-numbers { gap: 0.6rem 1rem; }
 }
 
+/* A new account: the quick check's ring, in the sign-in box (js/app.js: showCreated). */
+.account-made { margin: 1.5rem auto 0.5rem; }
+.account-made .pow-ring { transition: none; }   /* (filled frame by frame) */
+.account-made.pow--done .pow-ring { animation: account-made-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes account-made-pop { 50% { transform: scale(1.12); box-shadow: 0 0 28px color-mix(in srgb, var(--progress) 55%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .account-made.pow--done .pow-ring { animation: none; } }
