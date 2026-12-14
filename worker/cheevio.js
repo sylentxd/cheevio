@@ -243,6 +243,9 @@
    sites that may use the Worker. */
 
 import { DurableObject } from "cloudflare:workers";
+// Cheevio accounts (passkeys, and what each account syncs): accounts.js.
+import { accountRequest, ACCOUNT_STRICT } from "./accounts.js";
+export { Accounts } from "./accounts.js";
 
 const STEAM_API = "https://api.steampowered.com";
 const BATCH = 25;                 // games per /progress request (each costs up to ~8 outside calls and some CPU time: fine on Workers Paid)
@@ -387,8 +390,11 @@ export default {
     gameStores = env.GAMES ?? null;
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-    if (request.method !== "GET") return reply({ error: "Only GET is supported." }, 405, cors);
     const url = new URL(request.url);
+    // GET only, but for the accounts' POSTs (accounts.js).
+    if (request.method !== "GET" && !(request.method === "POST" && url.pathname.startsWith("/account/"))) {
+      return reply({ error: "Only GET is supported." }, 405, cors);
+    }
     // The site's deploy status (js/updating.js): kept at the edge, so before the limits.
     if (url.pathname === "/deploy") return deployStatus(env, ctx, cors);
     // One of the end-of-day preload's runs (see PRELOAD_HOUR): only from the Worker itself (SELF), which
@@ -429,7 +435,8 @@ export default {
     }
     if (!env.STEAM_API_KEY) return reply({ error: "The helper has no Steam API key." }, 502, cors);
     const limited = !exempt && (!(await allowed(env.RATE_LIMIT, `all:${visitor}`, LIMITS.all))
-      || (["/profile", "/human", "/puzzle"].includes(url.pathname) && !(await allowed(env.PROFILE_LIMIT, `profile:${visitor}`, LIMITS.profile))));
+      || ((["/profile", "/human", "/puzzle"].includes(url.pathname) || ACCOUNT_STRICT.includes(url.pathname.slice("/account/".length)))
+        && !(await allowed(env.PROFILE_LIMIT, `profile:${visitor}`, LIMITS.profile))));
     if (limited) {
       // Cheevio's page waits when told to; carrying on regardless is spam, and enough of it blocks the day.
       if (await strikeToday(env.DAILY_LIMIT, visitor)) return block(visitor, cors);
@@ -446,6 +453,16 @@ export default {
     if (url.pathname === "/pulse") return pulse(env, ctx, cors, visitor);
     // The cheevos' rarity: asked once a visit and by the cheevos page, so not counted either.
     if (url.pathname === "/feats") return feats(url, env, ctx, cors);
+    // Cheevio accounts (accounts.js): not counted towards the daily requests; signing in has the stricter limit above.
+    // A deleted account's cheevos come out of the rarity counts too.
+    if (url.pathname.startsWith("/account/")) {
+      return accountRequest(request, url, env, cors, {
+        dropHunter: (hunter) => board(env, (it) => it.dropHunter(hunter)),
+        resolve: (input) => (input ? resolveSteamId(input, env, ctx) : null),
+        steamFacts: (steamids, withRank) => board(env, (it) => it.socialFacts(steamids, withRank)),
+        games: async (appids) => Object.fromEntries(await Promise.all(appids.map(async (appid) => [appid, await storeInfo(appid, ctx)]))),
+      });
+    }
     // A /progress request also counts towards its player's big-library allowance (when that applies;
     // never for VIPs).
     const loading = url.pathname === "/progress" && /^7656\d{13}$/.test(url.searchParams.get("steamid") ?? "")
@@ -508,7 +525,7 @@ async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip
   if (url.pathname === "/history") return history(url, env, ctx, cors);
   if (url.pathname === "/libraries") return libraries(env, ctx, cors);
   if (url.pathname === "/vips") return vipIds(env, ctx, cors);
-  if (url.pathname.startsWith("/vips/")) return vipsAdmin(url, env, ctx, cors, ownerIp);
+  if (url.pathname.startsWith("/vips/")) return vipsAdmin(url, env, ctx, cors, ownerIp, request);
   if (url.pathname === "/challenge") return challenge(url, env, ctx, cors);
   if (url.pathname === "/scoreboard/hide") return hidePlayer(url, env, cors, ownerIp && typedIn(request));
   if (url.pathname === "/guard") return guardReport(env, cors, ownerIp && typedIn(request));
@@ -634,6 +651,9 @@ async function feats(url, env, ctx, cors) {
     if (!/^[a-z0-9]{16,40}$/.test(hunter)) return reply({ error: "Not a hunter id." }, 400, cors);
     const have = [...new Set(String(url.searchParams.get("have") ?? "").split(","))].filter((id) => FEAT_ID.test(id)).slice(0, FEATS_PER_REPORT);
     if (have.length) ctx.waitUntil(board(env, (it) => it.noteFeats(hunter, have)));
+    // &was=: the browser's own id from before it signed in: its cheevos count under the account (`hunter`) now.
+    const was = url.searchParams.get("was") ?? "";
+    if (was && was !== hunter && /^[a-z0-9]{16,40}$/.test(was)) ctx.waitUntil(board(env, (it) => it.dropHunter(was)));
   }
   const counts = await cached(ctx, "feats/counts", () => board(env, (it) => it.featCounts()), FEATS_SECONDS);
   return reply(counts ?? { hunters: 0, counts: {} }, 200, { ...cors, "Cache-Control": "no-store" });
@@ -1488,6 +1508,8 @@ export class Scoreboard extends DurableObject {
         this.sql.exec(`ALTER TABLE gains ADD COLUMN ${column} INTEGER DEFAULT 0`);
       }
     }
+    // A player's perfected games, newest first (Cheevio profiles: socialFacts), without reading every week's gains.
+    this.sql.exec("CREATE INDEX IF NOT EXISTS gains_by_player ON gains (steamid, perfect, last)");
     // Expeditions (EXPEDITION_LIBRARY+ libraries) for the overnight run: when each was last opened on the page, the
     // night it last rested (its stretch used up), when it was last run, and whether it's done.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS expeditions (
@@ -1814,6 +1836,32 @@ export class Scoreboard extends DurableObject {
     this.sql.exec(`INSERT INTO feat_hunters (hunter, seen) VALUES (?, ?)
       ON CONFLICT (hunter) DO UPDATE SET seen = excluded.seen`, hunter, Math.floor(Date.now() / 1000));
     for (const id of ids) this.sql.exec("INSERT OR IGNORE INTO feat_holders (hunter, feat) VALUES (?, ?)", hunter, id);
+  }
+
+  /**
+   * For Cheevio profiles (social.js): each player's Hunt Score (and with `withRank`, place) and the games they
+   * perfected lately (the weekly gains: since those were kept), newest first. Hidden players: nothing.
+   */
+  socialFacts(steamids, withRank = false) {
+    const out = {};
+    for (const steamid of [...new Set(steamids)].slice(0, 200)) {
+      if (!/^7656\d{13}$/.test(steamid) || this.sql.exec("SELECT 1 FROM hidden WHERE steamid = ?", steamid).toArray().length) continue;
+      const row = this.sql.exec(`SELECT name, avatar, level, country, score FROM players WHERE steamid = ? AND rules = ?`,
+        steamid, SCORE_RULES).toArray()[0];
+      const rank = withRank && row?.score != null
+        ? this.sql.exec("SELECT COUNT(*) AS n FROM players WHERE rules = ? AND score > ?", SCORE_RULES, row.score).toArray()[0].n + 1 : null;
+      const perfects = this.sql.exec(`SELECT appid, MAX(last) AS at FROM gains WHERE steamid = ? AND perfect = 1
+        GROUP BY appid ORDER BY at DESC LIMIT 12`, steamid).toArray();
+      out[steamid] = { name: row?.name ?? "", avatar: row?.avatar ?? "", level: row?.level ?? null, country: row?.country ?? "",
+        score: row?.score ?? null, rank, perfects };
+    }
+    return out;
+  }
+
+  /** A hunter's cheevos out of the counts: a deleted account's, or a browser's now counted under its account. */
+  dropHunter(hunter) {
+    this.sql.exec("DELETE FROM feat_holders WHERE hunter = ?", hunter);
+    this.sql.exec("DELETE FROM feat_hunters WHERE hunter = ?", hunter);
   }
 
   /** How many browsers have each cheevo, and how many said at all: { hunters, counts: { id: n } }. */
@@ -3231,9 +3279,13 @@ async function vipIds(env, ctx, cors) {
   return reply(ids ?? { ids: [] }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
-/** The owner's panel: /vips/list, /vips/add?profile=<link, name or ID>, /vips/remove?steamid=. */
-async function vipsAdmin(url, env, ctx, cors, owner) {
+/**
+ * The owner's panel: /vips/list, /vips/add?profile=<link, name or ID>, /vips/remove?steamid=; and Cheevio
+ * accounts: /vips/accounts?q=, /vips/accounts/rename?name=&to=, /vips/accounts/delete?name=.
+ */
+async function vipsAdmin(url, env, ctx, cors, owner, request) {
   if (!owner) return reply({ error: "Not found." }, 404, cors);
+  if (url.pathname.startsWith("/vips/accounts")) return accountsAdmin(url, env, cors, request);
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
   const done = (body) => reply(body, 200, { ...cors, "Cache-Control": "no-store" });
   const all = async () => (await board(env, (it) => it.vipList())) ?? [];
@@ -3254,6 +3306,27 @@ async function vipsAdmin(url, env, ctx, cors, owner) {
     return done({ vips: await all() });
   }
   return reply({ error: "Not found." }, 404, { ...cors, "X-Cheevio-Unknown": "1" });
+}
+
+/**
+ * The owner's account tools (past the owner's-address check). Only with the X-Cheevio-Owner header: a page
+ * can't send it to the helper without the browser asking first (and the helper answers only Cheevio's own
+ * pages), so another site the owner visits can't delete accounts with a plain link or picture.
+ */
+async function accountsAdmin(url, env, cors, request) {
+  if (request.headers.get("X-Cheevio-Owner") !== "1") return reply({ error: "Not found." }, 404, cors);
+  if (!env.ACCOUNTS) return reply({ error: "Accounts aren't set up yet." }, 502, cors);
+  const accounts = env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts"));
+  const done = (answer) => reply(answer.body ?? answer, answer.status ?? 200, { ...cors, "Cache-Control": "no-store" });
+  const name = url.searchParams.get("name") ?? "";
+  if (url.pathname === "/vips/accounts") return done(await accounts.adminList(url.searchParams.get("q") ?? ""));
+  if (url.pathname === "/vips/accounts/rename") return done(await accounts.adminRename(name, url.searchParams.get("to") ?? ""));
+  if (url.pathname === "/vips/accounts/delete") {
+    const answer = await accounts.adminDelete(name);
+    if (answer.hunter) await board(env, (it) => it.dropHunter(answer.hunter));   // out of the rarity counts too
+    return done(answer);
+  }
+  return reply({ error: "Not found." }, 404, cors);
 }
 
 /** Every VIP code: the VIP_CODES list, and each VIP_CODE_<name> secret (one VIP's code each). */
@@ -3410,7 +3483,8 @@ function corsHeaders(request, env) {
   // X-Cheevio-Vip: a VIP's code (only VIPs' pages send it, so only their requests need the browser's
   // preflight check, which it then remembers for Access-Control-Max-Age seconds).
   const headers = {
-    "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "X-Cheevio-Vip",
+    // (POST and the rest: the accounts' requests, accounts.js; X-Cheevio-Session: a signed-in page's token.)
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "X-Cheevio-Vip, X-Cheevio-Session, X-Cheevio-Owner, Content-Type",
     "Access-Control-Max-Age": "7200", Vary: "Origin",
   };
   if (allowed.includes(origin)) headers["Access-Control-Allow-Origin"] = origin;

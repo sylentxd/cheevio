@@ -1,0 +1,9 @@
+{
+  "name": "cheevio-worker",
+  "private": true,
+  "description": "Cheevio's Steam helper (cheevio.js). wrangler bundles the dependencies on deploy.",
+  "type": "module",
+  "dependencies": {
+    "@simplewebauthn/server": "^13.3.3"
+  }
+}

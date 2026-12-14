@@ -47,7 +47,7 @@
     </a>
     <a class="topbar-nav" href="?board" data-nav>Scoreboard</a>
     <a class="topbar-nav" href="?hunt-score" data-nav>Hunt Score</a>
-    <a class="topbar-nav" href="?why" data-nav>Why Cheevio?</a>
+    <a class="topbar-nav" href="?features" data-nav>Features</a>
     <a class="topbar-nav" href="?expedition" data-nav>Expedition</a>
     <!-- Shown on a player's or game's page: look up another profile. -->
     <form class="search search--small search--off" id="top-search" role="search">
@@ -64,7 +64,9 @@
     <p class="online" data-online hidden></p>
     <!-- Cheevio's own achievements unlocked in this browser: opens ?achievements (filled by js/app.js, renderSiteCount). -->
     <a class="feats-pill" href="?achievements" data-nav data-feats hidden></a>
-    <!-- The line under the page you're on (?board, ?why): js/app.js moves it. -->
+    <!-- Your Cheevio profile (signed in), or Sign in (filled by js/app.js, renderProfileNav). -->
+    <a class="profile-pill" href="?account" data-nav data-profile-pill hidden></a>
+    <!-- The line under the page you're on (?board, ?features): js/app.js moves it. -->
     <span class="topbar-slider" aria-hidden="true"></span>
   </header>
 

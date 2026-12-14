@@ -32,14 +32,15 @@
 
   // `signal`: an AbortSignal that cancels the request (a load that's no longer wanted). A cancelled
   // request throws an error with `aborted` set.
-  async function request(path, params, signal) {
+  async function request(path, params, signal, extra = {}) {
     if (!BASE) throw new Error("Cheevio's Steam helper is not set up yet.");
     let response;
     try {
       // The header only when there's a code: other visitors' requests stay plain (no preflight).
       const code = vipCode();
+      const headers = { ...(code ? { "X-Cheevio-Vip": code } : {}), ...extra };
       response = await fetch(`${BASE}${path}?${new URLSearchParams(params)}`,
-        { signal, headers: code ? { "X-Cheevio-Vip": code } : undefined });
+        { signal, headers: Object.keys(headers).length ? headers : undefined });
     } catch (cause) {
       if (cause?.name === "AbortError") throw Object.assign(new Error("Cancelled."), { aborted: true });
       throw new Error("Couldn't reach Cheevio's Steam helper. Check your connection and try again.");
@@ -149,6 +150,11 @@
   const vipAdd = (profile) => request("/vips/add", { profile });
   /** Take one back (their link stops working): { vips }. */
   const vipRemove = (steamid) => request("/vips/remove", { steamid });
+  // Cheevio accounts, in the owner's panel (the header: see accountsAdmin in the worker).
+  const OWNER = { "X-Cheevio-Owner": "1" };
+  const accountsList = (q = "") => request("/vips/accounts", { q }, undefined, OWNER);
+  const accountRename = (name, to) => request("/vips/accounts/rename", { name, to }, undefined, OWNER);
+  const accountDelete = (name) => request("/vips/accounts/delete", { name }, undefined, OWNER);
 
   /** { fuel, online }: today's server load (as quota's fuel) and how many visitors are on Cheevio right now (null: unknown). */
   const pulse = () => request("/pulse", {});
@@ -202,13 +208,98 @@
    * How rare each cheevo is: { hunters, counts: { id: browsers that have it } }. With `hunter` (this browser's
    * random id) and `have` (cheevo ids), notes those first. No Steam ID is sent.
    */
-  const feats = async (hunter = "", have = []) => {
-    const body = await request("/feats", hunter ? { hunter, have: have.join(",") } : {});
+  // (`was`: this browser's id from before it signed in, so its cheevos count under the account's from now on.)
+  const feats = async (hunter = "", have = [], was = "") => {
+    const body = await request("/feats", hunter ? { hunter, have: have.join(","), ...(was ? { was } : {}) } : {});
     return { hunters: Number(body.hunters) || 0, counts: body.counts ?? {} };
   };
 
+  // --- Cheevio accounts (worker/accounts.js) ---------------------------------------------------------
+  // Signed in: the token the helper gave, kept in this browser (SESSION_KEY) and sent as X-Cheevio-Session
+  // with every account request. Not a cookie: the helper is on another domain, and browsers block those.
+  const SESSION_KEY = "cheevio.session";
+  const sessionToken = () => String(memory.get(SESSION_KEY, "") || "");
+  const signedIn = () => Boolean(sessionToken());
+
+  /** POST /account/<action>: the answer, or an Error (status; signedOut when the sign-in is gone; data: the body). */
+  async function account(action, body = {}) {
+    if (!BASE) throw new Error("Cheevio's helper is not set up yet.");
+    let response;
+    try {
+      const token = sessionToken();
+      response = await fetch(`${BASE}/account/${action}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { "X-Cheevio-Session": token } : {}) },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new Error("Couldn't reach Cheevio. Check your connection and try again.");
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const error = new Error(data?.error || "Something went wrong. Try again in a minute.");
+      error.status = response.status;
+      error.data = data;
+      if (data?.signedOut) { memory.remove(SESSION_KEY); error.signedOut = true; }
+      throw error;
+    }
+    if (data?.session) memory.set(SESSION_KEY, data.session);
+    if (action === "logout" || action === "delete") memory.remove(SESSION_KEY);
+    return data;
+  }
+  /** Forget the sign-in here (when the helper can't be told, e.g. offline). */
+  const forgetSession = () => memory.remove(SESSION_KEY);
+
+  // Passkeys: the helper's options (JSON, binary parts in base64url) to the browser's, and the browser's
+  // answer back to JSON, as SimpleWebAuthn expects it.
+  const fromB64 = (text) => {
+    const plain = String(text).replace(/-/g, "+").replace(/_/g, "/");
+    return Uint8Array.from(atob(plain + "===".slice((plain.length + 3) % 4)), (char) => char.charCodeAt(0)).buffer;
+  };
+  const toB64 = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const passkeysSupported = () => Boolean(window.PublicKeyCredential && navigator.credentials?.create);
+  /** The browser's own refusal for a passkey that wasn't made or used, in plain words. */
+  const passkeyError = (error) => new Error(error?.name === "NotAllowedError" || error?.name === "AbortError"
+    ? "Cancelled, or the passkey timed out. Try again when you're ready."
+    : error?.name === "InvalidStateError" ? "This device already has a passkey for this account."
+    : error?.message || "The passkey didn't work. Try again.");
+
+  /** Make a passkey (navigator.credentials.create) from the helper's registration options. */
+  async function makePasskey(options) {
+    const publicKey = {
+      ...options, challenge: fromB64(options.challenge), user: { ...options.user, id: fromB64(options.user.id) },
+      excludeCredentials: (options.excludeCredentials ?? []).map((item) => ({ ...item, id: fromB64(item.id) })),
+    };
+    let made;
+    try { made = await navigator.credentials.create({ publicKey }); } catch (error) { throw passkeyError(error); }
+    return {
+      id: made.id, rawId: toB64(made.rawId), type: made.type, authenticatorAttachment: made.authenticatorAttachment ?? undefined,
+      clientExtensionResults: made.getClientExtensionResults?.() ?? {},
+      response: {
+        clientDataJSON: toB64(made.response.clientDataJSON), attestationObject: toB64(made.response.attestationObject),
+        transports: made.response.getTransports?.() ?? [],
+      },
+    };
+  }
+
+  /** Use a passkey (navigator.credentials.get) for the helper's sign-in options. */
+  async function usePasskey(options) {
+    const publicKey = { ...options, challenge: fromB64(options.challenge),
+      allowCredentials: (options.allowCredentials ?? []).map((item) => ({ ...item, id: fromB64(item.id) })) };
+    let used;
+    try { used = await navigator.credentials.get({ publicKey }); } catch (error) { throw passkeyError(error); }
+    return {
+      id: used.id, rawId: toB64(used.rawId), type: used.type, authenticatorAttachment: used.authenticatorAttachment ?? undefined,
+      clientExtensionResults: used.getClientExtensionResults?.() ?? {},
+      response: {
+        clientDataJSON: toB64(used.response.clientDataJSON), authenticatorData: toB64(used.response.authenticatorData),
+        signature: toB64(used.response.signature), userHandle: used.response.userHandle ? toB64(used.response.userHandle) : undefined,
+      },
+    };
+  }
+
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, history, challenge, libraries, human, puzzle,
-    vipLink, forgetVip, feats,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, accountsList, accountRename, accountDelete, history, challenge, libraries, human, puzzle,
+    vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
   };
 })();

@@ -7,7 +7,7 @@
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
      ./?board&among=challenge  the weekly challenge: the Steam group's members by Hunt Score gained this week (any game)
      ./?board&among=friends    only your Steam friends (of the ♡ profile); &among=group: Cheevio's Steam group
-     ./?why                    why Cheevio: what it does differently from other achievement sites
+     ./?features               Cheevio's features, and what it does differently from other achievement sites (?why: the old address)
      ./?hunt-score             the Hunt Score explained: how many points an achievement is worth
 
    A player's games are checked in the background, 25 at a time (most recently played first), and
@@ -133,9 +133,9 @@
     clearInterval(viewTimer);
     placeCat();
     // Invisible (not removed) on the home page, so the top bar is the same height on every page.
-    topSearch.classList.toggle("search--off", !input && !params.has("board") && !params.has("why") && !params.has("hunt-score")
+    topSearch.classList.toggle("search--off", !input && !params.has("board") && !params.has("features") && !params.has("hunt-score")
       && !params.has("expedition"));
-    // The top bar's link to this page (?board, ?why) is marked, so you can see where you are.
+    // The top bar's link to this page (?board, ?features) is marked, so you can see where you are.
     for (const link of document.querySelectorAll(".topbar-nav")) {
       const [page] = new URL(link.href).searchParams.keys();
       if (page && params.has(page)) link.setAttribute("aria-current", "page");
@@ -143,10 +143,16 @@
     }
     placeSlider();
     if (params.has("board")) return showBoard();
-    if (params.has("why")) return showWhy();
+    if (params.has("why")) {   // the old address of the features page
+      history.replaceState(history.state, "", "?features");
+      return route();
+    }
+    if (params.has("features")) return showFeatures();
     if (params.has("expedition")) return showExpeditionInfo();
     if (params.has("vips")) return showVipPanel();
     if (params.has("achievements")) return showAchievementsPage();
+    if (params.has("p")) return showSocialProfile(params.get("p"));
+    if (params.has("account")) return showAccountPage();
     if (params.has("hunt-score")) return showHuntScore();
     if (params.has("ranks")) {   // the old address, from when there were ranks
       history.replaceState(null, "", "?hunt-score");
@@ -1219,6 +1225,7 @@
     if (!state.lookedAtPage && SITE_ACHIEVEMENTS.filter(([key, , , hidden]) => hidden && state.unlocked[key]).length >= 3) unlockSite("mentalist");
     clearTimeout(reportTimer);
     reportTimer = setTimeout(reportFeats, 5000);   // for the rarity (a few unlocks at once: told together)
+    syncSoon();
     renderSiteCount();
   }
 
@@ -1350,7 +1357,7 @@
   const HUNTER_KEY = "cheevio.hunter";
   let featCounts = null;   // the last answer, this visit
   let reportTimer = 0;
-  function reportFeats() {
+  function reportFeats(was = "") {
     if (!api.enabled) return Promise.resolve(null);
     let hunter = memory.get(HUNTER_KEY);
     if (!/^[a-z0-9]{16,40}$/.test(String(hunter ?? ""))) {
@@ -1360,11 +1367,197 @@
     const state = siteState();
     const told = new Set(state.toldFeats ?? []);
     const fresh = SITE_ACHIEVEMENTS.map(([id]) => id).filter((id) => state.unlocked[id] && !told.has(id));
-    return api.feats(fresh.length ? hunter : "", fresh).then((answer) => {
+    return api.feats(fresh.length || was ? hunter : "", fresh, was).then((answer) => {
       if (fresh.length) memory.set(SITE_KEY, { ...siteState(), toldFeats: [...told, ...fresh] });
       featCounts = answer;
       return answer;
     }).catch(() => null);
+  }
+
+  // --- Cheevio accounts: what syncs, and how two devices' copies come together -----------------------
+  // Signed in (worker/accounts.js), this browser's cheevos (SITE_KEY), its ♡ profile and its pins are kept
+  // with the account. Each device merges what's kept with its own, then saves the merge: nothing is lost,
+  // whichever device was used. The ♡ and the pins go by which device changed them last (PREFS_AT_KEY).
+  const PREFS_AT_KEY = "cheevio.prefsAt";   // when the ♡ or the pins were last changed here (Unix seconds)
+  let accountInfo = null;   // the signed-in account ({ name, created, hunter, passkeys, synced, steam, showcase }), once known
+  const ACCOUNT_NAME_KEY = "cheevio.accountName";       // its name and avatar, kept for the top bar's profile pill
+  const ACCOUNT_AVATAR_KEY = "cheevio.accountAvatar";   // (shown before the account is asked)
+  /** The signed-in account (null: signed out), here and in the top bar. */
+  function noteAccount(info) {
+    accountInfo = info;
+    if (info?.name) {
+      memory.set(ACCOUNT_NAME_KEY, info.name);
+      memory.set(ACCOUNT_AVATAR_KEY, info.steam?.avatar ?? "");
+    } else if (!info && !api.signedIn()) {
+      memory.remove(ACCOUNT_NAME_KEY);
+      memory.remove(ACCOUNT_AVATAR_KEY);
+    }
+    renderProfileNav();
+  }
+  /** The top bar's profile pill: your avatar and name (your profile, ?p=<name>), or Sign in (?account). */
+  function renderProfileNav() {
+    const pill = document.querySelector("[data-profile-pill]");
+    if (!pill) return;
+    pill.hidden = !api.enabled;
+    const name = api.signedIn() ? memory.get(ACCOUNT_NAME_KEY) : null;
+    const key = name ? `${name}|${memory.get(ACCOUNT_AVATAR_KEY) ?? ""}` : "";
+    if (pill.dataset.drawn === key && pill.childNodes.length) return;
+    pill.dataset.drawn = key;
+    if (name) {
+      pill.href = `?p=${encodeURIComponent(name)}`;
+      pill.title = "Your Cheevio profile";
+      pill.replaceChildren(makeAccountAvatar({ name, avatar: memory.get(ACCOUNT_AVATAR_KEY) ?? "" }, "social-avatar profile-pill-avatar"),
+        make("span", "profile-pill-name", name));
+    } else {
+      pill.href = "?account";
+      pill.title = "Make a Cheevio profile, or sign in";
+      const icon = make("span", "profile-pill-icon");
+      icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';   // our own SVG
+      pill.replaceChildren(icon, make("span", "profile-pill-name", "Sign in"));
+    }
+  }
+  let syncTimer = 0;
+  let syncing = null;
+  let lastSyncAt = 0;   // when this page last synced (ms): the cheevos page doesn't again right after
+  // This device's own: never synced (the rarity's told list goes with the hunter id; the last search and
+  // the screen's pixel ratio are this device's).
+  const SYNC_LOCAL_ONLY = ["toldFeats", "lastSearch", "baseDpr"];
+  // Lists kept to a length (as the code that fills them keeps them).
+  const SYNC_LIST_CAPS = { profiles: 151, days: 50, games: 50, countries: 50, nights: 50, typedNameList: 50, comparedFriends: 50,
+    mornings: 10, contracts: 50, friends: 500 };
+
+  /** A change to the ♡ or the pins, made here: it wins over other devices' until one changes them again. */
+  function notePrefsChanged() {
+    memory.set(PREFS_AT_KEY, Math.floor(Date.now() / 1000));
+    syncSoon();
+  }
+
+  /** What this device has to sync. */
+  function localSync() {
+    const feats = { ...memory.get(SITE_KEY, {}) };
+    for (const key of SYNC_LOCAL_ONLY) delete feats[key];
+    return { feats, mine: memory.get(MINE_KEY) ?? null, saved: memory.get(SAVED_KEY, []), prefsAt: Number(memory.get(PREFS_AT_KEY, 0)) || 0 };
+  }
+
+  /** Two copies of the cheevos' state as one (`mine`: this device's; `theirs`: the account's). Keys in order, so equal copies compare equal. */
+  function mergeFeats(mine = {}, theirs = {}) {
+    const times = (a, b, pick) => {
+      const out = { ...a };
+      for (const [key, at] of Object.entries(b ?? {})) out[key] = key in out ? pick(out[key], at) : at;
+      return Object.fromEntries(Object.entries(out).sort(([x], [y]) => x.localeCompare(y)));
+    };
+    const field = (key, a, b) => {
+      switch (key) {
+        case "unlocked": return times(a, b, Math.min);   // the first time, on any device
+        case "pinned": return a;   // goes with the saved profiles (mergeSync)
+        case "seen": return times(a, b, Math.max);
+        case "firstVisit": return Math.min(a, b);
+        case "lastVisit": case "reveals": case "shares": case "typedNames": return Math.max(Number(a) || 0, Number(b) || 0);
+        case "streak": return b.day > a.day || (b.day === a.day && b.run > a.run) ? b : a;
+        case "scoreRun": return Date.parse(b.day) > Date.parse(a.day) ? b : a;
+        case "faithful": return (b.days?.length ?? 0) > (a.days?.length ?? 0) ? b : a;
+        case "lookedAtPage": return Boolean(a || b);
+        case "fiftyDay": return a || b;
+        case "rivals": {
+          const out = { ...a };
+          for (const [id, days] of Object.entries(b ?? {})) out[id] = [...new Set([...(out[id] ?? []), ...days])].slice(-5);
+          return out;
+        }
+      }
+      if (Array.isArray(a) && Array.isArray(b)) {
+        const all = [...new Set([...b, ...a])];
+        return SYNC_LIST_CAPS[key] ? all.slice(-SYNC_LIST_CAPS[key]) : all;
+      }
+      return a;   // anything else: this device's (what it saw last)
+    };
+    const out = {};
+    for (const key of [...new Set([...Object.keys(mine), ...Object.keys(theirs ?? {})])].sort()) {
+      if (SYNC_LOCAL_ONLY.includes(key)) continue;
+      const a = mine[key], b = theirs?.[key];
+      out[key] = a === undefined ? b : b === undefined ? a : field(key, a, b);
+    }
+    return out;
+  }
+
+  /** This device's copy and the account's, as one. */
+  function mergeSync(local, remote) {
+    const theirs = remote && typeof remote === "object" ? remote : {};
+    const prefs = (theirs.prefsAt ?? 0) > local.prefsAt ? theirs : local;
+    const feats = mergeFeats(local.feats, theirs.feats ?? {});
+    // (When each saved profile was pinned goes with the pins: one unpinned elsewhere isn't brought back.)
+    const pinned = prefs === local ? local.feats.pinned : theirs.feats?.pinned;
+    if (pinned) feats.pinned = pinned; else delete feats.pinned;
+    return { feats, mine: prefs.mine ?? null, saved: Array.isArray(prefs.saved) ? prefs.saved : [],
+      prefsAt: prefs.prefsAt || Math.floor(Date.now() / 1000) };
+  }
+
+  /** The merge, here: kept in this browser (this device's own fields stay as they are). */
+  function applySync(merged) {
+    const here = memory.get(SITE_KEY, {});
+    const own = Object.fromEntries(SYNC_LOCAL_ONLY.filter((key) => key in here).map((key) => [key, here[key]]));
+    memory.set(SITE_KEY, { ...merged.feats, ...own });
+    memory.set(MINE_KEY, merged.mine);
+    memory.set(SAVED_KEY, merged.saved);
+    memory.set(PREFS_AT_KEY, merged.prefsAt);
+  }
+
+  /** The same, whatever the order of keys: for "nothing changed". */
+  const sameJson = (a, b) => {
+    const order = (value) => (Array.isArray(value) ? value.map(order) : value && typeof value === "object"
+      ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, order(value[key])])) : value);
+    return JSON.stringify(order(a)) === JSON.stringify(order(b));
+  };
+
+  /** Sync a few seconds from now (changes made together are saved together). */
+  function syncSoon() {
+    if (!api.signedIn()) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(syncAccount, 4000);
+  }
+
+  /**
+   * Sync now: the account's copy, merged with this device's, kept here and saved there (again, if another
+   * device saved in between). Also makes the rarity count this browser under the account. Resolves to
+   * whether anything came in from the account.
+   */
+  function syncAccount() {
+    if (!api.enabled || !api.signedIn()) return Promise.resolve(false);
+    if (syncing) return syncing;
+    syncing = (async () => {
+      const before = localSync();
+      for (let tries = 0; tries < 3; tries++) {
+        const kept = await api.account("me");
+        noteAccount(kept.account);
+        useAccountHunter(kept.account?.hunter);
+        const merged = mergeSync(localSync(), kept.data);
+        applySync(merged);
+        if (sameJson(merged, kept.data)) break;
+        try {
+          await api.account("save", { data: merged, version: kept.version });
+          noteAccount({ ...accountInfo, synced: Math.floor(Date.now() / 1000) });
+          break;
+        } catch (error) {
+          if (error.status !== 409) throw error;   // saved meanwhile on another device: merge with that, and again
+        }
+      }
+      lastSyncAt = Date.now();
+      renderSiteCount();
+      return !sameJson(before, localSync());
+    })().catch((error) => {
+      if (error.signedOut) noteAccount(null);   // (the sign-in ended: nothing to warn about)
+      else console.warn("Cheevio: sync", error);
+      return false;
+    }).finally(() => { syncing = null; });
+    return syncing;
+  }
+
+  /** Rarity counts the account once (not each device): this browser reports under the account's id from now on. */
+  function useAccountHunter(hunter) {
+    if (!/^[a-z0-9]{16,40}$/.test(String(hunter ?? "")) || memory.get(HUNTER_KEY) === hunter) return;
+    const was = String(memory.get(HUNTER_KEY) ?? "");
+    memory.set(HUNTER_KEY, hunter);
+    memory.set(SITE_KEY, { ...siteState(), toldFeats: [] });   // all of them again, under the account
+    reportFeats(/^[a-z0-9]{16,40}$/.test(was) ? was : "");
   }
 
   // Sylent's other sites leave what was done there in a cookie for every sylent.eu site ("sylent_feats":
@@ -2102,6 +2295,881 @@
     box.hidden = false;
   }
 
+  /**
+   * The account box on the cheevos page: make an account or sign in (a passkey: no password, no email,
+   * nothing from Steam), and once signed in, sync, another passkey, a new recovery code, sign out, delete.
+   * `redraw`: the whole page again (after a sign-in brings the account's cheevos in).
+   */
+  function makeAccountBox(redraw, toProfile = redraw, { popup = false, onName = () => {} } = {}) {
+    const box = make("section", "account-box");
+    box.setAttribute("aria-label", "Cheevio account");
+    const when = (at) => new Date(at * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    const action = (label, primary, run) => {
+      const button = make("button", `button button--small${primary ? " button--primary" : ""}`, label);
+      button.type = "button";
+      button.addEventListener("click", async () => {
+        for (const other of box.querySelectorAll("button, input")) other.disabled = true;
+        status.textContent = "";
+        status.classList.remove("account-status--error");
+        try { await run(); } catch (error) {
+          status.textContent = error.message || "That didn't work. Try again.";
+          status.classList.add("account-status--error");
+          for (const other of box.querySelectorAll("button, input")) other.disabled = false;
+          return;
+        }
+      });
+      return button;
+    };
+    let status = make("p", "account-status");
+    const show = (...parts) => {
+      status = make("p", "account-status");
+      status.setAttribute("role", "status");
+      box.replaceChildren(...parts, status);
+    };
+    const field = (label, placeholder, extra = {}) => {
+      const wrap = make("label", "account-field");
+      const input = make("input", "account-input");
+      Object.assign(input, { placeholder, spellcheck: false, autocomplete: "off", ...extra });
+      wrap.append(make("span", "account-field-label", label), input);
+      return [wrap, input];
+    };
+    // A password box, with Show (password managers fill and save it: `autocomplete` says which it is).
+    const passwordField = (label, autocomplete, hint = "") => {
+      const [wrap, input] = field(label, hint, { type: "password", autocomplete, maxLength: 128 });
+      const peek = make("button", "account-peek", "Show");
+      peek.type = "button";
+      peek.addEventListener("click", () => {
+        const hidden = input.type === "password";
+        input.type = hidden ? "text" : "password";
+        peek.textContent = hidden ? "Hide" : "Show";
+      });
+      const line = make("span", "account-password");
+      line.append(input, peek);
+      wrap.appendChild(line);
+      return [wrap, input];
+    };
+    // A form (Enter sends it; password managers see the name and password together): `primary` sends it.
+    const form = (primary, ...parts) => {
+      const out = make("form", "account-form");
+      primary.type = "submit";
+      out.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (!event.submitter && !primary.disabled) primary.click();   // (sent without the button: Enter does click it)
+      });
+      out.append(...parts);
+      return out;
+    };
+    const checkNew = (password, again, name = "") => {
+      if ([...password.normalize("NFKC")].length < 6) throw new Error("Use at least 6 characters, with at least one number.");
+      if (!/\p{Nd}/u.test(password.normalize("NFKC"))) throw new Error("Put at least one number in your password.");
+      if (password !== again) throw new Error("The two passwords aren't the same.");
+      if (name && password.toLowerCase().includes(name.toLowerCase())) throw new Error("Don't put your account name in your password.");
+    };
+    const title = (text) => make("h2", "account-title", text);
+    const words = (text) => make("p", "account-words", text);
+    const row = (...buttons) => { const out = make("div", "account-actions"); out.append(...buttons); return out; };
+
+    // Signed in: from here on, the account's cheevos and this browser's are one.
+    const afterSignIn = async (answer) => {
+      noteAccount(answer.account);
+      await syncAccount();
+      if (answer.recovery) return showRecovery(answer.recovery, true);
+      toProfile();
+    };
+
+    // The recovery code, shown once: the way back in without a passkey.
+    function showRecovery(code, isNew) {
+      const shown = make("code", "account-code", code);
+      const copy = action("Copy", false, async () => {
+        await navigator.clipboard.writeText(code).catch(() => {});
+        copy.textContent = "Copied!";
+        for (const other of box.querySelectorAll("button")) other.disabled = false;
+      });
+      show(title(isNew ? "Your recovery code" : "A new recovery code"),
+        words("Keep it somewhere safe. With your name and this code you can sign in if you forget your password or lose your passkey. It's shown only this once."
+          + (isNew ? "" : " The old code no longer works.")),
+        shown, row(copy, action("I've saved it", true, async () => (isNew ? toProfile() : redraw()))));
+    }
+
+    function showSignedOut() {
+      if (!api.enabled) return box.remove();
+      onName("");
+      const intro = popup ? [title("Claim your profile"), makePerks()]
+        : [title("Your Cheevio profile"), words("A public profile for your cheevos and Steam hunting, friends and followers, and your progress on every device. Sign in with a password or a passkey: no email, no Steam login.")];
+      show(...intro,
+        row(action("Create account", true, async () => showCreate()),
+          action("Sign in", false, async () => showSignIn())));
+    }
+
+    // The popup's reasons, each with its icon (our own SVGs), and the passkey line under them.
+    function makePerks() {
+      const PERKS = [
+        ["M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4", "Show off", "Your cheevos, a showcase and your Steam hunting on a public page."],
+        ["M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8", "Hunt together", "Follow hunters, add friends, say GG, sign guestbooks."],
+        ["M4 5h12v9H4zM2 18h16M19 9h3v10h-3z", "Everywhere", "Your cheevos, ♡ profile and pins on every device."],
+      ];
+      const list = make("ul", "account-perks");
+      for (const [path, name, text] of PERKS) {
+        const item = make("li", "account-perk");
+        const icon = make("span", "account-perk-icon");
+        icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+        const words = make("span", "account-perk-words");
+        words.append(make("strong", "", name), make("span", "", text));
+        item.append(icon, words);
+        list.appendChild(item);
+      }
+      const key = make("p", "account-passkey");
+      const lock = make("span", "account-passkey-icon");
+      lock.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11c0 3-1 6-3 8M8 7.5A5 5 0 0 1 17 10c0 2-.3 4-1 6M5 10a7 7 0 0 1 1-3.5M12 15c0 2-.5 3.5-1.5 5M19 13c0 1.5-.2 3-.6 4.5"/></svg>';
+      key.append(lock, "Sign in with a password or a passkey. No email, no Steam login.");
+      const out = make("div", "account-perks-wrap");
+      out.append(list, key);
+      return out;
+    }
+
+    function showCreate() {
+      const [nameField, name] = field("Account name", "3–20 letters, numbers, - or _", { maxLength: 20, autocomplete: "username" });
+      const [passwordBox, password] = passwordField("Password", "new-password", "At least 6 characters and a number");
+      const [againBox, again] = passwordField("Password again", "new-password");
+      const wantedName = () => {
+        const wanted = name.value.trim();
+        if (!/^[A-Za-z0-9_-]{3,20}$/.test(wanted)) throw new Error("A name is 3 to 20 letters, numbers, - or _.");
+        return wanted;
+      };
+      const create = action("Create account", true, async () => {
+        const wanted = wantedName();
+        checkNew(password.value, again.value, wanted);
+        await afterSignIn(await api.account("register-password", { name: wanted, password: password.value }));
+      });
+      const buttons = [create];
+      // Or no password at all: a passkey (the device's fingerprint, face or PIN).
+      if (api.passkeysSupported()) {
+        buttons.push(action("Use a passkey instead", false, async () => {
+          const wanted = wantedName();
+          const { challengeId, options } = await api.account("register-options", { name: wanted });
+          const response = await api.makePasskey(options);
+          await afterSignIn(await api.account("register-verify", { challengeId, response }));
+        }));
+      }
+      buttons.push(action("Back", false, async () => showSignedOut()));
+      show(title("Create an account"),
+        words("Your name is your public profile's (cheevio.sylent.eu/?p=name). Pick a password, or use a passkey instead: your device's fingerprint, face or PIN, no password to remember."),
+        form(create, nameField, passwordBox, againBox, row(...buttons)));
+      name.addEventListener("input", () => onName(name.value.trim()));   // (the popup's card shows it as it's typed)
+      name.focus();
+    }
+
+    function showSignIn() {
+      const [nameField, name] = field("Account name", "Your account name", { maxLength: 20, autocomplete: "username" });
+      const [passwordBox, password] = passwordField("Password", "current-password");
+      const go = action("Sign in", true, async () => {
+        if (!name.value.trim() || !password.value) throw new Error("Your account name and password, please.");
+        await afterSignIn(await api.account("login-password", { name: name.value.trim(), password: password.value }));
+      });
+      const buttons = [go];
+      if (api.passkeysSupported()) {
+        buttons.push(action("Use a passkey", false, async () => {
+          const { challengeId, options } = await api.account("login-options");
+          const response = await api.usePasskey(options);
+          await afterSignIn(await api.account("login-verify", { challengeId, response }));
+        }));
+      }
+      buttons.push(action("Back", false, async () => showSignedOut()));
+      const forgot = make("button", "social-link-button account-forgot", "Forgot your password? Use your recovery code");
+      forgot.type = "button";
+      forgot.addEventListener("click", showRecover);
+      show(title("Sign in"), form(go, nameField, passwordBox, row(...buttons)), forgot);
+      name.focus();
+    }
+
+    // A new password (signed in): with the current one; a first one, soon after signing in (the helper checks).
+    function showPassword() {
+      const has = Boolean(accountInfo?.password);
+      const parts = [];
+      let current = null;
+      if (has) {
+        const [box, input] = passwordField("Current password", "current-password");
+        parts.push(box);
+        current = input;
+      }
+      const [newBox, password] = passwordField(has ? "New password" : "Password", "new-password", "At least 6 characters and a number");
+      const [againBox, again] = passwordField("Again", "new-password");
+      const hidden = make("input");   // (for password managers: whose password this is)
+      Object.assign(hidden, { type: "text", autocomplete: "username", value: accountInfo?.name ?? "", hidden: true, tabIndex: -1 });
+      const save = action("Save password", true, async () => {
+        checkNew(password.value, again.value, accountInfo?.name ?? "");
+        const answer = await api.account("password-set", { password: password.value, current: current?.value ?? "" });
+        noteAccount({ ...accountInfo, ...answer.account });
+        showSignedIn();
+        status.textContent = "Password saved. Your other devices were signed out: they sign in with the new one.";
+      });
+      show(title(has ? "Change your password" : "Add a password"),
+        words(has ? "Your other devices are signed out once it's changed." : "Then you can sign in with your name and this password too, on any device."),
+        form(save, hidden, ...parts, newBox, againBox, row(save, action("Back", false, async () => showSignedIn()))));
+      (current ?? password).focus();
+    }
+
+    function showRecover() {
+      const [nameField, name] = field("Account name", "Your account name", { maxLength: 20 });
+      const [codeField, code] = field("Recovery code", "XXXX-XXXX-XXXX-XXXX-XXXX", { maxLength: 40 });
+      show(title("Sign in with a recovery code"),
+        words("The code works once: you'll get a new one. Then you can set a new password (or add a passkey) in your account."),
+        nameField, codeField,
+        row(action("Sign in", true, async () => {
+          await afterSignIn(await api.account("recover", { name: name.value.trim(), code: code.value }));
+        }), action("Back", false, async () => showSignedOut())));
+      name.focus();
+    }
+
+    function showSignedIn() {
+      const info = accountInfo;
+      const line = make("p", "account-words");
+      line.append("Signed in as ", make("strong", "account-name", info?.name ?? "…"),
+        info?.synced ? `. Synced ${when(info.synced)}.` : ". Syncing…");
+      if (info) line.append(` ${info.password ? "Password set" : "No password"}, ${info.passkeys} passkey${info.passkeys === 1 ? "" : "s"}.`);
+      const remove = action("Delete account", false, async () => {
+        if (!remove.dataset.sure) {
+          remove.dataset.sure = "1";
+          remove.textContent = "Delete it? Click again";
+          for (const other of box.querySelectorAll("button")) other.disabled = false;
+          return;
+        }
+        await api.account("delete");
+        noteAccount(null);
+        // The rarity counted this browser under the account, and that's gone: a new id, and its cheevos again.
+        memory.remove(HUNTER_KEY);
+        memory.set(SITE_KEY, { ...siteState(), toldFeats: [] });
+        reportFeats();
+        redraw();
+      });
+      remove.classList.add("account-danger");
+      const view = makeNavLink("button button--small button--primary", { p: info?.name ?? memory.get(ACCOUNT_NAME_KEY) ?? "" });
+      view.textContent = "View my profile";
+      show(title("Your Cheevio account"), line,
+        row(view, action("Sync now", false, async () => { await syncAccount(); redraw(); }),
+          action(info?.password ? "Change password" : "Add a password", false, async () => showPassword()),
+          ...(api.passkeysSupported() ? [action("Add a passkey here", false, async () => {
+            const { challengeId, options } = await api.account("passkey-options");
+            const response = await api.makePasskey(options);
+            const answer = await api.account("passkey-verify", { challengeId, response });
+            noteAccount(answer.account ?? accountInfo);
+            showSignedIn();
+            status.textContent = "Passkey added: this device can sign in with it now.";
+          })] : []),
+          action("New recovery code", false, async () => showRecovery((await api.account("recovery-new")).recovery, false)),
+          action("Sign out", false, async () => {
+            await api.account("logout").catch(() => api.forgetSession());
+            noteAccount(null);
+            redraw();
+          }),
+          remove),
+        words("Signing out keeps your cheevos in this browser. Deleting the account deletes what it kept, not what's here."));
+    }
+
+    if (api.signedIn() && accountInfo && Date.now() - lastSyncAt < 30000) showSignedIn();   // (just synced)
+    else if (api.signedIn()) {
+      showSignedIn();
+      // Who's signed in, and the latest from other devices (the page again if anything came in).
+      syncAccount().then((changed) => {
+        if (!box.isConnected) return;
+        if (!api.signedIn()) return showSignedOut();
+        if (changed) redraw(); else showSignedIn();
+      });
+    } else showSignedOut();
+    return box;
+  }
+
+  // --- Cheevio profiles (?p=<name>): an account's public page (worker/social.js) ----------------------------
+
+  const SHOWCASE_MAX = 6;
+  const featById = new Map(SITE_ACHIEVEMENTS.map((item) => [item[0], item]));
+
+  /** A Cheevio account's avatar: its Steam profile's picture once proven, else its first letter. */
+  function makeAccountAvatar(person, className = "social-avatar") {
+    const letter = make("span", `${className} social-avatar--letter`, String(person?.name ?? "?").slice(0, 1).toUpperCase());
+    letter.setAttribute("aria-hidden", "true");
+    if (!person?.avatar) return letter;
+    const image = makeImage(className, person.avatar);
+    image.addEventListener("error", () => image.replaceWith(letter), { once: true });   // (gone from Steam: the letter)
+    return image;
+  }
+
+  /** A link to someone's Cheevio profile: avatar and name. */
+  function makePersonLink(person, className = "social-person") {
+    const link = makeNavLink(className, { p: person.name });
+    link.append(makeAccountAvatar(person, "social-avatar social-avatar--small"), make("span", "social-person-name", person.name));
+    return link;
+  }
+
+  /** What a cheevo shows to this visitor: a hidden one they haven't found themselves stays a secret. */
+  function featShown(id) {
+    const item = featById.get(id);
+    if (!item) return null;
+    const [, name, text, hidden, rare] = item;
+    const secret = hidden && !siteUnlocked(id);
+    return { id, name: secret ? "A hidden cheevo" : name, text: secret ? "Find it yourself to see what it is." : text, secret, rare };
+  }
+
+  /** The GG button on one of `target`'s unlocks. Clickable when signed in, on someone else's profile. */
+  function makeGg(target, item, state, canReact) {
+    const gg = make("button", "social-gg");
+    gg.type = "button";
+    let { count = 0, mine = false } = state ?? {};
+    const draw = () => {
+      gg.textContent = count ? `GG ${format.number(count)}` : "GG";
+      gg.setAttribute("aria-pressed", String(mine));
+      gg.title = canReact ? (mine ? "Take back your GG" : "Say GG") : count ? `${count} GG` : "";
+      gg.hidden = !canReact && !count;
+    };
+    gg.disabled = !canReact;
+    gg.addEventListener("click", async () => {
+      gg.disabled = true;
+      try { ({ count, mine } = await api.account("react", { name: target, item, on: !mine })); } catch { /* as it was */ }
+      gg.disabled = false;
+      draw();
+    });
+    draw();
+    return gg;
+  }
+
+  /** One line of activity: a cheevo unlocked or a game perfected, when, and its GGs. */
+  function makeActivityRow(entry, { who, steamid = "", reactions, canReact }) {
+    const row = make("li", "social-event");
+    let what;
+    if (entry.item.startsWith("feat:")) {
+      const feat = featShown(entry.item.slice(5));
+      if (!feat) return null;
+      const icon = make("span", `social-event-icon${feat.rare && !feat.secret ? " social-event-icon--rare" : ""}`);
+      icon.innerHTML = featIcon(feat.id, feat.secret);   // our own SVG (js/feat-icons.js)
+      row.appendChild(icon);
+      what = make("span", "social-event-text");
+      what.append("Unlocked ", make("strong", "", feat.name));
+      what.title = feat.text;
+    } else {
+      const game = entry.game ?? {};
+      const art = make("span", "social-event-art");
+      if (game.header) art.appendChild(makeImage("social-event-header", game.header));
+      row.appendChild(art);
+      what = make("span", "social-event-text");
+      // (The game on their Steam profile, on Cheevio.)
+      const link = makeNavLink("social-event-game", { u: entry.steamid ?? steamid, app: entry.item.slice(8) });
+      link.textContent = game.name || `App ${entry.item.slice(8)}`;
+      what.append("Perfected ", link);
+    }
+    const words = make("div", "social-event-words");
+    if (entry.who) words.appendChild(makePersonLink({ name: entry.who, avatar: entry.avatar ?? "" }, "social-person social-person--inline"));
+    words.append(what, make("span", "social-event-when", format.ago(entry.at)));
+    words.lastChild.title = new Date(entry.at * 1000).toLocaleString();
+    row.append(words, makeGg(entry.who ?? who, entry.item, reactions[`${entry.who ?? who}|${entry.item}`] ?? reactions[entry.item], canReact));
+    return row;
+  }
+
+  async function showSocialProfile(rawName) {
+    const name = String(rawName ?? "").trim();
+    setTitle(name || "Profile");
+    app.replaceChildren(makeLoading());
+    if (!api.enabled) return app.replaceChildren(make("p", "games-empty", "Cheevio's helper isn't set up here."));
+    let answer;
+    try {
+      answer = await api.account("profile", { name });
+    } catch (error) {
+      const page = make("section", "social");
+      page.append(make("h1", "social-missing-title", "No such hunter"),
+        make("p", "games-empty", error.status === 404 ? `There's no Cheevio account called “${name}”.` : error.message));
+      return app.replaceChildren(page);
+    }
+    if (new URLSearchParams(location.search).get("p") !== rawName) return;   // moved on meanwhile
+    const { profile, viewer } = answer;
+    setTitle(profile.name);
+    const self = Boolean(viewer?.self);
+    const canReact = Boolean(viewer && !self && !viewer.blockedBy);
+    const redraw = () => showSocialProfile(rawName);
+    const page = make("section", "social");
+
+    // The head: avatar, name, when they joined, their numbers, and what you can do.
+    const head = make("header", "social-head");
+    const who = make("div", "social-who");
+    who.append(make("h1", "social-name", profile.name),
+      make("p", "social-since", `Cheevio hunter since ${format.date(profile.created)}`));
+    if (viewer?.followsYou && !self) who.appendChild(make("span", "social-tag", "Follows you"));
+    const owned = Object.keys(profile.unlocked).filter((id) => featById.has(id));
+    const numbers = make("div", "social-numbers");
+    const number = (value, label, onClick) => {
+      const box = make(onClick ? "button" : "div", "social-number");
+      if (onClick) { box.type = "button"; box.addEventListener("click", onClick); }
+      box.append(make("strong", "", format.number(value)), make("span", "", label));
+      return box;
+    };
+    numbers.append(number(owned.length, `of ${SITE_ACHIEVEMENTS.length} cheevos`),
+      number(profile.counts.followers, profile.counts.followers === 1 ? "follower" : "followers", () => openTab("people", "followers")),
+      number(profile.counts.following, "following", () => openTab("people", "following")),
+      number(profile.counts.friends, profile.counts.friends === 1 ? "friend" : "friends", () => openTab("people", "friends")));
+    who.appendChild(numbers);
+    head.append(makeAccountAvatar({ name: profile.name, avatar: profile.steam?.avatar }, "social-avatar social-avatar--big"), who);
+
+    const actions = make("div", "social-actions");
+    const act = (label, primary, run) => {
+      const button = make("button", `button button--small${primary ? " button--primary" : ""}`, label);
+      button.type = "button";
+      button.addEventListener("click", async () => {
+        for (const other of actions.querySelectorAll("button")) other.disabled = true;
+        try { await run(); redraw(); } catch (error) {
+          actions.querySelector(".social-error")?.remove();
+          if (error.message) actions.appendChild(make("span", "social-error", error.message));
+          for (const other of actions.querySelectorAll("button")) other.disabled = false;
+        }
+      });
+      return button;
+    };
+    const on = (action) => () => api.account(action, { name: profile.name });
+    if (self) {
+      const edit = make("button", "button button--small", "Edit showcase");
+      edit.type = "button";
+      edit.addEventListener("click", () => { editShowcase(); showcase.scrollIntoView({ behavior: "smooth", block: "center" }); });
+      actions.appendChild(edit);
+      const share = make("button", "button button--small", "Copy link");
+      share.type = "button";
+      share.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(`${location.origin}${location.pathname}?p=${encodeURIComponent(profile.name)}`).catch(() => {});
+        share.textContent = "Copied!";
+      });
+      actions.appendChild(share);
+      const settings = makeNavLink("button button--small", { account: "" });
+      settings.textContent = "Account";
+      actions.appendChild(settings);
+    } else if (viewer && !viewer.blockedBy) {
+      if (!viewer.blocked) {
+        actions.appendChild(viewer.following ? act("Following ✓", false, on("unfollow")) : act("Follow", true, on("follow")));
+        actions.appendChild({
+          none: () => act("Add friend", false, on("friend-add")),
+          sent: () => act("Request sent · Cancel", false, on("friend-remove")),
+          received: () => act("Accept friend request", true, on("friend-add")),
+          friends: () => act("Friends ✓", false, async () => {
+            if (!confirm(`Remove ${profile.name} from your friends?`)) throw new Error("");
+            await on("friend-remove")();
+          }),
+        }[viewer.friend]());
+        if (viewer.friend === "received") actions.appendChild(act("Decline", false, on("friend-remove")));
+      }
+      actions.appendChild(viewer.blocked ? act("Unblock", false, on("unblock")) : act("Block", false, async () => {
+        if (!confirm(`Block ${profile.name}? They won't be able to follow you, add you, write on your profile or GG your unlocks, and their comments here go.`)) throw new Error("");
+        await on("block")();
+      }));
+      actions.lastChild.classList.add("account-danger");
+    } else if (!viewer) {
+      const join = makeNavLink("button button--small button--primary", { account: "" });
+      join.textContent = "Sign in to follow";
+      actions.appendChild(join);
+    }
+    head.appendChild(actions);
+    page.appendChild(head);
+
+    // Steam: proven by a code in the profile's summary. Their Hunt Score, and the games they perfected lately.
+    if (profile.steam) {
+      const steam = make("section", "social-card social-steam");
+      const top = make("div", "social-steam-top");
+      const link = makeNavLink("social-steam-who", { u: profile.steam.steamid });
+      if (profile.steam.avatar) link.appendChild(makeImage("social-avatar social-avatar--small", profile.steam.avatar));
+      link.append(make("strong", "", profile.steam.name || "Steam profile"), make("span", "social-verified", "✓ Verified Steam"));
+      top.appendChild(link);
+      const facts = make("div", "social-steam-facts");
+      if (profile.steam.score != null) facts.append(make("span", "", `Hunt Score ${format.number(profile.steam.score)}`));
+      if (profile.steam.rank) facts.append(make("span", "", `#${format.number(profile.steam.rank)}`));
+      if (profile.steam.level != null) facts.append(make("span", "", `Level ${profile.steam.level}`));
+      top.appendChild(facts);
+      if (self) top.appendChild(act("Unlink", false, () => api.account("steam-unlink")));
+      steam.appendChild(top);
+      const perfects = profile.steam.perfects ?? [];
+      if (perfects.length) {
+        steam.appendChild(make("h2", "social-card-title", "Perfected lately"));
+        const list = make("div", "social-perfects");
+        for (const game of perfects.slice(0, 6)) {
+          const tile = makeNavLink("social-perfect", { u: profile.steam.steamid, app: game.appid });
+          if (game.header) tile.appendChild(makeImage("social-perfect-art", game.header));
+          tile.append(make("span", "social-perfect-name", game.name || `App ${game.appid}`), make("span", "social-perfect-when", format.ago(game.at)));
+          list.appendChild(tile);
+        }
+        steam.appendChild(list);
+      }
+      page.appendChild(steam);
+    } else if (self) {
+      page.appendChild(makeSteamLink(redraw));
+    }
+
+    // The showcase: the cheevos they chose to show first.
+    const showcase = make("section", "social-card social-showcase");
+    const picked = profile.showcase.filter((id) => profile.unlocked[id] && featById.has(id));
+    const drawShowcase = () => {
+      showcase.replaceChildren(make("h2", "social-card-title", "Showcase"));
+      if (!picked.length) {
+        showcase.appendChild(make("p", "social-empty", self ? "Pick up to 6 cheevos to show off here: Edit showcase." : "Nothing picked yet."));
+        return;
+      }
+      const grid = make("ul", "social-showcase-grid");
+      for (const id of picked) {
+        const feat = featShown(id);
+        const item = make("li", `social-feat${feat.rare && !feat.secret ? " social-feat--rare" : ""}`);
+        const icon = make("span", "social-feat-icon");
+        icon.innerHTML = featIcon(id, feat.secret);   // our own SVG
+        item.append(icon, make("strong", "social-feat-name", feat.name), make("span", "social-feat-text", feat.text));
+        grid.appendChild(item);
+      }
+      showcase.appendChild(grid);
+    };
+    function editShowcase() {
+      const chosen = new Set(picked);
+      showcase.replaceChildren(make("h2", "social-card-title", `Showcase: pick up to ${SHOWCASE_MAX}`));
+      const grid = make("div", "social-pick");
+      const mineIds = SITE_ACHIEVEMENTS.map(([id]) => id).filter((id) => siteUnlocked(id));
+      if (!mineIds.length) grid.appendChild(make("p", "social-empty", "Unlock some cheevos first."));
+      for (const id of mineIds) {
+        const chip = make("button", "social-pick-chip", featById.get(id)[1]);
+        chip.type = "button";
+        chip.setAttribute("aria-pressed", String(chosen.has(id)));
+        chip.addEventListener("click", () => {
+          if (chosen.has(id)) chosen.delete(id); else if (chosen.size < SHOWCASE_MAX) chosen.add(id);
+          chip.setAttribute("aria-pressed", String(chosen.has(id)));
+        });
+        grid.appendChild(chip);
+      }
+      const save = make("button", "button button--small button--primary", "Save showcase");
+      save.type = "button";
+      save.addEventListener("click", async () => {
+        save.disabled = true;
+        await api.account("showcase", { ids: mineIds.filter((id) => chosen.has(id)) }).catch(() => {});
+        syncSoon();
+        redraw();
+      });
+      const cancel = make("button", "button button--small", "Cancel");
+      cancel.type = "button";
+      cancel.addEventListener("click", drawShowcase);
+      const buttons = make("div", "account-actions");
+      buttons.append(save, cancel);
+      showcase.append(grid, buttons);
+    }
+    drawShowcase();
+    page.appendChild(showcase);
+
+    // The tabs: what they did, (yours) what the people you follow did, the guestbook, and their people.
+    const tabs = make("div", "segmented social-tabs");
+    tabs.setAttribute("role", "tablist");
+    const panel = make("div", "social-panel");
+    const TABS = [["activity", "Activity"], ...(self ? [["feed", "Following"]] : []),
+      ["guestbook", `Guestbook ${profile.comments.length ? format.number(profile.comments.length) : ""}`.trim()], ["people", "People"]];
+    function openTab(key, sub) {
+      for (const button of tabs.children) button.setAttribute("aria-pressed", String(button.dataset.tab === key));
+      ({ activity: drawActivity, feed: drawFeed, guestbook: drawGuestbook, people: () => drawPeople(sub) })[key]();
+      if (sub) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    for (const [key, label] of TABS) {
+      const button = make("button", "segmented-button", label);
+      button.type = "button";
+      button.dataset.tab = key;
+      button.addEventListener("click", () => openTab(key));
+      tabs.appendChild(button);
+    }
+
+    function drawActivity() {
+      const entries = [
+        ...owned.map((id) => ({ item: `feat:${id}`, at: Number(profile.unlocked[id]) || 0 })),
+        ...(profile.steam?.perfects ?? []).map((game) => ({ item: `perfect:${game.appid}`, at: game.at, game })),
+      ].filter((entry) => entry.at > 0).sort((a, b) => b.at - a.at).slice(0, 40);
+      const list = make("ul", "social-events");
+      for (const entry of entries) {
+        const row = makeActivityRow(entry, { who: profile.name, steamid: profile.steam?.steamid, reactions: profile.reactions, canReact });
+        if (row) list.appendChild(row);
+      }
+      panel.replaceChildren(entries.length ? list : make("p", "social-empty", "Nothing yet."));
+    }
+
+    async function drawFeed() {
+      panel.replaceChildren(makeLoading());
+      try {
+        const feed = await api.account("feed");
+        const avatars = new Map(feed.people.map((person) => [person.name, person.avatar]));
+        const list = make("ul", "social-events");
+        for (const entry of feed.items) {
+          const row = makeActivityRow({ ...entry, avatar: avatars.get(entry.who) ?? "" }, { reactions: feed.reactions, canReact: true });
+          if (row) list.appendChild(row);
+        }
+        panel.replaceChildren(feed.items.length ? list : make("p", "social-empty",
+          feed.people.length ? "Nothing new from the people you follow in the last 30 days." : "Follow hunters (or add friends) to see what they unlock here."));
+      } catch (error) {
+        panel.replaceChildren(make("p", "social-empty", error.message));
+      }
+    }
+
+    function drawGuestbook() {
+      const parts = [];
+      if (viewer && !viewer.blockedBy && !viewer.blocked) {
+        const form = make("form", "social-write");
+        const box = make("textarea", "account-input social-textarea");
+        Object.assign(box, { maxLength: 280, rows: 2, placeholder: self ? "Write on your own guestbook…" : `Write something to ${profile.name}…` });
+        const post = make("button", "button button--small button--primary", "Post");
+        post.type = "submit";
+        const note = make("span", "social-error");
+        form.append(box, post, note);
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          post.disabled = true;
+          note.textContent = "";
+          try {
+            const { comment } = await api.account("comment", { name: profile.name, text: box.value });
+            profile.comments.unshift(comment);
+            drawGuestbook();
+          } catch (error) {
+            note.textContent = error.message;
+            post.disabled = false;
+          }
+        });
+        parts.push(form);
+      } else if (!viewer) {
+        const note = make("p", "social-empty", "");
+        const link = makeNavLink("", { account: "" });
+        link.textContent = "Sign in";
+        note.append(link, " to write here.");
+        parts.push(note);
+      }
+      const list = make("ul", "social-comments");
+      for (const comment of profile.comments) {
+        const item = make("li", "social-comment");
+        const top = make("div", "social-comment-top");
+        top.append(makePersonLink(comment.author), make("span", "social-event-when", format.ago(comment.created)));
+        if (comment.canDelete) {
+          const remove = make("button", "social-link-button", "Delete");
+          remove.type = "button";
+          remove.addEventListener("click", async () => {
+            await api.account("comment-delete", { id: comment.id }).catch(() => {});
+            profile.comments = profile.comments.filter((other) => other.id !== comment.id);
+            drawGuestbook();
+          });
+          top.appendChild(remove);
+        }
+        item.append(top, make("p", "social-comment-text", comment.text));
+        list.appendChild(item);
+      }
+      parts.push(profile.comments.length ? list : make("p", "social-empty", "No messages yet."));
+      panel.replaceChildren(...parts);
+    }
+
+    async function drawPeople(kind = "followers") {
+      const switcher = make("div", "feats-sort");
+      for (const [key, label] of [["followers", "Followers"], ["following", "Following"], ["friends", "Friends"]]) {
+        const button = make("button", "feats-sort-button", label);
+        button.type = "button";
+        button.setAttribute("aria-pressed", String(key === kind));
+        button.addEventListener("click", () => drawPeople(key));
+        switcher.appendChild(button);
+      }
+      const body = make("div", "social-people-body");
+      body.appendChild(makeLoading());
+      panel.replaceChildren(switcher, body);
+      try {
+        const parts = [];
+        // Yours: the friend requests waiting on you, and the ones you sent.
+        if (self && kind === "friends") {
+          const lists = await api.account("friends");
+          const requestRow = (person, buttons) => {
+            const row = make("li", "social-people-row");
+            row.appendChild(makePersonLink(person));
+            for (const [label, action, primary] of buttons) {
+              const button = make("button", `button button--small${primary ? " button--primary" : ""}`, label);
+              button.type = "button";
+              button.addEventListener("click", async () => {
+                button.disabled = true;
+                await api.account(action, { name: person.name }).catch(() => {});
+                drawPeople("friends");
+              });
+              row.appendChild(button);
+            }
+            return row;
+          };
+          if (lists.incoming.length) {
+            const list = make("ul", "social-people");
+            for (const person of lists.incoming) list.appendChild(requestRow(person, [["Accept", "friend-add", true], ["Decline", "friend-remove"]]));
+            parts.push(make("h3", "social-sub", "Friend requests"), list);
+          }
+          if (lists.outgoing.length) {
+            const list = make("ul", "social-people");
+            for (const person of lists.outgoing) list.appendChild(requestRow(person, [["Cancel", "friend-remove"]]));
+            parts.push(make("h3", "social-sub", "Sent"), list);
+          }
+          if (parts.length) parts.push(make("h3", "social-sub", "Friends"));
+        }
+        const { people } = await api.account("people", { name: profile.name, kind });
+        const list = make("ul", "social-people social-people--grid");
+        for (const person of people) {
+          const row = make("li", "social-people-row");
+          row.appendChild(makePersonLink(person));
+          list.appendChild(row);
+        }
+        parts.push(people.length ? list : make("p", "social-empty", { followers: "No followers yet.", following: "Not following anyone yet.", friends: "No friends yet." }[kind]));
+        body.replaceChildren(...parts);
+      } catch (error) {
+        body.replaceChildren(make("p", "social-empty", error.message));
+      }
+    }
+
+    page.append(tabs, panel);
+    app.replaceChildren(page);
+    openTab("activity");
+  }
+
+  /** Your own profile, no Steam profile proven yet: link one (a code put in its Steam profile summary). */
+  function makeSteamLink(redraw) {
+    const card = make("section", "social-card social-steam-link");
+    const status = make("p", "account-status");
+    const fail = (error) => { status.textContent = error.message; status.classList.add("account-status--error"); };
+    const showStart = () => {
+      const [field, input] = (() => {
+        const wrap = make("label", "account-field");
+        const box = make("input", "account-input");
+        Object.assign(box, { placeholder: "https://steamcommunity.com/id/you", spellcheck: false, autocomplete: "off" });
+        wrap.append(make("span", "account-field-label", "Your Steam profile link"), box);
+        return [wrap, box];
+      })();
+      const mine = memory.get(MINE_KEY);
+      if (mine?.steamid) input.value = `https://steamcommunity.com/profiles/${mine.steamid}`;
+      const go = make("button", "button button--small button--primary", "Get my code");
+      go.type = "button";
+      go.addEventListener("click", async () => {
+        go.disabled = true;
+        status.textContent = "";
+        try { showCode(await api.account("steam-code", { profile: input.value.trim() })); } catch (error) { fail(error); go.disabled = false; }
+      });
+      card.replaceChildren(make("h2", "social-card-title", "Link your Steam profile"),
+        make("p", "account-words", "Show your Hunt Score and the games you perfect on your profile. To prove the Steam profile is yours, you put a short code in its summary for a minute: no Steam sign-in."),
+        field, go, status);
+    };
+    const showCode = ({ code, steamid }) => {
+      const steps = make("ol", "social-steps");
+      const one = make("li", "");
+      one.append("Copy this code: ", make("code", "social-code", code));
+      const copy = make("button", "social-link-button", "Copy");
+      copy.type = "button";
+      copy.addEventListener("click", async () => { await navigator.clipboard.writeText(code).catch(() => {}); copy.textContent = "Copied!"; });
+      one.appendChild(copy);
+      const two = make("li", "");
+      two.append("On Steam, open ");
+      const edit = makeLink("", `https://steamcommunity.com/profiles/${steamid}/edit/info`, "Edit Profile");
+      two.append(edit, ", paste it anywhere in the Summary, and Save.");
+      steps.append(one, two, make("li", "", "Come back and press Verify. Afterwards, take the code out again."));
+      const verify = make("button", "button button--small button--primary", "Verify");
+      verify.type = "button";
+      verify.addEventListener("click", async () => {
+        verify.disabled = true;
+        status.textContent = "";
+        status.classList.remove("account-status--error");
+        try {
+          const { steam } = await api.account("steam-verify");
+          noteAccount({ ...accountInfo, steam, steamPending: null });
+          redraw();
+        } catch (error) { fail(error); verify.disabled = false; }
+      });
+      const other = make("button", "button button--small", "Another profile");
+      other.type = "button";
+      other.addEventListener("click", showStart);
+      const buttons = make("div", "account-actions");
+      buttons.append(verify, other);
+      card.replaceChildren(make("h2", "social-card-title", "Link your Steam profile"), steps, buttons, status);
+    };
+    if (accountInfo?.steamPending?.code) showCode(accountInfo.steamPending); else showStart();
+    return card;
+  }
+
+  /** ?account: the signed-in account's settings (sync, passkeys, sign out). Signed out: the home page, and the sign-in popup. */
+  function showAccountPage() {
+    if (!api.signedIn()) {
+      go({}, { replace: true });
+      return openSignIn();
+    }
+    setTitle("Account");
+    const page = make("section", "account-page");
+    page.appendChild(makeAccountBox(showAccountPage, () => go({ p: accountInfo?.name ?? memory.get(ACCOUNT_NAME_KEY) ?? "" })));
+    app.replaceChildren(page);
+  }
+
+  /**
+   * The popup's top: what your profile would look like, from what this browser knows (the ♡ profile's Steam
+   * name and avatar, your cheevos, the rarest first), its icons floating. `setName`: the name being typed.
+   */
+  function makeAccountHero() {
+    const hero = make("div", "account-hero");
+    const glow = make("div", "account-hero-glow");
+    glow.setAttribute("aria-hidden", "true");
+    const mine = memory.get(MINE_KEY);
+    const state = siteState();
+    const unlocked = SITE_ACHIEVEMENTS.filter(([id]) => state.unlocked[id]);
+    // Your best: the rare ones, then the latest. None yet: a few to aim for (shown dim).
+    const best = [...unlocked].sort((a, b) => Number(Boolean(b[4])) - Number(Boolean(a[4])) || state.unlocked[b[0]] - state.unlocked[a[0]]).slice(0, 5);
+    const shown = best.length ? best : SITE_ACHIEVEMENTS.filter(([, , , hidden]) => !hidden).slice(0, 5);
+    const card = make("div", "account-hero-card");
+    const fallbackName = mine?.name ? String(mine.name).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 20) : "";
+    const label = make("strong", "account-hero-name", fallbackName || "you");
+    const avatar = makeAccountAvatar({ name: fallbackName || "?", avatar: mine?.avatar ?? "" }, "social-avatar account-hero-avatar");
+    const who = make("div", "account-hero-who");
+    who.append(label, make("span", "account-hero-count", unlocked.length
+      ? `${unlocked.length} of ${SITE_ACHIEVEMENTS.length} cheevos, ready to show`
+      : `${SITE_ACHIEVEMENTS.length} cheevos to hunt`));
+    const icons = make("div", `account-hero-icons${best.length ? "" : " account-hero-icons--goal"}`);
+    shown.forEach(([id, name, , , rare], i) => {
+      const icon = make("span", `account-hero-icon${rare && best.length ? " account-hero-icon--rare" : ""}`);
+      icon.innerHTML = featIcon(id);   // our own SVG (js/feat-icons.js)
+      icon.title = name;
+      icon.style.animationDelay = `${-i * 0.7}s`;
+      icons.appendChild(icon);
+    });
+    const url = make("span", "account-hero-url", "cheevio.sylent.eu/?p=");
+    const urlName = make("span", "account-hero-url-name", fallbackName || "you");
+    url.appendChild(urlName);
+    card.append(avatar, who, icons);
+    hero.append(glow, card, url);
+    return {
+      element: hero,
+      setName(name) {
+        const shownName = name || fallbackName || "you";
+        label.textContent = shownName;
+        urlName.textContent = shownName;
+        if (avatar.classList.contains("social-avatar--letter")) avatar.textContent = shownName.slice(0, 1).toUpperCase();
+      },
+    };
+  }
+
+  /** The sign-in popup: make an account, sign in, or use a recovery code. Signed in: on to your profile. */
+  function openSignIn() {
+    if (api.signedIn() || document.querySelector(".account-dialog")) return;
+    const dialog = make("dialog", "account-dialog");
+    dialog.setAttribute("aria-label", "Sign in to Cheevio");
+    const close = () => dialog.close();
+    // (From someone's profile, e.g. "Sign in to follow": that profile again, now with its buttons.)
+    const toProfile = () => {
+      close();
+      if (new URLSearchParams(location.search).has("p")) route();
+      else go({ p: accountInfo?.name ?? memory.get(ACCOUNT_NAME_KEY) ?? "" });
+    };
+    const shut = make("button", "account-dialog-close", "×");
+    shut.type = "button";
+    shut.setAttribute("aria-label", "Close");
+    shut.addEventListener("click", close);
+    const hero = makeAccountHero();
+    dialog.append(shut, hero.element, makeAccountBox(close, toProfile, { popup: true, onName: hero.setName }));
+    // A click on the dimmed page around it closes it too (not one that started inside, e.g. selecting text).
+    let downOutside = false;
+    dialog.addEventListener("pointerdown", (event) => { downOutside = event.target === dialog; });
+    dialog.addEventListener("click", (event) => { if (event.target === dialog && downOutside) close(); });
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    dialog.querySelector(".account-box .button--primary")?.focus();   // (not the ×: Enter makes an account)
+  }
+  // Any link to ?account while signed out (the top bar's pill, "Sign in to follow"): the popup instead.
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest('a[href="?account"], a[href="?account="]');
+    if (!link || api.signedIn() || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openSignIn();
+  }, true);
+
   /** ?achievements: every site achievement, unlocked ones lit, locked ones greyed, hidden ones "???". */
   function showAchievementsPage() {
     setTitle("Cheevos");
@@ -2121,7 +3189,7 @@
     head.append(make("p", "why-kicker", "Your cheevos"),
       title,
       makeProgressBar(percent, "feats-bar"),
-      make("p", "feats-note", "Cheevos are Cheevio's own achievements, kept in this browser. Your Steam achievements live on your profile."));
+      make("p", "feats-note", `Cheevos are Cheevio's own achievements, kept ${api.signedIn() ? "with your Cheevio account" : "in this browser"}. Your Steam achievements live on your profile.`));
     // "New": cheevos this browser hadn't seen on this page (knownFeats, see noteSiteVisit). Seen from now on.
     const allIds = SITE_ACHIEVEMENTS.map(([id]) => id);
     // (No list yet: someone from before it marks the latest batch new; someone brand new, nothing.)
@@ -2398,7 +3466,7 @@
     if (!recent.childElementCount) form.elements.profile.focus();
   }
 
-  // --- Why Cheevio ------------------------------------------------------------------------------------
+  // --- Features (?features) ------------------------------------------------------------------------------------
 
   // What Cheevio does differently. What it says of Cheevio is what the code does; what it says of other
   // sites comes from their own pages, checked December 2026: if either changes, change this.
@@ -2411,11 +3479,11 @@
     [whyIcon('<path d="M12 4v16M8 20h8M4 7h16"/><path d="M7 7l-3 7a3 3 0 0 0 6 0zM17 7l-3 7a3 3 0 0 0 6 0z"/>'),
       "Same rules for everyone", "The Hunt Score is one formula for every player: how many achievements you have and how rare they are."],
     [whyIcon('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/>'),
-      "No account, no sign-in", "Paste a profile link and go. Cheevio never asks for your Steam login or any personal details."],
+      "No sign-in needed", "Paste a profile link and go. A Cheevio account is optional, and it never asks for your Steam login or an email."],
     [whyIcon('<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12"/><path d="M12 8C10 4 6 4 6 6.5S12 8 12 8zM12 8c2-4 6-4 6-1.5S12 8 12 8z"/>'),
       "Free, without ads", "No paywall, no paid tier, no ads. If support ever comes, it'll be voluntary, any amount, and nothing gets locked."],
     [whyIcon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
-      "Your stats stay with you", "Loaded profiles are saved in your own browser, not in an account on someone else's server."],
+      "Your stats stay with you", "Loaded profiles are saved in your own browser. An account, if you make one, keeps only your cheevos and profile."],
     [whyIcon('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5" opacity=".5"/>'),
       "Big libraries welcome", "Thousands of games? Cheevio explores every one, the biggest libraries a stretch a day, and keeps what it has when Steam needs a break."],
   ];
@@ -2429,12 +3497,18 @@
     ["hunt-score", "Hunt Score", "Every achievement is worth more the rarer it is, with a bonus for every perfect game. One number for your whole hunt."],
     ["share", "Share images", "Your profile or your Wrapped as a picture, in one click."],
     ["wishlist", "Wishlist deals", "Games on your wishlist that are on sale, and how hard they are to complete."],
-    ["country", "Country boards", "See where you rank among the hunters of your own country."],
+    ["country", "Scoreboards", "Rank against everyone, your country, your Steam friends or Cheevio's Steam group, all by Hunt Score."],
+    ["challenge", "Weekly challenge", "A new goal every Monday, from perfect games to the rarest unlocks: play anything you like and climb the week's board."],
+    ["social", "Your Cheevio profile", "Claim a name and get a public page: your verified Steam hunting, the games you perfected lately and a showcase of your favourite cheevos."],
+    ["feed", "Hunt together", "Follow hunters and add friends, see what they unlocked and perfected, say GG and sign their guestbook."],
+    ["cheevos", "Cheevos", "Cheevio's own achievements, over 200 of them, many hidden, each with how many hunters have it."],
+    ["account", "One account, every device", "Sign in with a password or a passkey: no email, no Steam login. Your cheevos, ♡ profile and pins follow you."],
   ];
   // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
   const WHY_SHOT_SIZES = {
     profile: [2112, 1251], closest: [1424, 542], hidden: [2112, 1412], wrapped: [2112, 1318],
-    "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1078, 199], country: [1864, 1274],
+    "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1078, 199], country: [1984, 1377],
+    challenge: [1984, 1580], social: [1728, 1601], feed: [1728, 824], cheevos: [1984, 1064], account: [1184, 1140],
   };
 
   // One row per site: [site, flags or bans players, rarity from, ads, paid tier, without an
@@ -2670,20 +3744,101 @@
         add.disabled = false;
       }
     });
+    page.appendChild(makeAccountsAdmin());
     app.replaceChildren(page);
     input.focus();
   }
 
-  function showWhy() {
-    setTitle("Why Cheevio?");
+  /** The owner's panel: Cheevio accounts (worker/accounts.js), found by name, renamed or deleted. */
+  function makeAccountsAdmin() {
+    const section = make("section", "admin-accounts");
+    const heading = make("h2", "vip-panel-title admin-accounts-title", "Cheevio accounts");
+    const search = make("form", "search vip-panel-add");
+    const query = make("input");
+    Object.assign(query, { type: "search", placeholder: "Find an account by name", autocomplete: "off", spellcheck: false });
+    const find = make("button", "button", "Find");
+    find.type = "submit";
+    search.append(query, find);
+    const status = make("p", "vip-panel-status");
+    const list = make("ul", "vip-list");
+    section.append(heading, make("p", "vip-panel-text", "Rename one (an offensive or impersonating name: its passkeys keep working) or delete one with everything it kept."),
+      search, status, list);
+
+    const load = async () => {
+      status.textContent = "Loading…";
+      try {
+        const { total, accounts } = await api.accountsList(query.value.trim());
+        status.textContent = query.value.trim()
+          ? `${accounts.length} matching, of ${format.number(total)} accounts.`
+          : `${format.number(total)} ${total === 1 ? "account" : "accounts"}${total > accounts.length ? ` (the newest ${accounts.length} shown)` : ""}.`;
+        draw(accounts);
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+    const draw = (accounts) => {
+      list.replaceChildren(...accounts.map((row) => {
+        const item = make("li", "vip-row admin-account");
+        const who = makeNavLink("vip-who", { p: row.name });
+        who.appendChild(makeAccountAvatar({ name: row.name, avatar: row.steamid ? row.steam_avatar : "" }, "social-avatar vip-avatar"));
+        const words = make("span", "vip-words");
+        const facts = [`Joined ${format.date(row.created)}`, row.seen ? `seen ${format.ago(row.seen)}` : "",
+          `${row.passkeys} passkey${row.passkeys === 1 ? "" : "s"}`, `${row.followers} follower${row.followers === 1 ? "" : "s"}`,
+          `${row.comments} comment${row.comments === 1 ? "" : "s"}`, row.steamid ? `Steam: ${row.steam_name || row.steamid}` : ""].filter(Boolean);
+        words.append(make("strong", "", row.name), make("span", "vip-added", facts.join(" · ")));
+        who.appendChild(words);
+
+        const rename = make("button", "button vip-copy", "Rename");
+        rename.type = "button";
+        rename.addEventListener("click", async () => {
+          const to = window.prompt(`Rename ${row.name} to (3–20 letters, numbers, - or _):`, row.name);
+          if (!to || to.trim() === row.name) return;
+          rename.disabled = true;
+          try {
+            const { renamed } = await api.accountRename(row.name, to.trim());
+            status.textContent = `${renamed.from} is now ${renamed.to}.`;
+            await load();
+            status.textContent = `${renamed.from} is now ${renamed.to}.`;
+          } catch (error) {
+            status.textContent = error.message;
+            rename.disabled = false;
+          }
+        });
+        const remove = make("button", "button vip-remove", "Delete");
+        remove.type = "button";
+        remove.addEventListener("click", async () => {
+          if (window.prompt(`Delete ${row.name} for good? Its profile, passkeys, follows, friends, comments and GGs all go.
+Type the name to confirm:`) !== row.name) return;
+          remove.disabled = true;
+          try {
+            await api.accountDelete(row.name);
+            item.remove();
+            status.textContent = `${row.name} is deleted.`;
+          } catch (error) {
+            status.textContent = error.message;
+            remove.disabled = false;
+          }
+        });
+        item.append(who, rename, remove);
+        return item;
+      }));
+      if (!accounts.length) list.appendChild(make("li", "vip-empty", query.value.trim() ? "No account with that in its name." : "No accounts yet."));
+    };
+    search.addEventListener("submit", (event) => { event.preventDefault(); load(); });
+    load();
+    return section;
+  }
+
+  function showFeatures() {
+    setTitle("Features");
     const page = make("article", "why");
 
     const intro = make("header", "why-intro");
     intro.append(
-      make("p", "why-kicker", "Why Cheevio?"),
+      make("p", "why-kicker", "Features"),
       make("h1", "why-title", "Achievement hunting without the gatekeeping."),
       make("p", "why-lead", "If your profile is public, your hunt counts, the same as everyone else's. "
-        + "No sign-up, no paywall, no one deciding who gets to be on the board."),
+        + "No sign-up needed, no paywall, no one deciding who gets to be on the board."),
     );
 
     const promises = make("ul", "why-promises");
@@ -2695,7 +3850,7 @@
       promises.appendChild(item);
     }
 
-    // A screenshot: it grows a little on hover (CSS), to see it better.
+    // A screenshot: it grows a little on hover (CSS), and opens full screen on a click.
     const picture = (file, alt, className) => {
       const image = make("img", className);
       image.src = `assets/why/${file}.webp`;
@@ -2703,7 +3858,7 @@
       image.loading = "lazy";
       const size = WHY_SHOT_SIZES[file];
       if (size) [image.width, image.height] = size;
-      return image;
+      return makeZoomable(image);
     };
 
     const shots = make("section", "why-shots");
@@ -2896,6 +4051,40 @@
   // The Hunt Score page's worked example: one game from the demo profile (HoneyBadger07), its numbers explained in the picture.
   const DEMO_PICTURE = ["assets/why/hunt-score-explained.webp", 2112, 1095];
 
+  /**
+   * A picture that opens full screen on a click (or Enter): the whole picture, as big as the window allows.
+   * A click anywhere, Escape or × closes it. Its hover effect (CSS) stays as it is.
+   */
+  function makeZoomable(image) {
+    image.classList.add("zoomable");
+    image.tabIndex = 0;
+    image.setAttribute("role", "button");
+    image.setAttribute("aria-label", `${image.alt}: view full screen`);
+    const open = () => {
+      const box = make("dialog", "lightbox");
+      box.setAttribute("aria-label", image.alt);
+      const big = make("img", "lightbox-image");
+      big.src = image.currentSrc || image.src;
+      big.alt = image.alt;
+      const shut = make("button", "lightbox-close", "×");
+      shut.type = "button";
+      shut.setAttribute("aria-label", "Close");
+      const caption = image.alt ? make("p", "lightbox-caption", image.alt) : null;
+      box.append(shut, big);
+      if (caption) box.appendChild(caption);
+      box.addEventListener("click", () => box.close());
+      box.addEventListener("close", () => { box.remove(); image.focus({ preventScroll: true }); });
+      document.body.appendChild(box);
+      box.showModal();
+      shut.focus();
+    };
+    image.addEventListener("click", open);
+    image.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); }
+    });
+    return image;
+  }
+
   /** A worked example from the demo profile: the explained screenshot. */
   function makeScoreDemo() {
     const figure = make("figure", "points-demo");
@@ -2907,7 +4096,7 @@
       + "Every game's points together make the Hunt Score: the higher it is, the higher the player climbs on the scoreboard.";
     image.loading = "lazy";
     [image.width, image.height] = [width, height];
-    figure.appendChild(image);
+    figure.appendChild(makeZoomable(image));
     return figure;
   }
 
@@ -3646,6 +4835,7 @@
           checkShelby();
           store.persist();   // they'll be back: ask the browser to keep the saved stats
         }
+        notePrefsChanged();
         redraw();
       });
       row.append(link, heart);
@@ -3672,6 +4862,7 @@
             if (saved.length + 1 >= 3) unlockSite("picking-favorites");
             store.persist();
           }
+          notePrefsChanged();
           redraw();
         });
         if (full) pin.classList.add("is-full");
@@ -6110,6 +7301,7 @@
             unlockSite("know-thyself");
             memory.set(SAVED_KEY, memory.get(SAVED_KEY, []).filter((other) => other?.steamid !== item.steamid));
             store.persist();
+            notePrefsChanged();
             showBoard();
           });
           pick.appendChild(chip);
@@ -7180,6 +8372,8 @@
   fetchLookups();
   startPulse();
   noteSiteVisit();
+  renderProfileNav();
+  syncAccount();   // signed in: the latest from the account's other devices
   greetNetrunner();
   fetchVipIds();
 })();

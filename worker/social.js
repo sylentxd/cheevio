@@ -1,0 +1,341 @@
+/* Cheevio: social.js
+   The social side of Cheevio accounts (accounts.js keeps the accounts themselves). Every account has a
+   public profile (?p=<name> on the site): its cheevos, a showcase of up to SHOWCASE of them, a Steam
+   profile once proven (a code put in its Steam profile summary), followers, friends, a guestbook and GG
+   reactions on its unlocks. Kept in the same Durable Object as the accounts (one for the whole site):
+
+     follows    who follows whom (one way)
+     friends    a friendship (a < b), "pending" (asked by `asker`) or "friends"
+     comments   guestbook entries on a profile
+     reactions  a GG on one of a profile's unlocks (item: "feat:<id>" or "perfect:<appid>"), one per person
+     blocks     who blocked whom: a blocked account can't follow, befriend, write or react to the blocker
+
+   POST /account/<action> (see accounts.js); without signing in (a sign-in, when there is one, adds how the
+   viewer stands with the profile):
+     profile  { name }              → { profile, viewer }
+     people   { name, kind }        → { people: [{ name, avatar }] }   kind: followers, following, friends
+   signed in:
+     follow / unfollow / friend-add / friend-remove / block / unblock   { name } → { viewer }
+     friends  {}                    → { friends, incoming, outgoing }  (names)
+     comment  { name, text }        → { comment }
+     comment-delete { id }          → {}   (the author's, or anything on your own profile)
+     react    { name, item, on }    → { count, mine }
+     showcase { ids }               → { showcase }
+     steam-code { steamid }         → { code, steamid }   (cheevio.js turns the profile link into the steamid)
+     steam-verify {}                → { steam }           the code found in that profile's summary
+     steam-unlink {}                → {}
+     feed     {}                    → { items, people }   the latest from the accounts you follow and your friends
+   Steam facts (Hunt Score, perfected games, game names) are added by cheevio.js, which has the Scoreboard. */
+
+const NAME = /^[A-Za-z0-9_-]{3,20}$/;
+export const SHOWCASE = 6;            // cheevos an account can feature at the top of its profile
+const COMMENT_MAX = 280;              // characters
+const COMMENTS_SHOWN = 50;
+const COMMENT_GAP = 15;               // seconds between one account's comments
+const COMMENTS_A_DAY = 30;            // one account's comments, anywhere, in a day
+const FOLLOWS_MAX = 500;
+const FRIENDS_MAX = 300;
+const FEED_DAYS = 30;
+const FEED_ITEMS = 80;
+const ITEM = /^(feat:[a-z0-9-]{1,40}|perfect:\d{1,10})$/;
+
+/** Text from a person: no control characters, no runs of blank lines, trimmed, at most `max`. */
+const cleanText = (text, max) => String(text ?? "").replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+  .replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
+
+/** The social tables (called from the Accounts constructor). */
+export function socialTables(sql) {
+  for (const [column, type] of [["steamid", "TEXT"], ["steam_name", "TEXT"], ["steam_avatar", "TEXT"],
+    ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"]]) {
+    if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
+      sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
+    }
+  }
+  sql.exec("CREATE INDEX IF NOT EXISTS accounts_steamid ON accounts (steamid)");
+  sql.exec("CREATE TABLE IF NOT EXISTS follows (follower TEXT, followee TEXT, created INTEGER, PRIMARY KEY (follower, followee))");
+  sql.exec("CREATE INDEX IF NOT EXISTS follows_followee ON follows (followee)");
+  sql.exec("CREATE TABLE IF NOT EXISTS friends (a TEXT, b TEXT, status TEXT, asker TEXT, created INTEGER, PRIMARY KEY (a, b))");
+  sql.exec("CREATE INDEX IF NOT EXISTS friends_b ON friends (b)");
+  sql.exec("CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY AUTOINCREMENT, profile TEXT, author TEXT, text TEXT, created INTEGER)");
+  sql.exec("CREATE INDEX IF NOT EXISTS comments_profile ON comments (profile, created)");
+  sql.exec("CREATE INDEX IF NOT EXISTS comments_author ON comments (author, created)");
+  sql.exec("CREATE TABLE IF NOT EXISTS reactions (target TEXT, item TEXT, author TEXT, created INTEGER, PRIMARY KEY (target, item, author))");
+  sql.exec("CREATE INDEX IF NOT EXISTS reactions_author ON reactions (author)");
+  sql.exec("CREATE TABLE IF NOT EXISTS blocks (owner TEXT, blocked TEXT, created INTEGER, PRIMARY KEY (owner, blocked))");
+  sql.exec("CREATE INDEX IF NOT EXISTS blocks_blocked ON blocks (blocked)");
+}
+
+/** Everything social about an account, gone (its deletion). */
+export function dropSocial(sql, id) {
+  sql.exec("DELETE FROM follows WHERE follower = ? OR followee = ?", id, id);
+  sql.exec("DELETE FROM friends WHERE a = ? OR b = ?", id, id);
+  sql.exec("DELETE FROM comments WHERE profile = ? OR author = ?", id, id);
+  sql.exec("DELETE FROM reactions WHERE target = ? OR author = ?", id, id);
+  sql.exec("DELETE FROM blocks WHERE owner = ? OR blocked = ?", id, id);
+}
+
+const PUBLIC_ACTIONS = ["profile", "people"];
+const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
+  "comment-delete", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed"];
+export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
+export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
+
+/** The social methods of the Accounts Durable Object (mixed into it in accounts.js). `this.sql`: its database. */
+export const socialMethods = {
+  /** A social action; `me`: the signed-in account (or null, for the public ones). */
+  social(action, body, me, now) {
+    switch (action) {
+      case "profile": return this.profileOf(body, me);
+      case "people": return this.peopleOf(body);
+      case "friends": return this.friendLists(me);
+      case "comment": return this.addComment(me, body, now);
+      case "comment-delete": return this.deleteComment(me, body);
+      case "showcase": return this.setShowcase(me, body);
+      case "steam-code": return this.steamCode(me, body);
+      case "steam-verify": return this.steamVerify(me);
+      case "steam-unlink":
+        this.sql.exec("UPDATE accounts SET steamid = NULL, steam_name = NULL, steam_avatar = NULL, steam_pending = NULL, steam_code = NULL WHERE id = ?", me.id);
+        return { body: {} };
+      case "feed": return this.feed(me, now);
+    }
+    // The rest are about another account.
+    const other = this.byName(body.name);
+    if (!other) return { status: 404, body: { error: "No Cheevio account with that name." } };
+    if (other.id === me.id) return { status: 400, body: { error: "That's you." } };
+    const blockedBy = this.blocks(other.id, me.id);
+    switch (action) {
+      case "follow": {
+        if (blockedBy) return { status: 403, body: { error: "You can't follow this account." } };
+        if (this.count("SELECT COUNT(*) AS n FROM follows WHERE follower = ?", me.id) >= FOLLOWS_MAX) {
+          return { status: 400, body: { error: `You follow ${FOLLOWS_MAX} accounts already.` } };
+        }
+        this.sql.exec("INSERT OR IGNORE INTO follows (follower, followee, created) VALUES (?, ?, ?)", me.id, other.id, now);
+        break;
+      }
+      case "unfollow":
+        this.sql.exec("DELETE FROM follows WHERE follower = ? AND followee = ?", me.id, other.id);
+        break;
+      case "friend-add": {
+        if (blockedBy) return { status: 403, body: { error: "You can't add this account." } };
+        const [a, b] = [me.id, other.id].sort();
+        const row = this.sql.exec("SELECT * FROM friends WHERE a = ? AND b = ?", a, b).toArray()[0];
+        if (row?.status === "pending" && row.asker === other.id) {
+          this.sql.exec("UPDATE friends SET status = 'friends', created = ? WHERE a = ? AND b = ?", now, a, b);   // they asked first: accepted
+        } else if (!row) {
+          if (this.count("SELECT COUNT(*) AS n FROM friends WHERE a = ? OR b = ?", me.id, me.id) >= FRIENDS_MAX) {
+            return { status: 400, body: { error: `You have ${FRIENDS_MAX} friends and requests already.` } };
+          }
+          this.sql.exec("INSERT INTO friends (a, b, status, asker, created) VALUES (?, ?, 'pending', ?, ?)", a, b, me.id, now);
+        }
+        break;
+      }
+      case "friend-remove": {   // unfriend, decline or take back a request
+        const [a, b] = [me.id, other.id].sort();
+        this.sql.exec("DELETE FROM friends WHERE a = ? AND b = ?", a, b);
+        break;
+      }
+      case "block": {
+        this.sql.exec("INSERT OR IGNORE INTO blocks (owner, blocked, created) VALUES (?, ?, ?)", me.id, other.id, now);
+        // Apart from now on: no follows either way, no friendship, and what they left on your profile goes.
+        this.sql.exec("DELETE FROM follows WHERE (follower = ? AND followee = ?) OR (follower = ? AND followee = ?)", me.id, other.id, other.id, me.id);
+        const [a, b] = [me.id, other.id].sort();
+        this.sql.exec("DELETE FROM friends WHERE a = ? AND b = ?", a, b);
+        this.sql.exec("DELETE FROM comments WHERE profile = ? AND author = ?", me.id, other.id);
+        this.sql.exec("DELETE FROM reactions WHERE target = ? AND author = ?", me.id, other.id);
+        break;
+      }
+      case "unblock":
+        this.sql.exec("DELETE FROM blocks WHERE owner = ? AND blocked = ?", me.id, other.id);
+        break;
+      case "react": return this.react(me, other, body, blockedBy, now);
+      default: return { status: 404, body: { error: "No such thing." } };
+    }
+    return { body: { viewer: this.viewerOf(other, me) } };
+  },
+
+  byName(name) {
+    const key = String(name ?? "").trim().toLowerCase();
+    return NAME.test(key) ? this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", key).toArray()[0] ?? null : null;
+  },
+  count(query, ...args) { return this.sql.exec(query, ...args).toArray()[0]?.n ?? 0; },
+  blocks(owner, blocked) { return this.sql.exec("SELECT 1 FROM blocks WHERE owner = ? AND blocked = ?", owner, blocked).toArray().length > 0; },
+  nameOf(id) { return this.sql.exec("SELECT name FROM accounts WHERE id = ?", id).toArray()[0]?.name ?? null; },
+  /** An account as others see it in lists: its name and (with a proven Steam profile) that avatar. */
+  card(row) { return { name: row.name, avatar: row.steamid ? row.steam_avatar ?? "" : "" }; },
+
+  /** How the viewer stands with an account. */
+  viewerOf(other, me) {
+    if (!me) return null;
+    if (other.id === me.id) return { self: true };
+    const [a, b] = [me.id, other.id].sort();
+    const friend = this.sql.exec("SELECT status, asker FROM friends WHERE a = ? AND b = ?", a, b).toArray()[0];
+    return {
+      self: false,
+      following: this.sql.exec("SELECT 1 FROM follows WHERE follower = ? AND followee = ?", me.id, other.id).toArray().length > 0,
+      followsYou: this.sql.exec("SELECT 1 FROM follows WHERE follower = ? AND followee = ?", other.id, me.id).toArray().length > 0,
+      friend: !friend ? "none" : friend.status === "friends" ? "friends" : friend.asker === me.id ? "sent" : "received",
+      blocked: this.blocks(me.id, other.id),
+      blockedBy: this.blocks(other.id, me.id),
+    };
+  },
+
+  /** A public profile: everything ?p=<name> shows (Steam facts added in cheevio.js). */
+  profileOf(body, me) {
+    const row = this.byName(body.name);
+    if (!row) return { status: 404, body: { error: "No Cheevio account with that name." } };
+    const data = row.data ? JSON.parse(row.data) : {};
+    const unlocked = data?.feats?.unlocked && typeof data.feats.unlocked === "object" ? data.feats.unlocked : {};
+    const comments = this.sql.exec(`SELECT c.id, c.text, c.created, c.author, a.name, a.steamid, a.steam_avatar FROM comments c
+      JOIN accounts a ON a.id = c.author WHERE c.profile = ? ORDER BY c.created DESC LIMIT ?`, row.id, COMMENTS_SHOWN).toArray()
+      .map((c) => ({ id: c.id, text: c.text, created: c.created, author: this.card({ name: c.name, steamid: c.steamid, steam_avatar: c.steam_avatar }),
+        canDelete: Boolean(me && (me.id === c.author || me.id === row.id)) }));
+    const reactions = {};
+    for (const r of this.sql.exec(`SELECT item, COUNT(*) AS n, MAX(author = ?) AS mine FROM reactions WHERE target = ? GROUP BY item`,
+      me?.id ?? "", row.id).toArray()) reactions[r.item] = { count: r.n, mine: Boolean(r.mine) };
+    const counts = {
+      followers: this.count("SELECT COUNT(*) AS n FROM follows WHERE followee = ?", row.id),
+      following: this.count("SELECT COUNT(*) AS n FROM follows WHERE follower = ?", row.id),
+      friends: this.count("SELECT COUNT(*) AS n FROM friends WHERE (a = ? OR b = ?) AND status = 'friends'", row.id, row.id),
+    };
+    return { body: {
+      profile: { name: row.name, created: row.created, unlocked, showcase: JSON.parse(row.showcase || "[]"),
+        steam: row.steamid ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
+        counts, comments, reactions },
+      viewer: this.viewerOf(row, me),
+    } };
+  },
+
+  peopleOf(body) {
+    const row = this.byName(body.name);
+    if (!row) return { status: 404, body: { error: "No Cheevio account with that name." } };
+    const queries = {
+      followers: "SELECT a.* FROM follows f JOIN accounts a ON a.id = f.follower WHERE f.followee = ? ORDER BY f.created DESC LIMIT 500",
+      following: "SELECT a.* FROM follows f JOIN accounts a ON a.id = f.followee WHERE f.follower = ? ORDER BY f.created DESC LIMIT 500",
+      friends: `SELECT a.* FROM friends f JOIN accounts a ON a.id = (CASE WHEN f.a = ?1 THEN f.b ELSE f.a END)
+        WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 'friends' ORDER BY f.created DESC LIMIT 500`,
+    };
+    const query = queries[body.kind];
+    if (!query) return { status: 400, body: { error: "Followers, following or friends." } };
+    return { body: { people: this.sql.exec(query, row.id).toArray().map((item) => this.card(item)) } };
+  },
+
+  friendLists(me) {
+    const rows = this.sql.exec(`SELECT f.status, f.asker, a.* FROM friends f JOIN accounts a ON a.id = (CASE WHEN f.a = ?1 THEN f.b ELSE f.a END)
+      WHERE f.a = ?1 OR f.b = ?1 ORDER BY f.created DESC`, me.id).toArray();
+    return { body: {
+      friends: rows.filter((r) => r.status === "friends").map((r) => this.card(r)),
+      incoming: rows.filter((r) => r.status === "pending" && r.asker !== me.id).map((r) => this.card(r)),
+      outgoing: rows.filter((r) => r.status === "pending" && r.asker === me.id).map((r) => this.card(r)),
+    } };
+  },
+
+  addComment(me, body, now) {
+    const other = this.byName(body.name);
+    if (!other) return { status: 404, body: { error: "No Cheevio account with that name." } };
+    if (this.blocks(other.id, me.id)) return { status: 403, body: { error: "You can't write here." } };
+    const text = cleanText(body.text, COMMENT_MAX);
+    if (!text) return { status: 400, body: { error: "Write something first." } };
+    const last = this.sql.exec("SELECT MAX(created) AS at FROM comments WHERE author = ?", me.id).toArray()[0]?.at ?? 0;
+    if (now - last < COMMENT_GAP) return { status: 429, body: { error: "Slow down a little, then try again." } };
+    if (this.count("SELECT COUNT(*) AS n FROM comments WHERE author = ? AND created > ?", me.id, now - 86400) >= COMMENTS_A_DAY) {
+      return { status: 429, body: { error: "That's enough comments for today." } };
+    }
+    this.sql.exec("INSERT INTO comments (profile, author, text, created) VALUES (?, ?, ?, ?)", other.id, me.id, text, now);
+    const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
+    return { body: { comment: { id, text, created: now, author: this.card(me), canDelete: true } } };
+  },
+
+  deleteComment(me, body) {
+    const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(body.id) || 0).toArray()[0];
+    if (!row || (row.author !== me.id && row.profile !== me.id)) return { status: 404, body: { error: "No such comment." } };
+    this.sql.exec("DELETE FROM comments WHERE id = ?", row.id);
+    return { body: {} };
+  },
+
+  react(me, other, body, blockedBy, now) {
+    const item = String(body.item ?? "");
+    if (!ITEM.test(item)) return { status: 400, body: { error: "Nothing to react to." } };
+    if (blockedBy) return { status: 403, body: { error: "You can't react here." } };
+    if (body.on) this.sql.exec("INSERT OR IGNORE INTO reactions (target, item, author, created) VALUES (?, ?, ?, ?)", other.id, item, me.id, now);
+    else this.sql.exec("DELETE FROM reactions WHERE target = ? AND item = ? AND author = ?", other.id, item, me.id);
+    return { body: {
+      count: this.count("SELECT COUNT(*) AS n FROM reactions WHERE target = ? AND item = ?", other.id, item),
+      mine: Boolean(body.on),
+    } };
+  },
+
+  setShowcase(me, body) {
+    const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String).filter((id) => /^[a-z0-9-]{1,40}$/.test(id)))].slice(0, SHOWCASE);
+    this.sql.exec("UPDATE accounts SET showcase = ? WHERE id = ?", JSON.stringify(ids), me.id);
+    return { body: { showcase: ids } };
+  },
+
+  /** Linking a Steam profile, step 1: a code to put in its summary (body.steamid: resolved by cheevio.js). */
+  steamCode(me, body) {
+    const steamid = String(body.steamid ?? "");
+    if (!/^7656\d{13}$/.test(steamid)) return { status: 404, body: { error: "No Steam profile with that link or name." } };
+    // The same code again for the same profile (someone who reloads the page mid-way keeps it).
+    const code = me.steam_pending === steamid && me.steam_code ? me.steam_code
+      : `cheevio-${[...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+    this.sql.exec("UPDATE accounts SET steam_pending = ?, steam_code = ? WHERE id = ?", steamid, code, me.id);
+    return { body: { code, steamid } };
+  },
+
+  /** Step 2: the code is in that profile's summary: it's theirs. (One account per Steam profile: the latest proof wins.) */
+  async steamVerify(me) {
+    if (!me.steam_pending || !me.steam_code) return { status: 400, body: { error: "Start with your Steam profile link." } };
+    let xml = "";
+    try {
+      const response = await fetch(`https://steamcommunity.com/profiles/${me.steam_pending}/?xml=1&l=english&_=${Date.now()}`,
+        { headers: { "User-Agent": "Cheevio" } });
+      if (response.ok) xml = await response.text();
+    } catch {}
+    if (!xml) return { status: 502, body: { error: "Steam didn't answer. Try again in a minute." } };
+    const field = (tag) => (xml.match(new RegExp(`<${tag}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</${tag}>`)) ?? [])[1] ?? "";
+    if (field("privacyState") && field("privacyState") !== "public") {
+      return { status: 400, body: { error: "Your Steam profile is private, so Cheevio can't see the summary. Make it public for a minute." } };
+    }
+    if (!field("summary").toLowerCase().includes(me.steam_code.toLowerCase())) {
+      return { status: 400, body: { error: "The code isn't in your Steam profile summary yet. (Saved? Steam can take a minute to show it.)" } };
+    }
+    const name = cleanText(field("steamID"), 64);
+    const avatar = /^https:\/\/[^\s"<>]+$/.test(field("avatarFull").trim()) ? field("avatarFull").trim() : "";
+    this.sql.exec("UPDATE accounts SET steamid = NULL, steam_name = NULL, steam_avatar = NULL WHERE steamid = ? AND id != ?", me.steam_pending, me.id);
+    this.sql.exec("UPDATE accounts SET steamid = ?, steam_name = ?, steam_avatar = ?, steam_pending = NULL, steam_code = NULL WHERE id = ?",
+      me.steam_pending, name, avatar, me.id);
+    return { body: { steam: { steamid: me.steam_pending, name, avatar } } };
+  },
+
+  /** The latest from the accounts you follow and your friends: cheevo unlocks here (perfected games: cheevio.js). */
+  feed(me, now) {
+    const rows = this.sql.exec(`SELECT a.* FROM accounts a WHERE a.id IN (
+        SELECT followee FROM follows WHERE follower = ?1
+        UNION SELECT CASE WHEN a = ?1 THEN b ELSE a END FROM friends WHERE (a = ?1 OR b = ?1) AND status = 'friends')
+      AND a.id NOT IN (SELECT blocked FROM blocks WHERE owner = ?1)`, me.id).toArray();
+    const since = now - FEED_DAYS * 86400;
+    const items = [];
+    for (const row of rows) {
+      let unlocked = {};
+      try { unlocked = JSON.parse(row.data || "{}")?.feats?.unlocked ?? {}; } catch {}
+      for (const [id, at] of Object.entries(unlocked)) {
+        if (Number(at) > since) items.push({ who: row.name, item: `feat:${id}`, at: Number(at) });
+      }
+    }
+    items.sort((a, b) => b.at - a.at);
+    const kept = items.slice(0, FEED_ITEMS);
+    const people = rows.map((row) => ({ ...this.card(row), steamid: row.steamid ?? "" }));
+    return { body: { items: kept, people, reactions: this.reactionsFor(me, rows.map((row) => row.id)) } };
+  },
+
+  /** The GGs on these accounts' unlocks: { "<name>|<item>": { count, mine } }. */
+  reactionsFor(me, ids) {
+    const out = {};
+    if (!ids.length) return out;
+    const marks = ids.map(() => "?").join(",");
+    for (const r of this.sql.exec(`SELECT a.name, r.item, COUNT(*) AS n, MAX(r.author = ?) AS mine FROM reactions r JOIN accounts a ON a.id = r.target
+      WHERE r.target IN (${marks}) GROUP BY r.target, r.item`, me.id, ...ids).toArray()) {
+      out[`${r.name}|${r.item}`] = { count: r.n, mine: Boolean(r.mine) };
+    }
+    return out;
+  },
+};

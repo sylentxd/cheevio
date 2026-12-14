@@ -1,0 +1,540 @@
+/* Cheevio: accounts.js — Cheevio accounts, signed into with passkeys, and what each one keeps in sync.
+
+   A Cheevio account is Cheevio's own: no Steam login, no password, no email. Signing in is a passkey
+   (the device's own sign-in: a fingerprint, the face, a PIN or a password manager), made for
+   cheevio.sylent.eu only, so it can't be used on (or phished by) any other site. The browser signs a
+   one-time challenge with it; the public key kept here checks that (SimpleWebAuthn does the checking).
+
+   Kept per account (in the Accounts Durable Object, one for the whole site):
+     accounts    id, name (shown) and name_key (lowercase: unique), hunter (its id for cheevo rarity, see
+                 /feats), created, data (what the site syncs: a JSON object, at most DATA_MAX) and its
+                 version, and recovery (the SHA-256 of its recovery code)
+     passkeys    each passkey's id, public key, signature counter and transports, whose it is, when made and last used
+     sessions    the SHA-256 of each sign-in's token (the page keeps the token, and sends it as X-Cheevio-Session)
+     challenges  the one-time challenges handed out, for CHALLENGE_SECONDS
+
+   POST /account/<action>, a JSON body, from Cheevio's own page only (ACCOUNT_SITES):
+     register-options { name }               → { challengeId, options }        a new account: the passkey to make
+     register-verify  { challengeId, response } → { session, account, recovery }  the account, signed in
+     login-options    {}                     → { challengeId, options }        sign in: any passkey of this site
+     login-verify     { challengeId, response } → { session, account }
+     register-password { name, password }   → { session, account, recovery }  a new account with a password
+     login-password   { name, password }     → { session, account }            (5 wrong in a row: that account waits, longer each time)
+     recover          { name, code }         → { session, account, recovery }  signed in with the recovery code
+                                                                                (used up: a new one comes back)
+   and, signed in (X-Cheevio-Session):
+     me               {}                     → { account, data, version }
+     save             { data, version }      → { version }, or 409 { data, version } when another device saved first
+     passkey-options  {}                     → { challengeId, options }        another passkey (another device)
+     passkey-verify   { challengeId, response } → { account }
+     recovery-new     {}                     → { recovery }                    a new code (the old one stops working)
+     password-set     { password, current }  → { account }   a new password (with the current one; a first one: within
+                                                              FRESH_SECONDS of signing in). Other sign-ins end.
+     logout           {}                     → {}
+     delete           {}                     → { hunter }                      everything about the account, gone */
+
+import { DurableObject } from "cloudflare:workers";
+import {
+  generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse,
+} from "@simplewebauthn/server";
+import { isoBase64URL } from "@simplewebauthn/server/helpers";
+import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction } from "./social.js";
+import { hashPassword, passwordParams, attemptHash, storedHash, sameHash, weakPassword, normalPassword, PASSWORD_MAX } from "./passwords.js";
+
+// The pages accounts are made and used on, and the passkeys' site (rp ID) for each. Only Cheevio's own:
+// a passkey made here works on cheevio.sylent.eu and nowhere else. (localhost: testing on your computer.)
+const ACCOUNT_SITES = { "https://cheevio.sylent.eu": "cheevio.sylent.eu", "http://localhost:8000": "localhost" };
+const RP_NAME = "Cheevio";
+const NAME = /^[A-Za-z0-9_-]{3,20}$/;
+const CHALLENGE_SECONDS = 300;
+const SESSION_SECONDS = 180 * 86400;   // a sign-in not used for this long ends
+const DATA_MAX = 64 * 1024;            // what an account keeps in sync, at most (JSON text)
+const BODY_MAX = 96 * 1024;
+// Signing in and making accounts: the actions that get the stricter limit per minute (see cheevio.js).
+export const ACCOUNT_STRICT = ["register-options", "register-verify", "login-options", "login-verify", "recover",
+  "passkey-options", "passkey-verify", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set"];
+const FRESH_SECONDS = 15 * 60;   // a first password, added to a passkey account: only this soon after signing in
+const LOCK_AFTER = 5;            // wrong passwords in a row before the account waits (30 s, doubling, at most LOCK_MAX)
+const LOCK_MAX = 15 * 60;
+
+/**
+ * One /account/<action> request (past the limits in cheevio.js): its answer. `helpers`, from cheevio.js:
+ *   dropHunter(hunter)       takes a deleted account's cheevos out of the rarity counts (the Scoreboard keeps those)
+ *   resolve(input)           a Steam profile link or name → its SteamID64 (or null)
+ *   steamFacts(ids, rank)    { <steamid>: { name, avatar, level, country, score, rank, perfects: [{ appid, at }] } }
+ *   games(appids)            { <appid>: { name, header } }
+ */
+export async function accountRequest(request, url, env, cors, helpers = {}) {
+  const headers = { ...cors, "Cache-Control": "no-store" };
+  const origin = request.headers.get("Origin") ?? "";
+  const rpID = ACCOUNT_SITES[origin];
+  if (!rpID || !env.ACCOUNTS) return json({ error: "Accounts aren't available here." }, 403, headers);
+  if (request.method !== "POST") return json({ error: "Use POST." }, 405, headers);
+  const text = await request.text();
+  if (text.length > BODY_MAX) return json({ error: "That's too much to keep." }, 413, headers);
+  let body;
+  try { body = text ? JSON.parse(text) : {}; } catch { return json({ error: "Not JSON." }, 400, headers); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Not JSON." }, 400, headers);
+  const action = url.pathname.slice("/account/".length);
+  const token = (request.headers.get("X-Cheevio-Session") ?? "").slice(0, 100);
+  try {
+    const store = env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts"));
+    if (action === "steam-code") body.steamid = await helpers.resolve?.(String(body.profile ?? "").slice(0, 200)) ?? "";
+    // Passwords: hashed here, so the store only ever gets (and keeps) the hash. See passwords.js.
+    if (["register-password", "login-password", "password-set"].includes(action)) {
+      const ready = await withPasswordHashes(action, body, store, token, env);
+      if (ready.error) return json({ error: ready.error }, ready.status ?? 400, headers);
+      body = ready.body;
+    }
+    const answer = await store.act(action, body, { origin, rpID, token });
+    if (action === "delete" && answer.body?.hunter) await helpers.dropHunter?.(answer.body.hunter);
+    if (!answer.status || answer.status === 200) await withSteam(action, answer.body, helpers);
+    return json(action === "delete" ? {} : answer.body, answer.status ?? 200, headers);
+  } catch (error) {
+    console.error("account:", error);
+    return json({ error: "Something went wrong. Try again in a minute." }, 500, headers);
+  }
+}
+
+/** A password action's body, with the hashes in place of the passwords (or { error, status }). */
+async function withPasswordHashes(action, body, store, token, env) {
+  const pepper = env.PASSWORD_PEPPER;
+  if (!pepper || pepper.length < 32) return { error: "Passwords aren't available yet. Use a passkey for now.", status: 503 };
+  const tooLong = (text) => normalPassword(text).length > PASSWORD_MAX * 4;   // (no hashing of huge text)
+  if (action === "register-password") {
+    const name = String(body.name ?? "").trim();
+    if (!NAME.test(name)) return { error: "A name of 3 to 20 letters, digits, _ or -." };
+    if (tooLong(body.password)) return { error: `Use at most ${PASSWORD_MAX} characters.` };
+    const weak = await weakPassword(body.password, name);
+    if (weak) return { error: weak };
+    return { body: { name, passwordHash: await hashPassword(body.password, pepper) } };
+  }
+  if (action === "login-password") {
+    const name = String(body.name ?? "").trim();
+    if (!NAME.test(name) || !body.password || tooLong(body.password)) return { error: "Wrong name or password.", status: 401 };
+    const params = await store.passwordParamsFor(name);
+    return { body: { name, attempt: await attemptHash(body.password, params, name, pepper) } };
+  }
+  // password-set: the signed-in account's salt for the current password, then the new one's checks.
+  const mine = await store.passwordParamsForToken(token);
+  if (!mine) return { error: "Not signed in.", status: 401 };
+  if (tooLong(body.password) || tooLong(body.current ?? "")) return { error: `Use at most ${PASSWORD_MAX} characters.` };
+  const weak = await weakPassword(body.password, mine.name);
+  if (weak) return { error: weak };
+  return { body: {
+    current: mine.params && body.current ? await attemptHash(body.current, mine.params, mine.name, pepper) : "",
+    passwordHash: await hashPassword(body.password, pepper),
+  } };
+}
+
+/** A profile's or feed's Steam side, added: Hunt Score and rank, and the games perfected lately (with names). */
+async function withSteam(action, body, helpers) {
+  if (!helpers.steamFacts) return;
+  const named = async (perfects) => {
+    const info = await helpers.games?.(perfects.map((item) => item.appid)) ?? {};
+    return perfects.map((item) => ({ ...item, name: info[item.appid]?.name ?? "", header: info[item.appid]?.header ?? "" }));
+  };
+  if (action === "profile" && body.profile?.steam) {
+    const facts = (await helpers.steamFacts([body.profile.steam.steamid], true))?.[body.profile.steam.steamid];
+    if (facts) body.profile.steam = { ...body.profile.steam, ...facts, perfects: await named(facts.perfects.slice(0, 12)),
+      name: body.profile.steam.name || facts.name, avatar: facts.avatar || body.profile.steam.avatar };
+  }
+  if (action === "feed" && body.people?.length) {
+    const linked = body.people.filter((person) => person.steamid);
+    const facts = linked.length ? await helpers.steamFacts(linked.map((person) => person.steamid), false) ?? {} : {};
+    const since = Date.now() / 1000 - 30 * 86400;
+    const perfects = linked.flatMap((person) => (facts[person.steamid]?.perfects ?? [])
+      .filter((item) => item.at > since).map((item) => ({ who: person.name, item: `perfect:${item.appid}`, at: item.at, appid: item.appid, steamid: person.steamid })));
+    perfects.sort((a, b) => b.at - a.at);
+    const shown = perfects.slice(0, 30);
+    const info = shown.length ? await helpers.games?.([...new Set(shown.map((item) => item.appid))].slice(0, 20)) ?? {} : {};
+    body.items = [...body.items, ...shown.map((item) => ({ ...item, game: info[item.appid] ?? null }))].sort((a, b) => b.at - a.at);
+  }
+}
+
+function json(body, status, headers) {
+  return new Response(JSON.stringify(body), { status, headers: { ...headers, "Content-Type": "application/json; charset=utf-8" } });
+}
+
+const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
+const hex = (bytes) => [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+async function sha256(text) {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
+}
+// Recovery codes: 20 characters of Crockford's base32 (no I, L, O or U to misread), 100 random bits, in fours.
+const CODE_LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+function newRecoveryCode() {
+  const chars = [...randomBytes(20)].map((byte) => CODE_LETTERS[byte % 32]).join("");
+  return chars.match(/.{4}/g).join("-");
+}
+const plainCode = (code) => String(code ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+
+export class Accounts extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS accounts (
+      id TEXT PRIMARY KEY, name TEXT, name_key TEXT UNIQUE, hunter TEXT, created INTEGER,
+      data TEXT, version INTEGER DEFAULT 0, synced INTEGER, recovery TEXT)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS passkeys (
+      id TEXT PRIMARY KEY, account TEXT, public_key TEXT, counter INTEGER, transports TEXT, created INTEGER, used INTEGER)`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS passkeys_account ON passkeys (account)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, account TEXT, created INTEGER, seen INTEGER)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS challenges (
+      id TEXT PRIMARY KEY, challenge TEXT, kind TEXT, account TEXT, name TEXT, user_id TEXT, expires INTEGER)`);
+    socialTables(this.sql);
+    // Passwords (added later): the stored hash (passwords.js), and wrong tries in a row / when it may try again.
+    for (const [column, type] of [["password", "TEXT"], ["failed", "INTEGER DEFAULT 0"], ["locked_until", "INTEGER DEFAULT 0"]]) {
+      if (!this.sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
+        this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
+      }
+    }
+  }
+
+  /** An action (see the top of this file): { status?, body }. */
+  async act(action, body, { origin, rpID, token }) {
+    const now = Math.floor(Date.now() / 1000);
+    switch (action) {
+      case "register-options": return this.registerOptions(body, rpID, now);
+      case "register-verify": return this.registerVerify(body, origin, rpID, now);
+      case "login-options": return this.loginOptions(rpID, now);
+      case "login-verify": return this.loginVerify(body, origin, rpID, now);
+      case "recover": return this.recover(body, now);
+      case "register-password": return this.registerPassword(body, now);
+      case "login-password": return this.loginPassword(body, now);
+    }
+    // Profiles are public: a sign-in only adds how the viewer stands with one.
+    if (isPublicSocialAction(action)) return this.social(action, body, await this.signedIn(token, now), now);
+    // The rest: signed in only.
+    const account = await this.signedIn(token, now);
+    if (!account) return { status: 401, body: { error: "Not signed in.", signedOut: true } };
+    if (isSocialAction(action)) return this.social(action, body, account, now);
+    switch (action) {
+      case "me": return { body: { account: this.summary(account), data: account.data ? JSON.parse(account.data) : null, version: account.version } };
+      case "save": return this.save(account, body, now);
+      case "passkey-options": return this.passkeyOptions(account, rpID, now);
+      case "passkey-verify": return this.passkeyVerify(account, body, origin, rpID, now);
+      case "password-set": return this.passwordSet(account, body, token, now);
+      case "recovery-new": {
+        const recovery = newRecoveryCode();
+        this.sql.exec("UPDATE accounts SET recovery = ? WHERE id = ?", await sha256(plainCode(recovery)), account.id);
+        return { body: { recovery } };
+      }
+      case "logout":
+        this.sql.exec("DELETE FROM sessions WHERE token = ?", await sha256(token));
+        return { body: {} };
+      case "delete":
+        this.removeAccount(account);
+        return { body: { hunter: account.hunter } };
+      default:
+        return { status: 404, body: { error: "No such thing." } };
+    }
+  }
+
+  /** An account and everything about it, gone (its own Delete, or the owner's). */
+  removeAccount(account) {
+    this.sql.exec("DELETE FROM sessions WHERE account = ?", account.id);
+    this.sql.exec("DELETE FROM passkeys WHERE account = ?", account.id);
+    this.sql.exec("DELETE FROM challenges WHERE account = ?", account.id);
+    dropSocial(this.sql, account.id);
+    this.sql.exec("DELETE FROM accounts WHERE id = ?", account.id);
+  }
+
+  // --- The owner's panel (?vips, see vipsAdmin in cheevio.js: the owner's address only) ----------------
+
+  /** The accounts, newest first (or those whose name has `query` in it), with a few numbers each. */
+  adminList(query = "") {
+    const q = String(query).trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
+    const rows = this.sql.exec(`SELECT a.id, a.name, a.created, a.steamid, a.steam_name, a.steam_avatar,
+        (SELECT MAX(seen) FROM sessions WHERE account = a.id) AS seen,
+        (SELECT COUNT(*) FROM follows WHERE followee = a.id) AS followers,
+        (SELECT COUNT(*) FROM comments WHERE author = a.id) AS comments,
+        (SELECT COUNT(*) FROM passkeys WHERE account = a.id) AS passkeys
+      FROM accounts a WHERE ? = '' OR a.name_key LIKE '%' || ? || '%' ORDER BY a.created DESC LIMIT 100`, q, q).toArray();
+    const total = this.sql.exec("SELECT COUNT(*) AS n FROM accounts").toArray()[0].n;
+    return { total, accounts: rows.map(({ id, ...row }) => row) };
+  }
+
+  /** The owner renames an account (an offensive or impersonating name). Its passkeys keep working. */
+  adminRename(name, to) {
+    const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    const wanted = String(to ?? "").trim();
+    if (!NAME.test(wanted)) return { status: 400, body: { error: "A name of 3 to 20 letters, digits, _ or -." } };
+    if (wanted.toLowerCase() !== account.name_key && this.nameTaken(wanted)) return { status: 409, body: { error: "That name is taken." } };
+    this.sql.exec("UPDATE accounts SET name = ?, name_key = ? WHERE id = ?", wanted, wanted.toLowerCase(), account.id);
+    return { body: { renamed: { from: account.name, to: wanted } } };
+  }
+
+  /** The owner deletes an account: as its own Delete does (the hunter goes back, for the rarity counts). */
+  adminDelete(name) {
+    const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    this.removeAccount(account);
+    return { body: { deleted: account.name }, hunter: account.hunter };
+  }
+
+  summary(account) {
+    const passkeys = this.sql.exec("SELECT COUNT(*) AS n FROM passkeys WHERE account = ?", account.id).toArray()[0]?.n ?? 0;
+    return { name: account.name, created: account.created, hunter: account.hunter, passkeys, synced: account.synced ?? 0,
+      password: Boolean(account.password),
+      steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
+      steamPending: account.steam_pending ? { steamid: account.steam_pending, code: account.steam_code } : null,
+      showcase: JSON.parse(account.showcase || "[]") };
+  }
+
+  /** The account a sign-in token belongs to (and the sign-in kept fresh), or null. */
+  async signedIn(token, now) {
+    if (!/^[A-Za-z0-9_-]{30,100}$/.test(token)) return null;
+    const hash = await sha256(token);
+    const session = this.sql.exec("SELECT account, seen FROM sessions WHERE token = ?", hash).toArray()[0];
+    if (!session) return null;
+    if (now - session.seen > SESSION_SECONDS) {
+      this.sql.exec("DELETE FROM sessions WHERE token = ?", hash);
+      return null;
+    }
+    if (now - session.seen > 86400) this.sql.exec("UPDATE sessions SET seen = ? WHERE token = ?", now, hash);   // once a day at most
+    return this.sql.exec("SELECT * FROM accounts WHERE id = ?", session.account).toArray()[0] ?? null;
+  }
+
+  async newSession(accountId, now) {
+    const token = isoBase64URL.fromBuffer(randomBytes(32));
+    this.sql.exec("INSERT INTO sessions (token, account, created, seen) VALUES (?, ?, ?, ?)", await sha256(token), accountId, now, now);
+    return token;
+  }
+
+  /** A challenge handed out (and old ones cleared): its id. */
+  keepChallenge(challenge, kind, now, { account = null, name = null, userId = null } = {}) {
+    this.sql.exec("DELETE FROM challenges WHERE expires < ?", now);
+    const id = hex(randomBytes(16));
+    this.sql.exec("INSERT INTO challenges (id, challenge, kind, account, name, user_id, expires) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      id, challenge, kind, account, name, userId, now + CHALLENGE_SECONDS);
+    return id;
+  }
+
+  /** A challenge given back: used up at once (good or not), and only if it's of this kind and not too old. */
+  takeChallenge(id, kind, now) {
+    const row = this.sql.exec("SELECT * FROM challenges WHERE id = ?", String(id ?? "")).toArray()[0];
+    if (!row) return null;
+    this.sql.exec("DELETE FROM challenges WHERE id = ?", row.id);
+    return row.kind === kind && row.expires >= now ? row : null;
+  }
+
+  nameTaken(name) {
+    return this.sql.exec("SELECT 1 FROM accounts WHERE name_key = ?", name.toLowerCase()).toArray().length > 0;
+  }
+
+  async registerOptions(body, rpID, now) {
+    const name = String(body.name ?? "").trim();
+    if (!NAME.test(name)) return { status: 400, body: { error: "A name of 3 to 20 letters, digits, _ or -." } };
+    if (this.nameTaken(name)) return { status: 409, body: { error: "That name is taken. Try another." } };
+    const userId = randomBytes(16);
+    const options = await generateRegistrationOptions({
+      rpName: RP_NAME, rpID, userName: name, userDisplayName: name, userID: userId, attestationType: "none",
+      // Discoverable (kept on the device with the name), so signing in needs no name at all.
+      authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
+    });
+    const challengeId = this.keepChallenge(options.challenge, "register", now, { name, userId: isoBase64URL.fromBuffer(userId) });
+    return { body: { challengeId, options } };
+  }
+
+  /** The passkey made checks out: the account, its first passkey, a recovery code and a sign-in. */
+  async registerVerify(body, origin, rpID, now) {
+    const pending = this.takeChallenge(body.challengeId, "register", now);
+    if (!pending) return { status: 400, body: { error: "That took too long. Try again." } };
+    const credential = await this.checkNewPasskey(body.response, pending.challenge, origin, rpID);
+    if (!credential) return { status: 400, body: { error: "The passkey couldn't be checked. Try again." } };
+    if (this.nameTaken(pending.name)) return { status: 409, body: { error: "That name was just taken. Try another." } };
+    return this.createAccount(pending.name, now, { passkey: credential });
+  }
+
+  /** A new account (with its first passkey or its password), a recovery code and a sign-in. */
+  async createAccount(name, now, { passkey = null, password = null }) {
+    const id = hex(randomBytes(16));
+    const recovery = newRecoveryCode();
+    this.sql.exec(`INSERT INTO accounts (id, name, name_key, hunter, created, data, version, synced, recovery, password)
+      VALUES (?, ?, ?, ?, ?, NULL, 0, 0, ?, ?)`,
+      id, name, name.toLowerCase(), hex(randomBytes(12)), now, await sha256(plainCode(recovery)), password);
+    if (passkey) this.keepPasskey(passkey, id, now);
+    const session = await this.newSession(id, now);
+    const account = this.sql.exec("SELECT * FROM accounts WHERE id = ?", id).toArray()[0];
+    return { body: { session, account: this.summary(account), recovery } };
+  }
+
+  // --- Passwords (hashed in the Worker: see passwords.js and withPasswordHashes) ----------------------
+
+  async registerPassword(body, now) {
+    const name = String(body.name ?? "").trim();
+    if (!NAME.test(name)) return { status: 400, body: { error: "A name of 3 to 20 letters, digits, _ or -." } };
+    if (!passwordParams(body.passwordHash)) return { status: 400, body: { error: "Something went wrong. Try again." } };
+    if (this.nameTaken(name)) return { status: 409, body: { error: "That name is taken. Try another." } };
+    return this.createAccount(name, now, { password: body.passwordHash });
+  }
+
+  /** The salt to hash a sign-in attempt with (null: no such account, or no password: the Worker makes one up). */
+  passwordParamsFor(name) {
+    const row = this.sql.exec("SELECT password FROM accounts WHERE name_key = ?", String(name).toLowerCase()).toArray()[0];
+    return passwordParams(row?.password);
+  }
+
+  /** The signed-in account's name and password salt (for password-set), or null when not signed in. */
+  async passwordParamsForToken(token) {
+    const account = await this.signedIn(token, Math.floor(Date.now() / 1000));
+    return account ? { name: account.name, params: passwordParams(account.password) } : null;
+  }
+
+  /** The account waits after LOCK_AFTER wrong tries in a row: how many seconds are left (0: it may try). */
+  lockedFor(account, now) {
+    return account && account.locked_until > now ? account.locked_until - now : 0;
+  }
+
+  /** A wrong password (or recovery code): counted, and the account waits once there are too many. */
+  noteFailure(account, now) {
+    const failed = (account.failed ?? 0) + 1;
+    const wait = failed >= LOCK_AFTER ? Math.min(LOCK_MAX, 30 * 2 ** (failed - LOCK_AFTER)) : 0;
+    this.sql.exec("UPDATE accounts SET failed = ?, locked_until = ? WHERE id = ?", failed, wait ? now + wait : 0, account.id);
+  }
+
+  async loginPassword(body, now) {
+    const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(body.name ?? "").toLowerCase()).toArray()[0];
+    const wait = this.lockedFor(account, now);
+    if (wait) return { status: 429, body: { error: `Too many wrong passwords for this account. Try again in ${Math.ceil(wait / 60)} minute${wait > 60 ? "s" : ""}.` } };
+    // (No account, or no password on it: the same answer as a wrong password.)
+    if (!account?.password || !sameHash(storedHash(account.password), body.attempt)) {
+      if (account) this.noteFailure(account, now);
+      return { status: 401, body: { error: "Wrong name or password." } };
+    }
+    this.sql.exec("UPDATE accounts SET failed = 0, locked_until = 0 WHERE id = ?", account.id);
+    return { body: { session: await this.newSession(account.id, now), account: this.summary(account) } };
+  }
+
+  /** A new password: with the current one, or (the first one) soon after signing in. The other sign-ins end. */
+  async passwordSet(account, body, token, now) {
+    if (!passwordParams(body.passwordHash)) return { status: 400, body: { error: "Something went wrong. Try again." } };
+    if (account.password) {
+      const wait = this.lockedFor(account, now);
+      if (wait) return { status: 429, body: { error: `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} minute${wait > 60 ? "s" : ""}.` } };
+      if (!sameHash(storedHash(account.password), body.current)) {
+        this.noteFailure(account, now);
+        return { status: 403, body: { error: "Your current password isn't right." } };
+      }
+    } else {
+      const session = this.sql.exec("SELECT created FROM sessions WHERE token = ?", await sha256(token)).toArray()[0];
+      if (!session || now - session.created > FRESH_SECONDS) {
+        return { status: 403, body: { error: "For safety, sign out and in again (with your passkey or recovery code), then add the password within 15 minutes." } };
+      }
+    }
+    const hash = await sha256(token);
+    this.sql.exec("UPDATE accounts SET password = ?, failed = 0, locked_until = 0 WHERE id = ?", body.passwordHash, account.id);
+    this.sql.exec("DELETE FROM sessions WHERE account = ? AND token != ?", account.id, hash);   // other devices sign in again
+    const fresh = this.sql.exec("SELECT * FROM accounts WHERE id = ?", account.id).toArray()[0];
+    return { body: { account: this.summary(fresh) } };
+  }
+
+  /** A registration response checked: its credential, or null. (Shared by new accounts and added passkeys.) */
+  async checkNewPasskey(response, challenge, origin, rpID) {
+    if (!response || typeof response !== "object") return null;
+    try {
+      const result = await verifyRegistrationResponse({
+        response, expectedChallenge: challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: false,
+      });
+      if (!result.verified) return null;
+      const { credential } = result.registrationInfo;
+      // A passkey already kept (it can't belong to two accounts).
+      if (this.sql.exec("SELECT 1 FROM passkeys WHERE id = ?", credential.id).toArray().length) return null;
+      return credential;
+    } catch (error) {
+      console.error("passkey check:", error?.message ?? error);
+      return null;
+    }
+  }
+
+  keepPasskey(credential, accountId, now) {
+    this.sql.exec("INSERT INTO passkeys (id, account, public_key, counter, transports, created, used) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      credential.id, accountId, isoBase64URL.fromBuffer(credential.publicKey), credential.counter ?? 0,
+      JSON.stringify(credential.transports ?? []), now, now);
+  }
+
+  async loginOptions(rpID, now) {
+    // No list of passkeys: the device offers the ones it has for this site.
+    const options = await generateAuthenticationOptions({ rpID, userVerification: "preferred" });
+    return { body: { challengeId: this.keepChallenge(options.challenge, "login", now), options } };
+  }
+
+  async loginVerify(body, origin, rpID, now) {
+    const pending = this.takeChallenge(body.challengeId, "login", now);
+    if (!pending) return { status: 400, body: { error: "That took too long. Try again." } };
+    const response = body.response;
+    const passkey = response && typeof response.id === "string"
+      ? this.sql.exec("SELECT * FROM passkeys WHERE id = ?", response.id).toArray()[0] : null;
+    if (!passkey) return { status: 401, body: { error: "That passkey isn't on any Cheevio account (maybe the account was deleted)." } };
+    let result;
+    try {
+      result = await verifyAuthenticationResponse({
+        response, expectedChallenge: pending.challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: false,
+        credential: { id: passkey.id, publicKey: isoBase64URL.toBuffer(passkey.public_key), counter: passkey.counter,
+          transports: JSON.parse(passkey.transports || "[]") },
+      });
+    } catch (error) {
+      console.error("sign-in check:", error?.message ?? error);
+      return { status: 401, body: { error: "That passkey couldn't be checked. Try again." } };
+    }
+    if (!result.verified) return { status: 401, body: { error: "That passkey couldn't be checked. Try again." } };
+    this.sql.exec("UPDATE passkeys SET counter = ?, used = ? WHERE id = ?", result.authenticationInfo.newCounter, now, passkey.id);
+    const account = this.sql.exec("SELECT * FROM accounts WHERE id = ?", passkey.account).toArray()[0];
+    if (!account) return { status: 401, body: { error: "That account is gone." } };
+    return { body: { session: await this.newSession(account.id, now), account: this.summary(account) } };
+  }
+
+  /** Signed in with the name and the recovery code (lost every device): the code is used up, a new one given. */
+  async recover(body, now) {
+    const name = String(body.name ?? "").trim().toLowerCase();
+    const code = plainCode(body.code);
+    const account = NAME.test(name) ? this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", name).toArray()[0] : null;
+    const wait = this.lockedFor(account, now);
+    if (wait) return { status: 429, body: { error: `Too many wrong tries for this account. Try again in ${Math.ceil(wait / 60)} minute${wait > 60 ? "s" : ""}.` } };
+    if (!account || code.length !== 20 || !sameHash(account.recovery, await sha256(code))) {
+      if (account) this.noteFailure(account, now);
+      return { status: 401, body: { error: "That name and code don't match." } };
+    }
+    this.sql.exec("UPDATE accounts SET failed = 0, locked_until = 0 WHERE id = ?", account.id);
+    const recovery = newRecoveryCode();
+    this.sql.exec("UPDATE accounts SET recovery = ? WHERE id = ?", await sha256(plainCode(recovery)), account.id);
+    return { body: { session: await this.newSession(account.id, now), account: this.summary(account), recovery } };
+  }
+
+  /** What the site syncs: saved only over the version the device last had (else 409, with what's kept now). */
+  save(account, body, now) {
+    const data = body.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) return { status: 400, body: { error: "Nothing to keep." } };
+    const text = JSON.stringify(data);
+    if (text.length > DATA_MAX) return { status: 413, body: { error: "That's too much to keep." } };
+    if (Number(body.version) !== account.version) {
+      return { status: 409, body: { error: "Changed on another device.", data: account.data ? JSON.parse(account.data) : null, version: account.version } };
+    }
+    this.sql.exec("UPDATE accounts SET data = ?, version = version + 1, synced = ? WHERE id = ?", text, now, account.id);
+    return { body: { version: account.version + 1 } };
+  }
+
+  async passkeyOptions(account, rpID, now) {
+    const kept = this.sql.exec("SELECT id, transports FROM passkeys WHERE account = ?", account.id).toArray();
+    const options = await generateRegistrationOptions({
+      rpName: RP_NAME, rpID, userName: account.name, userDisplayName: account.name, attestationType: "none",
+      excludeCredentials: kept.map((row) => ({ id: row.id, transports: JSON.parse(row.transports || "[]") })),
+      authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
+    });
+    return { body: { challengeId: this.keepChallenge(options.challenge, "add", now, { account: account.id }), options } };
+  }
+
+  async passkeyVerify(account, body, origin, rpID, now) {
+    const pending = this.takeChallenge(body.challengeId, "add", now);
+    if (!pending || pending.account !== account.id) return { status: 400, body: { error: "That took too long. Try again." } };
+    const credential = await this.checkNewPasskey(body.response, pending.challenge, origin, rpID);
+    if (!credential) return { status: 400, body: { error: "The passkey couldn't be checked, or it's on the account already." } };
+    this.keepPasskey(credential, account.id, now);
+    return { body: { account: this.summary(account) } };
+  }
+}
+
+Object.assign(Accounts.prototype, socialMethods);

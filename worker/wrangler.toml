@@ -107,3 +107,16 @@ class_name = "GameStore"
 [[migrations]]
 tag = "v6"
 new_sqlite_classes = ["GameStore"]
+
+# Cheevio accounts: passkeys, sign-ins and what each account syncs (see accounts.js). One for the whole site.
+# Uses SimpleWebAuthn (package.json): run npm install in this folder once before deploying.
+# Passwords (passwords.js) need a secret "pepper", set once and NEVER changed (every password depends on it):
+#   openssl rand -hex 32 | npx wrangler secret put PASSWORD_PEPPER
+# Without it, accounts still work with passkeys; password sign-up and sign-in say they aren't available yet.
+[[durable_objects.bindings]]
+name = "ACCOUNTS"
+class_name = "Accounts"
+
+[[migrations]]
+tag = "v7"
+new_sqlite_classes = ["Accounts"]
