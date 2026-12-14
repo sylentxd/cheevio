@@ -5403,7 +5403,7 @@ Type the name to confirm:`) !== row.name) return;
     // with the compare form ready, so the friend only types their own profile.
     const own = myProfile()?.steamid === profile.steamid;
     const challenge = own && makeCopyLink(() => `${location.origin}${location.pathname}?${new URLSearchParams({ u: profile.steamid, vs: "" })}`,
-      "Challenge a friend", "Copy a link that invites a friend to compare with you");
+      "Challenge", "Challenge a friend: copy a link that invites them to compare with you");
     if (challenge) {
       challenge.classList.add("player-action--challenge");
       challenge.querySelector("svg").outerHTML = COMPARE_ICON;
@@ -5603,8 +5603,8 @@ Type the name to confirm:`) !== row.name) return;
       if (shownIcon !== iconNow) icon.innerHTML = shownIcon = iconNow;   // our own SVG; only when it changes
       const out = lookupWaitsFor(player.profile?.steamid);
       const stale = !loading && Date.now() / 1000 - player.savedAt > STALE_SECONDS;
-      // Its colour says how old the stats are: green under an hour, white for a few hours, yellow within the
-      // day, orange past it (STALE_SECONDS).
+      // Its colour says how old the stats are: green under an hour, yellow up to 6 hours, orange within the
+      // day, red past it (STALE_SECONDS).
       const age = loading ? 0 : Date.now() / 1000 - player.savedAt;
       when.classList.toggle("refresh-when--now", justNow);
       when.classList.toggle("refresh-when--fresh", !loading && !justNow && age < 3600);
@@ -5828,7 +5828,8 @@ Type the name to confirm:`) !== row.name) return;
     // The Steam profile, with Steam's mark in front.
     const steamLink = makeLink("player-steam", profile.url, "");
     steamLink.innerHTML = STEAM_ICON;   // our own constant SVG
-    steamLink.append("Steam profile");
+    steamLink.append("Steam");
+    steamLink.title = "Steam profile";
     links.append(steamLink, ...actions);
     text.appendChild(links);
     header.appendChild(text);
@@ -5877,13 +5878,13 @@ Type the name to confirm:`) !== row.name) return;
         const mark = makeNavLink("player-verified", { p: name });
         mark.title = `Verified: ${name}'s Cheevio profile`;
         mark.setAttribute("aria-label", mark.title);
-        mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="verified-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a8dff"/><stop offset="1" stop-color="#5ce1ff"/></linearGradient></defs><path fill="url(#verified-fill)" d="M12 1.5l2.6 1.9 3.2-.1 1 3.1 2.6 1.9-1 3.1 1 3.1-2.6 1.9-1 3.1-3.2-.1L12 22.5l-2.6-1.9-3.2.1-1-3.1-2.6-1.9 1-3.1-1-3.1 2.6-1.9 1-3.1 3.2.1z"/><path d="M7.8 12.3l2.8 2.8 5.6-5.8" fill="none" stroke="#04162e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';   // our own SVG
+        mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="verified-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a8dff"/><stop offset="1" stop-color="#5ce1ff"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#verified-fill)"/><path d="M7.3 12.4l3 3 6.2-6.4" fill="none" stroke="#04162e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';   // our own SVG
         title.after(mark);
       }
       const links = header.querySelector(".player-links");
       if (links && !links.querySelector(".player-cheevio")) {
         const link = makeNavLink("player-cheevio", { p: name });
-        link.textContent = "Cheevio profile";
+        link.textContent = "Cheevio";
         link.title = `${name} on Cheevio`;
         links.firstChild ? links.firstChild.after(link) : links.appendChild(link);
       }
@@ -5993,7 +5994,8 @@ Type the name to confirm:`) !== row.name) return;
     button.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
       + 'stroke-width="1.5" stroke-linejoin="round"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h1.8l1.1-1.5h3.2L10.7 4h1.8A1.5 1.5 0 0 1 14 5.5v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"/>'
       + '<circle cx="8" cy="8.5" r="2.4"/></svg>';
-    button.append("Share image");
+    button.append("Share");
+    button.title = "Share an image of these stats";
     button.addEventListener("click", () => {
       share.show(card());
       unlockSite("show-off");
