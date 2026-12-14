@@ -519,6 +519,15 @@ a.segmented-button { text-decoration: none; }
 .player-avatar { width: 5rem; height: 5rem; border-radius: 0.6rem; background: #111; flex: none; }
 .player-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
 .player-name { margin: 0; font-size: 1.75rem; font-weight: 600; overflow-wrap: anywhere; }
+/* Linked to a Cheevio account (showCheevioOwner): a verified mark after the name, leading to that profile. */
+.player-verified { display: inline-flex; width: 1.35rem; height: 1.35rem; margin-left: -0.4rem; color: var(--progress); flex: none;
+  transition: transform 0.2s, filter 0.2s; }
+.player-verified svg { width: 100%; height: 100%; }
+.player-verified:hover, .player-verified:focus-visible { transform: scale(1.12); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--progress) 60%, transparent)); outline: none; }
+.player-links .player-cheevio { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--text-soft); }
+.player-links .player-cheevio:hover, .player-links .player-cheevio:focus-visible { color: var(--text); outline: none; }
+.player-cheevio-avatar { width: 1.15rem; height: 1.15rem; border-radius: 5px; }
+.player-cheevio-avatar.social-avatar--initials svg { width: 100%; height: 100%; }
 /* Flairs after the name (FLAIRS in js/app.js). "Developer": the site's maker; "Friend of Cheevio": friends. */
 .flair {
   flex: none;
@@ -2971,6 +2980,8 @@ button.social-number:hover span, button.social-number:focus-visible span { color
 .social-badge--steam strong { color: var(--text); font-weight: 600; }
 a.social-badge--steam:hover strong { text-decoration: underline; }
 .social-badge--soft { color: var(--text-muted); }
+.social-badge--vip { color: var(--legendary); border-color: color-mix(in srgb, var(--legendary) 45%, transparent);
+  background: color-mix(in srgb, var(--legendary) 10%, transparent); font-weight: 600; }
 .social-banner .social-since { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.5rem; margin-top: 0.75rem; color: var(--text-muted); font-size: 0.82rem; }
 .social-dot { color: var(--line-hover); }
 .social-number { cursor: pointer; }
@@ -3030,6 +3041,11 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .social-stack-part--perfect, .social-legend-item--perfect .social-legend-dot { background: var(--legendary); }
 .social-stack-part--started, .social-legend-item--started .social-legend-dot { background: #ff5c86; }
 .social-stack-part--untouched, .social-legend-item--untouched .social-legend-dot { background: #3a3a40; }
+.social-stack--empty { background: #1c1c20; }
+.social-stack--empty .social-stack-part { display: none; }
+.social-stack-note { margin: 0.75rem 0 0; color: var(--text-soft); font-size: 0.85rem; line-height: 1.45; }
+.social-stack-link { color: var(--perfect); text-decoration: none; font-weight: 600; white-space: nowrap; }
+.social-stack-link:hover, .social-stack-link:focus-visible { text-decoration: underline; outline: none; }
 .social-legend { list-style: none; margin: 0.8rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
 .social-legend-item { display: flex; align-items: center; gap: 0.5rem; color: var(--text-soft); font-size: 0.8rem; }
 .social-legend-item strong { margin-left: auto; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -3053,7 +3069,7 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 }
 @media (max-width: 640px) {
   .social-banner-inner { grid-template-columns: 1fr; justify-items: center; text-align: center; padding: 1.6rem 1rem 1.3rem; }
-  .social-badges, .social-banner .social-since, .social-banner .social-actions { justify-content: center; }
+  .social-badges, .social-name-row, .social-banner .social-since, .social-banner .social-actions { justify-content: center; }
   .social-banner .social-avatar--big { width: 6rem; height: 6rem; }
   .social-scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .social-score { padding: 0.75rem 0.9rem; }
@@ -3086,3 +3102,11 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
 .social-avatar--initials svg { display: block; width: 100%; height: 100%; font-family: inherit; letter-spacing: -0.02em;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); }
+
+/* The owner's picture: the Sylent mark (assets/sylent-avatar.svg), and their site after their name. */
+.social-avatar--owner { display: inline-block; overflow: hidden; background: #000; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
+.social-avatar-mark { display: block; width: 100%; height: 100%; }
+.social-name-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; }
+.social-site { padding: 0.2rem 0.65rem; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 999px; color: var(--text-soft);
+  font-size: 0.85rem; font-weight: 600; text-decoration: none; transition: color 0.2s, border-color 0.2s; align-self: center; }
+.social-site:hover, .social-site:focus-visible { color: var(--text); border-color: var(--line-hover); outline: none; }

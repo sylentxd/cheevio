@@ -229,7 +229,9 @@
       const token = sessionToken();
       response = await fetch(`${BASE}/account/${action}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...(token ? { "X-Cheevio-Session": token } : {}) },
+        // (A VIP's or the owner's code too: their account gets its badge, worker/accounts.js.)
+        headers: { "Content-Type": "application/json", ...(token ? { "X-Cheevio-Session": token } : {}),
+          ...(vipCode() ? { "X-Cheevio-Vip": vipCode() } : {}) },
         body: JSON.stringify(body),
       });
     } catch {

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The owner's Cheevio picture: the Sylent mark (sylent.eu, assets/sylent-mark.svg) on black. -->
+  <rect width="512" height="512" fill="#000"/>
+  <g transform="translate(256 256) scale(0.88) translate(-256 -256)">
+    <path fill="#fff" d="M128 181a20 20 0 0 1 20-20H384V219H194V279H128Z
+                         M217 233H295V279H217Z
+                         M318 233H384V331a20 20 0 0 1-20 20H128V293H318Z"/>
+  </g>
+</svg>

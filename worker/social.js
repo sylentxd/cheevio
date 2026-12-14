@@ -48,7 +48,7 @@ const cleanText = (text, max) => String(text ?? "").replace(/[\u0000-\u0009\u000
 /** The social tables (called from the Accounts constructor). */
 export function socialTables(sql) {
   for (const [column, type] of [["steamid", "TEXT"], ["steam_name", "TEXT"], ["steam_avatar", "TEXT"],
-    ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"]]) {
+    ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
       sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
     }
@@ -163,8 +163,8 @@ export const socialMethods = {
   count(query, ...args) { return this.sql.exec(query, ...args).toArray()[0]?.n ?? 0; },
   blocks(owner, blocked) { return this.sql.exec("SELECT 1 FROM blocks WHERE owner = ? AND blocked = ?", owner, blocked).toArray().length > 0; },
   nameOf(id) { return this.sql.exec("SELECT name FROM accounts WHERE id = ?", id).toArray()[0]?.name ?? null; },
-  /** An account as others see it in lists: its name and (with a proven Steam profile) that avatar. */
-  card(row) { return { name: row.name, avatar: row.steamid ? row.steam_avatar ?? "" : "" }; },
+  /** An account as others see it in lists: its name, (with a proven Steam profile) that avatar, and whether it's the owner's. */
+  card(row) { return { name: row.name, avatar: row.steamid ? row.steam_avatar ?? "" : "", ...(row.badge === "owner" ? { owner: true } : {}) }; },
 
   /** How the viewer stands with an account. */
   viewerOf(other, me) {
@@ -188,9 +188,9 @@ export const socialMethods = {
     if (!row) return { status: 404, body: { error: "No Cheevio account with that name." } };
     const data = row.data ? JSON.parse(row.data) : {};
     const unlocked = data?.feats?.unlocked && typeof data.feats.unlocked === "object" ? data.feats.unlocked : {};
-    const comments = this.sql.exec(`SELECT c.id, c.text, c.created, c.author, a.name, a.steamid, a.steam_avatar FROM comments c
+    const comments = this.sql.exec(`SELECT c.id, c.text, c.created, c.author, a.name, a.steamid, a.steam_avatar, a.badge FROM comments c
       JOIN accounts a ON a.id = c.author WHERE c.profile = ? ORDER BY c.created DESC LIMIT ?`, row.id, COMMENTS_SHOWN).toArray()
-      .map((c) => ({ id: c.id, text: c.text, created: c.created, author: this.card({ name: c.name, steamid: c.steamid, steam_avatar: c.steam_avatar }),
+      .map((c) => ({ id: c.id, text: c.text, created: c.created, author: this.card({ name: c.name, steamid: c.steamid, steam_avatar: c.steam_avatar, badge: c.badge }),
         canDelete: Boolean(me && (me.id === c.author || me.id === row.id)) }));
     const reactions = {};
     for (const r of this.sql.exec(`SELECT item, COUNT(*) AS n, MAX(author = ?) AS mine FROM reactions WHERE target = ? GROUP BY item`,
@@ -202,6 +202,7 @@ export const socialMethods = {
     };
     return { body: {
       profile: { name: row.name, created: row.created, unlocked, showcase: JSON.parse(row.showcase || "[]"),
+        badge: row.badge || "",
         steam: row.steamid ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
         counts, comments, reactions },
       viewer: this.viewerOf(row, me),

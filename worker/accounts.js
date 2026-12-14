@@ -62,6 +62,8 @@ const LOCK_MAX = 15 * 60;
  *   dropHunter(hunter)       takes a deleted account's cheevos out of the rarity counts (the Scoreboard keeps those)
  *   resolve(input)           a Steam profile link or name → its SteamID64 (or null)
  *   steamFacts(ids, rank)    { <steamid>: { name, avatar, level, country, score, rank, perfects: [{ appid, at }] } }
+ *   badge                    "owner" or "vip" when the request came with the owner's or a VIP's link (else "")
+ *   ownerSteamid             the owner's Steam profile (its account shows the owner's badge)
  *   steamGames(id)           { totals: { owned, started, perfect, achievements, completion, playtime },
  *                              games: [{ appid, got, total, last, playtime }] } (or null)
  *   games(appids)            { <appid>: { name, header } }
@@ -88,7 +90,7 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
       if (ready.error) return json({ error: ready.error }, ready.status ?? 400, headers);
       body = ready.body;
     }
-    const answer = await store.act(action, body, { origin, rpID, token });
+    const answer = await store.act(action, body, { origin, rpID, token, badge: helpers.badge ?? "" });
     if (action === "delete" && answer.body?.hunter) await helpers.dropHunter?.(answer.body.hunter);
     if (!answer.status || answer.status === 200) await withSteam(action, answer.body, helpers);
     return json(action === "delete" ? {} : answer.body, answer.status ?? 200, headers);
@@ -136,6 +138,8 @@ async function withSteam(action, body, helpers) {
     const info = await helpers.games?.(perfects.map((item) => item.appid)) ?? {};
     return perfects.map((item) => ({ ...item, name: info[item.appid]?.name ?? "", header: info[item.appid]?.header ?? "" }));
   };
+  // (The owner's own Steam profile linked: the owner's badge, however the account was made.)
+  if (action === "profile" && helpers.ownerSteamid && body.profile?.steam?.steamid === helpers.ownerSteamid) body.profile.badge = "owner";
   if (action === "profile" && body.profile?.steam) {
     const facts = (await helpers.steamFacts([body.profile.steam.steamid], true))?.[body.profile.steam.steamid];
     if (facts) {
@@ -200,25 +204,27 @@ export class Accounts extends DurableObject {
   }
 
   /** An action (see the top of this file): { status?, body }. */
-  async act(action, body, { origin, rpID, token }) {
+  async act(action, body, { origin, rpID, token, badge = "" }) {
     const now = Math.floor(Date.now() / 1000);
     switch (action) {
       case "register-options": return this.registerOptions(body, rpID, now);
-      case "register-verify": return this.registerVerify(body, origin, rpID, now);
+      case "register-verify": return this.badged(await this.registerVerify(body, origin, rpID, now), badge);
       case "login-options": return this.loginOptions(rpID, now);
       case "login-verify": return this.loginVerify(body, origin, rpID, now);
       case "recover": return this.recover(body, now);
-      case "register-password": return this.registerPassword(body, now);
+      case "register-password": return this.badged(await this.registerPassword(body, now), badge);
       case "login-password": return this.loginPassword(body, now);
     }
     // Profiles are public: a sign-in only adds how the viewer stands with one.
     if (isPublicSocialAction(action)) return this.social(action, body, await this.signedIn(token, now), now);
     // The rest: signed in only.
-    const account = await this.signedIn(token, now);
+    let account = await this.signedIn(token, now);
     if (!account) return { status: 401, body: { error: "Not signed in.", signedOut: true } };
     if (isSocialAction(action)) return this.social(action, body, account, now);
     switch (action) {
-      case "me": return { body: { account: this.summary(account), data: account.data ? JSON.parse(account.data) : null, version: account.version } };
+      case "me":
+        if (this.giveBadge(account, badge)) account = this.sql.exec("SELECT * FROM accounts WHERE id = ?", account.id).toArray()[0];
+        return { body: { account: this.summary(account), data: account.data ? JSON.parse(account.data) : null, version: account.version } };
       case "save": return this.save(account, body, now);
       case "passkey-options": return this.passkeyOptions(account, rpID, now);
       case "passkey-verify": return this.passkeyVerify(account, body, origin, rpID, now);
@@ -253,7 +259,7 @@ export class Accounts extends DurableObject {
   /** The accounts, newest first (or those whose name has `query` in it), with a few numbers each. */
   adminList(query = "") {
     const q = String(query).trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
-    const rows = this.sql.exec(`SELECT a.id, a.name, a.created, a.steamid, a.steam_name, a.steam_avatar,
+    const rows = this.sql.exec(`SELECT a.id, a.name, a.created, a.steamid, a.steam_name, a.steam_avatar, a.badge,
         (SELECT MAX(seen) FROM sessions WHERE account = a.id) AS seen,
         (SELECT COUNT(*) FROM follows WHERE followee = a.id) AS followers,
         (SELECT COUNT(*) FROM comments WHERE author = a.id) AS comments,
@@ -282,13 +288,32 @@ export class Accounts extends DurableObject {
     return { body: { deleted: account.name }, hunter: account.hunter };
   }
 
+  /**
+   * An account's badge (shown on its profile): "owner" or "vip", from the link (or address) it was made or
+   * used with (cheevio.js). Kept once given; a VIP's becomes the owner's, never the other way. True when changed.
+   */
+  giveBadge(account, badge) {
+    if (!account || !["owner", "vip"].includes(badge) || account.badge === badge || account.badge === "owner") return false;
+    this.sql.exec("UPDATE accounts SET badge = ? WHERE id = ?", badge, account.id);
+    return true;
+  }
+
+  /** A new account's answer, with its badge given (and in the answer). */
+  badged(answer, badge) {
+    const name = answer?.body?.account?.name;
+    if (!name || !badge) return answer;
+    const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", name.toLowerCase()).toArray()[0];
+    if (this.giveBadge(account, badge)) answer.body.account.badge = badge === "vip" && account.badge === "owner" ? "owner" : badge;
+    return answer;
+  }
+
   summary(account) {
     const passkeys = this.sql.exec("SELECT COUNT(*) AS n FROM passkeys WHERE account = ?", account.id).toArray()[0]?.n ?? 0;
     return { name: account.name, created: account.created, hunter: account.hunter, passkeys, synced: account.synced ?? 0,
       password: Boolean(account.password),
       steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
       steamPending: account.steam_pending ? { steamid: account.steam_pending, code: account.steam_code } : null,
-      showcase: JSON.parse(account.showcase || "[]") };
+      showcase: JSON.parse(account.showcase || "[]"), badge: account.badge || "" };
   }
 
   /** The account a sign-in token belongs to (and the sign-in kept fresh), or null. */

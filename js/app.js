@@ -1382,15 +1382,18 @@
   let accountInfo = null;   // the signed-in account ({ name, created, hunter, passkeys, synced, steam, showcase }), once known
   const ACCOUNT_NAME_KEY = "cheevio.accountName";       // its name and avatar, kept for the top bar's profile pill
   const ACCOUNT_STEAM_KEY = "cheevio.accountSteam";     // its proven Steam profile's steamid (the ♡ chip opens the profile then)
+  const ACCOUNT_BADGE_KEY = "cheevio.accountBadge";     // its badge ("owner": the owner's picture in the pill)
   /** The signed-in account (null: signed out), here and in the top bar. */
   function noteAccount(info) {
     accountInfo = info;
     if (info?.name) {
       memory.set(ACCOUNT_NAME_KEY, info.name);
       memory.set(ACCOUNT_STEAM_KEY, info.steam?.steamid ?? "");
+      memory.set(ACCOUNT_BADGE_KEY, info.badge ?? "");
     } else if (!info && !api.signedIn()) {
       memory.remove(ACCOUNT_NAME_KEY);
       memory.remove(ACCOUNT_STEAM_KEY);
+      memory.remove(ACCOUNT_BADGE_KEY);
     }
     renderProfileNav();
   }
@@ -1400,13 +1403,14 @@
     if (!pill) return;
     pill.hidden = !api.enabled;
     const name = api.signedIn() ? memory.get(ACCOUNT_NAME_KEY) : null;
-    const key = name ?? "";
+    const badge = name ? String(memory.get(ACCOUNT_BADGE_KEY) || "") : "";
+    const key = name ? `${name}|${badge}` : "";
     if (pill.dataset.drawn === key && pill.childNodes.length) return;
     pill.dataset.drawn = key;
     if (name) {
       pill.href = `?p=${encodeURIComponent(name)}`;
       pill.title = "Your Cheevio profile";
-      pill.replaceChildren(makeAccountAvatar({ name }, "social-avatar profile-pill-avatar"),
+      pill.replaceChildren(makeAccountAvatar({ name, badge }, "social-avatar profile-pill-avatar"),
         make("span", "profile-pill-name", name));
     } else {
       pill.href = "?account";
@@ -2640,8 +2644,14 @@
     picture.replaceChildren(svg);
   }
 
-  /** A Cheevio account's avatar: its first three letters (`person.avatar` is never shown). */
+  /** A Cheevio account's avatar: its first three letters (`person.avatar` is never shown); the owner's, the Sylent mark. */
   function makeAccountAvatar(person, className = "social-avatar") {
+    if (person?.owner || person?.badge === "owner") {
+      const mark = make("span", `${className} social-avatar--owner`);
+      mark.setAttribute("aria-hidden", "true");
+      mark.appendChild(makeImage("social-avatar-mark", "assets/sylent-avatar.svg"));
+      return mark;
+    }
     const picture = make("span", `${className} social-avatar--initials`);
     picture.setAttribute("aria-hidden", "true");
     drawInitials(picture, person?.name ?? "?");
@@ -2757,13 +2767,26 @@
     if (artGame) banner.appendChild(makeImage("social-banner-art", artGame.header));
     const inner = make("div", "social-banner-inner");
     const who = make("div", "social-who");
-    who.appendChild(make("h1", "social-name", profile.name));
+    const nameRow = make("div", "social-name-row");
+    nameRow.appendChild(make("h1", "social-name", profile.name));
+    // The owner's: their site, after the name.
+    if (profile.badge === "owner") {
+      const site = makeLink("social-site", "https://sylent.eu", "sylent.eu ↗");
+      site.title = "Sylent's site";
+      nameRow.appendChild(site);
+    }
+    who.appendChild(nameRow);
     const badges = make("div", "social-badges");
     if (steam) {
       const link = makeNavLink("social-badge social-badge--steam", { u: steam.steamid });
       link.append("✓ Steam: ", make("strong", "", steam.name || "profile"));
       link.title = "Verified Steam profile: open its Stats";
       badges.appendChild(link);
+    }
+    if (profile.badge === "vip") {
+      const vip = make("span", "social-badge social-badge--vip", "★ Friend of Cheevio");
+      vip.title = "A VIP: made with a personal Friend of Cheevio link";
+      badges.appendChild(vip);
       if (steam.country) {
         const where = make("span", "social-badge");
         where.append(makeFlag(steam.country), steam.country);
@@ -2781,7 +2804,8 @@
       button.addEventListener("click", () => openTab("people", kind));
       return button;
     };
-    people.append(`Hunting on Cheevio since ${format.date(profile.created)}`, make("span", "social-dot", "·"),
+    // (The owner's: since the beginning, Cheevio being theirs.)
+    people.append(profile.badge === "owner" ? "Hunting since the beginning" : `Hunting on Cheevio since ${format.date(profile.created)}`, make("span", "social-dot", "·"),
       peopleLink(profile.counts.followers, "follower", "followers", "followers"), make("span", "social-dot", "·"),
       peopleLink(profile.counts.following, "following", "following", "following"), make("span", "social-dot", "·"),
       peopleLink(profile.counts.friends, "friend", "friends", "friends"));
@@ -2843,7 +2867,7 @@
       join.textContent = "Sign in to follow";
       actions.appendChild(join);
     }
-    inner.append(makeAccountAvatar({ name: profile.name }, "social-avatar social-avatar--big"), who, actions);
+    inner.append(makeAccountAvatar({ name: profile.name, badge: profile.badge }, "social-avatar social-avatar--big"), who, actions);
     banner.appendChild(inner);
 
     // --- The scores: big boxes under the banner (the Steam ones once a Steam profile is linked and loaded).
@@ -2935,9 +2959,10 @@
 
       // Side: the showcase, the library at a glance, the latest perfect games, and friends.
       side.appendChild(makeShowcase(false));
-      if (totals) {
-        const untouched = Math.max(0, totals.owned - totals.started);
-        const parts = [["perfect", totals.perfect, "Perfect"], ["started", totals.started - totals.perfect, "In progress"], ["untouched", untouched, "Not started"]];
+      {
+        // Always there: until Cheevio has loaded their Steam library, an empty bar and how to fill it.
+        const untouched = totals ? Math.max(0, totals.owned - totals.started) : 0;
+        const parts = [["perfect", totals?.perfect ?? 0, "Perfect"], ["started", totals ? totals.started - totals.perfect : 0, "In progress"], ["untouched", untouched, "Not started"]];
         const sum = parts.reduce((all, [, n]) => all + n, 0) || 1;
         const stack = make("div", "social-stack");
         const legend = make("ul", "social-legend");
@@ -2946,10 +2971,24 @@
           piece.style.width = `${(n / sum * 100).toFixed(2)}%`;
           stack.appendChild(piece);
           const item = make("li", `social-legend-item social-legend-item--${key}`);
-          item.append(make("span", "social-legend-dot"), make("span", "", label), make("strong", "", format.number(n)));
+          item.append(make("span", "social-legend-dot"), make("span", "", label), make("strong", "", totals ? format.number(n) : "–"));
           legend.appendChild(item);
         }
-        side.appendChild(card("Library", stack, legend));
+        const box = card("Library", stack, legend);
+        if (!totals) {
+          stack.classList.add("social-stack--empty");
+          const note = make("p", "social-stack-note");
+          if (steam) {
+            note.append(self ? "Open your Steam stats once to fill this in. " : "Fills in once their Steam stats are opened on Cheevio. ");
+            const open = makeNavLink("social-stack-link", { u: steam.steamid });
+            open.textContent = self ? "Open my stats →" : "Open their stats →";
+            note.appendChild(open);
+          } else {
+            note.textContent = self ? "Link your Steam profile to show your library here." : "No Steam profile linked yet.";
+          }
+          box.appendChild(note);
+        }
+        side.appendChild(box);
       }
       if (steam?.perfects?.length) {
         const list = make("div", "social-mini-list");
@@ -3996,7 +4035,7 @@
       list.replaceChildren(...accounts.map((row) => {
         const item = make("li", "vip-row admin-account");
         const who = makeNavLink("vip-who", { p: row.name });
-        who.appendChild(makeAccountAvatar({ name: row.name }, "social-avatar vip-avatar"));
+        who.appendChild(makeAccountAvatar({ name: row.name, badge: row.badge }, "social-avatar vip-avatar"));
         const words = make("span", "vip-words");
         const facts = [`Joined ${format.date(row.created)}`, row.seen ? `seen ${format.ago(row.seen)}` : "",
           `${row.passkeys} passkey${row.passkeys === 1 ? "" : "s"}`, `${row.followers} follower${row.followers === 1 ? "" : "s"}`,
@@ -5739,6 +5778,23 @@ Type the name to confirm:`) !== row.name) return;
     if (!cheevioOwners.has(steamid)) cheevioOwners.set(steamid, api.account("by-steam", { steamid }).catch(() => null));
     cheevioOwners.get(steamid).then((answer) => {
       if (!answer?.account || !header.isConnected || header.nextElementSibling?.classList.contains("cheevio-owner")) return;
+      const { name } = answer.account;
+      // A verified mark after the name (the Steam profile is proven theirs), and their profile next to Steam's.
+      const title = header.querySelector(".player-name");
+      if (title && !header.querySelector(".player-verified")) {
+        const mark = makeNavLink("player-verified", { p: name });
+        mark.title = `Verified: ${name}'s Cheevio profile`;
+        mark.setAttribute("aria-label", mark.title);
+        mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.5l2.6 1.9 3.2-.1 1 3.1 2.6 1.9-1 3.1 1 3.1-2.6 1.9-1 3.1-3.2-.1L12 22.5l-2.6-1.9-3.2.1-1-3.1-2.6-1.9 1-3.1-1-3.1 2.6-1.9 1-3.1 3.2.1z"/><path d="M7.8 12.3l2.8 2.8 5.6-5.8" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';   // our own SVG
+        title.after(mark);
+      }
+      const links = header.querySelector(".player-links");
+      if (links && !links.querySelector(".player-cheevio")) {
+        const link = makeNavLink("player-cheevio", { p: name });
+        link.append(makeAccountAvatar(answer.account, "social-avatar player-cheevio-avatar"), "Cheevio profile");
+        link.title = `${name} on Cheevio`;
+        links.firstChild ? links.firstChild.after(link) : links.appendChild(link);
+      }
       header.after(makeOwnerStrip(answer.account, answer.viewer, steamid));
     });
   }

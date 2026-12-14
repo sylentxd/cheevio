@@ -457,6 +457,9 @@ export default {
     // A deleted account's cheevos come out of the rarity counts too.
     if (url.pathname.startsWith("/account/")) {
       return accountRequest(request, url, env, cors, {
+        // Made (or signed in) from the owner's link or address, or a VIP's link: the profile's badge.
+        badge: list(env.EXEMPT_IPS).includes(address) || (code !== "" && list(env.OWNER_CODES).includes(code)) ? "owner" : vip ? "vip" : "",
+        ownerSteamid: OWNER_STEAMID,
         dropHunter: (hunter) => board(env, (it) => it.dropHunter(hunter)),
         resolve: (input) => (input ? resolveSteamId(input, env, ctx) : null),
         steamFacts: (steamids, withRank) => board(env, (it) => it.socialFacts(steamids, withRank)),
