@@ -831,6 +831,9 @@ a.segmented-button { text-decoration: none; }
 /* Library value (js/app.js, makeValueTile): a click changes what it shows, never its size: one line each, cut short if need be. */
 .stat--value { min-width: 0; }
 .stat--value .stat-value, .stat--value .stat-label { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+/* Each line's height fixed (the other tiles' own: 34px and 16px), so text drawn smaller to fit never makes the tile shorter. */
+.stat--value .stat-value { flex: none; height: 2.125rem; line-height: 2.125rem; }
+.stat--value .stat-label { flex: none; height: 1rem; line-height: 1rem; }
 .games { scroll-margin-top: 1rem; }
 .stat-value { font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat-label { color: var(--text-muted); font-size: 0.78rem; }
