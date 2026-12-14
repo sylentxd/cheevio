@@ -1414,7 +1414,8 @@
     if (!pill) return;
     pill.hidden = !api.enabled;
     const name = api.signedIn() ? memory.get(ACCOUNT_NAME_KEY) : null;
-    const badge = name ? String(memory.get(ACCOUNT_BADGE_KEY) || "") : "";
+    // (The owner's: by the badge, or by their own Steam profile linked, even before the badge is known.)
+    const badge = !name ? "" : memory.get(ACCOUNT_STEAM_KEY) === OWNER_STEAMID ? "owner" : String(memory.get(ACCOUNT_BADGE_KEY) || "");
     const key = name ? `${name}|${badge}` : "";
     if (pill.dataset.drawn === key && pill.childNodes.length) return;
     pill.dataset.drawn = key;
@@ -2802,6 +2803,7 @@
     }
     if (new URLSearchParams(location.search).get("p") !== rawName) return;   // moved on meanwhile
     const { profile, viewer } = answer;
+    if (profile.steam?.steamid === OWNER_STEAMID) profile.badge = "owner";   // the owner's own Steam profile linked
     setTitle(profile.name);
     const self = Boolean(viewer?.self);
     const canReact = Boolean(viewer && !self && !viewer.blockedBy);
