@@ -126,8 +126,11 @@
    * Of `deals` (app ids, best first), the ones on the player's Steam wishlist:
    * [{ appid, achievements, median }] (median: the share of players who have a typical achievement).
    */
-  const wishlist = async (steamid, deals) =>
-    (await request("/wishlist", { steamid, deals: deals.join(",") })).games ?? [];
+  /** The deals on the player's wishlist, and how many games the whole wishlist has: { games: [...], count }. */
+  const wishlist = async (steamid, deals) => {
+    const body = await request("/wishlist", { steamid, deals: deals.join(",") });
+    return { games: body.games ?? [], count: Number(body.count) || 0 };
+  };
 
   /** A game's header picture from the Steam store ("" when none): for the newer games whose picture isn't at the usual address. */
   const art = async (appid) => String((await request("/art", { appid }))?.header ?? "");
@@ -181,8 +184,19 @@
   const puzzle = (given, n) => request("/puzzle", given ? { salt: given.salt, bits: given.bits,
     expires: given.expires, signature: given.signature, n } : {});
 
+  /**
+   * What the Steam store says about each game, up to 200: { developers: { appid: [names] }, released: { appid: unix
+   * seconds }, prices: { appid: euro cents }, tags: { appid: [tag ids] }, early: [appids still in Early Access],
+   * free: [free to play appids] }. Games the store didn't answer for are left out.
+   */
+  const store = async (appids) => {
+    const body = await request("/store", { appids: appids.join(",") });
+    return { developers: body.developers ?? {}, released: body.released ?? {}, prices: body.prices ?? {}, tags: body.tags ?? {},
+      early: new Set((body.early ?? []).map(Number)), free: new Set((body.free ?? []).map(Number)) };
+  };
+
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, quota, pulse, vips, vipList, vipAdd, vipRemove, history, challenge, libraries, human, puzzle,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, history, challenge, libraries, human, puzzle,
     vipLink, forgetVip,
   };
 })();

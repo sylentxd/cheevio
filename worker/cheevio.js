@@ -6,12 +6,13 @@
 
      GET /profile?profile=<profile link, custom name or 17-digit id>
        200 { "steamid", "name", "avatar", "url", "public": true|false, "level", "country",
-             "games": [{ "appid", "name", "icon", "playtime", "lastPlayed" }, …], "free": true|false,
+             "games": [{ "appid", "name", "icon", "playtime", "recent", "lastPlayed" }, …], "free": true|false,
              "lookups": { "used", "free", "next", "wait", "after" } | null }
            Every owned game that has Steam stats (most have achievements). "public" is false when
            the profile is private; "games" is empty when the profile's game details are private.
            "free": this visitor has no Refresh cooldown on Cheevio's page (the owner and VIPs).
            "country": the country on the Steam profile ("DE"), "" when none is shown.
+           "created": when the Steam account was made (unix seconds), 0 when Steam doesn't say (private).
            "lookups": this visitor's new profiles today (null for the owner and VIPs): "used" so far,
            the first "free" of them have no wait; "next": when the next new one may be opened (Unix
            seconds, 0: now); "wait": the seconds until then (the page counts down from this, so a
@@ -86,15 +87,28 @@
            percentages of its achievements: for any game, owned or not. Kept for a day.
 
      GET /wishlist?steamid=76561197960435530&deals=990080,641990,…
-       200 { "games": [{ "appid", "achievements", "median" }, …] }
+       200 { "games": [{ "appid", "achievements", "median" }, …], "count": 57 }
            The games from "deals" (Dealium's current deals, in the page's order of preference) that are
            on the player's Steam wishlist: at most WISHLIST_PICKS, each with its number of achievements
            and the median share of players who have one (high = easy). Games without achievements are
-           left out. The wishlist is kept for an hour; it needs the profile's game details to be public.
+           left out. "count": how many games the whole wishlist has. The wishlist is kept for an hour; it
+           needs the profile's game details to be public.
 
      GET /art?appid=4115450
        200 { "appid", "header" }   the game's header picture from the Steam store ("" when none), for
            the games whose picture isn't at the usual address (newer ones). Kept for a day.
+
+     GET /store?appids=292030,1174180   (up to STORE_BATCH games)
+       200 { "developers": { "<appid>": ["CD PROJEKT RED"], … }, "released": { "<appid>": 1431937260, … },
+             "prices": { "<appid>": 4999, … }, "tags": { "<appid>": [122, 1684, …], … },
+             "early": [2868840, …], "free": [570, …] }
+           what the Steam store says about each game, from its own service in one call, without the API key:
+           who made it ([] when the store doesn't say), when it first came out (unix seconds, 0 when unknown)
+           and its full price in euro cents (its cheapest edition sold on its own, before any sale; 0 when
+           free or no longer sold), its top 10 store tags (ids, the most voted first), and the games still
+           in Early Access ("early") and free to play ("free"). A game it didn't
+           answer for is left out (ask again later). Kept for a week: for Trusted Dealer, Patient Gamer,
+           Big Spender, Biome Hopper and a profile's library value.
 
      GET /scoreboard?limit=100[&country=DE][&me=7656…]
        200 { "players": [{ "steamid", "name", "avatar", "level", "country", "score", "games", "counted" }, …],
@@ -478,6 +492,7 @@ async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip
   if (url.pathname === "/progress") return progress(url, env, ctx, cors, { keysUsed, grace, vip, usage });
   if (url.pathname === "/game") return game(url, env, ctx, cors);
   if (url.pathname === "/art") return art(url, ctx, cors);
+  if (url.pathname === "/store") return storeFacts(url, ctx, cors);
   if (url.pathname === "/wishlist") return wishlist(url, env, ctx, cors);
   if (url.pathname === "/scoreboard") return scoreboard(url, env, ctx, cors);
   if (url.pathname === "/history") return history(url, env, ctx, cors);
@@ -559,7 +574,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
     // The Hunt Score: start counting this player's games (the /progress answers fill it in). Only for
     // an answer new from Steam: a kept one was counted when it was new, PLAYER_SECONDS ago at most.
     ctx.waitUntil(board(env, (it) => it.expect(steamid, {
-      name: fromSteam.name, avatar: fromSteam.avatar, level: fromSteam.level, country: fromSteam.country ?? "",
+      name: fromSteam.name, avatar: fromSteam.avatar, level: fromSteam.level, country: fromSteam.country ?? "", created: fromSteam.created ?? 0,
       appids: fromSteam.games.map((item) => item.appid),
     })));
   }
@@ -659,6 +674,7 @@ async function playerSummary(steamid, env, ctx, fresh = false) {
     public: player.communityvisibilitystate === 3,
     // The country set on the Steam profile ("DE"); "" when none is set (or it's private).
     country: /^[A-Z]{2}$/i.test(player.loccountrycode ?? "") ? String(player.loccountrycode).toUpperCase() : "",
+    created: Number(player.timecreated) || 0,   // when the account was made (Birthday Gift, Generation Gap)
   };
   // A private one is kept shorter: it may open up any moment (then it shows within PRIVATE_SECONDS).
   ctx.waitUntil(cachePut(key, summary, summary.public ? SUMMARY_SECONDS : PRIVATE_SECONDS));
@@ -690,9 +706,11 @@ async function ownedGames(steamid, env) {
       appid: Number(item.appid),
       name: String(item.name ?? `App ${item.appid}`),
       icon: item.img_icon_url
-        ? `https://media.steampowered.com/steamcommunity/public/images/apps/${item.appid}/${item.img_icon_url}.jpg`
+        // (Steam's current address for game icons: the old media.steampowered.com one misses newer games' icons.)
+        ? `https://shared.akamai.steamstatic.com/community_assets/images/apps/${item.appid}/${item.img_icon_url}.jpg`
         : "",
       playtime: Number(item.playtime_forever) || 0,       // minutes
+      recent: Number(item.playtime_2weeks) || 0,          // minutes, in the last two weeks (Most played right now)
       lastPlayed: Number(item.rtime_last_played) || 0,    // Unix seconds
     }));
 }
@@ -1089,6 +1107,67 @@ function storeInfo(appid, ctx) {
   }, 7 * DAY).then((info) => info ?? { name: "", header: "" });
 }
 
+// --- /store: what the Steam store says about each game (who made it, when, its price) ----------------
+
+// Asked of the Steam store's own service (IStoreBrowseService/GetItems): one call for the whole batch, and
+// without the API key, so it costs none of the key's daily calls. Each game's answer is kept for a week.
+const STORE_BATCH = 200;   // the most the store answers in one call
+
+async function storeFacts(url, ctx, cors) {
+  const appids = [...new Set(String(url.searchParams.get("appids") ?? "").split(",").map(Number)
+    .filter((appid) => Number.isInteger(appid) && appid > 0))].slice(0, STORE_BATCH);
+  if (!appids.length) return reply({ error: "No games in the request." }, 400, cors);
+  const developers = {}, released = {}, prices = {}, tags = {}, early = [], free = [];
+  const keep = (appid, fact) => {
+    developers[appid] = fact.d; released[appid] = fact.r; prices[appid] = fact.p; tags[appid] = fact.t ?? [];
+    if (fact.e) early.push(appid);
+    if (fact.f) free.push(appid);
+  };
+  const missing = new Set();
+  await Promise.all(appids.map(async (appid) => {
+    const hit = await cacheGet(`store/${appid}`).catch(() => null);
+    if (Array.isArray(hit?.d) && Array.isArray(hit?.t) && "e" in hit) keep(appid, hit);
+    else missing.add(appid);
+  }));
+  if (missing.size) {
+    // German store prices: in euros, like Dealium's.
+    const input = { ids: [...missing].map((appid) => ({ appid })), context: { language: "english", country_code: "DE" },
+      data_request: { include_basic_info: true, include_release: true, include_all_purchase_options: true, include_tag_count: 10 } };
+    const response = await fetch(`${STEAM_API}/IStoreBrowseService/GetItems/v1/?` + new URLSearchParams({ input_json: JSON.stringify(input) }))
+      .catch(() => null);
+    const items = response?.ok ? (await response.json().catch(() => null))?.response?.store_items ?? [] : [];
+    for (const item of items) {
+      const appid = Number(item?.appid ?? item?.id);
+      if (!missing.has(appid)) continue;
+      // Not on the store (success isn't 1): nothing known, kept as such.
+      const listed = item.success === 1;
+      const fact = {
+        d: listed ? (item.basic_info?.developers ?? []).map((entry) => String(entry?.name ?? "").trim()).filter(Boolean).slice(0, 5) : [],
+        // The first release: the original one (older games re-released on Steam), else the Early Access launch
+        // (a game out of Early Access has its 1.0 date as Steam's), else Steam's.
+        r: listed ? Number(item.release?.original_release_date) || Number(item.release?.original_steam_release_date)
+          || Number(item.release?.steam_release_date) || 0 : 0,
+        e: listed && item.release?.is_early_access === true,
+        f: listed && item.is_free === true,
+        p: listed ? fullPrice(item) : 0,
+        t: listed ? (item.tags ?? []).map((tag) => Number(tag?.tagid)).filter((id) => id > 0).slice(0, 10) : [],
+      };
+      keep(appid, fact);
+      ctx.waitUntil(cachePut(`store/${appid}`, fact, 7 * DAY).catch(() => {}));
+    }
+  }
+  return reply({ developers, released, prices, tags, early, free }, 200, { ...cors, "Cache-Control": "public, max-age=86400" });
+}
+
+/** A game's full price in cents: its cheapest edition sold on its own (not in a bundle), before any sale; 0 when free or not sold. */
+function fullPrice(item) {
+  if (item.is_free) return 0;
+  const own = (item.purchase_options ?? []).filter((option) => option.packageid && !option.bundleid)
+    .map((option) => Number(option.original_price_in_cents ?? option.final_price_in_cents))
+    .filter((cents) => Number.isFinite(cents) && cents > 0);
+  return own.length ? Math.min(...own) : 0;
+}
+
 // --- /art: a game's header picture, when the usual address has none -----------------------------
 
 async function art(url, ctx, cors) {
@@ -1128,7 +1207,7 @@ async function wishlist(url, env, ctx, cors) {
     const median = percents.length % 2 ? percents[middle] : (percents[middle - 1] + percents[middle]) / 2;
     games.push({ appid, achievements: percents.length, median: Math.round(median * 10) / 10 });
   }
-  return reply({ games }, 200, { ...cors, "Cache-Control": "no-store" });
+  return reply({ games, count: wished.size }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 // --- Hunt Score -------------------------------------------------------------------------------------

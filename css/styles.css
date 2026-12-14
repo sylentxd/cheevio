@@ -806,7 +806,7 @@ a.segmented-button { text-decoration: none; }
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.6rem;
   margin-top: 2rem;
 }
@@ -2523,3 +2523,118 @@ a.challenge-name:hover { color: var(--perfect); }
 .feats-complete span { color: var(--text-soft); font-size: 0.82rem; }
 @media (prefers-reduced-motion: reduce) { .complete-overlay, .complete-card { animation: none; } }
 .feat-note { margin-top: 0.35rem; padding-left: 0.6rem; border-left: 2px solid rgba(255, 207, 92, 0.5); color: var(--text-soft); font-size: 0.78rem; font-style: italic; line-height: 1.5; }
+
+/* Press F to Pay Respects (js/app.js, payRespects): an F rises, the page goes grey for a moment. */
+.respect-f {
+  position: fixed;
+  bottom: -20vh;
+  z-index: 9999;
+  font: 800 clamp(72px, 14vw, 180px)/1 Geom, system-ui, sans-serif;
+  color: #fff;
+  text-shadow: 0 8px 40px rgba(0, 0, 0, .65);
+  pointer-events: none;
+  animation: respect-rise 2.6s cubic-bezier(.2, .7, .3, 1) forwards;
+}
+@keyframes respect-rise {
+  0% { transform: translateY(0) rotate(var(--tilt, 0deg)) scale(.8); opacity: 0; }
+  15% { opacity: 1; }
+  70% { opacity: .9; }
+  100% { transform: translateY(-120vh) rotate(var(--tilt, 0deg)) scale(1.1); opacity: 0; }
+}
+.respect-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  pointer-events: none;
+  opacity: 0;
+  backdrop-filter: grayscale(1) brightness(.75);
+  -webkit-backdrop-filter: grayscale(1) brightness(.75);
+  transition: opacity .6s ease;
+}
+.respect-veil--on { opacity: 1; }
+
+/* Nice Try (js/app.js, niceTry): the page falls apart for a moment, then comes back. */
+html.rmrf body > *:not(.rmrf-note):not(.unlock-toast) {
+  animation: rmrf-fall 2.6s cubic-bezier(.5, 0, .5, 1) both;
+}
+html.rmrf body > *:nth-child(2n):not(.rmrf-note):not(.unlock-toast) { --rmrf-turn: -6deg; }
+@keyframes rmrf-fall {
+  0% { transform: none; opacity: 1; filter: none; }
+  30% { transform: translateY(60px) rotate(var(--rmrf-turn, 5deg)); opacity: .15; filter: blur(2px); }
+  75% { transform: translateY(60px) rotate(var(--rmrf-turn, 5deg)); opacity: .15; filter: blur(2px); }
+  100% { transform: none; opacity: 1; filter: none; }
+}
+.rmrf-note {
+  position: fixed;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9999;
+  padding: 18px 22px;
+  border-radius: 12px;
+  background: #0d0d0d;
+  border: 1px solid #2a2a2a;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .6);
+  font: 15px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: #d8d8d8;
+  pointer-events: none;
+  transition: opacity .4s ease;
+  max-width: calc(100vw - 32px);
+}
+.rmrf-note p { margin: 0; overflow-wrap: anywhere; }
+.rmrf-cmd { color: #9be37a; }
+.rmrf-err { color: #ff7a7a; }
+.rmrf-nice { margin-top: 8px !important; font: 800 22px/1.2 Geom, system-ui, sans-serif; color: #fff; }
+.rmrf-note--out { opacity: 0; }
+
+/* Most played right now (js/app.js, renderPlaying): cards like Recently perfected's (the spotlight-*
+   classes), with the completion highlighted and a bar along the art. */
+.playing-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
+.playing-card:hover, .playing-card:focus-visible { border-color: rgba(9, 188, 138, 0.6); }
+.playing-when { color: var(--text-muted); font-size: 0.875rem; }
+.playing-bar { position: absolute; inset: auto 0 0 0; height: 4px; background: rgba(0, 0, 0, 0.55); }
+.playing-bar::after { content: ""; display: block; width: var(--done, 0%); height: 100%; background: var(--progress-gradient); }
+.playing-bar--perfect::after { background: var(--perfect-gradient); }
+.playing-done { width: fit-content; background: var(--progress-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.playing-done--perfect { background-image: var(--perfect-gradient); }
+.playing-done--unknown { background: none; color: var(--text-muted); font-size: 0.78rem; font-weight: 500; }
+@media (max-width: 860px) { .playing-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Pong (js/app.js, pong): the Worker's answer time, for a moment. */
+.pong-note {
+  position: fixed;
+  left: 50%;
+  bottom: 2rem;
+  z-index: 60;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--line-hover);
+  border-radius: 999px;
+  background: #0b0b0b;
+  color: var(--text);
+  font: 700 0.9rem/1.2 Geom, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  animation: pong-note 2.6s ease both;
+}
+@keyframes pong-note {
+  0% { opacity: 0; transform: translate(-50%, 8px); }
+  12%, 80% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -6px); }
+}
+
+/* Night Vision (js/app.js, nightVision): green, grainy, scan lines, dark at the edges; for 3 seconds. */
+html.night-vision body > *:not(.night-veil) {
+  filter: grayscale(1) sepia(1) hue-rotate(65deg) saturate(4) brightness(1.15) contrast(1.15);
+  transition: filter 0.25s ease;
+}
+.night-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.75) 100%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 1px, transparent 1px 3px);
+  animation: night-flicker 0.12s steps(2) infinite;
+}
+@keyframes night-flicker { 50% { opacity: 0.85; } }
+@media (prefers-reduced-motion: reduce) { .night-veil { animation: none; } }
