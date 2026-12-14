@@ -11,10 +11,8 @@
      depends on it (a lost pepper: everyone signs in with a passkey or their recovery code, and sets a
      new password). The stored form names its version ("v1"), so a new pepper could be brought in later.
    - The password is NFKC-normalised first (the same password typed on any keyboard hashes the same).
-   - New passwords: at least PASSWORD_MIN characters with at least one number, not
-     containing the account's name, and not in Have I Been Pwned's list of leaked passwords. That check
-     sends only the first 5 characters of the password's SHA-1 (k-anonymity), never the password; when it
-     can't be reached, the password is allowed (its other checks still hold).
+   - New passwords: at least PASSWORD_MIN characters with at least one number, not one character over
+     and over, and not containing the account's name.
    Stored as "pbkdf2-sha256$v1$100000$<salt, base64url>$<hash, base64url>". */
 
 export const PASSWORD_MIN = 6;
@@ -82,24 +80,6 @@ export async function weakPassword(password, name) {
   if ([...text].length > PASSWORD_MAX) return `Use at most ${PASSWORD_MAX} characters.`;
   if (/^(.)\1+$/u.test(text)) return "That's one character over and over. Pick something harder to guess.";
   if (name && text.toLowerCase().includes(String(name).toLowerCase())) return "Don't put your account name in your password.";
-  if (await pwned(text)) return "That password has leaked in a data breach somewhere, so it's easy to guess. Pick another.";
   return "";
 }
 
-/** Whether the password is in Have I Been Pwned's leaked list (only a 5-character prefix of its SHA-1 is sent). */
-async function pwned(password) {
-  try {
-    const sha1 = [...new Uint8Array(await crypto.subtle.digest("SHA-1", utf8(password)))]
-      .map((byte) => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
-    const response = await fetch(`https://api.pwnedpasswords.com/range/${sha1.slice(0, 5)}`,
-      { headers: { "Add-Padding": "true", "User-Agent": "Cheevio" }, signal: AbortSignal.timeout(3000) });
-    if (!response.ok) return false;
-    const rest = sha1.slice(5);
-    return (await response.text()).split("\n").some((line) => {
-      const [suffix, count] = line.trim().split(":");
-      return suffix === rest && Number(count) > 0;   // (the padding lines have a count of 0)
-    });
-  } catch {
-    return false;   // can't be reached: the other checks still hold
-  }
-}
