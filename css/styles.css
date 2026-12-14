@@ -56,7 +56,8 @@ html { min-height: 100%; background: var(--bg); }
 body {
   min-height: 100vh;
   margin: 0;
-  padding: 0 1.25rem;
+  --page-pad: 1.25rem;
+  padding: 0 var(--page-pad);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -91,15 +92,21 @@ img.is-broken { visibility: hidden; }
 .loading { color: var(--text-muted); font-size: 0.9rem; text-align: center; margin: 4rem 0; }
 
 .topbar {
-  width: min(100%, calc(var(--content-width) + 10rem));   /* wider than the page: room for the nav, search, energy and online pills */
+  /* The whole window wide, edge to edge (out over the body's side padding): room for the nav, search and pills. */
+  width: calc(100% + 2 * var(--page-pad));
+  margin: 0 calc(-1 * var(--page-pad));
   display: flex;
+  flex-wrap: wrap;   /* when it doesn't fit on one line, the pills go to a second row instead of spilling out */
+  row-gap: 0.6rem;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1.1rem 0;
+  justify-content: flex-end;   /* (a second row's pills sit together on the right) */
+  gap: 1.25rem;
+  min-height: 4.75rem;
+  padding: 1.1rem clamp(1rem, 3vw, 2.75rem);
   border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.01));
 }
-.logo { display: inline-flex; text-decoration: none; font-size: 1.4rem; }
+.logo { display: inline-flex; text-decoration: none; font-size: 1.75rem; }
 /* "Beta" beside the logo: a small glowing icy-blue pill (cool, so it reads apart from the crimson logo), level with the top of the letters. */
 .beta-tag {
   align-self: flex-start;
@@ -119,7 +126,7 @@ img.is-broken { visibility: hidden; }
 }
 .logo:hover .beta-tag, .logo:focus-visible .beta-tag { box-shadow: 0 0 14px rgba(92, 190, 255, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 /* "Scoreboard" next to the logo. */
-.topbar-nav { margin-right: auto; margin-left: 0.5rem; color: var(--text-muted); font-size: 0.875rem; text-decoration: none; transition: color 0.2s; }
+.topbar-nav { margin-right: auto; margin-left: 0.75rem; color: var(--text-muted); font-size: 1rem; text-decoration: none; transition: color 0.2s; }
 .topbar-nav:hover, .topbar-nav:focus-visible { color: var(--text); outline: none; }
 /* The page you're on: bright, with one glowing line under it that glides from the page you left
    (js/app.js places it). Coming from a page without one, it grows out from the middle. */
@@ -1957,7 +1964,7 @@ a.challenge-name:hover { color: var(--perfect); }
 }
 
 @media (max-width: 560px) {
-  body { padding: 0 0.9rem; }
+  body { --page-pad: 0.9rem; }
   .topbar { flex-wrap: wrap; }
   .search--small { width: 100%; }
   .search--off { display: none; }   /* on phones it sits on its own row: no empty row on the home page */
@@ -2424,10 +2431,6 @@ a.challenge-name:hover { color: var(--perfect); }
   .hero-logo--pop .hero-lockup, .unlock-toast, .unlock-toast--out { animation: none; }
 }
 
-/* Between phone and wide screens the top bar may not fit on one line any more: the pills wrap onto a second row instead of spilling out. */
-@media (max-width: 1240px) {
-  .topbar { flex-wrap: wrap; row-gap: 0.6rem; }
-}
 
 /* The owner's panel: Friends of Cheevio (js/app.js: showVipPanel). */
 .vip-panel { width: min(100%, 44rem); margin: 2rem auto 0; }
@@ -2892,3 +2895,44 @@ button.social-number:hover span, button.social-number:focus-visible span { color
   background: rgba(10, 10, 10, 0.8); color: var(--text); font-size: 1.4rem; line-height: 1; cursor: pointer; }
 .lightbox-close:hover, .lightbox-close:focus-visible { border-color: var(--perfect); outline: none; }
 @media (prefers-reduced-motion: reduce) { .lightbox[open] { animation: none; } }
+
+/* Phones and small tablets: the top bar in tidy rows. 1: the logo, and Sign in or your profile on the right.
+   2: the page links. 3: the search, the count and the pills. (The ::before and ::after are the line breaks.) */
+@media (max-width: 760px) {
+  .topbar { justify-content: flex-start; column-gap: 1rem; row-gap: 0.35rem; padding-top: 0.9rem; padding-bottom: 0.9rem; min-height: 0; }
+  .topbar::before, .topbar::after { content: ""; flex-basis: 100%; height: 0; }
+  .topbar::before { order: 2; }
+  .topbar::after { order: 4; }
+  .logo { order: 0; margin-right: auto; font-size: 1.5rem; }
+  .profile-pill { order: 1; }
+  .topbar-nav, .topbar-nav:has(+ .topbar-nav), .topbar-nav + .topbar-nav { order: 3; margin: 0; font-size: 0.95rem; }
+  .topbar .search--small, .lookups--top, .energy, .online, .feats-pill { order: 5; }
+  .topbar .search--small { flex: 1 1 100%; }
+  .lookups--top { flex: 1 1 100%; text-align: left; }
+}
+@media (max-width: 380px) {
+  .topbar { column-gap: 0.75rem; }
+  .topbar-nav, .topbar-nav:has(+ .topbar-nav), .topbar-nav + .topbar-nav { font-size: 0.875rem; }
+}
+
+/* Phones: a scoreboard name gets its whole line, with its pills under it (not squeezed to "M…"). */
+@media (max-width: 560px) {
+  .board-line { flex-wrap: wrap; row-gap: 0.2rem; }
+  .board-line .board-name { flex: 1 1 100%; }
+  .board-row { gap: 0.6rem; padding-right: 0.75rem; }
+  .board-row--1 .board-score-value { font-size: 1.2rem; }
+  .board-row--2 .board-score-value, .board-row--3 .board-score-value { font-size: 1.1rem; }
+  .board-score { min-width: 0; padding-right: 0; }   /* (its fixed width left the name no room) */
+  .board-score-value { font-size: 1rem; }
+  .board-score-label { font-size: 0.55rem; }
+  .board-meta { white-space: normal; }
+  /* The version tag: at the bottom of the page, not over what you're reading. */
+  .site-version { position: static; align-self: center; margin: 0 0 0.75rem; }
+}
+
+/* Phones: the showcase one cheevo per row, so its text has room. */
+@media (max-width: 640px) {
+  .social-showcase-grid { grid-template-columns: minmax(0, 1fr); }
+  .social-numbers { gap: 0.6rem 1rem; }
+}
+
