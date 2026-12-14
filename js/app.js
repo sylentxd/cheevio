@@ -3858,11 +3858,11 @@
     + '<rect fill="currentColor" x="4" y="17.4" width="16" height="2.4" rx="1"/>'
     + '<circle fill="currentColor" cx="2" cy="5.6" r="1.6"/><circle fill="currentColor" cx="12" cy="1.6" r="1.6"/>'
     + '<circle fill="currentColor" cx="22" cy="5.6" r="1.6"/></svg>';
-  function makeChampionFlair() {
+  function makeChampionFlair(won) {
     const flair = make("span", "flair flair--champion");
     flair.innerHTML = CROWN_SVG;   // our own SVG
     flair.append(make("span", "flair-text", "Champion"));
-    flair.title = "Won last week's challenge: Biggest gains";
+    flair.title = `Won last week's challenge: ${won || "Biggest gains"}`;
     return flair;
   }
   /** The avatar with a crown on its corner (the reigning champion), or the avatar as it is. */
@@ -3988,7 +3988,7 @@
           const parent = avatar.parentElement, next = avatar.nextSibling;
           parent.insertBefore(crownAvatar(avatar, true), next);   // the same picture, moved into the crowned frame
         }
-        place(makeChampionFlair());
+        place(makeChampionFlair(data.championFor));
       }
       const medals = !title.querySelector(".medals") && makeMedals(data.medals);
       if (medals) place(medals);
@@ -5954,11 +5954,12 @@
   }
 
   /**
-   * The weekly challenge (?board&among=challenge): "Biggest gains". The members of Cheevio's Steam group
-   * ranked by the Hunt Score they gained this week, in any game (see /challenge in worker/cheevio.js).
+   * The weekly challenge (?board&among=challenge): a different one each week ("Biggest gains", "Unlock
+   * spree"…: the Worker picks). The members of Cheevio's Steam group ranked by this week's measure, in
+   * any game (see /challenge in worker/cheevio.js).
    */
   async function showChallenge(tabs, mine) {
-    app.replaceChildren(makeLoading("Loading this week's gains…"));
+    app.replaceChildren(makeLoading("Loading this week's challenge…"));
     let data;
     try {
       data = await api.challenge(mine?.steamid ?? "");
@@ -5970,30 +5971,38 @@
     if (!now.has("board") || now.get("among") !== "challenge") return;   // moved on meanwhile
 
     const { players, last } = data;
+    // This week's challenge (an older Worker sends none: "Biggest gains"); a row's value by it.
+    const gains = { id: "gains", name: "Biggest gains", emblem: "📈", label: "Gained", unit: ["point", "points"], plus: true,
+      rule: "every achievement you unlock adds its Hunt Score points, rarer ones more, and finishing a game to 100% adds its perfect bonus" };
+    const challenge = data.challenge ?? gains;
+    const valueOf = (entry) => Number(entry?.value ?? entry?.points) || 0;
+    const shown = (kind, value) => `${kind.plus ? "+" : ""}${format.number(value)}`;
+    const units = (kind, value) => `${shown(kind, value)} ${value === 1 ? kind.unit[0] : kind.unit[1]}`;
     const intro = make("header", "board-intro");
     intro.append(makeBoardHeading("challenge", players.length), tabs);
 
-    const card = make("div", "challenge-game challenge-game--gains");
+    const card = make("div", `challenge-game challenge-game--${challenge.id}`);
     const text = make("div", "challenge-text");
     text.append(make("p", "challenge-kicker", "This week's challenge · Steam group members"),
-      make("p", "challenge-name", "Biggest gains"),
-      make("p", "challenge-meta", `Any game counts · ends in ${timeUntil(data.week.end)}`));
-    card.append(make("span", "challenge-emblem", "📈"), text);
+      make("p", "challenge-name", challenge.name),
+      make("p", "challenge-meta", `Any game counts · a new challenge in ${timeUntil(data.week.end)}`));
+    card.append(make("span", "challenge-emblem", challenge.emblem), text);
     intro.appendChild(card);
 
     const about = make("p", "board-about");
-    about.append("Play whatever you like: every achievement you unlock this week (Monday to Sunday, UTC) adds its Hunt Score points, ",
-      "rarer ones more, and finishing a game to 100% adds its perfect bonus. Open to members of ",
+    about.append(`Play whatever you like this week (Monday to Sunday, UTC): ${challenge.rule}. Every Monday brings a new challenge, `,
+      "picked at random. Open to members of ",
       makeLink("", GROUP_URL, "Cheevio's Steam group"), ": your unlocks count whenever you open your profile on Cheevio.");
     intro.appendChild(about);
 
     if (last?.players?.length) {
       const winners = make("p", "challenge-last");
-      winners.append("Last week: ");
+      const lastKind = last.challenge ?? gains;
+      winners.append(`Last week, ${lastKind.emblem} ${lastKind.name}: `);
       last.players.forEach((entry, i) => {
         if (i) winners.append(" · ");
         const link = makeNavLink("", { u: entry.steamid });
-        link.textContent = `${["🥇", "🥈", "🥉"][i]} ${entry.name || "Steam player"} (+${format.number(entry.points)})`;
+        link.textContent = `${["🥇", "🥈", "🥉"][i]} ${entry.name || "Steam player"} (${units(lastKind, valueOf(entry))})`;
         winners.appendChild(link);
       });
       intro.appendChild(winners);
@@ -6006,13 +6015,13 @@
       && players.reduce((sum, entry) => sum + (Number(entry.points) || 0), 0) >= 5000) unlockSite("group-effort");
     if (index >= 0) {
       intro.appendChild(makeMyPlace(mine, { rank: index + 1 }, true));
-    } else if (me && !me.member && me.points > 0) {
+    } else if (me && !me.member && valueOf(me) > 0) {
       // Not in the group, but gaining: where they'd stand among the members. The pull to join.
-      const place = players.filter((entry) => entry.points > me.points).length + 1;
+      const place = players.filter((entry) => valueOf(entry) > valueOf(me)).length + 1;
       const nudge = make("div", "challenge-nudge");
       const text = make("div", "challenge-nudge-text");
       text.append(make("p", "challenge-nudge-title", `You'd be ${ordinal(place)} this week.`),
-        make("p", "challenge-nudge-meta", `+${format.number(me.points)} Hunt Score from ${format.number(me.unlocks)} `
+        make("p", "challenge-nudge-meta", `${challenge.label}: ${units(challenge, valueOf(me))}, from ${format.number(me.unlocks)} `
           + `${me.unlocks === 1 ? "unlock" : "unlocks"} in ${format.number(me.games)} ${me.games === 1 ? "game" : "games"}. `
           + "Join Cheevio's Steam group to enter, and to win the crown and medals."));
       nudge.append(make("span", "challenge-nudge-place", `#${format.number(place)}`), text,
@@ -6026,13 +6035,14 @@
     }
 
     if (!players.length) {
-      app.replaceChildren(intro, make("p", "games-empty", "Nobody has gained anything this week yet. The first spot is yours!"));
+      app.replaceChildren(intro, make("p", "games-empty", "Nobody's on the board this week yet. The first spot is yours!"));
       return;
     }
     const list = make("ol", "board-list");
     players.forEach((entry, i) => {
-      const row = makeBoardRow({ ...entry, score: entry.points, games: 0, counted: 0 }, i + 1, entry.steamid === mine?.steamid);
-      row.querySelector(".board-score-label").textContent = "Gained";
+      const row = makeBoardRow({ ...entry, score: valueOf(entry), games: 0, counted: 0 }, i + 1, entry.steamid === mine?.steamid);
+      row.querySelector(".board-score-value").textContent = shown(challenge, valueOf(entry));
+      row.querySelector(".board-score-label").textContent = challenge.label;
       row.querySelector(".board-meta").textContent = `${format.number(entry.unlocks)} ${entry.unlocks === 1 ? "unlock" : "unlocks"} in `
         + `${format.number(entry.games)} ${entry.games === 1 ? "game" : "games"} this week`;
       list.appendChild(row);
@@ -6176,7 +6186,7 @@
     // Every flair the player has, as on their profile: Developer, Friend of Cheevio, then Grand Collector.
     for (const flair of flairsFor(entry.steamid)) line.appendChild(makeFlair(flair));
     if (entry.games >= EXPEDITION_LIBRARY) line.appendChild(makeHoardFlair());
-    if (entry.champion) line.appendChild(makeChampionFlair());
+    if (entry.champion) line.appendChild(makeChampionFlair(entry.championFor));
     const medals = makeMedals(entry.medals);
     if (medals) line.appendChild(medals);
     if (isMe) line.appendChild(make("span", "board-you", "You"));   // last, so a long name never hides it

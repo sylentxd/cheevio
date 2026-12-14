@@ -161,10 +161,11 @@
   const history = (steamid) => request("/history", { steamid });
 
   /**
-   * The weekly challenge, "Biggest gains" (any game): { week: { start, end },
-   * players: [{ steamid, name, avatar, level, country, points, unlocks, games, last }] (points: Hunt Score
-   * gained this week, most first; champion and medals for those who have them), last: { players: [last
-   * week's top 3] }, me: { points, unlocks, games, member } for `me` (a SteamID64), or null }.
+   * The weekly challenge, a different one each week (any game): { week: { start, end }, challenge: { id, name,
+   * emblem, label, unit: [one, many], plus, rule }, players: [{ steamid, name, avatar, level, country, value,
+   * points, unlocks, games, perfects, best, last }] (value: this week's measure, most first; champion and
+   * medals for those who have them), last: { challenge, players: [last week's top 3] }, me: { value, points,
+   * unlocks, games, perfects, best, member } for `me` (a SteamID64), or null }.
    */
   const challenge = (me = "") => request("/challenge", me ? { me } : {});
 

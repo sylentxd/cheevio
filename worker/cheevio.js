@@ -134,18 +134,25 @@
 
      GET /challenge[?me=7656…]
        200 { "week": { "start", "end" } (Unix seconds),
-             "players": [{ steamid, name, avatar, level, country, points, unlocks, games, last, champion, medals }],
-             "last": { "players": [the top 3] },
-             "me": { points, unlocks, games, member } or null (with ?me: that player's week, member or not) }
-           The weekly challenge, "Biggest gains": any game counts. The members of Cheevio's Steam group
-           ranked by the Hunt Score they gained this week (Monday 00:00 UTC on): the points of every
-           achievement unlocked this week (by its unlock time), plus the perfect bonus of a game completed
-           this week. By unlock time, not by comparing scores, so counting more of a library, or rarity
-           drifting, isn't "gain". From the /progress answers the page asks anyway: no Steam calls of its own.
+             "challenge": { id, name, emblem, label, unit: [one, many], plus, rule } (this week's),
+             "players": [{ steamid, name, avatar, level, country, value, points, unlocks, games, perfects, best,
+                           last, champion, championFor, medals }],
+             "last": { "challenge": {…}, "players": [the top 3] },
+             "me": { value, points, unlocks, games, perfects, best, member } or null (with ?me: that player's
+                    week, member or not) }
+           The weekly challenge: any game counts, and what's measured changes every week (CHALLENGES, picked
+           at random by challengeOf: the same for everyone, never the same twice in a row). The members of
+           Cheevio's Steam group ranked by `value`, this week's measure of their week (Monday 00:00 UTC on):
+           Hunt Score gained ("Biggest gains": the points of every achievement unlocked this week, by its
+           unlock time, plus the perfect bonus of a game completed this week), unlocks, games, perfect
+           games, the rarest unlock, or the best single game. By unlock time, not by comparing scores, so
+           counting more of a library, or rarity drifting, isn't "gain". From the /progress answers the page
+           asks anyway: no Steam calls of its own.
            Honours: HONOURS_GRACE after each week ends, its top 3 (group members only) are kept for good
            (Scoreboard `honours`). Last closed week's winner is the Champion until the next one closes;
            every top-3 finish is a medal. Board rows (/scoreboard, /challenge) and /history carry
-           `champion` (true) and `medals` ([gold, silver, bronze]) for the players who have them.
+           `champion` (true), `championFor` (the name of the challenge won) and `medals` ([gold, silver,
+           bronze]) for the players who have them.
 
      GET /deploy
        200 { "id", "status", "conclusion", "started" } | { "run": null }
@@ -1425,6 +1432,13 @@ export class Scoreboard extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS gains (
       week TEXT, steamid TEXT, appid INTEGER, points INTEGER, unlocks INTEGER, last INTEGER,
       PRIMARY KEY (week, steamid, appid))`);
+    // For the rotating challenges (added later: older rows have 0): whether the game became perfect that
+    // week, and the points of its rarest unlock that week.
+    for (const column of ["perfect", "best"]) {
+      if (!this.sql.exec("SELECT 1 FROM pragma_table_info('gains') WHERE name = ?", column).toArray().length) {
+        this.sql.exec(`ALTER TABLE gains ADD COLUMN ${column} INTEGER DEFAULT 0`);
+      }
+    }
     // Expeditions (EXPEDITION_LIBRARY+ libraries) for the overnight run: when each was last opened on the page, the
     // night it last rested (its stretch used up), when it was last run, and whether it's done.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS expeditions (
@@ -1489,15 +1503,16 @@ export class Scoreboard extends DurableObject {
   }
 
   /**
-   * Note what a player gained this week in some games ([{ appid, points, unlocks, last }], see weekGain);
+   * Note what a player gained this week in some games ([{ appid, points, unlocks, last, perfect, best }], see weekGain);
    * nothing for a player taken off the scoreboard. A game's row is replaced: it's counted whole each time.
    */
   gainsNote(week, steamid, games) {
     if (this.sql.exec("SELECT 1 FROM hidden WHERE steamid = ?", steamid).toArray().length) return;
-    for (const { appid, points, unlocks, last } of games) {
-      this.sql.exec(`INSERT INTO gains (week, steamid, appid, points, unlocks, last) VALUES (?, ?, ?, ?, ?, ?)
+    for (const { appid, points, unlocks, last, perfect = 0, best = 0 } of games) {
+      this.sql.exec(`INSERT INTO gains (week, steamid, appid, points, unlocks, last, perfect, best) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (week, steamid, appid) DO UPDATE SET points = excluded.points, unlocks = excluded.unlocks,
-          last = excluded.last`, week, steamid, appid, points, unlocks, last);
+          last = excluded.last, perfect = excluded.perfect, best = excluded.best`,
+        week, steamid, appid, points, unlocks, last, perfect, best);
     }
     // Weeks older than CHALLENGE_WEEKS: not shown any more.
     const oldest = new Date(Date.parse(week) - CHALLENGE_WEEKS * 7 * DAY * 1000).toISOString().slice(0, 10);
@@ -1592,43 +1607,54 @@ export class Scoreboard extends DurableObject {
       done = CASE WHEN ? = 'done' THEN 1 ELSE done END WHERE steamid = ?`, Date.now(), how, day, how, steamid);
   }
 
-  /** One player's week, member or not: { points, unlocks, games } (zeros when nothing was gained). */
-  gainsOf(week, steamid) {
-    const row = this.sql.exec(`SELECT COALESCE(SUM(points), 0) AS points, COALESCE(SUM(unlocks), 0) AS unlocks,
-      COUNT(*) AS games FROM gains WHERE week = ? AND steamid = ?`, week, steamid).one();
-    return { points: row.points, unlocks: row.unlocks, games: row.games };
+  /** One player's week, member or not: { value (by challenge `kind`), points, unlocks, games, perfects, best } (zeros when nothing). */
+  gainsOf(week, steamid, kind = "gains") {
+    const row = this.sql.exec(`SELECT COALESCE(${challengeById(kind).value}, 0) AS value, COALESCE(SUM(g.points), 0) AS points,
+      COALESCE(SUM(g.unlocks), 0) AS unlocks, COUNT(*) AS games, COALESCE(SUM(g.perfect), 0) AS perfects,
+      COALESCE(MAX(g.best), 0) AS best FROM gains g WHERE g.week = ? AND g.steamid = ?`, week, steamid).one();
+    return { value: row.value, points: row.points, unlocks: row.unlocks, games: row.games, perfects: row.perfects, best: row.best };
   }
 
   /** Keep `week`'s top 3 among `members` as honours (once: a week already kept is left as it is). */
-  closeWeek(week, members) {
+  closeWeek(week, members, kind = "gains") {
     if (this.sql.exec("SELECT 1 FROM honours WHERE week = ? LIMIT 1", week).toArray().length) return false;
-    const top = this.gainsBoard(week, members, 3).filter((row) => row.points > 0);
+    const top = this.gainsBoard(week, members, 3, kind).filter((row) => row.value > 0);
+    // (the honours' `points`: the winning value, whatever the week measured)
     top.forEach((row, i) => this.sql.exec("INSERT INTO honours (week, place, steamid, points) VALUES (?, ?, ?, ?)",
-      week, i + 1, row.steamid, row.points));
+      week, i + 1, row.steamid, row.value));
     // A week nobody gained in: a row with no one, so it isn't looked at again.
     if (!top.length) this.sql.exec("INSERT INTO honours (week, place, steamid, points) VALUES (?, 0, '', 0)", week);
     return true;
   }
 
-  /** The honours: the last closed week's winner (the Champion), and everyone's medals [gold, silver, bronze]. */
+  /**
+   * The honours: the last closed week's winner (the Champion) and the name of the challenge they won,
+   * and everyone's medals [gold, silver, bronze].
+   */
   honours() {
-    const champion = this.sql.exec(`SELECT steamid FROM honours WHERE place = 1
-      AND week = (SELECT MAX(week) FROM honours)`).toArray()[0]?.steamid ?? "";
+    const won = this.sql.exec(`SELECT week, steamid FROM honours WHERE place = 1
+      AND week = (SELECT MAX(week) FROM honours)`).toArray()[0];
+    const champion = won?.steamid ?? "";
+    const championFor = won ? challengeWeek(Date.parse(won.week) / 1000).challenge.name : "";
     const medals = {};
     for (const row of this.sql.exec("SELECT steamid, place, COUNT(*) AS n FROM honours WHERE place BETWEEN 1 AND 3 GROUP BY steamid, place")) {
       (medals[row.steamid] ??= [0, 0, 0])[row.place - 1] = row.n;
     }
-    return { champion, medals };
+    return { champion, championFor, medals };
   }
 
-  /** The week's biggest gains among `steamids`: points gained, then unlocks, then who got there first. */
-  gainsBoard(week, steamids, limit = 100) {
-    return this.sql.exec(`SELECT g.steamid, p.name, p.avatar, p.level, p.country, SUM(g.points) AS points,
-        SUM(g.unlocks) AS unlocks, COUNT(*) AS games, MAX(g.last) AS last
+  /**
+   * The week's board among `steamids`, by challenge `kind` (CHALLENGES): its value, then points gained,
+   * then unlocks, then who got there first.
+   */
+  gainsBoard(week, steamids, limit = 100, kind = "gains") {
+    return this.sql.exec(`SELECT g.steamid, p.name, p.avatar, p.level, p.country, ${challengeById(kind).value} AS value,
+        SUM(g.points) AS points, SUM(g.unlocks) AS unlocks, COUNT(*) AS games, SUM(g.perfect) AS perfects,
+        MAX(g.best) AS best, MAX(g.last) AS last
       FROM gains g JOIN players p ON p.steamid = g.steamid
       WHERE g.week = ? AND g.steamid IN (SELECT value FROM json_each(?))
       GROUP BY g.steamid
-      ORDER BY points DESC, unlocks DESC, last ASC LIMIT ?`, week, JSON.stringify(steamids), limit).toArray();
+      ORDER BY 6 DESC, points DESC, unlocks DESC, last ASC LIMIT ?`, week, JSON.stringify(steamids), limit).toArray();
   }
 
   /** The cycle (its start, ISO) in which the spending guard switched the Worker off; "" when it didn't. */
@@ -1901,7 +1927,8 @@ async function history(url, env, ctx, cors) {
     () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).history(steamid), 600);
   // The weekly challenge's honours (crown, medals), for the profile's header.
   const honours = withHonours({ steamid }, await honoursMap(env, ctx));
-  return reply({ ...answer, champion: honours.champion ?? false, medals: honours.medals ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
+  return reply({ ...answer, champion: honours.champion ?? false, championFor: honours.championFor ?? "",
+    medals: honours.medals ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 // --- Expeditions overnight (see NIGHT_ACTIVE_DAYS), and the loading queue (see queueCap) ---------------
@@ -2171,21 +2198,72 @@ async function libraries(env, ctx, cors) {
 
 // --- Weekly challenge (/challenge) ------------------------------------------------------------------
 
-// "Biggest gains": the Hunt Score each player gained this week, in any game (see /challenge above).
+// The challenges, one a week (see challengeOf): each ranks the week by one measure, any game counts.
+// `value`: its SQL over the week's gains rows (g), one per game (see weekGain). `label`: the board's
+// column; `unit`: [one, many]; `plus`: shown as a gain (+12). `rule`: the page's explanation.
+const CHALLENGES = [
+  { id: "gains", name: "Biggest gains", emblem: "📈", label: "Gained", unit: ["point", "points"], plus: true, value: "SUM(g.points)",
+    rule: "every achievement you unlock adds its Hunt Score points, rarer ones more, and finishing a game to 100% adds its perfect bonus" },
+  { id: "unlocks", name: "Unlock spree", emblem: "🔓", label: "Unlocks", unit: ["unlock", "unlocks"], value: "SUM(g.unlocks)",
+    rule: "every achievement you unlock counts as one, rare or common: the most unlocks wins" },
+  { id: "variety", name: "Variety pack", emblem: "🎲", label: "Games", unit: ["game", "games"], value: "COUNT(*)",
+    rule: "every game you unlock at least one achievement in counts as one: the most different games wins" },
+  { id: "perfects", name: "Perfect week", emblem: "💯", label: "Perfects", unit: ["perfect game", "perfect games"], value: "SUM(g.perfect)",
+    rule: "every game you finish to 100% counts as one (its last achievement unlocked this week): the most perfect games wins" },
+  { id: "rare", name: "Rare hunt", emblem: "💎", label: "Rarest", unit: ["point", "points"], value: "MAX(g.best)",
+    rule: "only your rarest unlock counts, by its Hunt Score points: the rarer the achievement, the more it's worth" },
+  { id: "deep", name: "Deep dive", emblem: "🤿", label: "Best game", unit: ["point", "points"], plus: true, value: "MAX(g.points)",
+    rule: "only your best game counts: the Hunt Score you gain in a single game, perfect bonus included. Pick one and dig in" },
+];
+const challengeById = (id) => CHALLENGES.find((item) => item.id === id) ?? CHALLENGES[0];
+/** A challenge as the page gets it (without its SQL). */
+const challengeInfo = ({ value, ...info }) => info;
+
 const WEEK_ZERO = Date.UTC(2024, 0, 1) / 1000;   // a Monday, 00:00 UTC: weeks count from here
+const ROTATION_WEEK = 154;        // the first week that rotates (2026-12-14); every week before was "Biggest gains"
 const CHALLENGE_WEEKS = 8;        // weeks of results kept
 
-/** The week around `at` (Unix seconds): { key (its Monday, "2026-12-07"), start, end }. */
+/**
+ * Week `index`'s challenge, the same for everyone: the challenges are dealt in rounds, each round all of
+ * them in a random order (seeded by the round), so each comes up once a round; never twice in a row,
+ * even where two rounds meet.
+ */
+function challengeOf(index) {
+  if (index < ROTATION_WEEK) return CHALLENGES[0];
+  const count = CHALLENGES.length;
+  const deal = (round) => {
+    let seed = (round * 2654435761 + 0x9e3779b9) >>> 0;   // mulberry32
+    const random = () => {
+      seed = (seed + 0x6d2b79f5) >>> 0;
+      let x = Math.imul(seed ^ (seed >>> 15), seed | 1);
+      x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+      return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    };
+    const order = CHALLENGES.map((_, i) => i);
+    for (let i = count - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    return order;
+  };
+  const round = Math.floor((index - ROTATION_WEEK) / count);
+  const order = deal(round);
+  if (round > 0 && order[0] === deal(round - 1)[count - 1]) [order[0], order[1]] = [order[1], order[0]];
+  return CHALLENGES[order[(index - ROTATION_WEEK) % count]];
+}
+
+/** The week around `at` (Unix seconds): { key (its Monday, "2026-12-07"), start, end, index, challenge }. */
 function challengeWeek(at = Date.now() / 1000) {
   const index = Math.floor((at - WEEK_ZERO) / (7 * DAY));
   const start = WEEK_ZERO + index * 7 * DAY;
-  return { key: new Date(start * 1000).toISOString().slice(0, 10), start, end: start + 7 * DAY };
+  return { key: new Date(start * 1000).toISOString().slice(0, 10), start, end: start + 7 * DAY, index, challenge: challengeOf(index) };
 }
 
 /**
- * What one game added to the player's Hunt Score in `week`: { points, unlocks, last }. The points of
- * each achievement unlocked that week (as gamePoints counts them), plus the perfect bonus when the
- * game's last achievement was unlocked that week (it became perfect then).
+ * What one game added to the player's Hunt Score in `week`: { points, unlocks, last, perfect, best }. The
+ * points of each achievement unlocked that week (as gamePoints counts them), plus the perfect bonus when
+ * the game's last achievement was unlocked that week (it became perfect then: `perfect` 1); `best`, the
+ * points of the rarest achievement unlocked that week.
  */
 function weekGain(achievements, week) {
   let earned = 0;
@@ -2193,6 +2271,7 @@ function weekGain(achievements, week) {
   let points = 0;
   let unlocks = 0;
   let last = 0;
+  let best = 0;
   let newest = 0;
   for (const item of achievements) {
     if (!item.achieved) continue;
@@ -2204,11 +2283,13 @@ function weekGain(achievements, week) {
       points += worth;
       unlocks++;
       last = Math.max(last, item.time);
+      best = Math.max(best, worth);
     }
   }
   const perfect = achievements.length > 0 && unlocked === achievements.length;
-  if (perfect && unlocks && newest >= week.start && newest < week.end) points += Math.round(earned * SCORE.perfectBonus);
-  return { points, unlocks, last };
+  const finished = perfect && unlocks > 0 && newest >= week.start && newest < week.end;
+  if (finished) points += Math.round(earned * SCORE.perfectBonus);
+  return { points, unlocks, last, perfect: finished ? 1 : 0, best };
 }
 
 async function challenge(url, env, ctx, cors) {
@@ -2219,16 +2300,18 @@ async function challenge(url, env, ctx, cors) {
   const members = await groupIds(ctx);
   // &me=: that player's own week, member or not (a non-member sees where they'd place: the page's nudge to join).
   const me = url.searchParams.get("me") ?? "";
+  const kind = week.challenge.id, lastKind = before.challenge.id;
   const [players, winners, honours, mine] = await Promise.all([
-    cached(ctx, `gains/${week.key}`, () => it().gainsBoard(week.key, members.ids), 60),
-    cached(ctx, `gains/${before.key}`, () => it().gainsBoard(before.key, members.ids, 3), 3600),
+    cached(ctx, `challenge/${week.key}/${kind}`, () => it().gainsBoard(week.key, members.ids, 100, kind), 60),
+    cached(ctx, `challenge/${before.key}/${lastKind}`, () => it().gainsBoard(before.key, members.ids, 3, lastKind), 3600),
     honoursMap(env, ctx),
-    /^7656\d{13}$/.test(me) ? cached(ctx, `gains/${week.key}/${me}`, () => it().gainsOf(week.key, me), 60) : null,
+    /^7656\d{13}$/.test(me) ? cached(ctx, `challenge/${week.key}/${kind}/${me}`, () => it().gainsOf(week.key, me, kind), 60) : null,
   ]);
   return reply({
     week: { start: week.start, end: week.end },
+    challenge: challengeInfo(week.challenge),
     players: withHonours(players ?? [], honours),
-    last: { players: winners ?? [] },
+    last: { challenge: challengeInfo(before.challenge), players: (winners ?? []).filter((row) => row.value > 0) },
     me: mine ? { ...mine, member: members.ids.includes(me) } : null,
   }, 200, { ...cors, "Cache-Control": "no-store" });
 }
@@ -2245,12 +2328,12 @@ async function closeLastWeek(env, ctx) {
   const before = challengeWeek(week.start - 1);
   const members = await groupIds(ctx);
   if (!members.ids.length) return;   // the group's list didn't come: try again at the next run
-  await board(env, (it) => it.closeWeek(before.key, members.ids));
+  await board(env, (it) => it.closeWeek(before.key, members.ids, before.challenge.id));
 }
 
 /** The honours: { champion (steamid or ""), medals: { steamid: [gold, silver, bronze] } }, kept a few minutes. */
 async function honoursMap(env, ctx) {
-  return (await cached(ctx, "honours", () => board(env, (it) => it.honours()), HONOURS_SECONDS)) ?? { champion: "", medals: {} };
+  return (await cached(ctx, "honours", () => board(env, (it) => it.honours()), HONOURS_SECONDS)) ?? { champion: "", championFor: "", medals: {} };
 }
 
 /** Rows (or one row, or null) with `champion` and `medals` added for the players who have them. */
@@ -2258,7 +2341,8 @@ function withHonours(rows, honours) {
   const add = (row) => {
     if (!row?.steamid) return row;
     const medals = honours.medals?.[row.steamid];
-    return { ...row, ...(honours.champion === row.steamid ? { champion: true } : {}), ...(medals ? { medals } : {}) };
+    const champion = honours.champion === row.steamid ? { champion: true, championFor: honours.championFor || "Biggest gains" } : {};
+    return { ...row, ...champion, ...(medals ? { medals } : {}) };
   };
   return Array.isArray(rows) ? rows.map(add) : add(rows);
 }
