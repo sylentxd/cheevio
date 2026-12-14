@@ -3538,17 +3538,20 @@
     ["Huge libraries take a while", "2,500+ games are explored a stretch a day, and it keeps going overnight while you're away. "
       + "The full map takes a few days, about a week for the very biggest."],
     ["Busy days happen", "Everyone shares one daily allowance from Steam. On a busy day, some games wait until the next one."],
-    ["Your saved stats live in one browser", "No account means nothing syncs: another device, or cleared browser data, starts fresh. The scoreboard still remembers your score."],
+    ["Your saved stats live in one browser", "Loaded profiles are kept in the browser you used. An account carries your cheevos, ♡ profile and pins to every device, "
+      + "but a new device loads your Steam stats fresh. The scoreboard still remembers your score."],
     ["Only as good as Steam's data", "Rarity updates on Steam's schedule, and a few games never answer on Steam's side."],
   ];
 
   const WHY_FAQ = [
     ["Do you need my Steam login?",
-      "No. Cheevio only reads what Steam shows to everyone. It never asks for your password, and there's nothing to sign in to."],
+      "No. Cheevio only reads what Steam shows to everyone and never asks for your Steam password. A Cheevio account is optional, "
+      + "with its own name and password (or a passkey): no email, no Steam login."],
     ["Where does rarity come from?",
       "From Steam itself: the share of everyone who owns a game that has each achievement. Not just the players who use Cheevio."],
     ["Is my data stored anywhere?",
-      "Your loaded stats are saved in your own browser, so your profile opens instantly next time. Cheevio's helper keeps Steam's answers for up to 30 days, so it doesn't ask Steam again for games you haven't played since. Public profiles looked up on Cheevio get a place on the scoreboard. Rather not be on it? ",
+      "Your loaded stats are saved in your own browser, so your profile opens instantly next time. Cheevio's helper keeps Steam's answers for up to 30 days, so it doesn't ask Steam again for games you haven't played since. With an account, Cheevio also keeps its name, password hash, cheevos and what you put on your public profile. "
+      + "Public profiles looked up on Cheevio get a place on the scoreboard. Rather not be on it? ",
       ["Send a message", "https://www.sylent.eu/?site=Cheevio#contact"]],
     ["What if my profile is private?",
       "Cheevio can only see what Steam shows publicly. Set your profile and game details to Public in your ",
