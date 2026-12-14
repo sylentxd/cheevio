@@ -245,6 +245,7 @@
 import { DurableObject } from "cloudflare:workers";
 // Cheevio accounts (passkeys, and what each account syncs): accounts.js.
 import { accountRequest, ACCOUNT_STRICT } from "./accounts.js";
+import { OWNER_STEAMID } from "./social.js";
 export { Accounts } from "./accounts.js";
 
 const STEAM_API = "https://api.steampowered.com";
@@ -2209,7 +2210,6 @@ const PRELOAD_RUNS = 8;
 const PRELOAD_RUN_GAMES = 150;           // 8 runs × 150 games × 60 minutes: up to ~72,000 calls in the hour
 const PRELOAD_FRIENDS_OF = 50;
 const PRELOAD_KEEP_DAYS = 30;            // a preloaded profile isn't preloaded again for this long
-const OWNER_STEAMID = "76561198236452270";   // the owner (js/app.js: OWNER_STEAMID)
 
 /** The minute's preload: decide whether today has one (once, at the hour's first run), then start the runs. */
 async function preloadHour(env, ctx) {

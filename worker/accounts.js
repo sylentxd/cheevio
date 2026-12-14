@@ -38,7 +38,7 @@ import {
   generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import { isoBase64URL } from "@simplewebauthn/server/helpers";
-import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction } from "./social.js";
+import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction, OWNER_STEAMID } from "./social.js";
 import { hashPassword, passwordParams, attemptHash, storedHash, sameHash, weakPassword, normalPassword, PASSWORD_MAX } from "./passwords.js";
 
 // The pages accounts are made and used on, and the passkeys' site (rp ID) for each. Only Cheevio's own:
@@ -223,7 +223,8 @@ export class Accounts extends DurableObject {
     if (isSocialAction(action)) return this.social(action, body, account, now);
     switch (action) {
       case "me":
-        if (this.giveBadge(account, badge)) account = this.sql.exec("SELECT * FROM accounts WHERE id = ?", account.id).toArray()[0];
+        // (The owner's own Steam profile linked: the owner's badge, kept from now on.)
+        if (this.giveBadge(account, account.steamid === OWNER_STEAMID ? "owner" : badge)) account = this.sql.exec("SELECT * FROM accounts WHERE id = ?", account.id).toArray()[0];
         return { body: { account: this.summary(account), data: account.data ? JSON.parse(account.data) : null, version: account.version } };
       case "save": return this.save(account, body, now);
       case "passkey-options": return this.passkeyOptions(account, rpID, now);

@@ -32,6 +32,9 @@
    Steam facts (Hunt Score, perfected games, game names) are added by cheevio.js, which has the Scoreboard. */
 
 const NAME = /^[A-Za-z0-9_-]{3,20}$/;
+// The owner's Steam profile (cheevio.js and js/app.js use it too): the account linked to it is the owner's,
+// badge or not (their mark as its picture, everywhere).
+export const OWNER_STEAMID = "76561198236452270";
 export const SHOWCASE = 6;
 // The banner colours an account can pick (js/app.js: BANNERS has the colours themselves).
 const BANNERS = ["crimson", "ember", "gold", "forest", "teal", "ocean", "violet", "plum", "slate", "midnight", "aurora", "dusk"];            // cheevos an account can feature at the top of its profile
@@ -179,7 +182,7 @@ export const socialMethods = {
   blocks(owner, blocked) { return this.sql.exec("SELECT 1 FROM blocks WHERE owner = ? AND blocked = ?", owner, blocked).toArray().length > 0; },
   nameOf(id) { return this.sql.exec("SELECT name FROM accounts WHERE id = ?", id).toArray()[0]?.name ?? null; },
   /** An account as others see it in lists: its name, (with a proven Steam profile) that avatar, and whether it's the owner's. */
-  card(row) { return { name: row.name, avatar: row.steamid ? row.steam_avatar ?? "" : "", ...(row.badge === "owner" ? { owner: true } : {}) }; },
+  card(row) { return { name: row.name, avatar: row.steamid ? row.steam_avatar ?? "" : "", ...(row.badge === "owner" || (row.steamid && row.steamid === OWNER_STEAMID) ? { owner: true } : {}) }; },
 
   /** How the viewer stands with an account. */
   viewerOf(other, me) {
