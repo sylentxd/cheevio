@@ -777,11 +777,22 @@
    * usual address (headerImage) has none, the helper is asked for the store's own (once per game).
    */
   const artAddresses = new Map();   // appid → the promise of the store's address ("" when none)
+  /** The store's address for a game's header: asked once; a failed ask (or none yet) is asked again a little later. */
+  async function artAddress(appid) {
+    for (const pause of [0, 4000, 15000]) {
+      if (pause) await new Promise((done) => setTimeout(done, pause));
+      if (!artAddresses.has(appid)) artAddresses.set(appid, api.art(appid).catch(() => ""));
+      const address = await artAddresses.get(appid);
+      if (address) return address;
+      artAddresses.delete(appid);
+    }
+    artAddresses.set(appid, Promise.resolve(""));   // none after all: not asked again on this visit
+    return "";
+  }
   function makeArt(className, appid, alt = "") {
     const image = makeImage(className, headerImage(appid), alt);
     image.addEventListener("error", async () => {
-      if (!artAddresses.has(appid)) artAddresses.set(appid, api.art(appid).catch(() => ""));
-      const address = await artAddresses.get(appid);
+      const address = await artAddress(appid);
       if (!address) return;   // none: makeImage's is-broken hides it
       image.addEventListener("error", () => image.classList.add("is-broken"), { once: true });
       image.classList.remove("is-broken");
@@ -2658,6 +2669,53 @@
     return picture;
   }
 
+  // A profile banner's colours, picked by its owner (worker/social.js: BANNERS). Dark, so the name and the
+  // facts on it stay easy to read. "" (the default): black.
+  const BANNERS = [
+    ["", "Black", "#161618", "#030304"],
+    ["crimson", "Crimson", "#4a0618", "#14040a"], ["ember", "Ember", "#4a1d06", "#160904"], ["gold", "Gold", "#3f3006", "#141004"],
+    ["forest", "Forest", "#0a3a22", "#04120b"], ["teal", "Teal", "#063a40", "#041316"], ["ocean", "Ocean", "#0c2558", "#050b1c"],
+    ["violet", "Violet", "#2c1460", "#0c0720"], ["plum", "Plum", "#47123f", "#140512"], ["slate", "Slate", "#232c3a", "#0a0d12"],
+    ["midnight", "Midnight", "#12123a", "#040410"], ["aurora", "Aurora", "#063a36", "#2a0e4e"], ["dusk", "Dusk", "#4a0d2a", "#3a2408"],
+  ];
+
+  /** Colour a banner with one of BANNERS (black when it's none of them). */
+  function paintBanner(banner, id) {
+    const found = BANNERS.find(([key]) => key === (id || "")) ?? BANNERS[0];
+    banner.classList.add("social-banner--colour");
+    banner.style.setProperty("--banner-a", found[2]);   // (our own colours)
+    banner.style.setProperty("--banner-b", found[3]);
+  }
+
+  /** The swatches under your banner: pick one, see it at once, kept with your account. */
+  function makeBannerSwatches(banner, profile) {
+    const row = make("div", "banner-swatches");
+    const status = make("span", "banner-swatches-status");
+    const swatch = (id, label, from, to) => {
+      const button = make("button", `banner-swatch${(profile.banner || "") === id ? " is-current" : ""}`);
+      button.type = "button";
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.style.setProperty("--banner-a", from);
+      button.style.setProperty("--banner-b", to);
+      button.addEventListener("click", async () => {
+        const before = profile.banner || "";
+        paintBanner(banner, id);
+        for (const other of row.querySelectorAll(".banner-swatch")) other.classList.toggle("is-current", other === button);
+        status.textContent = "";
+        try {
+          profile.banner = (await api.account("banner", { id })).banner;
+        } catch (error) {
+          paintBanner(banner, before);
+          status.textContent = error.message;
+        }
+      });
+      return button;
+    };
+    row.append(...BANNERS.map(([id, label, from, to]) => swatch(id, label, from, to)), status);
+    return row;
+  }
+
   /** A link to someone's Cheevio profile: avatar and name. */
   function makePersonLink(person, className = "social-person") {
     const link = makeNavLink(className, { p: person.name });
@@ -2763,8 +2821,7 @@
 
     // --- The banner: their latest game's art behind the avatar, name, badges, people and what you can do.
     const banner = make("header", "social-banner");
-    const artGame = steam?.perfects?.find((game) => game.header) ?? library?.games?.find((game) => game.header);
-    if (artGame) banner.appendChild(makeImage("social-banner-art", artGame.header));
+    paintBanner(banner, profile.banner);
     const inner = make("div", "social-banner-inner");
     const who = make("div", "social-who");
     const nameRow = make("div", "social-name-row");
@@ -2842,7 +2899,17 @@
       });
       const settings = makeNavLink("button button--small", { account: "" });
       settings.textContent = "Account";
-      actions.append(share, settings);
+      // Your banner's colours: picked from a row of swatches, shown at once, kept with the account.
+      const colours = make("button", "button button--small", "Banner");
+      colours.type = "button";
+      colours.setAttribute("aria-expanded", "false");
+      colours.addEventListener("click", () => {
+        const open = banner.querySelector(".banner-swatches");
+        colours.setAttribute("aria-expanded", String(!open));
+        if (open) return open.remove();
+        banner.appendChild(makeBannerSwatches(banner, profile));
+      });
+      actions.append(share, colours, settings);
     } else if (viewer && !viewer.blockedBy) {
       if (!viewer.blocked) {
         actions.appendChild(viewer.following ? act("Following ✓", false, on("unfollow")) : act("Follow", true, on("follow")));
@@ -5725,6 +5792,9 @@ Type the name to confirm:`) !== row.name) return;
   }
 
   /** Avatar, name, level, country and flairs; under them the Steam link and any `actions` (links, buttons). */
+  // Steam's mark (its "steam" logo glyph), drawn in the link's colour.
+  const STEAM_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>';
+
   function makePlayerHeader(profile, ...actions) {
     const header = make("header", `player${profile.champion ? " player--champion" : ""}`);
     header.appendChild(crownAvatar(makeImage("player-avatar", profile.avatar), profile.champion));
@@ -5738,7 +5808,11 @@ Type the name to confirm:`) !== row.name) return;
     for (const flair of flairsFor(profile.steamid)) title.appendChild(makeFlair(flair));
     text.appendChild(title);
     const links = make("p", "player-links");
-    links.append(makeLink("", profile.url, "Steam profile ↗"), ...actions);
+    // The Steam profile, with Steam's mark in front.
+    const steamLink = makeLink("player-steam", profile.url, "");
+    steamLink.innerHTML = STEAM_ICON;   // our own constant SVG
+    steamLink.append("Steam profile");
+    links.append(steamLink, ...actions);
     text.appendChild(links);
     header.appendChild(text);
     // The weekly challenge's honours (the crown, medals) come with the player's history (/history).
@@ -5791,7 +5865,7 @@ Type the name to confirm:`) !== row.name) return;
       const links = header.querySelector(".player-links");
       if (links && !links.querySelector(".player-cheevio")) {
         const link = makeNavLink("player-cheevio", { p: name });
-        link.append(makeAccountAvatar(answer.account, "social-avatar player-cheevio-avatar"), "Cheevio profile");
+        link.textContent = "Cheevio profile";
         link.title = `${name} on Cheevio`;
         links.firstChild ? links.firstChild.after(link) : links.appendChild(link);
       }

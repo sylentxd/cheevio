@@ -23,6 +23,7 @@
      comment-delete { id }          → {}   (the author's, or anything on your own profile)
      react    { name, item, on }    → { count, mine }
      showcase { ids }               → { showcase }
+     banner   { id }                → { banner }   the profile banner's colours (one of BANNERS; "": black)
      steam-code { steamid }         → { code, steamid }   (cheevio.js turns the profile link into the steamid)
      steam-verify {}                → { steam }           the code found in that profile's summary
      steam-unlink {}                → {}
@@ -30,7 +31,9 @@
    Steam facts (Hunt Score, perfected games, game names) are added by cheevio.js, which has the Scoreboard. */
 
 const NAME = /^[A-Za-z0-9_-]{3,20}$/;
-export const SHOWCASE = 6;            // cheevos an account can feature at the top of its profile
+export const SHOWCASE = 6;
+// The banner colours an account can pick (js/app.js: BANNERS has the colours themselves).
+const BANNERS = ["crimson", "ember", "gold", "forest", "teal", "ocean", "violet", "plum", "slate", "midnight", "aurora", "dusk"];            // cheevos an account can feature at the top of its profile
 const COMMENT_MAX = 280;              // characters
 const COMMENTS_SHOWN = 50;
 const COMMENT_GAP = 15;               // seconds between one account's comments
@@ -48,7 +51,7 @@ const cleanText = (text, max) => String(text ?? "").replace(/[\u0000-\u0009\u000
 /** The social tables (called from the Accounts constructor). */
 export function socialTables(sql) {
   for (const [column, type] of [["steamid", "TEXT"], ["steam_name", "TEXT"], ["steam_avatar", "TEXT"],
-    ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"]]) {
+    ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"], ["banner", "TEXT"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
       sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
     }
@@ -78,7 +81,7 @@ export function dropSocial(sql, id) {
 
 const PUBLIC_ACTIONS = ["profile", "people", "by-steam"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
-  "comment-delete", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed"];
+  "comment-delete", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -94,6 +97,11 @@ export const socialMethods = {
       case "comment": return this.addComment(me, body, now);
       case "comment-delete": return this.deleteComment(me, body);
       case "showcase": return this.setShowcase(me, body);
+      case "banner": {
+        const banner = BANNERS.includes(String(body.id)) ? String(body.id) : "";
+        this.sql.exec("UPDATE accounts SET banner = ? WHERE id = ?", banner, me.id);
+        return { body: { banner } };
+      }
       case "steam-code": return this.steamCode(me, body);
       case "steam-verify": return this.steamVerify(me);
       case "steam-unlink":
@@ -202,7 +210,7 @@ export const socialMethods = {
     };
     return { body: {
       profile: { name: row.name, created: row.created, unlocked, showcase: JSON.parse(row.showcase || "[]"),
-        badge: row.badge || "",
+        badge: row.badge || "", banner: row.banner || "",
         steam: row.steamid ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
         counts, comments, reactions },
       viewer: this.viewerOf(row, me),

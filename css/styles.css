@@ -524,10 +524,10 @@ a.segmented-button { text-decoration: none; }
   transition: transform 0.2s, filter 0.2s; }
 .player-verified svg { width: 100%; height: 100%; }
 .player-verified:hover, .player-verified:focus-visible { transform: scale(1.12); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--progress) 60%, transparent)); outline: none; }
-.player-links .player-cheevio { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--text-soft); }
+.player-links .player-steam { display: inline-flex; align-items: center; gap: 0.4rem; }
+.player-steam svg { flex: none; width: 1.05em; height: 1.05em; }
+.player-links .player-cheevio { color: var(--text-soft); }
 .player-links .player-cheevio:hover, .player-links .player-cheevio:focus-visible { color: var(--text); outline: none; }
-.player-cheevio-avatar { width: 1.15rem; height: 1.15rem; border-radius: 5px; }
-.player-cheevio-avatar.social-avatar--initials svg { width: 100%; height: 100%; }
 /* Flairs after the name (FLAIRS in js/app.js). "Developer": the site's maker; "Friend of Cheevio": friends. */
 .flair {
   flex: none;
@@ -806,8 +806,15 @@ a.segmented-button { text-decoration: none; }
 .player-action--copy svg { flex: none; width: 1.05em; height: 1.05em; }
 .player-links .player-action--copied, .player-action--copied { color: var(--progress); }
 /* "Updated 3 minutes ago · ↻ Refresh" (with its countdown while it waits). */
-.refresh { display: inline-flex; align-items: center; gap: 0.6rem; }
-.refresh-when { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text-muted); cursor: default; transition: color 0.3s; }
+/* A pill of its own, brighter than the links around it: how fresh the stats are matters. */
+.refresh { display: inline-flex; align-items: center; gap: 0.55rem; padding: 0.15rem 0.2rem 0.15rem 0.6rem;
+  border: 1px solid var(--line-hover); border-radius: 999px; background: rgba(255, 255, 255, 0.04); font-size: 0.78rem; }
+.refresh-when { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text-soft); cursor: default; transition: color 0.3s; white-space: nowrap; }
+.refresh-icon svg { width: 1em; height: 1em; }
+.player-links .player-action--refresh { white-space: nowrap; padding: 0.14rem 0.6rem; border-radius: 999px; background: rgba(255, 255, 255, 0.1);
+  color: var(--text); font-weight: 600; transition: background 0.2s, color 0.2s; }
+.player-links .player-action--refresh:hover:not(:disabled), .player-links .player-action--refresh:focus-visible { background: rgba(255, 255, 255, 0.18); color: #fff; }
+.player-links .player-action--refresh:disabled { opacity: 0.6; }
 .refresh-icon { display: inline-flex; }
 .refresh-icon svg { display: block; }
 .refresh-when--now { color: var(--progress); }   /* just updated: green, with the tick */
@@ -815,6 +822,8 @@ a.segmented-button { text-decoration: none; }
 /* Stats older than a day: the time in amber, and Refresh stands out (js/app.js: STALE_SECONDS). */
 .refresh-when--stale { color: #ff9f3a; cursor: help; }
 .player-action--nudge { color: var(--text); }
+.player-links .player-action--refresh.player-action--nudge { background: var(--brand); color: #fff; }
+.player-links .player-action--refresh.player-action--nudge:hover { background: #c4003a; }
 .player-action--share svg, .wrapped-intro .button svg { flex: none; width: 1.05em; height: 1.05em; }
 .wrapped-intro .button { gap: 0.45rem; }
 .player-links .player-action--wrapped { color: #ff5c86; }
@@ -2963,8 +2972,6 @@ button.social-number:hover span, button.social-number:focus-visible span { color
 .social { max-width: none; }
 .social-banner { position: relative; overflow: hidden; margin: 0.5rem 0 0; border: 1px solid var(--line); border-radius: 18px;
   background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--brand) 28%, #0b0b0d), #0b0b0d 60%); isolation: isolate; }
-.social-banner-art { position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); object-fit: cover;
-  filter: blur(18px) saturate(1.25) brightness(0.55); transform: scale(1.05); z-index: -2; }
 .social-banner::after { content: ""; position: absolute; inset: 0; z-index: -1;
   background: linear-gradient(90deg, rgba(6, 6, 8, 0.92) 0%, rgba(6, 6, 8, 0.6) 55%, rgba(6, 6, 8, 0.35) 100%),
     linear-gradient(0deg, rgba(6, 6, 8, 0.85), transparent 60%); }
@@ -3110,3 +3117,18 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .social-site { padding: 0.2rem 0.65rem; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 999px; color: var(--text-soft);
   font-size: 0.85rem; font-weight: 600; text-decoration: none; transition: color 0.2s, border-color 0.2s; align-self: center; }
 .social-site:hover, .social-site:focus-visible { color: var(--text); border-color: var(--line-hover); outline: none; }
+
+/* A banner in its owner's colours (paintBanner): no game art, a soft glow of the two colours on near-black. */
+.social-banner--colour { background: radial-gradient(130% 150% at 0% 0%, var(--banner-a), transparent 62%),
+  radial-gradient(110% 130% at 100% 100%, var(--banner-b), transparent 70%), linear-gradient(120deg, var(--banner-a), var(--banner-b)); }
+.social-banner--colour::after { background: linear-gradient(0deg, rgba(6, 6, 8, 0.55), transparent 65%); }
+
+/* Your banner's swatches (makeBannerSwatches), along its bottom. */
+.banner-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.85rem 2rem 1.1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08); background: rgba(0, 0, 0, 0.35); }
+.banner-swatch { width: 2.1rem; height: 2.1rem; padding: 0; border: 2px solid rgba(255, 255, 255, 0.14); border-radius: 50%; cursor: pointer;
+  background: linear-gradient(135deg, var(--banner-a), var(--banner-b)); transition: transform 0.15s, border-color 0.15s; }
+.banner-swatch:hover, .banner-swatch:focus-visible { transform: scale(1.1); border-color: rgba(255, 255, 255, 0.5); outline: none; }
+.banner-swatch.is-current { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.18); }
+.banner-swatches-status { color: var(--perfect); font-size: 0.82rem; }
+@media (max-width: 760px) { .banner-swatches { justify-content: center; padding: 0.8rem 1rem 1rem; } }

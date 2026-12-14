@@ -1157,10 +1157,15 @@ async function game(url, env, ctx, cors) {
  */
 async function storeInfo(appid, ctx) {
   const make = async () => {
-    const response = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=basic`);
-    if (!response.ok) return null;
-    const data = (await response.json().catch(() => null))?.[appid]?.data;
-    return { name: String(data?.name ?? ""), header: /^https:\/\//.test(data?.header_image ?? "") ? data.header_image : "" };
+    const response = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=basic`).catch(() => null);
+    const data = response?.ok ? (await response.json().catch(() => null))?.[appid]?.data : null;
+    const found = { name: String(data?.name ?? ""), header: /^https:\/\//.test(data?.header_image ?? "") ? data.header_image : "" };
+    if (found.name && found.header) return found;
+    // appdetails often turns Cloudflare's addresses away (its limit per address): the store service then,
+    // which also knows the header of newer games (kept under a hashed folder). null: try again next time.
+    const backup = await storeItemArt(appid).catch(() => null);
+    if (!backup) return found.name || found.header ? found : null;
+    return { name: found.name || backup.name, header: found.header || backup.header };
   };
   // /store used to keep its facts under this same key: one of those (no name, no header) is asked for again.
   let info = await cached(ctx, `store/${appid}`, make, 7 * DAY);
@@ -1255,7 +1260,20 @@ async function art(url, ctx, cors) {
   const appid = Number(url.searchParams.get("appid"));
   if (!Number.isInteger(appid) || appid <= 0) return reply({ error: "No game in the request." }, 400, cors);
   const { header } = await storeInfo(appid, ctx);
-  return reply({ appid, header }, 200, { ...cors, "Cache-Control": "public, max-age=86400" });
+  // (None found, maybe only for now: not kept by the browser, so the page can ask again.)
+  return reply({ appid, header }, 200, { ...cors, "Cache-Control": header ? "public, max-age=86400" : "no-store" });
+}
+
+/** A game's name and header from the store service (IStoreBrowseService/GetItems, no key): { name, header } or null. */
+async function storeItemArt(appid) {
+  const input = { ids: [{ appid: Number(appid) }], context: { language: "english", country_code: "US" },
+    data_request: { include_assets: true } };
+  const response = await fetch(`${STEAM_API}/IStoreBrowseService/GetItems/v1/?` + new URLSearchParams({ input_json: JSON.stringify(input) }));
+  if (!response.ok) return null;
+  const item = (await response.json().catch(() => null))?.response?.store_items?.[0];
+  const format = String(item?.assets?.asset_url_format ?? ""), file = String(item?.assets?.header ?? "");
+  if (!item || !format.includes("${FILENAME}") || !/^[\w./-]+$/.test(file)) return item?.name ? { name: String(item.name), header: "" } : null;
+  return { name: String(item.name ?? ""), header: `https://shared.akamai.steamstatic.com/store_item_assets/${format.replace("${FILENAME}", file)}` };
 }
 
 // --- /wishlist: wishlisted games on sale, and how easy their achievements are ------------------------
