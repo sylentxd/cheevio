@@ -101,12 +101,13 @@
      GET /store?appids=292030,1174180   (up to STORE_BATCH games)
        200 { "developers": { "<appid>": ["CD PROJEKT RED"], … }, "released": { "<appid>": 1431937260, … },
              "prices": { "<appid>": 4999, … }, "tags": { "<appid>": [122, 1684, …], … },
-             "early": [2868840, …], "free": [570, …] }
+             "franchises": { "<appid>": ["The Witcher"], … }, "early": [2868840, …], "free": [570, …], "adult": [339800, …] }
            what the Steam store says about each game, from its own service in one call, without the API key:
            who made it ([] when the store doesn't say), when it first came out (unix seconds, 0 when unknown)
            and its full price in euro cents (its cheapest edition sold on its own, before any sale; 0 when
            free or no longer sold), its top 10 store tags (ids, the most voted first), and the games still
-           in Early Access ("early") and free to play ("free"). A game it didn't
+           in Early Access ("early"), free to play ("free") and for adults ("adult": Steam's "Adult Only Sexual
+           Content" or "Frequent Nudity or Sexual Content", or the Hentai tag). A game it didn't
            answer for is left out (ask again later). Kept for a week: for Trusted Dealer, Patient Gamer,
            Big Spender, Biome Hopper and a profile's library value.
 
@@ -443,6 +444,8 @@ export default {
     // towards the visitor's daily requests (a tab left open all day would use them up). The limit per
     // minute above still holds.
     if (url.pathname === "/pulse") return pulse(env, ctx, cors, visitor);
+    // The cheevos' rarity: asked once a visit and by the cheevos page, so not counted either.
+    if (url.pathname === "/feats") return feats(url, env, ctx, cors);
     // A /progress request also counts towards its player's big-library allowance (when that applies;
     // never for VIPs).
     const loading = url.pathname === "/progress" && /^7656\d{13}$/.test(url.searchParams.get("steamid") ?? "")
@@ -612,6 +615,28 @@ async function pulse(env, ctx, cors, visitor) {
     board(env, (it) => it.presence(visitor, Date.now())),
   ]);
   return reply({ fuel, online: Number.isFinite(online) ? online : null }, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
+// --- /feats: how rare each of Cheevio's own cheevos is ----------------------------------------------
+//
+// GET /feats                                    200 { "hunters": 812, "counts": { "first-hunt": 790, … } }
+// GET /feats?hunter=<random id>&have=a,b,c      notes that this browser has these, then the same answer
+//
+// A browser is known only by a random id it made itself (js/app.js, reportFeats): no Steam ID, no address
+// is kept. "hunters": the browsers that ever said what they have. The counts are kept for FEATS_SECONDS.
+const FEATS_SECONDS = 600;
+const FEAT_ID = /^[a-z0-9-]{1,40}$/;
+const FEATS_PER_REPORT = 400;
+
+async function feats(url, env, ctx, cors) {
+  const hunter = url.searchParams.get("hunter") ?? "";
+  if (hunter) {
+    if (!/^[a-z0-9]{16,40}$/.test(hunter)) return reply({ error: "Not a hunter id." }, 400, cors);
+    const have = [...new Set(String(url.searchParams.get("have") ?? "").split(","))].filter((id) => FEAT_ID.test(id)).slice(0, FEATS_PER_REPORT);
+    if (have.length) ctx.waitUntil(board(env, (it) => it.noteFeats(hunter, have)));
+  }
+  const counts = await cached(ctx, "feats/counts", () => board(env, (it) => it.featCounts()), FEATS_SECONDS);
+  return reply(counts ?? { hunters: 0, counts: {} }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 async function quota(env, ctx, cors, visitor, role) {
@@ -1105,13 +1130,17 @@ async function game(url, env, ctx, cors) {
  * know them), kept for a week. Newer games keep their picture under a folder named by a hash
  * (…/apps/<id>/<hash>/header.jpg), which only the store says: the page's usual address misses those.
  */
-function storeInfo(appid, ctx) {
-  return cached(ctx, `store/${appid}`, async () => {
+async function storeInfo(appid, ctx) {
+  const make = async () => {
     const response = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=basic`);
     if (!response.ok) return null;
     const data = (await response.json().catch(() => null))?.[appid]?.data;
     return { name: String(data?.name ?? ""), header: /^https:\/\//.test(data?.header_image ?? "") ? data.header_image : "" };
-  }, 7 * DAY).then((info) => info ?? { name: "", header: "" });
+  };
+  // /store used to keep its facts under this same key: one of those (no name, no header) is asked for again.
+  let info = await cached(ctx, `store/${appid}`, make, 7 * DAY);
+  if (info && !("header" in info)) info = await cached(ctx, `store/${appid}`, make, 7 * DAY, true);
+  return info ?? { name: "", header: "" };
 }
 
 // --- /store: what the Steam store says about each game (who made it, when, its price) ----------------
@@ -1124,30 +1153,45 @@ async function storeFacts(url, ctx, cors) {
   const appids = [...new Set(String(url.searchParams.get("appids") ?? "").split(",").map(Number)
     .filter((appid) => Number.isInteger(appid) && appid > 0))].slice(0, STORE_BATCH);
   if (!appids.length) return reply({ error: "No games in the request." }, 400, cors);
-  const developers = {}, released = {}, prices = {}, tags = {}, early = [], free = [];
+  const developers = {}, released = {}, prices = {}, tags = {}, franchises = {}, early = [], free = [], adult = [];
   const keep = (appid, fact) => {
     developers[appid] = fact.d; released[appid] = fact.r; prices[appid] = fact.p; tags[appid] = fact.t ?? [];
+    if (fact.fr?.length) franchises[appid] = fact.fr;
     if (fact.e) early.push(appid);
     if (fact.f) free.push(appid);
+    if (fact.a) adult.push(appid);
   };
+  // (Its own key: "store/<appid>" is storeInfo's, a game's name and picture.)
+  const factKey = (appid) => `storefacts/${appid}`;
   const missing = new Set();
   await Promise.all(appids.map(async (appid) => {
-    const hit = await cacheGet(`store/${appid}`).catch(() => null);
-    if (Array.isArray(hit?.d) && Array.isArray(hit?.t) && "e" in hit) keep(appid, hit);
+    const hit = await cacheGet(factKey(appid)).catch(() => null);
+    if (Array.isArray(hit?.d) && Array.isArray(hit?.t) && "e" in hit && "a" in hit && Array.isArray(hit.fr)) keep(appid, hit);
     else missing.add(appid);
   }));
-  if (missing.size) {
-    // German store prices: in euros, like Dealium's.
-    const input = { ids: [...missing].map((appid) => ({ appid })), context: { language: "english", country_code: "DE" },
+  const ask = async (ids, country) => {
+    const input = { ids: ids.map((appid) => ({ appid })), context: { language: "english", country_code: country },
       data_request: { include_basic_info: true, include_release: true, include_all_purchase_options: true, include_tag_count: 10 } };
     const response = await fetch(`${STEAM_API}/IStoreBrowseService/GetItems/v1/?` + new URLSearchParams({ input_json: JSON.stringify(input) }))
       .catch(() => null);
-    const items = response?.ok ? (await response.json().catch(() => null))?.response?.store_items ?? [] : [];
-    for (const item of items) {
-      const appid = Number(item?.appid ?? item?.id);
+    return response?.ok ? (await response.json().catch(() => null))?.response?.store_items ?? [] : [];
+  };
+  if (missing.size) {
+    // German store prices: in euros, like Dealium's.
+    const items = await ask([...missing], "DE");
+    // Germany's store hides adult-only games ("unavailable for country restriction"): those are asked of
+    // the US store, for everything but the price (in dollars there, so 0: not counted in a library's value).
+    const hidden = items.filter((item) => item?.success !== 1 && item?.unvailable_for_country_restriction)
+      .map((item) => Number(item.appid ?? item.id)).filter((appid) => missing.has(appid));
+    const elsewhere = hidden.length ? new Map((await ask(hidden, "US")).map((item) => [Number(item?.appid ?? item?.id), item])) : new Map();
+    for (const asked of items) {
+      const appid = Number(asked?.appid ?? asked?.id);
       if (!missing.has(appid)) continue;
+      const us = elsewhere.get(appid)?.success === 1;
+      const item = us ? elsewhere.get(appid) : asked;
       // Not on the store (success isn't 1): nothing known, kept as such.
       const listed = item.success === 1;
+      const descriptors = (item.content_descriptorids ?? []).map(Number);
       const fact = {
         d: listed ? (item.basic_info?.developers ?? []).map((entry) => String(entry?.name ?? "").trim()).filter(Boolean).slice(0, 5) : [],
         // The first release: the original one (older games re-released on Steam), else the Early Access launch
@@ -1156,14 +1200,19 @@ async function storeFacts(url, ctx, cors) {
           || Number(item.release?.steam_release_date) || 0 : 0,
         e: listed && item.release?.is_early_access === true,
         f: listed && item.is_free === true,
-        p: listed ? fullPrice(item) : 0,
+        p: listed && !us ? fullPrice(item) : 0,
         t: listed ? (item.tags ?? []).map((tag) => Number(tag?.tagid)).filter((id) => id > 0).slice(0, 10) : [],
       };
+      // For adults: Steam's content descriptors 3 (Adult Only Sexual Content) or 4 (Frequent Nudity or Sexual
+      // Content), or the Hentai tag (9130). Not the Nudity or Sexual Content tags: Cyberpunk 2077 and Baldur's Gate 3 have those.
+      fact.a = listed && (descriptors.includes(3) || descriptors.includes(4) || fact.t.includes(9130));
+      // Its series, as the store names it (Franchise Fan): [] when none.
+      fact.fr = listed ? (item.basic_info?.franchises ?? []).map((entry) => String(entry?.name ?? "").trim()).filter(Boolean).slice(0, 3) : [];
       keep(appid, fact);
-      ctx.waitUntil(cachePut(`store/${appid}`, fact, 7 * DAY).catch(() => {}));
+      ctx.waitUntil(cachePut(factKey(appid), fact, 7 * DAY).catch(() => {}));
     }
   }
-  return reply({ developers, released, prices, tags, early, free }, 200, { ...cors, "Cache-Control": "public, max-age=86400" });
+  return reply({ developers, released, prices, tags, franchises, early, free, adult }, 200, { ...cors, "Cache-Control": "public, max-age=86400" });
 }
 
 /** A game's full price in cents: its cheapest edition sold on its own (not in a bundle), before any sale; 0 when free or not sold. */
@@ -1457,6 +1506,10 @@ export class Scoreboard extends DurableObject {
     // The weekly challenge's honours, kept for good: each closed week's top 3 (see closeLastWeek).
     this.sql.exec(`CREATE TABLE IF NOT EXISTS honours (
       week TEXT, place INTEGER, steamid TEXT, points INTEGER, PRIMARY KEY (week, place))`);
+    // Cheevio's own cheevos, for their rarity (/feats): which ones each browser has, by a random id it
+    // made itself. No Steam ID and no address: only that id, when it last said, and its cheevos' ids.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS feat_hunters (hunter TEXT PRIMARY KEY, seen INTEGER)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS feat_holders (hunter TEXT, feat TEXT, PRIMARY KEY (hunter, feat))");
     this.purgeHugeLibraries();
   }
 
@@ -1754,6 +1807,21 @@ export class Scoreboard extends DurableObject {
     this.sql.exec(`INSERT INTO points (steamid, rules, games, complete) VALUES (?, ?, ?, ?)
       ON CONFLICT (steamid) DO UPDATE SET rules = excluded.rules, games = excluded.games, complete = excluded.complete`,
       steamid, SCORE_RULES, JSON.stringify(games), complete ? 1 : 0);
+  }
+
+  /** A browser's cheevos (/feats): kept once each, never taken back. */
+  noteFeats(hunter, ids) {
+    this.sql.exec(`INSERT INTO feat_hunters (hunter, seen) VALUES (?, ?)
+      ON CONFLICT (hunter) DO UPDATE SET seen = excluded.seen`, hunter, Math.floor(Date.now() / 1000));
+    for (const id of ids) this.sql.exec("INSERT OR IGNORE INTO feat_holders (hunter, feat) VALUES (?, ?)", hunter, id);
+  }
+
+  /** How many browsers have each cheevo, and how many said at all: { hunters, counts: { id: n } }. */
+  featCounts() {
+    const hunters = this.sql.exec("SELECT COUNT(*) AS n FROM feat_hunters").toArray()[0]?.n ?? 0;
+    const counts = Object.fromEntries(this.sql.exec("SELECT feat, COUNT(*) AS n FROM feat_holders GROUP BY feat").toArray()
+      .map((row) => [row.feat, row.n]));
+    return { hunters, counts };
   }
 
   /** The score is the sum of every game's latest points. */

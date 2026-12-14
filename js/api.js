@@ -188,16 +188,27 @@
   /**
    * What the Steam store says about each game, up to 200: { developers: { appid: [names] }, released: { appid: unix
    * seconds }, prices: { appid: euro cents }, tags: { appid: [tag ids] }, early: [appids still in Early Access],
-   * free: [free to play appids] }. Games the store didn't answer for are left out.
+   * free: [free to play appids], adult: [adults-only appids] }. Games the store didn't answer for are left out.
    */
   const store = async (appids) => {
     const body = await request("/store", { appids: appids.join(",") });
     return { developers: body.developers ?? {}, released: body.released ?? {}, prices: body.prices ?? {}, tags: body.tags ?? {},
-      early: new Set((body.early ?? []).map(Number)), free: new Set((body.free ?? []).map(Number)) };
+      franchises: body.franchises ?? {},
+      early: new Set((body.early ?? []).map(Number)), free: new Set((body.free ?? []).map(Number)),
+      adult: new Set((body.adult ?? []).map(Number)) };
+  };
+
+  /**
+   * How rare each cheevo is: { hunters, counts: { id: browsers that have it } }. With `hunter` (this browser's
+   * random id) and `have` (cheevo ids), notes those first. No Steam ID is sent.
+   */
+  const feats = async (hunter = "", have = []) => {
+    const body = await request("/feats", hunter ? { hunter, have: have.join(",") } : {});
+    return { hunters: Number(body.hunters) || 0, counts: body.counts ?? {} };
   };
 
   window.cheevio.api = {
     enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, history, challenge, libraries, human, puzzle,
-    vipLink, forgetVip,
+    vipLink, forgetVip, feats,
   };
 })();

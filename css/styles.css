@@ -2459,7 +2459,40 @@ a.challenge-name:hover { color: var(--perfect); }
 .feats-icon { display: inline-flex; width: 0.8rem; height: 0.9rem; color: #ff5c86; }
 .feats-icon svg { width: 100%; height: 100%; }
 .feats { width: min(100%, 72rem); margin: 2rem auto 0; }
-.feats-filters { display: flex; width: fit-content; margin: 0 auto 1.2rem; flex-wrap: wrap; justify-content: center; }
+.feats-filters { display: flex; width: fit-content; flex-wrap: wrap; justify-content: center; }
+/* The filters (pills), and under them the sort: plain words, the one in use pink and underlined. */
+.feats-controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin: 0 auto 1.8rem; }
+.feats-sort { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0.2rem 0.9rem; font-size: 0.8rem; }
+.feats-sort-label { color: var(--text-muted); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.feats-sort-button {
+  padding: 0.1rem 0; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--text-soft);
+  font: inherit; cursor: pointer; transition: color 0.2s, border-color 0.2s;
+}
+.feats-sort-button:hover, .feats-sort-button:focus-visible { color: var(--text); outline: none; }
+.feats-sort-button[aria-pressed="true"] { color: #ff5c86; border-bottom-color: #ff5c86; }
+/* A group: a heading with a rule running out from it (and how many are unlocked), then its cards. */
+.feats-group + .feats-group { margin-top: 2.2rem; }
+.feats-group[hidden] { display: none; }
+.feats-group-title {
+  display: flex; align-items: center; gap: 0.7rem; margin: 0 0 0.9rem;
+  color: var(--text); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+}
+.feats-group-title::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.feats-group-count { order: 1; color: var(--text-muted); font-size: 0.72rem; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+/* "New": a cheevo this browser hadn't seen on the page; the top bar's pill gets a dot while there are any. */
+.feat-new {
+  display: inline-block; margin-left: 0.45rem; padding: 0.05rem 0.4rem; border-radius: 999px; vertical-align: 0.1em;
+  color: #0a0a0a; background: #6fe3b5; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.feat--new { border-color: rgba(111, 227, 181, 0.45); }
+.feats-pill { position: relative; }
+.feats-pill--new::after {
+  content: ""; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%;
+  background: #6fe3b5; box-shadow: 0 0 0 2px var(--bg, #000);
+}
+/* Rarity: "12% of hunters". */
+.feat-rarity { color: var(--text-muted); font-size: 0.7rem; font-variant-numeric: tabular-nums; }
+.feat-rarity[hidden] { display: none; }
 .feats-empty { text-align: center; }
 .feats-head { text-align: center; margin-bottom: 2rem; }
 .feats-title { margin: 0 0 0.9rem; font-size: clamp(1.6rem, 4vw, 2.2rem); }
@@ -2503,31 +2536,6 @@ a.challenge-name:hover { color: var(--perfect); }
 .hidden-cat--found::after { content: "meow!"; position: absolute; left: 50%; bottom: 140%; transform: translateX(-50%); color: #ffcf5c; font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
 @keyframes cat-found { 30% { transform: scale(2.2) rotate(-12deg); } 100% { transform: scale(2.2) translateY(-14px); opacity: 0; } }
 
-/* Every Cheevio achievement (js/app.js: celebrateCompletionist): confetti and a thank-you card. */
-.complete-overlay { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 1rem; overflow: hidden; background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(4px); animation: complete-in 0.4s ease; }
-@keyframes complete-in { from { opacity: 0; } }
-.confetti { position: absolute; top: -12px; width: 8px; height: 13px; border-radius: 2px; opacity: 0.95; animation: confetti-fall var(--fall) linear var(--delay) infinite; }
-@keyframes confetti-fall { to { transform: translate(var(--drift), 110vh) rotate(var(--spin)); } }
-.complete-card {
-  position: relative; width: min(28rem, 100%); padding: 2rem 1.75rem 1.6rem; text-align: center;
-  border: 1px solid rgba(255, 207, 92, 0.55); border-radius: 18px;
-  background: radial-gradient(120% 90% at 50% 0%, rgba(255, 207, 92, 0.16), transparent 60%), #0b0906;
-  box-shadow: 0 0 60px rgba(255, 207, 92, 0.18), 0 24px 60px rgba(0, 0, 0, 0.7);
-  animation: complete-pop 0.55s cubic-bezier(0.2, 1.4, 0.4, 1);
-}
-@keyframes complete-pop { from { transform: scale(0.85); opacity: 0; } }
-.complete-icon { display: inline-grid; place-items: center; width: 4rem; height: 4rem; margin-bottom: 0.9rem; border-radius: 16px; color: #ffcf5c; background: rgba(255, 207, 92, 0.14); }
-.complete-icon svg { width: 2.6rem; height: 2.6rem; }
-.complete-kicker { margin: 0; color: #ffcf5c; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
-.complete-title { margin: 0.4rem 0 0.7rem; font-size: 1.35rem; line-height: 1.25; }
-.complete-text { margin: 0 0 1.4rem; color: var(--text-soft); font-size: 0.9rem; line-height: 1.6; }
-.feats-complete {
-  display: flex; flex-direction: column; gap: 0.2rem; width: min(100%, 30rem); margin: 1.2rem auto 0; padding: 0.8rem 1rem;
-  border: 1px solid rgba(255, 207, 92, 0.55); border-radius: 12px; background: linear-gradient(135deg, #1d1608, #0a0a0a 70%);
-  color: #ffcf5c; font: inherit; cursor: pointer;
-}
-.feats-complete span { color: var(--text-soft); font-size: 0.82rem; }
-@media (prefers-reduced-motion: reduce) { .complete-overlay, .complete-card { animation: none; } }
 .feat-note { margin-top: 0.35rem; padding-left: 0.6rem; border-left: 2px solid rgba(255, 207, 92, 0.5); color: var(--text-soft); font-size: 0.78rem; font-style: italic; line-height: 1.5; }
 
 /* Press F to Pay Respects (js/app.js, payRespects): an F rises, the page goes grey for a moment. */
@@ -2663,3 +2671,28 @@ html.night-vision body > *:not(.night-veil) {
 }
 @keyframes night-flicker { 50% { opacity: 0.85; } }
 @media (prefers-reduced-motion: reduce) { .night-veil { animation: none; } }
+
+/* Psychosis (js/app.js, psychosis): the colours turned, the page jitters, torn lines drift down; for 3 seconds.
+   Nothing strobes: the colours change once, and the jitter only moves things a few pixels. */
+html.psychosis body > *:not(.psychosis-veil):not(.unlock-toast) {
+  filter: invert(1) hue-rotate(180deg) saturate(1.6) contrast(1.1);
+  animation: psychosis-jitter 0.5s steps(1) infinite;
+}
+@keyframes psychosis-jitter {
+  0% { transform: none; }
+  25% { transform: translate(-3px, 1px) skewX(-1deg); }
+  50% { transform: translate(2px, -1px); }
+  75% { transform: translate(-1px, 2px) skewX(1deg); }
+}
+.psychosis-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+  background:
+    linear-gradient(transparent 0 30%, rgba(255, 40, 80, 0.18) 30% 32%, transparent 32% 61%, rgba(80, 220, 255, 0.16) 61% 62.5%, transparent 62.5%),
+    radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 0, 0.7) 100%);
+  background-size: 100% 200vh, 100% 100%;
+  animation: psychosis-tear 1.5s linear infinite;
+}
+@keyframes psychosis-tear { to { background-position: 0 200vh, 0 0; } }

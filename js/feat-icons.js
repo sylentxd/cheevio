@@ -131,7 +131,14 @@
   };
 
   /** Which line icon each everyday achievement uses. */
+  // Franchise Fan: three boxes of one series, numbered. Moving Target: a target, and an arrow climbing past it.
+  LINE["franchise-fan"] = "<rect x=\"2.5\" y=\"7\" width=\"6\" height=\"12\" rx=\"1\"/><rect x=\"9\" y=\"5\" width=\"6\" height=\"14\" rx=\"1\"/>"
+    + "<rect x=\"15.5\" y=\"3\" width=\"6\" height=\"16\" rx=\"1\"/><path d=\"M2.5 21.5h19M5.5 10v2.5M11 8v2.5M13 8v2.5M17.5 6v2.5M19.5 6v2.5M18.5 6v2.5\"/>";
+  LINE["moving-target"] = "<circle cx=\"10\" cy=\"14\" r=\"7\"/><circle cx=\"10\" cy=\"14\" r=\"3.5\"/><circle cx=\"10\" cy=\"14\" r=\".6\"/>"
+    + "<path d=\"M13 11l8-8M16 3h5v5\"/>";
   const FEAT_LINE = {
+    "franchise-fan": "franchise-fan",
+    "moving-target": "moving-target",
     "time-traveller": "time-traveller",
     "day-one": "day-one",
     "necromancer": "necromancer",
@@ -270,7 +277,6 @@
     "big-spender": "moneybag",
     "old-faithful": "faithful",
     "second-chance": "second-chance",
-    "completionist": "trophy",
   };
 
   /** The drawn ones: what each refers to, then the drawing. */
@@ -300,7 +306,6 @@
     "gta": ["Grand Theft Auto: San Andreas", "<circle cx=\"8\" cy=\"22\" r=\"5\"/><circle cx=\"24\" cy=\"22\" r=\"5\"/><path d=\"M8 22l5-9h8M13 13l3 9H8M21 13l3 9M21 13l-1.5-4H17M16 22l5-9\"/><path class=\"a\" d=\"M11 9.5h4l-.5 2h-3z\"/><path d=\"M13 9.5v3.5\"/>"],
     "say-my-name": ["Breaking Bad", "<path class=\"a\" d=\"M9 17v-6c0-2.5 2.5-4.5 7-4.5s7 2 7 4.5v6z\"/><path d=\"M9 14h14\"/><path d=\"M3 18.5c5-2 21-2 26 0-5 2-21 2-26 0z\"/><path class=\"a\" d=\"M6 28l2-4.5 2.5 1-1 3.5zM20 28l1.5-5 3 .5 1 4.5z\"/><path d=\"M13 28h3\"/>"],
     "thats-what-she-said": ["The Office", "<path class=\"a\" d=\"M6 11h15v13a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3z\"/><path d=\"M21 14h2a3.5 3.5 0 0 1 0 7h-2\"/><path d=\"M9 16h9M9 19h6M9 22h7\"/><path d=\"M10 8c0-1.5 1.5-1.5 1.5-3M15 8c0-1.5 1.5-1.5 1.5-3\"/>"],
-    "know-nothing": ["Game of Thrones", "<g transform=\"rotate(-45 16 16)\"><path class=\"a\" d=\"M11 2c9 3 9 25 0 28 3-6 3-22 0-28z\"/><path d=\"M11 2v28\" stroke-width=\"1\"/><path d=\"M3 16h26\"/><path class=\"s\" d=\"M30.5 16l-4-2.8v5.6z\"/><path d=\"M3 16l-1.5-2.5M3 16l-1.5 2.5M5.5 16L4 13.5M5.5 16L4 18.5\"/></g><path d=\"M5 5v4M3 7h4M24 24v4M22 26h4\"/>"],
     "north-remembers": ["Game of Thrones", "<path class=\"a\" d=\"M5 4l6 8h10l6-8 1 12-4.5 7L16 29l-7.5-6L4 16z\"/><path d=\"M11 12l-2 3M21 12l2 3\"/><path d=\"M11.5 16l2.5 1M20.5 16l-2.5 1\"/><path d=\"M13.5 23h5l-2.5 2.5z\"/><path d=\"M16 17v6\"/>"],
     "patrick-jane": ["The Mentalist", "<path class=\"a\" d=\"M7 12h16v4a8 8 0 0 1-16 0z\"/><path d=\"M23 13.5h1.5a3 3 0 0 1 0 6H22\"/><ellipse cx=\"15\" cy=\"26\" rx=\"11\" ry=\"2\"/><path d=\"M12 9c0-2 2-2 2-4M17 9c0-2 2-2 2-4\"/>"],
     "saving-people": ["Supernatural", "<circle cx=\"16\" cy=\"16\" r=\"9.5\"/><path class=\"a\" d=\"M16 7.5l5 15.4L7.9 13.4h16.2L11 22.9z\"/><path d=\"M16 2v2.5M16 27.5V30M2 16h2.5M27.5 16H30M6 6l1.8 1.8M24.2 24.2L26 26M26 6l-1.8 1.8M7.8 24.2L6 26\"/>"],
@@ -340,6 +345,11 @@
     "friend-of-a-friend": ["Cheevio", "<circle cx=\"5.5\" cy=\"15\" r=\"2.5\"/><path d=\"M1.5 23.5a4 4 0 0 1 8 0\"/><circle class=\"a\" cx=\"16\" cy=\"13.5\" r=\"3\"/><path class=\"a\" d=\"M11 23.5a5 5 0 0 1 10 0z\"/><circle cx=\"26.5\" cy=\"15\" r=\"2.5\"/><path d=\"M22.5 23.5a4 4 0 0 1 8 0\"/><path class=\"s\" d=\"M23.8 11.3l-.5-3.6 1.6 1.3 1.6-2.2 1.6 2.2 1.6-1.3-.5 3.6z\"/><path d=\"M8.8 18h3.4M19.8 18h3.4\" stroke-dasharray=\"1.2 1.6\"/><path d=\"M2 27h28\"/>"],
     "shelby": ["Peaky Blinders", "<path class=\"a\" d=\"M5 17c0-6 5-10 11.5-10 6 0 10 3 11 7.5l-1 2.5z\"/><path d=\"M5 17c-1 0-2 1-1.5 2 2 1.5 8 2 14 1.5 4-.5 7.5-1.5 8.5-3.5\"/><path d=\"M14 7.5c1 1.5 2 5 2 9\"/><rect class=\"s\" x=\"5\" y=\"18.6\" width=\"9\" height=\"3.2\" rx=\".6\" transform=\"rotate(-4 9.5 20.2)\"/><path d=\"M7 20.2h5\" stroke=\"#160910\" stroke-width=\"1.1\" transform=\"rotate(-4 9.5 20.2)\"/>"],
     "mentalist": ["The Mentalist", "<circle class=\"a\" cx=\"16\" cy=\"14\" r=\"10\"/><path class=\"s\" d=\"M11.5 10.5c0-1 .7-1.8 1.5-1.8s1.5.8 1.5 1.8-.7 2.3-1.5 2.3-1.5-1.3-1.5-2.3zM17.5 10.5c0-1 .7-1.8 1.5-1.8s1.5.8 1.5 1.8-.7 2.3-1.5 2.3-1.5-1.3-1.5-2.3z\"/><path d=\"M10 16c2.5 4 9.5 4 12 0\"/><path d=\"M11 22v3.5M15 24v5M20 23v3\"/><circle class=\"s\" cx=\"11\" cy=\"26.5\" r=\"1\"/><circle class=\"s\" cx=\"15\" cy=\"30\" r=\"1\"/><circle class=\"s\" cx=\"20\" cy=\"27\" r=\"1\"/>"],
+    "psychosis": ["The Outlast Trials", "<path class=\"a\" d=\"M6 13.5c2.8-5 7-7.5 11.5-7.5s8.7 2.5 11.5 7.5c-2.8 5-7 7.5-11.5 7.5S8.8 18.5 6 13.5z\" stroke-dasharray=\"1.6 1.8\" opacity=\".75\"/><circle cx=\"17.5\" cy=\"13.5\" r=\"3.6\" stroke-dasharray=\"1.4 1.6\" opacity=\".75\"/><path d=\"M3 17c2.8-5 7-7.5 11.5-7.5S23.2 12 26 17c-2.8 5-7 7.5-11.5 7.5S5.8 22 3 17z\"/><circle class=\"a\" cx=\"14.5\" cy=\"17\" r=\"4\"/><circle class=\"s\" cx=\"14.5\" cy=\"17\" r=\"1.7\"/><path d=\"M10.5 23.8v3.4M14.5 24.5v5M18.5 23.8v2.4\"/>"],
+    "prime-asset": ["The Outlast Trials", "<rect class=\"s\" x=\"9\" y=\"2.5\" width=\"14\" height=\"3.5\" rx=\"1\"/><path class=\"a\" d=\"M10 6h12v2.2c2.5 1 4 3.1 4 5.6V25a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V13.8c0-2.5 1.5-4.6 4-5.6z\"/><path d=\"M11.4 19.3c-1.5-.3-2.5-1.6-2.3-3 .2-1.3 1.3-2.2 2.5-2.2.4-1.5 1.8-2.4 3.3-2.1.9-.9 2.4-1 3.5-.2 1.4-.4 2.9.4 3.3 1.8 1.4.3 2.3 1.6 2 3-.2 1.2-1.2 2.1-2.4 2.2-.3 1.4-1.6 2.3-3 2.1-1 .9-2.6 1-3.7.2-1.4.3-2.9-.5-3.2-1.8z\"/><path d=\"M16 12.3v8.6M12.3 16.3c1 .6 2.1.6 3.1 0M17.2 15.6c1 .7 2.3.6 3.2-.2\" stroke-width=\"1.2\"/><path d=\"M6.5 23.5c3 1 6-1 9.5 0s6.5 1 9.5 0\" stroke-width=\"1.2\"/><circle cx=\"10.5\" cy=\"26\" r=\".8\"/><circle cx=\"21.5\" cy=\"25.8\" r=\".6\"/><circle cx=\"19\" cy=\"9.8\" r=\".6\"/>"],
+    "five-nights": ["Five Nights at Freddy's", "<rect class=\"a\" x=\"3\" y=\"5\" width=\"26\" height=\"17\" rx=\"2.5\"/><path d=\"M11 28h10M16 22v6\"/><text x=\"16\" y=\"17.2\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"8\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">6 AM</text><circle class=\"s\" cx=\"25.5\" cy=\"8.5\" r=\"1.1\"/>"],
+    "aura-farming": ["Aura Farming", "<circle class=\"a\" cx=\"16\" cy=\"10.5\" r=\"7.5\" stroke=\"none\"/><circle class=\"s\" cx=\"16\" cy=\"6.5\" r=\"1.9\"/><path d=\"M16 9v6M10.5 11.5L16 11l5.5-3.5M16 15l-2.5 5M16 15l2.5 5\"/><path class=\"a\" d=\"M2 20h28c-1.6 3.4-5 5.5-9 5.5H11c-4 0-7.4-2.1-9-5.5z\"/><path d=\"M4 29.5c2-1 4 1 6 0s4 1 6 0 4 1 6 0 4 1 6 0\"/><path d=\"M5 4.5l1.2 2M27 4.5l-1.2 2M3 10h2.2M29 10h-2.2\"/>"],
+    "for-the-plot": ["For the Plot", "<path class=\"a\" d=\"M5 6.5C8.5 5 12.5 5 16 7c3.5-2 7.5-2 11-.5v19c-3.5-1.5-7.5-1.5-11 .5-3.5-2-7.5-2-11-.5z\"/><path d=\"M16 7v19.5\"/><circle class=\"s\" cx=\"24.5\" cy=\"24.5\" r=\"6\"/><text x=\"24.5\" y=\"26.6\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"5.6\" font-weight=\"800\" fill=\"#160910\" stroke=\"none\">18+</text>"],
   };
 
   /** The SVG for an achievement (a string of our own markup: safe for innerHTML). secret: still hidden, so a question mark. */
