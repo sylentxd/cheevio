@@ -21,6 +21,7 @@
      friends  {}                    → { friends, incoming, outgoing }  (names)
      comment  { name, text }        → { comment }
      comment-delete { id }          → {}   (the author's, or anything on your own profile)
+     comment-react { id, emoji, on } → { reactions }   an emoji (one of COMMENT_EMOJIS) on a guestbook entry
      react    { name, item, on }    → { count, mine }
      showcase { ids }               → { showcase }
      banner   { id }                → { banner }   the profile banner's colours (one of BANNERS; "": black)
@@ -42,6 +43,8 @@ const FOLLOWS_MAX = 500;
 const FRIENDS_MAX = 300;
 const FEED_DAYS = 30;
 const FEED_ITEMS = 80;
+// The emojis a guestbook entry can get (js/app.js: COMMENT_EMOJIS draws them), each once per person.
+const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy", "clap"];
 const ITEM = /^(feat:[a-z0-9-]{1,40}|perfect:\d{1,10})$/;
 
 /** Text from a person: no control characters, no runs of blank lines, trimmed, at most `max`. */
@@ -66,6 +69,8 @@ export function socialTables(sql) {
   sql.exec("CREATE INDEX IF NOT EXISTS comments_author ON comments (author, created)");
   sql.exec("CREATE TABLE IF NOT EXISTS reactions (target TEXT, item TEXT, author TEXT, created INTEGER, PRIMARY KEY (target, item, author))");
   sql.exec("CREATE INDEX IF NOT EXISTS reactions_author ON reactions (author)");
+  sql.exec("CREATE TABLE IF NOT EXISTS comment_reactions (comment INTEGER, emoji TEXT, author TEXT, created INTEGER, PRIMARY KEY (comment, emoji, author))");
+  sql.exec("CREATE INDEX IF NOT EXISTS comment_reactions_author ON comment_reactions (author)");
   sql.exec("CREATE TABLE IF NOT EXISTS blocks (owner TEXT, blocked TEXT, created INTEGER, PRIMARY KEY (owner, blocked))");
   sql.exec("CREATE INDEX IF NOT EXISTS blocks_blocked ON blocks (blocked)");
 }
@@ -74,6 +79,7 @@ export function socialTables(sql) {
 export function dropSocial(sql, id) {
   sql.exec("DELETE FROM follows WHERE follower = ? OR followee = ?", id, id);
   sql.exec("DELETE FROM friends WHERE a = ? OR b = ?", id, id);
+  sql.exec("DELETE FROM comment_reactions WHERE author = ? OR comment IN (SELECT id FROM comments WHERE profile = ? OR author = ?)", id, id, id);
   sql.exec("DELETE FROM comments WHERE profile = ? OR author = ?", id, id);
   sql.exec("DELETE FROM reactions WHERE target = ? OR author = ?", id, id);
   sql.exec("DELETE FROM blocks WHERE owner = ? OR blocked = ?", id, id);
@@ -81,7 +87,7 @@ export function dropSocial(sql, id) {
 
 const PUBLIC_ACTIONS = ["profile", "people", "by-steam"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
-  "comment-delete", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner"];
+  "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -96,6 +102,7 @@ export const socialMethods = {
       case "friends": return this.friendLists(me);
       case "comment": return this.addComment(me, body, now);
       case "comment-delete": return this.deleteComment(me, body);
+      case "comment-react": return this.reactComment(me, body, now);
       case "showcase": return this.setShowcase(me, body);
       case "banner": {
         const banner = BANNERS.includes(String(body.id)) ? String(body.id) : "";
@@ -200,6 +207,8 @@ export const socialMethods = {
       JOIN accounts a ON a.id = c.author WHERE c.profile = ? ORDER BY c.created DESC LIMIT ?`, row.id, COMMENTS_SHOWN).toArray()
       .map((c) => ({ id: c.id, text: c.text, created: c.created, author: this.card({ name: c.name, steamid: c.steamid, steam_avatar: c.steam_avatar, badge: c.badge }),
         canDelete: Boolean(me && (me.id === c.author || me.id === row.id)) }));
+    const emojis = this.commentReactions(me, comments.map((c) => c.id));
+    for (const comment of comments) comment.reactions = emojis[comment.id] ?? {};
     const reactions = {};
     for (const r of this.sql.exec(`SELECT item, COUNT(*) AS n, MAX(author = ?) AS mine FROM reactions WHERE target = ? GROUP BY item`,
       me?.id ?? "", row.id).toArray()) reactions[r.item] = { count: r.n, mine: Boolean(r.mine) };
@@ -275,8 +284,33 @@ export const socialMethods = {
   deleteComment(me, body) {
     const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(body.id) || 0).toArray()[0];
     if (!row || (row.author !== me.id && row.profile !== me.id)) return { status: 404, body: { error: "No such comment." } };
+    this.sql.exec("DELETE FROM comment_reactions WHERE comment = ?", row.id);
     this.sql.exec("DELETE FROM comments WHERE id = ?", row.id);
     return { body: {} };
+  },
+
+  /** An emoji on a guestbook entry (on, or taken back): not where its profile's owner or its writer blocked you. */
+  reactComment(me, body, now) {
+    const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(body.id) || 0).toArray()[0];
+    if (!row) return { status: 404, body: { error: "No such comment." } };
+    const emoji = String(body.emoji ?? "");
+    if (!COMMENT_EMOJIS.includes(emoji)) return { status: 400, body: { error: "Nothing to react with." } };
+    if (this.blocks(row.profile, me.id) || this.blocks(row.author, me.id)) return { status: 403, body: { error: "You can't react here." } };
+    if (body.on) this.sql.exec("INSERT OR IGNORE INTO comment_reactions (comment, emoji, author, created) VALUES (?, ?, ?, ?)", row.id, emoji, me.id, now);
+    else this.sql.exec("DELETE FROM comment_reactions WHERE comment = ? AND emoji = ? AND author = ?", row.id, emoji, me.id);
+    return { body: { reactions: this.commentReactions(me, [row.id])[row.id] ?? {} } };
+  },
+
+  /** The emojis on these guestbook entries: { <comment id>: { <emoji>: { count, mine } } }. */
+  commentReactions(me, ids) {
+    const out = {};
+    if (!ids.length) return out;
+    const marks = ids.map(() => "?").join(",");
+    for (const r of this.sql.exec(`SELECT comment, emoji, COUNT(*) AS n, MAX(author = ?) AS mine FROM comment_reactions
+      WHERE comment IN (${marks}) GROUP BY comment, emoji`, me?.id ?? "", ...ids).toArray()) {
+      (out[r.comment] ??= {})[r.emoji] = { count: r.n, mine: Boolean(r.mine) };
+    }
+    return out;
   },
 
   react(me, other, body, blockedBy, now) {

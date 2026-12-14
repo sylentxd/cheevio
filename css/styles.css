@@ -3153,3 +3153,35 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
   .banner-edit-pop { top: 100%; bottom: auto; padding: 0.45rem 0 0; transform: translateY(-4px); }
   .banner-edit-pop::before { inset: 0.45rem 0 0; }
 }
+
+/* Guestbook emojis (makeCommentReactions): chips under an entry, yours lit; "+" opens the picker. */
+.comment-reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0.5rem 0 0 2.05rem; }
+.comment-reaction { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.12rem 0.5rem; border: 1px solid var(--line-hover);
+  border-radius: 999px; background: rgba(255, 255, 255, 0.03); color: var(--text-soft); font: inherit; font-size: 0.78rem; line-height: 1.4; }
+button.comment-reaction { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+button.comment-reaction:hover, button.comment-reaction:focus-visible { border-color: var(--text-muted); outline: none; }
+.comment-reaction.is-mine { border-color: color-mix(in srgb, #5ce1ff 55%, transparent); background: color-mix(in srgb, #3a8dff 16%, transparent); color: var(--text); }
+.comment-reaction-glyph { font-size: 0.95rem; line-height: 1; }
+.comment-reaction--gg .comment-reaction-glyph, .emoji-pick--gg { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.04em; color: #ff5c86; }
+.comment-reaction-count { font-variant-numeric: tabular-nums; font-weight: 600; }
+.comment-react-add, .emoji-insert { position: relative; }
+.comment-react-open, .emoji-insert-open { display: inline-grid; place-items: center; width: 1.75rem; height: 1.6rem; padding: 0; border: 1px dashed var(--line-hover);
+  border-radius: 999px; background: none; color: var(--text-muted); cursor: pointer; transition: color 0.15s, border-color 0.15s; }
+.comment-react-open svg { width: 0.95rem; height: 0.95rem; }
+.comment-react-open:hover, .comment-react-add.is-open .comment-react-open, .comment-react-open:focus-visible { color: var(--text); border-color: var(--text-muted); outline: none; }
+.emoji-pop { position: absolute; left: 0; bottom: calc(100% + 0.35rem); z-index: 5; display: grid; grid-template-columns: repeat(8, 2rem); gap: 0.15rem;
+  padding: 0.4rem; border: 1px solid var(--line-hover); border-radius: 12px; background: #0c0c0e; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  opacity: 0; visibility: hidden; transform: translateY(4px); transition: opacity 0.12s, transform 0.12s, visibility 0.12s; }
+.comment-react-add:hover .emoji-pop, .comment-react-add.is-open .emoji-pop, .comment-react-add:focus-within .emoji-pop,
+.emoji-insert.is-open .emoji-pop, .emoji-insert:focus-within .emoji-pop { opacity: 1; visibility: visible; transform: none; }
+/* An entry's picker opens below its button (above, it would cover what they wrote). */
+.comment-react-add .emoji-pop { bottom: auto; top: calc(100% + 0.35rem); transform: translateY(-4px); }
+.comment-react-add:hover .emoji-pop, .comment-react-add.is-open .emoji-pop, .comment-react-add:focus-within .emoji-pop { transform: none; }
+.comment-react-add::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 0.45rem; }   /* (the hover stays on the way down) */
+.emoji-pick { width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 8px; background: none; font-size: 1.1rem; line-height: 1; cursor: pointer; transition: background 0.12s, transform 0.12s; }
+.emoji-pick:hover, .emoji-pick:focus-visible { background: rgba(255, 255, 255, 0.09); transform: scale(1.15); outline: none; }
+/* The writing box: the emoji button next to Post, its picker opening above, to the right. */
+.social-write-tools { display: flex; align-items: center; gap: 0.5rem; }
+.emoji-insert-open { width: 2rem; height: 2rem; border-style: solid; font-size: 1rem; filter: grayscale(0.6); }
+.emoji-insert-open:hover, .emoji-insert.is-open .emoji-insert-open { filter: none; border-color: var(--text-muted); }
+.emoji-pop--write { left: auto; right: 0; grid-template-columns: repeat(6, 2rem); }

@@ -2717,6 +2717,91 @@
     return row;
   }
 
+  // Emojis on guestbook entries (worker/social.js: COMMENT_EMOJIS), each once per person.
+  const COMMENT_EMOJIS = [["gg", "GG"], ["heart", "❤️"], ["fire", "🔥"], ["laugh", "😂"], ["party", "🎉"], ["wow", "😮"],
+    ["trophy", "🏆"], ["clap", "👏"]];
+  // Emojis to put in what you write.
+  const WRITE_EMOJIS = ["😀", "😂", "🤣", "😊", "😍", "😎", "🤔", "😮", "😢", "😭", "😡", "💀", "👀", "👍", "👏", "🙌",
+    "🔥", "🎉", "🏆", "🥇", "💯", "⭐", "✨", "❤️", "🎮", "🕹️", "👾", "🤝", "🫡", "😤"];
+
+  /** A guestbook entry's emojis: one chip per emoji it has (yours lit), and "+" for the rest (signed in). */
+  function makeCommentReactions(comment, canReact) {
+    const row = make("div", "comment-reactions");
+    const draw = () => {
+      const chips = COMMENT_EMOJIS.filter(([id]) => comment.reactions?.[id]?.count).map(([id, glyph]) => {
+        const { count, mine } = comment.reactions[id];
+        const chip = make(canReact ? "button" : "span", `comment-reaction${mine ? " is-mine" : ""}${id === "gg" ? " comment-reaction--gg" : ""}`);
+        if (canReact) {
+          chip.type = "button";
+          chip.title = mine ? "Take yours back" : "Add yours";
+          chip.addEventListener("click", () => toggle(id, !mine));
+        }
+        chip.append(make("span", "comment-reaction-glyph", glyph), make("span", "comment-reaction-count", format.number(count)));
+        return chip;
+      });
+      row.replaceChildren(...chips);
+      if (!canReact) return;
+      const add = make("div", "comment-react-add");
+      const open = make("button", "comment-react-open");
+      open.type = "button";
+      open.title = "React";
+      open.setAttribute("aria-label", "React with an emoji");
+      open.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="12" r="8"/><path d="M8 14.5c1.6 1.6 4.4 1.6 6 0"/><path d="M8.5 9.5h.01M13.5 9.5h.01"/><path d="M20 3v5M17.5 5.5h5"/></svg>';   // our own SVG
+      const pop = make("div", "emoji-pop");
+      for (const [id, glyph] of COMMENT_EMOJIS) {
+        const pick = make("button", `emoji-pick${id === "gg" ? " emoji-pick--gg" : ""}`, glyph);
+        pick.type = "button";
+        pick.addEventListener("click", () => { add.classList.remove("is-open"); toggle(id, !comment.reactions?.[id]?.mine); });
+        pop.appendChild(pick);
+      }
+      open.addEventListener("click", () => add.classList.toggle("is-open"));
+      add.addEventListener("mouseleave", () => add.classList.remove("is-open"));
+      add.append(open, pop);
+      row.appendChild(add);
+    };
+    async function toggle(id, on) {
+      const before = comment.reactions ?? {};
+      // At once here, then as the helper counts it.
+      const now = before[id] ?? { count: 0, mine: false };
+      comment.reactions = { ...before, [id]: { count: Math.max(0, now.count + (on ? 1 : -1) * (now.mine === on ? 0 : 1)), mine: on } };
+      draw();
+      try {
+        comment.reactions = (await api.account("comment-react", { id: comment.id, emoji: id, on })).reactions ?? {};
+      } catch {
+        comment.reactions = before;
+      }
+      draw();
+    }
+    draw();
+    return row;
+  }
+
+  /** An emoji button for a text box: a small picker that puts the emoji where the cursor is. */
+  function makeEmojiInsert(box) {
+    const wrap = make("div", "emoji-insert");
+    const open = make("button", "emoji-insert-open");
+    open.type = "button";
+    open.title = "Add an emoji";
+    open.setAttribute("aria-label", "Add an emoji");
+    open.textContent = "😊";
+    const pop = make("div", "emoji-pop emoji-pop--write");
+    for (const glyph of WRITE_EMOJIS) {
+      const pick = make("button", "emoji-pick", glyph);
+      pick.type = "button";
+      pick.addEventListener("click", () => {
+        if (box.value.length + glyph.length > box.maxLength) return;
+        const start = box.selectionStart ?? box.value.length, end = box.selectionEnd ?? start;
+        box.setRangeText(glyph, start, end, "end");
+        box.focus();
+      });
+      pop.appendChild(pick);
+    }
+    open.addEventListener("click", () => wrap.classList.toggle("is-open"));
+    wrap.addEventListener("mouseleave", () => wrap.classList.remove("is-open"));
+    wrap.append(open, pop);
+    return wrap;
+  }
+
   /** A link to someone's Cheevio profile: avatar and name. */
   function makePersonLink(person, className = "social-person") {
     const link = makeNavLink(className, { p: person.name });
@@ -3233,7 +3318,9 @@
         const post = make("button", "button button--small button--primary", "Post");
         post.type = "submit";
         const note = make("span", "social-error");
-        form.append(box, post, note);
+        const tools = make("div", "social-write-tools");
+        tools.append(makeEmojiInsert(box), post);
+        form.append(box, tools, note);
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
           post.disabled = true;
@@ -3270,7 +3357,8 @@
           });
           top.appendChild(remove);
         }
-        item.append(top, make("p", "social-comment-text", comment.text));
+        item.append(top, make("p", "social-comment-text", comment.text),
+          makeCommentReactions(comment, Boolean(viewer && !viewer.blockedBy)));
         list.appendChild(item);
       }
       parts.push(profile.comments.length ? list : make("p", "social-empty", "No messages yet."));
