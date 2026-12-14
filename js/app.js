@@ -4159,11 +4159,49 @@
       tile(format.completion(average), "Avg. completion", "Average completion of the games you've started"),
       tile(format.number(started.length), "Games started", "Games with at least one achievement"),
       makeScoreTile(summaries),
-      tile(!api.enabled || value < 0 ? "—" : typeof value !== "number" ? "…" : `€${format.number(Math.round(value / 100))}`, "Library value",
-        "What the whole library costs at full price on the Steam store today, in euros: each game's cheapest edition "
-        + "sold on its own, before any sale. Free games and games no longer sold count as nothing.", "stat--value"),
+      makeValueTile(value),
       makePlaytimeBar(summaries, perfect),
     );
+  }
+
+  // The Library value tile: a click shows the value as something else instead (coffees, pizzas…), round and round;
+  // which one stays for this visit. [cents each, one, many]; the first is the value itself.
+  const VALUE_AS = [
+    [0, "Library value", "Library value"],
+    [300, "coffee", "coffees"],
+    [1000, "pizza", "pizzas"],
+    [1200, "cinema ticket", "cinema tickets"],
+    [7000, "new full-price game", "new full-price games"],
+    [56900, "Steam Deck", "Steam Decks"],
+    [30, "banana", "bananas"],
+  ];
+  let valueView = 0;
+
+  function makeValueTile(value) {
+    const about = "What the whole library costs at full price on the Steam store today, in euros: each game's cheapest edition "
+      + "sold on its own, before any sale. Free games and games no longer sold count as nothing.";
+    const known = api.enabled && typeof value === "number" && value >= 0;
+    if (!known) {
+      const item = make("div", "stat stat--value");
+      item.append(make("span", "stat-value", !api.enabled || value < 0 ? "—" : "…"), make("span", "stat-label", "Library value"));
+      item.title = about;
+      return item;
+    }
+    const euros = `€${format.number(Math.round(value / 100))}`;
+    const item = make("button", "stat stat--value stat--link");
+    item.type = "button";
+    const show = () => {
+      const [cents, one, many] = VALUE_AS[valueView];
+      const count = cents ? Math.floor(value / cents) : 0;
+      item.replaceChildren(make("span", "stat-value", cents ? `≈ ${format.number(count)}` : euros),
+        make("span", "stat-label", cents ? (count === 1 ? one : many) : "Library value"));
+      item.title = cents
+        ? `The library's ${euros}, in ${many} at about €${(cents / 100).toFixed(2)} each. Click for another.`
+        : `${about} Click to see it in coffees, pizzas and more.`;
+    };
+    item.addEventListener("click", () => { valueView = (valueView + 1) % VALUE_AS.length; show(); });
+    show();
+    return item;
   }
 
   /** Under the tiles: hours played across every game, how many went into perfect games, and that share as a bar. */
