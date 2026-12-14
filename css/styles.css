@@ -2594,6 +2594,25 @@ html.rmrf body > *:nth-child(2n):not(.rmrf-note):not(.unlock-toast) { --rmrf-tur
 .playing-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
 .playing-card:hover, .playing-card:focus-visible { border-color: rgba(9, 188, 138, 0.6); }
 .playing-when { color: var(--text-muted); font-size: 0.875rem; }
+/* The hours played lately, on the picture's top left. */
+.playing-hours {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+  padding: 0.12rem 0.45rem;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  background: rgba(5, 5, 7, 0.8);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #000;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 3px 10px rgba(0, 0, 0, 0.7);
+}
 .playing-bar { position: absolute; inset: auto 0 0 0; height: 4px; background: rgba(0, 0, 0, 0.55); }
 .playing-bar::after { content: ""; display: block; width: var(--done, 0%); height: 100%; background: var(--progress-gradient); }
 .playing-bar--perfect::after { background: var(--perfect-gradient); }

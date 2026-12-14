@@ -4876,6 +4876,10 @@
       const card = makeNavLink("spotlight-card playing-card", { u: player.input, app: game.appid });
       const art = make("div", "spotlight-art");
       art.appendChild(makeArt("spotlight-image", game.appid));
+      // The hours played in the last two weeks, on the picture: the card's headline number.
+      const hours = make("span", "playing-hours", format.playtime(game.recent));
+      hours.title = "Played in the last 2 weeks";
+      art.appendChild(hours);
       if (known) {
         if (summary.perfect) art.appendChild(makePerfectStar());
         const bar = make("span", `playing-bar${summary.perfect ? " playing-bar--perfect" : ""}`);
@@ -4888,7 +4892,6 @@
         : make("span", "playing-done playing-done--unknown", "Loading…");
       text.append(make("span", "spotlight-name", game.name), done);
       if (known) text.appendChild(make("span", "spotlight-facts", `${format.number(summary.unlocked)}/${format.number(summary.total)} achievements`));
-      text.appendChild(make("span", "spotlight-facts", `${format.playtime(game.recent)} lately`));
       card.append(art, text);
       item.appendChild(card);
       list.appendChild(item);
