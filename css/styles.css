@@ -523,7 +523,8 @@ a.segmented-button { text-decoration: none; }
 .player-verified { display: inline-flex; width: 1.35rem; height: 1.35rem; margin-left: -0.4rem; color: var(--progress); flex: none;
   transition: transform 0.2s, filter 0.2s; }
 .player-verified svg { width: 100%; height: 100%; }
-.player-verified:hover, .player-verified:focus-visible { transform: scale(1.12); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--progress) 60%, transparent)); outline: none; }
+.player-verified svg { filter: drop-shadow(0 0 5px rgba(92, 190, 255, 0.4)); }   /* the BETA tag's blue gradient and glow */
+.player-verified:hover, .player-verified:focus-visible { transform: scale(1.12); filter: drop-shadow(0 0 6px rgba(92, 190, 255, 0.65)); outline: none; }
 .player-links .player-steam { display: inline-flex; align-items: center; gap: 0.4rem; }
 .player-steam svg { flex: none; width: 1.05em; height: 1.05em; }
 .player-links .player-cheevio { color: var(--text-soft); }
@@ -806,15 +807,15 @@ a.segmented-button { text-decoration: none; }
 .player-action--copy svg { flex: none; width: 1.05em; height: 1.05em; }
 .player-links .player-action--copied, .player-action--copied { color: var(--progress); }
 /* "Updated 3 minutes ago · ↻ Refresh" (with its countdown while it waits). */
-/* A pill of its own, brighter than the links around it: how fresh the stats are matters. */
-.refresh { display: inline-flex; align-items: center; gap: 0.55rem; padding: 0.15rem 0.2rem 0.15rem 0.6rem;
-  border: 1px solid var(--line-hover); border-radius: 999px; background: rgba(255, 255, 255, 0.04); font-size: 0.78rem; }
+/* Like the links around it: the time (coloured by how old the stats are), a dot, then Refresh. */
+.refresh { display: inline-flex; align-items: center; gap: 0.6rem; }
 .refresh-when { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text-soft); cursor: default; transition: color 0.3s; white-space: nowrap; }
+.refresh-when::after { content: "·"; margin-left: 0.25rem; color: var(--text-muted); }
+.refresh-when--fresh { color: var(--progress); }
+.refresh-when--hours { color: var(--text); }
+.refresh-when--day { color: #f5c542; }
 .refresh-icon svg { width: 1em; height: 1em; }
-.player-links .player-action--refresh { white-space: nowrap; padding: 0.14rem 0.6rem; border-radius: 999px; background: rgba(255, 255, 255, 0.1);
-  color: var(--text); font-weight: 600; transition: background 0.2s, color 0.2s; }
-.player-links .player-action--refresh:hover:not(:disabled), .player-links .player-action--refresh:focus-visible { background: rgba(255, 255, 255, 0.18); color: #fff; }
-.player-links .player-action--refresh:disabled { opacity: 0.6; }
+.player-links .player-action--refresh { white-space: nowrap; }
 .refresh-icon { display: inline-flex; }
 .refresh-icon svg { display: block; }
 .refresh-when--now { color: var(--progress); }   /* just updated: green, with the tick */
@@ -822,8 +823,6 @@ a.segmented-button { text-decoration: none; }
 /* Stats older than a day: the time in amber, and Refresh stands out (js/app.js: STALE_SECONDS). */
 .refresh-when--stale { color: #ff9f3a; cursor: help; }
 .player-action--nudge { color: var(--text); }
-.player-links .player-action--refresh.player-action--nudge { background: var(--brand); color: #fff; }
-.player-links .player-action--refresh.player-action--nudge:hover { background: #c4003a; }
 .player-action--share svg, .wrapped-intro .button svg { flex: none; width: 1.05em; height: 1.05em; }
 .wrapped-intro .button { gap: 0.45rem; }
 .player-links .player-action--wrapped { color: #ff5c86; }
@@ -3131,4 +3130,26 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .banner-swatch:hover, .banner-swatch:focus-visible { transform: scale(1.1); border-color: rgba(255, 255, 255, 0.5); outline: none; }
 .banner-swatch.is-current { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.18); }
 .banner-swatches-status { color: var(--perfect); font-size: 0.82rem; }
-@media (max-width: 760px) { .banner-swatches { justify-content: center; padding: 0.8rem 1rem 1rem; } }
+/* "Edit" in your banner's bottom-right corner; hovered (or tapped), the colours pop up above it. */
+.banner-edit { position: absolute; right: 0.9rem; bottom: 0.8rem; z-index: 2; }
+.banner-edit-button { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.55rem; border: 0; border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35); color: var(--text-muted); font: inherit; font-size: 0.78rem; cursor: pointer; transition: color 0.2s, background 0.2s; }
+.banner-edit-button svg { width: 0.95em; height: 0.95em; }
+.banner-edit:hover .banner-edit-button, .banner-edit.is-open .banner-edit-button, .banner-edit-button:focus-visible { color: var(--text); background: rgba(0, 0, 0, 0.6); outline: none; }
+.banner-edit-pop { position: absolute; right: 0; bottom: 100%; padding-bottom: 0.45rem; width: max-content; max-width: min(19rem, calc(100vw - 3rem));
+  opacity: 0; visibility: hidden; transform: translateY(4px); transition: opacity 0.15s, transform 0.15s, visibility 0.15s; }
+.banner-edit:hover .banner-edit-pop, .banner-edit:focus-within .banner-edit-pop, .banner-edit.is-open .banner-edit-pop { opacity: 1; visibility: visible; transform: none; }
+.banner-edit-pop .banner-swatches { padding: 0; border: 0; background: none; gap: 0.4rem; justify-content: flex-start; }
+.banner-edit-pop > * { position: relative; }
+.banner-edit-pop::before { content: ""; position: absolute; inset: 0 0 0.45rem; border: 1px solid var(--line-hover); border-radius: 12px;
+  background: #0c0c0e; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
+.banner-edit-pop { display: block; }
+.banner-edit-pop > .banner-edit-title, .banner-edit-pop > .banner-swatches { margin: 0 0.75rem; }
+.banner-edit-title { display: block; padding-top: 0.65rem; margin-bottom: 0.5rem !important; color: var(--text-muted); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.banner-edit-pop > .banner-swatches { padding-bottom: 0.75rem; }
+.banner-edit-pop .banner-swatch { width: 1.85rem; height: 1.85rem; }
+@media (max-width: 760px) {   /* (the actions sit along the bottom there: Edit goes to the top-right corner, its popup below it) */
+  .banner-edit { top: 0.7rem; bottom: auto; right: 0.7rem; }
+  .banner-edit-pop { top: 100%; bottom: auto; padding: 0.45rem 0 0; transform: translateY(-4px); }
+  .banner-edit-pop::before { inset: 0.45rem 0 0; }
+}

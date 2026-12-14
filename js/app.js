@@ -2658,7 +2658,7 @@
 
   /** A Cheevio account's avatar: its first three letters (`person.avatar` is never shown); the owner's, the Sylent mark. */
   function makeAccountAvatar(person, className = "social-avatar") {
-    if (person?.owner || person?.badge === "owner") {
+    if (person?.owner || person?.badge === "owner" || (person?.steamid && person.steamid === OWNER_STEAMID)) {
       const mark = make("span", `${className} social-avatar--owner`);
       mark.setAttribute("aria-hidden", "true");
       mark.appendChild(makeImage("social-avatar-mark", "assets/sylent-avatar.svg"));
@@ -2901,17 +2901,7 @@
       });
       const settings = makeNavLink("button button--small", { account: "" });
       settings.textContent = "Account";
-      // Your banner's colours: picked from a row of swatches, shown at once, kept with the account.
-      const colours = make("button", "button button--small", "Banner");
-      colours.type = "button";
-      colours.setAttribute("aria-expanded", "false");
-      colours.addEventListener("click", () => {
-        const open = banner.querySelector(".banner-swatches");
-        colours.setAttribute("aria-expanded", String(!open));
-        if (open) return open.remove();
-        banner.appendChild(makeBannerSwatches(banner, profile));
-      });
-      actions.append(share, colours, settings);
+      actions.append(share, settings);
     } else if (viewer && !viewer.blockedBy) {
       if (!viewer.blocked) {
         actions.appendChild(viewer.following ? act("Following ✓", false, on("unfollow")) : act("Follow", true, on("follow")));
@@ -2938,6 +2928,25 @@
     }
     inner.append(makeAccountAvatar({ name: profile.name, badge: profile.badge }, "social-avatar social-avatar--big"), who, actions);
     banner.appendChild(inner);
+    // Yours: "Edit" in the banner's bottom-right corner, its colours in a popup over it (on hover; a tap or
+    // the keyboard opens it too).
+    if (self) {
+      const edit = make("div", "banner-edit");
+      const open = make("button", "banner-edit-button");
+      open.type = "button";
+      open.setAttribute("aria-expanded", "false");
+      open.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';   // our own SVG
+      open.append("Edit");
+      const pop = make("div", "banner-edit-pop");
+      pop.append(make("span", "banner-edit-title", "Banner colour"), makeBannerSwatches(banner, profile));
+      open.addEventListener("click", () => {
+        const shown = edit.classList.toggle("is-open");
+        open.setAttribute("aria-expanded", String(shown));
+      });
+      edit.addEventListener("mouseleave", () => { edit.classList.remove("is-open"); open.setAttribute("aria-expanded", "false"); });
+      edit.append(pop, open);
+      banner.appendChild(edit);
+    }
 
     // --- The scores: big boxes under the banner (the Steam ones once a Steam profile is linked and loaded).
     const scores = make("div", "social-scores");
@@ -5594,7 +5603,13 @@ Type the name to confirm:`) !== row.name) return;
       if (shownIcon !== iconNow) icon.innerHTML = shownIcon = iconNow;   // our own SVG; only when it changes
       const out = lookupWaitsFor(player.profile?.steamid);
       const stale = !loading && Date.now() / 1000 - player.savedAt > STALE_SECONDS;
+      // Its colour says how old the stats are: green under an hour, white for a few hours, yellow within the
+      // day, orange past it (STALE_SECONDS).
+      const age = loading ? 0 : Date.now() / 1000 - player.savedAt;
       when.classList.toggle("refresh-when--now", justNow);
+      when.classList.toggle("refresh-when--fresh", !loading && !justNow && age < 3600);
+      when.classList.toggle("refresh-when--hours", !loading && age >= 3600 && age < 6 * 3600);
+      when.classList.toggle("refresh-when--day", !loading && age >= 6 * 3600 && !stale);
       when.classList.toggle("refresh-when--stale", stale);
       when.title = loading ? "" : stale
         ? `These stats are from ${format.date(player.savedAt)}: press Refresh for the latest`
@@ -5854,6 +5869,7 @@ Type the name to confirm:`) !== row.name) return;
     if (!cheevioOwners.has(steamid)) cheevioOwners.set(steamid, api.account("by-steam", { steamid }).catch(() => null));
     cheevioOwners.get(steamid).then((answer) => {
       if (!answer?.account || !header.isConnected || header.nextElementSibling?.classList.contains("cheevio-owner")) return;
+      if (steamid === OWNER_STEAMID) answer.account.owner = true;   // the owner's: their mark, whatever the helper knows yet
       const { name } = answer.account;
       // A verified mark after the name (the Steam profile is proven theirs), and their profile next to Steam's.
       const title = header.querySelector(".player-name");
@@ -5861,7 +5877,7 @@ Type the name to confirm:`) !== row.name) return;
         const mark = makeNavLink("player-verified", { p: name });
         mark.title = `Verified: ${name}'s Cheevio profile`;
         mark.setAttribute("aria-label", mark.title);
-        mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.5l2.6 1.9 3.2-.1 1 3.1 2.6 1.9-1 3.1 1 3.1-2.6 1.9-1 3.1-3.2-.1L12 22.5l-2.6-1.9-3.2.1-1-3.1-2.6-1.9 1-3.1-1-3.1 2.6-1.9 1-3.1 3.2.1z"/><path d="M7.8 12.3l2.8 2.8 5.6-5.8" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';   // our own SVG
+        mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="verified-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a8dff"/><stop offset="1" stop-color="#5ce1ff"/></linearGradient></defs><path fill="url(#verified-fill)" d="M12 1.5l2.6 1.9 3.2-.1 1 3.1 2.6 1.9-1 3.1 1 3.1-2.6 1.9-1 3.1-3.2-.1L12 22.5l-2.6-1.9-3.2.1-1-3.1-2.6-1.9 1-3.1-1-3.1 2.6-1.9 1-3.1 3.2.1z"/><path d="M7.8 12.3l2.8 2.8 5.6-5.8" fill="none" stroke="#04162e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';   // our own SVG
         title.after(mark);
       }
       const links = header.querySelector(".player-links");
