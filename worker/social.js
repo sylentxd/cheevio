@@ -14,6 +14,8 @@
    viewer stands with the profile):
      profile  { name }              → { profile, viewer }
      people   { name, kind }        → { people: [{ name, avatar }] }   kind: followers, following, friends
+     by-steam { steamid }           → { account: { name, avatar, cheevos, followers, friends } or null, viewer }
+                                       the account a Steam profile is proven to (the site's ?u= page shows it)
    signed in:
      follow / unfollow / friend-add / friend-remove / block / unblock   { name } → { viewer }
      friends  {}                    → { friends, incoming, outgoing }  (names)
@@ -74,7 +76,7 @@ export function dropSocial(sql, id) {
   sql.exec("DELETE FROM blocks WHERE owner = ? OR blocked = ?", id, id);
 }
 
-const PUBLIC_ACTIONS = ["profile", "people"];
+const PUBLIC_ACTIONS = ["profile", "people", "by-steam"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
   "comment-delete", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
@@ -87,6 +89,7 @@ export const socialMethods = {
     switch (action) {
       case "profile": return this.profileOf(body, me);
       case "people": return this.peopleOf(body);
+      case "by-steam": return this.bySteam(body, me);
       case "friends": return this.friendLists(me);
       case "comment": return this.addComment(me, body, now);
       case "comment-delete": return this.deleteComment(me, body);
@@ -201,6 +204,21 @@ export const socialMethods = {
       profile: { name: row.name, created: row.created, unlocked, showcase: JSON.parse(row.showcase || "[]"),
         steam: row.steamid ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
         counts, comments, reactions },
+      viewer: this.viewerOf(row, me),
+    } };
+  },
+
+  /** The account a Steam profile is proven to (its Steam stats page shows it), or null. */
+  bySteam(body, me) {
+    const steamid = String(body.steamid ?? "");
+    const row = /^7656\d{13}$/.test(steamid) ? this.sql.exec("SELECT * FROM accounts WHERE steamid = ?", steamid).toArray()[0] : null;
+    if (!row) return { body: { account: null, viewer: null } };
+    const data = row.data ? JSON.parse(row.data) : {};
+    const unlocked = data?.feats?.unlocked && typeof data.feats.unlocked === "object" ? data.feats.unlocked : {};
+    return { body: {
+      account: { ...this.card(row), cheevos: Object.keys(unlocked).length,
+        followers: this.count("SELECT COUNT(*) AS n FROM follows WHERE followee = ?", row.id),
+        friends: this.count("SELECT COUNT(*) AS n FROM friends WHERE (a = ? OR b = ?) AND status = 'friends'", row.id, row.id) },
       viewer: this.viewerOf(row, me),
     } };
   },

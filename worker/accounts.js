@@ -62,6 +62,8 @@ const LOCK_MAX = 15 * 60;
  *   dropHunter(hunter)       takes a deleted account's cheevos out of the rarity counts (the Scoreboard keeps those)
  *   resolve(input)           a Steam profile link or name → its SteamID64 (or null)
  *   steamFacts(ids, rank)    { <steamid>: { name, avatar, level, country, score, rank, perfects: [{ appid, at }] } }
+ *   steamGames(id)           { totals: { owned, started, perfect, achievements, completion, playtime },
+ *                              games: [{ appid, got, total, last, playtime }] } (or null)
  *   games(appids)            { <appid>: { name, header } }
  */
 export async function accountRequest(request, url, env, cors, helpers = {}) {
@@ -136,8 +138,13 @@ async function withSteam(action, body, helpers) {
   };
   if (action === "profile" && body.profile?.steam) {
     const facts = (await helpers.steamFacts([body.profile.steam.steamid], true))?.[body.profile.steam.steamid];
-    if (facts) body.profile.steam = { ...body.profile.steam, ...facts, perfects: await named(facts.perfects.slice(0, 12)),
-      name: body.profile.steam.name || facts.name, avatar: facts.avatar || body.profile.steam.avatar };
+    if (facts) {
+      body.profile.steam = { ...body.profile.steam, ...facts, perfects: await named(facts.perfects.slice(0, 12)),
+        name: body.profile.steam.name || facts.name, avatar: facts.avatar || body.profile.steam.avatar };
+      // Their library, as Cheevio last loaded it: totals, and the games they hunted most recently (named).
+      const library = await helpers.steamGames?.(body.profile.steam.steamid)?.catch?.(() => null);
+      if (library?.totals?.started) body.profile.steam.library = { totals: library.totals, games: await named(library.games) };
+    }
   }
   if (action === "feed" && body.people?.length) {
     const linked = body.people.filter((person) => person.steamid);

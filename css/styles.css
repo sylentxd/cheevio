@@ -2949,3 +2949,140 @@ button.social-number:hover span, button.social-number:focus-visible span { color
 .account-made.pow--done .pow-ring { animation: account-made-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1); }
 @keyframes account-made-pop { 50% { transform: scale(1.12); box-shadow: 0 0 28px color-mix(in srgb, var(--progress) 55%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .account-made.pow--done .pow-ring { animation: none; } }
+
+/* --- Cheevio profiles, the hunter's page (showSocialProfile): a banner, score boxes, tabs, two columns. --- */
+.social { max-width: none; }
+.social-banner { position: relative; overflow: hidden; margin: 0.5rem 0 0; border: 1px solid var(--line); border-radius: 18px;
+  background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--brand) 28%, #0b0b0d), #0b0b0d 60%); isolation: isolate; }
+.social-banner-art { position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); object-fit: cover;
+  filter: blur(18px) saturate(1.25) brightness(0.55); transform: scale(1.05); z-index: -2; }
+.social-banner::after { content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, rgba(6, 6, 8, 0.92) 0%, rgba(6, 6, 8, 0.6) 55%, rgba(6, 6, 8, 0.35) 100%),
+    linear-gradient(0deg, rgba(6, 6, 8, 0.85), transparent 60%); }
+.social-banner-inner { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1rem 1.6rem; padding: 2.2rem 2rem 1.8rem; }
+.social-banner .social-avatar--big { width: 7.5rem; height: 7.5rem; border-radius: 22px; border: 2px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.9), 0 0 0 6px rgba(255, 255, 255, 0.04); }
+.social-banner .social-name { font-size: clamp(1.8rem, 4.4vw, 2.8rem); letter-spacing: -0.01em; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6); }
+.social-badges { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
+.social-badge { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.22rem 0.65rem; border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px; background: rgba(0, 0, 0, 0.35); backdrop-filter: blur(6px); color: var(--text-soft); font-size: 0.75rem; text-decoration: none; }
+.social-badge .flag { width: 1rem; height: 0.7rem; }
+.social-badge--steam { color: var(--progress); border-color: color-mix(in srgb, var(--progress) 45%, transparent); }
+.social-badge--steam strong { color: var(--text); font-weight: 600; }
+a.social-badge--steam:hover strong { text-decoration: underline; }
+.social-badge--soft { color: var(--text-muted); }
+.social-banner .social-since { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.5rem; margin-top: 0.75rem; color: var(--text-muted); font-size: 0.82rem; }
+.social-dot { color: var(--line-hover); }
+.social-number { cursor: pointer; }
+.social-number:hover strong, .social-number:focus-visible strong { text-decoration: underline; }
+.social-banner .social-actions { grid-column: auto; align-self: start; justify-content: flex-end; }
+
+.social-scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.6rem; margin: 0.8rem 0 0; }
+.social-score { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.95rem 1.1rem; border: 1px solid var(--line); border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.01)); }
+.social-score-value { font-size: 1.55rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.social-score-label { color: var(--text-soft); font-size: 0.8rem; }
+.social-score-sub { color: var(--text-muted); font-size: 0.7rem; }
+.social-score--brand { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); background: linear-gradient(160deg, color-mix(in srgb, var(--brand) 22%, transparent), transparent 70%); }
+.social-score--brand .social-score-value { color: #ff5c86; }
+.social-score--gold { border-color: color-mix(in srgb, var(--legendary) 40%, var(--line)); background: linear-gradient(160deg, color-mix(in srgb, var(--legendary) 14%, transparent), transparent 70%); }
+.social-score--gold .social-score-value { color: var(--legendary); }
+
+.social .social-tabs { justify-content: flex-start; margin: 1.4rem 0 1rem; }
+.social-overview { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1rem; align-items: start; }
+.social-main, .social-side { display: grid; gap: 1rem; min-width: 0; }
+.social-main > .social-card, .social-side > .social-card, .social-panel > .social-card { margin: 0; }
+.social-panel > .social-card + .social-card { margin-top: 1rem; }
+.social-side .social-showcase-grid { grid-template-columns: minmax(0, 1fr); }
+.social-side .social-feat { padding: 0.55rem 0.65rem; }
+.social-side .social-feat-icon { width: 2rem; height: 2rem; }
+.social-side .social-link-button { justify-self: start; margin-left: 0.2rem; }
+.social-showcase .button { margin-top: 0.8rem; }
+.social-showcase-grid--all { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+.social-card .social-events .social-event:last-child { border-bottom: 0; }
+.social-more { margin-top: 0.6rem; padding: 0; border: 0; background: none; color: var(--text-soft); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.social-more:hover, .social-more:focus-visible { color: var(--text); text-decoration: underline; }
+.social-note { margin: 0.8rem 0 0; color: var(--text-muted); font-size: 0.75rem; }
+
+/* A game row: art, name and count, the bar, then percent, playtime and the last unlock. */
+.social-games { display: grid; gap: 0.45rem; }
+.social-game { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0.9rem; align-items: center; padding: 0.5rem;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); text-decoration: none;
+  transition: border-color 0.2s, background 0.2s, transform 0.2s; }
+.social-game:hover, .social-game:focus-visible { border-color: var(--line-hover); background: var(--panel-hover); outline: none; transform: translateY(-1px); }
+.social-games--compact .social-game { grid-template-columns: 6.5rem minmax(0, 1fr); background: transparent; }
+.social-game-art { display: block; aspect-ratio: 460 / 215; border-radius: 7px; overflow: hidden; background: var(--panel-hover); }
+.social-game-header { display: block; width: 100%; height: 100%; object-fit: cover; }
+.social-game-body { display: grid; gap: 0.4rem; min-width: 0; }
+.social-game-top { display: flex; align-items: baseline; gap: 0.8rem; min-width: 0; }
+.social-game-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 0.92rem; }
+.social-game-count { flex: none; color: var(--text-soft); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.social-game-bar { display: block; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+.social-game-fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--brand), #ff5c86); }
+.social-game--perfect { border-color: color-mix(in srgb, var(--legendary) 35%, var(--line)); }
+.social-game--perfect .social-game-fill { background: linear-gradient(90deg, #e0a21e, var(--legendary)); box-shadow: 0 0 10px color-mix(in srgb, var(--legendary) 50%, transparent); }
+.social-game-meta { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; color: var(--text-muted); font-size: 0.72rem; }
+.social-game-pct { color: var(--text-soft); font-weight: 600; font-variant-numeric: tabular-nums; }
+.social-game--perfect .social-game-pct { color: var(--legendary); }
+
+/* The sidebar: the library as one stacked bar, the latest perfect games, friends' faces. */
+.social-stack { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.06); }
+.social-stack-part--perfect, .social-legend-item--perfect .social-legend-dot { background: var(--legendary); }
+.social-stack-part--started, .social-legend-item--started .social-legend-dot { background: #ff5c86; }
+.social-stack-part--untouched, .social-legend-item--untouched .social-legend-dot { background: #3a3a40; }
+.social-legend { list-style: none; margin: 0.8rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
+.social-legend-item { display: flex; align-items: center; gap: 0.5rem; color: var(--text-soft); font-size: 0.8rem; }
+.social-legend-item strong { margin-left: auto; color: var(--text); font-variant-numeric: tabular-nums; }
+.social-legend-dot { width: 0.6rem; height: 0.6rem; border-radius: 3px; }
+.social-mini-list { display: grid; gap: 0.6rem; }
+.social-mini { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.7rem; align-items: center; color: var(--text); text-decoration: none; }
+.social-mini-art { display: block; aspect-ratio: 460 / 215; border-radius: 5px; overflow: hidden; background: var(--panel-hover); }
+.social-mini-words { display: grid; min-width: 0; }
+.social-mini-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.82rem; font-weight: 600; }
+.social-mini-when { color: var(--legendary); font-size: 0.7rem; }
+.social-mini:hover .social-mini-name { text-decoration: underline; }
+.social-faces { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.social-faces .loading { margin: 0; }
+.social-face { display: block; border-radius: 10px; transition: transform 0.15s; }
+.social-face:hover, .social-face:focus-visible { transform: translateY(-2px); outline: none; }
+.social-avatar--face { width: 2.4rem; height: 2.4rem; border-radius: 10px; }
+.social-avatar--face.social-avatar--letter { font-size: 1rem; }
+
+@media (max-width: 900px) {
+  .social-overview { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .social-banner-inner { grid-template-columns: 1fr; justify-items: center; text-align: center; padding: 1.6rem 1rem 1.3rem; }
+  .social-badges, .social-banner .social-since, .social-banner .social-actions { justify-content: center; }
+  .social-banner .social-avatar--big { width: 6rem; height: 6rem; }
+  .social-scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .social-score { padding: 0.75rem 0.9rem; }
+  .social-score-value { font-size: 1.3rem; }
+  .social .social-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .social .social-tabs .segmented-button { flex: none; }
+  .social-game { grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.7rem; }
+}
+
+/* A Steam stats page's Cheevio account (makeOwnerStrip): under the player's header, Profile and Follow. */
+.cheevio-owner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.7rem 1rem;
+  margin: 0.9rem 0 0; padding: 0.65rem 0.8rem 0.65rem 0.7rem; border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--line)); border-radius: 14px;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--brand) 16%, transparent), transparent 65%); }
+.cheevio-owner-who { display: flex; align-items: center; gap: 0.7rem; min-width: 0; color: var(--text); text-decoration: none; }
+.cheevio-owner-who:hover strong { text-decoration: underline; }
+.cheevio-owner-avatar { width: 2.4rem; height: 2.4rem; border-radius: 10px; }
+.cheevio-owner-avatar.social-avatar--letter { font-size: 1.05rem; }
+.cheevio-owner-words { display: grid; min-width: 0; }
+.cheevio-owner-words strong { font-size: 0.92rem; }
+.cheevio-owner-facts { color: var(--text-muted); font-size: 0.75rem; }
+.cheevio-owner-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+/* The ♡ chip, when it opens your Cheevio profile: its Stats beside it. */
+.again-stats { align-self: center; padding: 0.3rem 0.7rem; border: 1px solid var(--line); border-radius: 999px; color: var(--text-soft);
+  font-size: 0.75rem; text-decoration: none; transition: color 0.2s, border-color 0.2s; }
+.again-stats:hover, .again-stats:focus-visible { color: var(--text); border-color: var(--line-hover); outline: none; }
+
+/* A Cheevio account's picture: its first three letters on its name's gradient (drawInitials in app.js). */
+.social-avatar--initials { display: inline-grid; place-items: center; overflow: hidden;
+  background: radial-gradient(120% 120% at 25% 15%, rgba(255, 255, 255, 0.22), transparent 55%), linear-gradient(140deg, var(--avatar-from), var(--avatar-to));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.social-avatar--initials svg { display: block; width: 100%; height: 100%; font-family: inherit; letter-spacing: -0.02em;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); }

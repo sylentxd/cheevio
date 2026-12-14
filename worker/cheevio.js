@@ -460,6 +460,8 @@ export default {
         dropHunter: (hunter) => board(env, (it) => it.dropHunter(hunter)),
         resolve: (input) => (input ? resolveSteamId(input, env, ctx) : null),
         steamFacts: (steamids, withRank) => board(env, (it) => it.socialFacts(steamids, withRank)),
+        // (Their games as Cheevio last loaded them: only once their profile was opened on Cheevio.)
+        steamGames: (steamid) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).summary(40) : null),
         games: async (appids) => Object.fromEntries(await Promise.all(appids.map(async (appid) => [appid, await storeInfo(appid, ctx)]))),
       });
     }
@@ -2609,6 +2611,31 @@ export class AchievementStore extends DurableObject {
         ON CONFLICT (appid) DO UPDATE SET stamp = excluded.stamp, count = excluded.count, until = excluded.until`,
         Number(appid), String(stamp), count, until);
     }
+  }
+
+  /**
+   * For the player's Cheevio profile (accounts.js): the kept games they've unlocked something in, the most
+   * recently hunted first ({ appid, got, total, last, playtime } each, at most `limit`), and totals over all
+   * of them. Counted by SQLite itself (no JSON read here), and reading doesn't keep the store any longer.
+   */
+  async summary(limit = 40) {
+    const owned = JSON.parse(this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games ?? "{}");
+    const rows = this.sql.exec(`SELECT appid, json_array_length(data) AS total,
+        (SELECT COUNT(*) FROM json_each(games.data) WHERE json_extract(value, '$.achieved')) AS got,
+        (SELECT MAX(json_extract(value, '$.time')) FROM json_each(games.data)) AS last
+      FROM games`).toArray().filter((row) => row.total > 0 && row.got > 0);
+    rows.sort((a, b) => (b.last || 0) - (a.last || 0));
+    const totals = {
+      owned: Object.keys(owned).length,
+      started: rows.length,
+      perfect: rows.filter((row) => row.got >= row.total).length,
+      achievements: rows.reduce((sum, row) => sum + row.got, 0),
+      completion: rows.length ? Math.round(rows.reduce((sum, row) => sum + row.got / row.total, 0) / rows.length * 1000) / 10 : null,
+      playtime: Object.values(owned).reduce((sum, item) => sum + (Number(item?.[1]) || 0), 0),
+    };
+    const games = rows.slice(0, limit).map((row) => ({
+      appid: row.appid, got: row.got, total: row.total, last: row.last || 0, playtime: Number(owned[row.appid]?.[1]) || 0 }));
+    return { totals, games };
   }
 
   /** Used now: delete it all STORE_DAYS from now (moved on by each use, at most once a day). */
