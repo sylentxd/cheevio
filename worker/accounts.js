@@ -91,6 +91,7 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
       body = ready.body;
     }
     const answer = await store.act(action, body, { origin, rpID, token, badge: helpers.badge ?? "" });
+    if (action === "here" && answer.account) await helpers.memberHere?.(answer.account);
     if (action === "delete" && answer.body?.hunter) await helpers.dropHunter?.(answer.body.hunter);
     if (!answer.status || answer.status === 200) await withSteam(action, answer.body, helpers);
     return json(action === "delete" ? {} : answer.body, answer.status ?? 200, headers);

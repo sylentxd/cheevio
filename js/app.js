@@ -1430,17 +1430,77 @@
     pill.dataset.drawn = key;
     if (name) {
       pill.href = `?p=${encodeURIComponent(name)}`;
-      pill.title = "Your Cheevio profile";
+      pill.title = "Your profile and stats";
+      pill.setAttribute("aria-haspopup", "menu");
+      pill.setAttribute("aria-expanded", "false");
       pill.replaceChildren(makeAccountAvatar({ name, badge }, "social-avatar profile-pill-avatar"),
         make("span", "profile-pill-name", name));
     } else {
       pill.href = "?account";
       pill.title = "Make a Cheevio profile, or sign in";
+      pill.removeAttribute("aria-haspopup");
+      pill.removeAttribute("aria-expanded");
       const icon = make("span", "profile-pill-icon");
       icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';   // our own SVG
       pill.replaceChildren(icon, make("span", "profile-pill-name", "Sign in"));
     }
   }
+
+  /** The menu under the pill (signed in): your Cheevio profile, your Steam stats, your account. A second click closes it. */
+  let closeProfileMenu = null;
+  function openProfileMenu(pill) {
+    const name = memory.get(ACCOUNT_NAME_KEY) ?? "";
+    // (The Steam profile linked to the account, or else the ♡ one.)
+    const steam = memory.get(ACCOUNT_STEAM_KEY) || myProfile()?.steamid || myProfile()?.input || "";
+    const menu = make("div", "profile-menu");
+    menu.setAttribute("role", "menu");
+    for (const [label, note, to] of [["Cheevio profile", "Cheevos, guestbook, friends", { p: name }],
+      ...(steam ? [["Stats", "Your Steam games and achievements", { u: steam }]] : []), ["Account", "Sign-in and sync", { account: "" }]]) {
+      const item = makeNavLink("profile-menu-item", to);
+      item.setAttribute("role", "menuitem");
+      item.append(make("strong", "", label), make("span", "", note));
+      menu.appendChild(item);
+    }
+    const place = () => {
+      const at = pill.getBoundingClientRect();
+      menu.style.top = `${at.bottom + 8}px`;
+      menu.style.right = `${Math.max(8, document.documentElement.clientWidth - at.right)}px`;
+    };
+    const outside = (event) => { if (!menu.contains(event.target) && !pill.contains(event.target)) close(); };
+    const key = (event) => {
+      if (event.key === "Escape") { close(); pill.focus(); }
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      const items = [...menu.children], i = items.indexOf(document.activeElement);
+      items[(i + (event.key === "ArrowDown" ? 1 : i < 0 ? 0 : -1) + items.length) % items.length].focus();
+    };
+    const close = () => {
+      menu.remove();
+      pill.setAttribute("aria-expanded", "false");
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", key);
+      removeEventListener("scroll", close);
+      removeEventListener("resize", close);
+      closeProfileMenu = null;
+    };
+    menu.addEventListener("click", () => setTimeout(close, 0));   // (picked: after the link has done its work)
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", key);
+    addEventListener("scroll", close, { passive: true });
+    addEventListener("resize", close);
+    closeProfileMenu = close;
+    pill.setAttribute("aria-expanded", "true");
+    document.body.appendChild(menu);
+    place();
+  }
+  // A plain click on the pill opens the menu; with Ctrl, Shift or the middle button it's a link to your profile.
+  document.addEventListener("click", (event) => {
+    const pill = event.target.closest?.("[data-profile-pill]");
+    if (!pill || !api.signedIn() || !memory.get(ACCOUNT_NAME_KEY) || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (closeProfileMenu) closeProfileMenu(); else openProfileMenu(pill);
+  }, true);
   let syncTimer = 0;
   let syncing = null;
   let lastSyncAt = 0;   // when this page last synced (ms): the cheevos page doesn't again right after
@@ -2398,6 +2458,7 @@
     // `created`: a new account, so its profile is opened with a little celebration first (showCreated).
     const afterSignIn = async (answer, created = false) => {
       noteAccount(answer.account);
+      takePulse();   // a member now, not a guest
       await syncAccount();
       if (answer.recovery) return showRecovery(answer.recovery, true, created);
       if (created) return showCreated();
@@ -2818,6 +2879,30 @@
     return link;
   }
 
+  /** A profile's online status: "Online", or when they were last here. Yours: a button that hides it, or shows it again. */
+  function makeOnlineBadge(online, self) {
+    const badge = make(self ? "button" : "span", "social-badge");
+    const draw = () => {
+      const on = Boolean(online.now);
+      badge.className = `social-badge social-badge--online${on ? " is-online" : ""}`;
+      badge.replaceChildren(make("i", on ? "online-dot" : "offline-dot"),
+        online.hidden ? "Online status hidden" : on ? "Online" : online.last ? `Last online ${format.ago(online.last)}` : "Offline");
+      badge.title = self ? (online.hidden ? "Only you see this. Click to show when you're online." : "Everyone sees this on your profile. Click to hide it.")
+        : on ? "On Cheevio right now" : online.last ? new Date(online.last * 1000).toLocaleString() : "";
+    };
+    if (self) {
+      badge.type = "button";
+      badge.addEventListener("click", async () => {
+        badge.disabled = true;
+        try { ({ online } = await api.account("online", { show: Boolean(online.hidden) })); } catch { /* as it was */ }
+        badge.disabled = false;
+        draw();
+      });
+    }
+    draw();
+    return badge;
+  }
+
   /** What a cheevo shows to this visitor: a hidden one they haven't found themselves stays a secret. */
   function featShown(id) {
     const item = featById.get(id);
@@ -2936,6 +3021,7 @@
     }
     who.appendChild(nameRow);
     const badges = make("div", "social-badges");
+    if (profile.online) badges.appendChild(makeOnlineBadge(profile.online, self));
     if (steam) {
       const link = makeNavLink("social-badge social-badge--steam", { u: steam.steamid });
       link.append("✓ Steam: ", make("strong", "", steam.name || "profile"));
@@ -3048,33 +3134,33 @@
       banner.appendChild(edit);
     }
 
-    // --- The scores: big boxes under the banner (the Steam ones once a Steam profile is linked and loaded).
-    const scores = make("div", "social-scores");
-    const score = (value, label, sub = "", accent = "") => {
+    // --- The scores: big boxes under the banner, Cheevio's own numbers (Steam's are on the Steam tab).
+    const makeScore = (value, label, sub = "", accent = "") => {
       const box = make("div", `social-score${accent ? ` social-score--${accent}` : ""}`);
       box.append(make("strong", "social-score-value", value), make("span", "social-score-label", label));
       if (sub) box.appendChild(make("span", "social-score-sub", sub));
-      scores.appendChild(box);
+      return box;
     };
-    if (steam?.score != null) score(format.number(steam.score), "Hunt Score", steam.rank ? `#${format.number(steam.rank)} on the scoreboard` : "", "brand");
-    if (totals) {
-      score(format.number(totals.achievements), "Achievements", `in ${format.number(totals.started)} games`);
-      score(format.number(totals.perfect), "Perfect games", totals.started ? `${Math.round(totals.perfect / totals.started * 100)}% of games started` : "", "gold");
-      if (totals.completion != null) score(`${totals.completion}%`, "Avg. completion", "of games started");
-      if (totals.playtime) score(hours(totals.playtime), "Playtime", `${format.number(totals.owned)} games owned`);
-    }
-    score(`${format.number(owned.length)}`, "Cheevos", `of ${format.number(SITE_ACHIEVEMENTS.length)}`);
+    const rares = owned.filter((id) => featById.get(id)[4]).length;
+    const ggs = Object.values(profile.reactions ?? {}).reduce((all, { count }) => all + (Number(count) || 0), 0);
+    const scores = make("div", "social-scores");
+    scores.append(
+      makeScore(format.number(owned.length), "Cheevos", `of ${format.number(SITE_ACHIEVEMENTS.length)} · ${Math.floor(owned.length / SITE_ACHIEVEMENTS.length * 100)}%`, "brand"),
+      makeScore(format.number(rares), "Rare cheevos", `of ${format.number(SITE_ACHIEVEMENTS.filter((item) => item[4]).length)}`, "gold"),
+      makeScore(format.number(ggs), "GGs received", self ? "on your unlocks" : "on their unlocks"));
+    if (steam?.score != null) scores.appendChild(makeScore(format.number(steam.score), "Hunt Score", steam.rank ? `#${format.number(steam.rank)} on the scoreboard` : ""));
 
     // --- The tabs.
     const tabs = make("div", "segmented social-tabs");
     tabs.setAttribute("role", "tablist");
     const panel = make("div", "social-panel");
-    const TABS = [["overview", "Overview"], ...(library ? [["games", "Games"]] : []), ["cheevos", "Cheevos"],
+    const TABS = [["overview", "Overview"], ["cheevos", "Cheevos"],
       ...(self ? [["feed", "Following"]] : []),
-      ["guestbook", `Guestbook ${profile.comments.length ? format.number(profile.comments.length) : ""}`.trim()], ["people", "People"]];
+      ["guestbook", `Guestbook ${profile.comments.length ? format.number(profile.comments.length) : ""}`.trim()], ["people", "People"],
+      ...(steam || self ? [["steam", "Steam"]] : [])];
     function openTab(key, sub) {
       for (const button of tabs.children) button.setAttribute("aria-pressed", String(button.dataset.tab === key));
-      ({ overview: drawOverview, games: drawGames, cheevos: drawCheevos, feed: drawFeed, guestbook: drawGuestbook,
+      ({ overview: drawOverview, steam: drawSteam, cheevos: drawCheevos, feed: drawFeed, guestbook: drawGuestbook,
         people: () => drawPeople(sub) })[key]();
       if (sub) tabs.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -3110,77 +3196,41 @@
       return row;
     };
 
+    // Overview: Cheevio's own side of them. (Steam: one small card at the end, the rest on its tab.)
     function drawOverview() {
       const main = make("div", "social-main");
       const side = make("aside", "social-side");
-      if (!steam && self) main.appendChild(makeSteamLink(redraw));
 
-      // Main: what they've been hunting (games with unlocks), then their activity (cheevos, perfects).
-      if (library?.games?.length) {
-        const list = make("div", "social-games social-games--compact");
-        for (const game of library.games.slice(0, 5)) list.appendChild(gameRow(game));
-        const all = make("button", "social-more", `All ${format.number(library.games.length)} recent games →`);
-        all.type = "button";
-        all.addEventListener("click", () => openTab("games"));
-        main.appendChild(card("Recently hunted", list, all));
+      // Main: the showcase, the cheevos they unlocked lately, and the guestbook's latest.
+      if (self || picked.length) main.appendChild(makeShowcase(true));
+      const latest = owned.map((id) => ({ item: `feat:${id}`, at: Number(profile.unlocked[id]) || 0 }))
+        .filter((entry) => entry.at > 0).sort((a, b) => b.at - a.at).slice(0, 10);
+      const unlocks = card("Latest cheevos", latest.length ? makeEvents(latest) : make("p", "social-empty", "Nothing yet."));
+      if (owned.length > latest.length) unlocks.appendChild(makeMore(`All ${format.number(owned.length)} cheevos →`, "cheevos"));
+      main.appendChild(unlocks);
+      const messages = make("ul", "social-comments");
+      for (const comment of profile.comments.slice(0, 3)) {
+        const item = make("li", "social-comment");
+        const top = make("div", "social-comment-top");
+        top.append(makePersonLink(comment.author), make("span", "social-event-when", format.ago(comment.created)));
+        item.append(top, make("p", "social-comment-text", comment.text), makeCommentReactions(comment, Boolean(viewer && !viewer.blockedBy)));
+        messages.appendChild(item);
       }
-      const entries = [
-        ...owned.map((id) => ({ item: `feat:${id}`, at: Number(profile.unlocked[id]) || 0 })),
-        ...(steam?.perfects ?? []).map((game) => ({ item: `perfect:${game.appid}`, at: game.at, game })),
-      ].filter((entry) => entry.at > 0).sort((a, b) => b.at - a.at).slice(0, 25);
-      const events = make("ul", "social-events");
-      for (const entry of entries) {
-        const row = makeActivityRow(entry, { who: profile.name, steamid: steam?.steamid, reactions: profile.reactions, canReact });
-        if (row) events.appendChild(row);
-      }
-      main.appendChild(card("Activity", entries.length ? events : make("p", "social-empty", "Nothing yet.")));
+      main.appendChild(card("Guestbook", profile.comments.length ? messages : make("p", "social-empty", "No messages yet."),
+        makeMore(canReact && !viewer.blocked ? "Write something →" : "Open the guestbook →", "guestbook")));
 
-      // Side: the showcase, the library at a glance, the latest perfect games, and friends.
-      side.appendChild(makeShowcase(false));
-      {
-        // Always there: until Cheevio has loaded their Steam library, an empty bar and how to fill it.
-        const untouched = totals ? Math.max(0, totals.owned - totals.started) : 0;
-        const parts = [["perfect", totals?.perfect ?? 0, "Perfect"], ["started", totals ? totals.started - totals.perfect : 0, "In progress"], ["untouched", untouched, "Not started"]];
-        const sum = parts.reduce((all, [, n]) => all + n, 0) || 1;
-        const stack = make("div", "social-stack");
-        const legend = make("ul", "social-legend");
-        for (const [key, n, label] of parts) {
-          const piece = make("span", `social-stack-part social-stack-part--${key}`);
-          piece.style.width = `${(n / sum * 100).toFixed(2)}%`;
-          stack.appendChild(piece);
-          const item = make("li", `social-legend-item social-legend-item--${key}`);
-          item.append(make("span", "social-legend-dot"), make("span", "", label), make("strong", "", totals ? format.number(n) : "–"));
-          legend.appendChild(item);
-        }
-        const box = card("Library", stack, legend);
-        if (!totals) {
-          stack.classList.add("social-stack--empty");
-          const note = make("p", "social-stack-note");
-          if (steam) {
-            note.append(self ? "Open your Steam stats once to fill this in. " : "Fills in once their Steam stats are opened on Cheevio. ");
-            const open = makeNavLink("social-stack-link", { u: steam.steamid });
-            open.textContent = self ? "Open my stats →" : "Open their stats →";
-            note.appendChild(open);
-          } else {
-            note.textContent = self ? "Link your Steam profile to show your library here." : "No Steam profile linked yet.";
-          }
-          box.appendChild(note);
-        }
-        side.appendChild(box);
+      // Side: how far they are in each group of cheevos, friends, and Steam in short.
+      const groups = make("ul", "social-groups");
+      const has = new Set(owned);
+      for (const [name, ids] of FEAT_GROUPS) {
+        const all = ids.filter((id) => featById.has(id));
+        const done = all.filter((id) => has.has(id)).length;
+        const row = make("li", `social-group${done === all.length ? " social-group--done" : ""}`);
+        row.append(make("span", "social-group-name", name), make("span", "social-group-count", `${done} / ${all.length}`),
+          makeProgressBar(done / all.length * 100, "social-group-bar"));
+        groups.appendChild(row);
       }
-      if (steam?.perfects?.length) {
-        const list = make("div", "social-mini-list");
-        for (const game of steam.perfects.slice(0, 4)) {
-          const row = makeNavLink("social-mini", { u: steam.steamid, app: game.appid });
-          const art = make("span", "social-mini-art");
-          if (game.header) art.appendChild(makeImage("social-game-header", game.header));
-          const words = make("span", "social-mini-words");
-          words.append(make("span", "social-mini-name", game.name || `App ${game.appid}`), make("span", "social-mini-when", `Perfected ${format.ago(game.at)}`));
-          row.append(art, words);
-          list.appendChild(row);
-        }
-        side.appendChild(card("Latest perfect games", list));
-      }
+      side.appendChild(card("Cheevo progress", groups));
       if (profile.counts.friends) {
         const faces = make("div", "social-faces");
         faces.appendChild(makeLoading());
@@ -3195,48 +3245,119 @@
           }));
         }).catch(() => box.remove());
       }
-      if (steam && self) {
-        const unlink = make("button", "social-link-button", "Unlink Steam profile");
-        unlink.type = "button";
-        unlink.addEventListener("click", async () => { await api.account("steam-unlink").catch(() => {}); redraw(); });
-        side.appendChild(unlink);
+      if (steam) {
+        const facts = make("ul", "social-legend");
+        for (const [label, value] of totals ? [["Achievements", totals.achievements], ["Perfect games", totals.perfect]] : []) {
+          const item = make("li", "social-legend-item");
+          item.append(make("span", "", label), make("strong", "", format.number(value)));
+          facts.appendChild(item);
+        }
+        side.appendChild(card("Steam", ...(totals ? [facts] : []), makeMore("Games and library →", "steam")));
+      } else if (self) {
+        side.appendChild(card("Steam", make("p", "social-empty", "Link your Steam profile to show your Hunt Score and games too."), makeMore("Link Steam →", "steam")));
       }
       const grid = make("div", "social-overview");
       grid.append(main, side);
       panel.replaceChildren(grid);
     }
 
-    // Games: every recently hunted game, sorted as you like.
-    function drawGames(sort = "recent") {
-      const switcher = make("div", "feats-sort");
-      for (const [key, label] of [["recent", "Recent"], ["completion", "Completion"], ["name", "A–Z"]]) {
-        const button = make("button", "feats-sort-button", label);
-        button.type = "button";
-        button.setAttribute("aria-pressed", String(key === sort));
-        button.addEventListener("click", () => drawGames(key));
-        switcher.appendChild(button);
-      }
-      const games = [...library.games].sort({
-        recent: (a, b) => b.last - a.last,
-        completion: (a, b) => b.got / b.total - a.got / a.total || b.got - a.got,
-        name: (a, b) => String(a.name).localeCompare(String(b.name)),
-      }[sort]);
-      const list = make("div", "social-games");
-      for (const game of games) list.appendChild(gameRow(game));
-      const note = make("p", "social-note", totals.started > games.length
-        ? `The ${format.number(games.length)} games hunted most recently, of ${format.number(totals.started)} with an unlock. As Cheevio last loaded the profile.`
-        : "As Cheevio last loaded the profile.");
-      panel.replaceChildren(switcher, list, note);
+    /** A card's last line: on to another tab. */
+    function makeMore(label, tab) {
+      const more = make("button", "social-more", label);
+      more.type = "button";
+      more.addEventListener("click", () => { openTab(tab); tabs.scrollIntoView({ behavior: "smooth", block: "nearest" }); });
+      return more;
     }
 
-    // The showcase (picked cheevos): in the sidebar small, on the Cheevos tab with Edit.
+    /** Unlocks or perfect games as a list, each with its GGs. */
+    function makeEvents(entries) {
+      const events = make("ul", "social-events");
+      for (const entry of entries) {
+        const row = makeActivityRow(entry, { who: profile.name, steamid: steam?.steamid, reactions: profile.reactions, canReact });
+        if (row) events.appendChild(row);
+      }
+      return events;
+    }
+
+    // Steam: their numbers, their library at a glance, the latest perfect games, and the games hunted lately (sorted as you like).
+    function drawSteam(sort = "recent") {
+      if (!steam) return panel.replaceChildren(makeSteamLink(redraw));   // (yours, none linked yet)
+      const blocks = [];
+      if (totals) {
+        const numbers = make("div", "social-scores");
+        numbers.append(makeScore(format.number(totals.achievements), "Achievements", `in ${format.number(totals.started)} games`),
+          makeScore(format.number(totals.perfect), "Perfect games", totals.started ? `${Math.round(totals.perfect / totals.started * 100)}% of games started` : "", "gold"));
+        if (totals.completion != null) numbers.appendChild(makeScore(`${totals.completion}%`, "Avg. completion", "of games started"));
+        if (totals.playtime) numbers.appendChild(makeScore(hours(totals.playtime), "Playtime", `${format.number(totals.owned)} games owned`));
+        blocks.push(numbers);
+      }
+      // Always there: until Cheevio has loaded their Steam library, an empty bar and how to fill it.
+      const untouched = totals ? Math.max(0, totals.owned - totals.started) : 0;
+      const parts = [["perfect", totals?.perfect ?? 0, "Perfect"], ["started", totals ? totals.started - totals.perfect : 0, "In progress"], ["untouched", untouched, "Not started"]];
+      const sum = parts.reduce((all, [, n]) => all + n, 0) || 1;
+      const stack = make("div", "social-stack");
+      const legend = make("ul", "social-legend");
+      for (const [key, n, label] of parts) {
+        const piece = make("span", `social-stack-part social-stack-part--${key}`);
+        piece.style.width = `${(n / sum * 100).toFixed(2)}%`;
+        stack.appendChild(piece);
+        const item = make("li", `social-legend-item social-legend-item--${key}`);
+        item.append(make("span", "social-legend-dot"), make("span", "", label), make("strong", "", totals ? format.number(n) : "–"));
+        legend.appendChild(item);
+      }
+      const box = card("Library", stack, legend);
+      if (!totals) {
+        stack.classList.add("social-stack--empty");
+        const note = make("p", "social-stack-note");
+        note.append(self ? "Open your Steam stats once to fill this in. " : "Fills in once their Steam stats are opened on Cheevio. ");
+        const open = makeNavLink("social-stack-link", { u: steam.steamid });
+        open.textContent = self ? "Open my stats →" : "Open their stats →";
+        note.appendChild(open);
+        box.appendChild(note);
+      }
+      blocks.push(box);
+      if (steam.perfects?.length) {
+        blocks.push(card("Latest perfect games", makeEvents(steam.perfects.map((game) => ({ item: `perfect:${game.appid}`, at: game.at, game })))));
+      }
+      if (library?.games?.length) {
+        const switcher = make("div", "feats-sort");
+        for (const [key, label] of [["recent", "Recent"], ["completion", "Completion"], ["name", "A–Z"]]) {
+          const button = make("button", "feats-sort-button", label);
+          button.type = "button";
+          button.setAttribute("aria-pressed", String(key === sort));
+          button.addEventListener("click", () => drawSteam(key));
+          switcher.appendChild(button);
+        }
+        const games = [...library.games].sort({
+          recent: (a, b) => b.last - a.last,
+          completion: (a, b) => b.got / b.total - a.got / a.total || b.got - a.got,
+          name: (a, b) => String(a.name).localeCompare(String(b.name)),
+        }[sort]);
+        const list = make("div", "social-games");
+        for (const game of games) list.appendChild(gameRow(game));
+        blocks.push(card("Recently hunted", switcher, list, make("p", "social-note", totals.started > games.length
+          ? `The ${format.number(games.length)} games hunted most recently, of ${format.number(totals.started)} with an unlock. As Cheevio last loaded the profile.`
+          : "As Cheevio last loaded the profile.")));
+      }
+      if (self) {
+        const unlink = make("button", "social-link-button", "Unlink Steam profile");
+        unlink.type = "button";
+        unlink.addEventListener("click", async () => { await api.account("steam-unlink").catch(() => {}); redraw(); });
+        blocks.push(unlink);
+      }
+      const page = make("div", "social-main");
+      page.append(...blocks);
+      panel.replaceChildren(page);
+    }
+
+    // The showcase (picked cheevos), yours with Edit: on the overview and the Cheevos tab.
     const picked = profile.showcase.filter((id) => profile.unlocked[id] && featById.has(id));
     function makeShowcase(editable) {
       const box = card("Showcase");
       box.classList.add("social-showcase");
       const draw = () => {
         box.replaceChildren(make("h2", "social-card-title", "Showcase"));
-        if (!picked.length) box.appendChild(make("p", "social-empty", self ? "Pick up to 6 cheevos to show off: Cheevos tab, Edit showcase." : "Nothing picked yet."));
+        if (!picked.length) box.appendChild(make("p", "social-empty", self ? `Pick up to ${SHOWCASE_MAX} cheevos to show off.` : "Nothing picked yet."));
         else {
           const grid = make("ul", "social-showcase-grid");
           for (const id of picked) {
@@ -4681,24 +4802,41 @@ Type the name to confirm:`) !== row.name) return;
   const PULSE_MS = 60 * 1000;
   let online = null;   // visitors with Cheevio open right now (by network, so a household counts once)
   let pulseTimer = 0;
-  const onlineText = (count) => (count === 1 ? "Just you on Cheevio right now" : `${format.number(count)} hunters on Cheevio right now`);
+  let onlineNow = null;   // of them, { members: accounts signed in, guests } (null: an older helper, that doesn't say)
 
-  /** The top bar's own pill for who's online: a breathing green dot and the count ("3 online"). */
+  /** The top bar's own pill for who's online: a breathing green dot and the members, then a grey one and the guests. */
   function renderOnline() {
     const box = document.querySelector("[data-online]");
     if (!box) return;
-    box.hidden = !(online > 0);
-    if (!(online > 0)) return;
-    if (!box.querySelector(".online-count")) box.replaceChildren(make("i", "online-dot"), make("span", "online-count"));
-    box.querySelector(".online-count").textContent = `${format.number(online)} online`;
-    box.title = `${onlineText(online)} (updates every minute)`;
+    const { members = 0, guests = 0 } = onlineNow ?? {};
+    const some = (count, one, many) => `${format.number(count)} ${count === 1 ? one : many}`;
+    const parts = onlineNow
+      ? [[members, "online-dot", some(members, "member", "members")], [guests, "offline-dot", some(guests, "guest", "guests")]].filter(([count]) => count > 0)
+      : online > 0 ? [[online, "online-dot", `${format.number(online)} online`]] : [];
+    box.hidden = !parts.length;
+    const text = parts.map(([, , words]) => words).join(" · ");
+    if (!parts.length || box.dataset.drawn === text) return;   // (the same: the dot goes on breathing)
+    box.dataset.drawn = text;
+    box.replaceChildren(...parts.map(([, dot, words]) => {
+      const part = make("span", "online-part");
+      part.append(make("i", dot), make("span", "online-count", words));
+      return part;
+    }));
+    box.title = `${onlineNow ? "On Cheevio right now. Members are signed in, guests aren't." : "On Cheevio right now."} (Updates every minute)`;
+  }
+
+  /** Signed in with Cheevio open, on any page: online on your Cheevio profile (worker/social.js: noteHere). */
+  async function sayHere() {
+    if (api.enabled && api.signedIn()) await api.account("here").catch(() => {});
   }
 
   async function takePulse() {
+    await sayHere();   // (a tab in the background too; first, so the count has you as a member)
     if (!api.enabled || document.hidden) return;
     try {
       const answer = await api.pulse();
       if (Number.isFinite(answer?.online)) online = answer.online;
+      onlineNow = Number.isFinite(answer?.members) && Number.isFinite(answer?.guests) ? { members: answer.members, guests: answer.guests } : null;
       renderOnline();
       if (online === 1) unlockSite("home-alone");
       if (online >= 6) unlockSite("group-activity");
@@ -4714,7 +4852,7 @@ Type the name to confirm:`) !== row.name) return;
   function startPulse() {
     if (!api.enabled || pulseTimer) return;
     pulseTimer = setInterval(takePulse, PULSE_MS);
-    // A tab in the background doesn't ask (or count as online); back in view, it asks at once.
+    // A tab in the background doesn't ask (signed in, it still says it's here); back in view, it asks at once.
     document.addEventListener("visibilitychange", () => { if (!document.hidden) takePulse(); });
     takePulse();
   }

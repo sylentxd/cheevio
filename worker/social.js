@@ -24,6 +24,8 @@
      comment-react { id, emoji, on } → { reactions }   an emoji (one of COMMENT_EMOJIS) on a guestbook entry
      react    { name, item, on }    → { count, mine }
      showcase { ids }               → { showcase }
+     here     {}                    → {}   they have Cheevio open, on any page (asked once a minute): their online status
+     online   { show }              → { online }   show their online status on their profile, or not (nothing is kept then)
      banner   { id }                → { banner }   the profile banner's colours (one of BANNERS; "": black)
      steam-code { steamid }         → { code, steamid }   (cheevio.js turns the profile link into the steamid)
      steam-verify {}                → { steam }           the code found in that profile's summary
@@ -50,6 +52,8 @@ const FEED_DAYS = 30;
 const FEED_ITEMS = 80;
 // The emojis a guestbook entry can get (js/app.js: COMMENT_EMOJIS draws them), each once per person.
 const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy", "clap"];
+const ONLINE_SECONDS = 180;           // the page says "here" every minute: three missed and they're offline
+const LAST_SEEN_EVERY = 600;          // seconds between writes of when an account was last here (in between: in memory)
 const ITEM = /^(feat:[a-z0-9-]{1,40}|perfect:\d{1,10})$/;
 
 /** Text from a person: no control characters, no runs of blank lines, trimmed, at most `max`. */
@@ -59,7 +63,8 @@ const cleanText = (text, max) => String(text ?? "").replace(/[\u0000-\u0009\u000
 /** The social tables (called from the Accounts constructor). */
 export function socialTables(sql) {
   for (const [column, type] of [["steamid", "TEXT"], ["steam_name", "TEXT"], ["steam_avatar", "TEXT"],
-    ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"], ["banner", "TEXT"]]) {
+    ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"], ["banner", "TEXT"],
+    ["last_seen", "INTEGER"], ["hide_online", "INTEGER DEFAULT 0"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
       sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
     }
@@ -92,7 +97,7 @@ export function dropSocial(sql, id) {
 
 const PUBLIC_ACTIONS = ["profile", "people", "by-steam"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
-  "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner"];
+  "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -101,7 +106,7 @@ export const socialMethods = {
   /** A social action; `me`: the signed-in account (or null, for the public ones). */
   social(action, body, me, now) {
     switch (action) {
-      case "profile": return this.profileOf(body, me);
+      case "profile": return this.profileOf(body, me, now);
       case "people": return this.peopleOf(body);
       case "by-steam": return this.bySteam(body, me);
       case "friends": return this.friendLists(me);
@@ -113,6 +118,12 @@ export const socialMethods = {
         const banner = BANNERS.includes(String(body.id)) ? String(body.id) : "";
         this.sql.exec("UPDATE accounts SET banner = ? WHERE id = ?", banner, me.id);
         return { body: { banner } };
+      }
+      case "here": return this.noteHere(me, now);
+      case "online": {
+        this.sql.exec("UPDATE accounts SET hide_online = ?, last_seen = ? WHERE id = ?", body.show ? 0 : 1, body.show ? now : null, me.id);
+        if (!body.show) this.hereAt?.delete(me.id);
+        return { body: { online: body.show ? { now: true, last: now } : { hidden: true } } };
       }
       case "steam-code": return this.steamCode(me, body);
       case "steam-verify": return this.steamVerify(me);
@@ -216,8 +227,26 @@ export const socialMethods = {
     };
   },
 
+  /** `me` has Cheevio open, on any page: kept in memory, and every LAST_SEEN_EVERY in the database. Hidden: not kept at all. */
+  noteHere(me, now) {
+    // (`account`: for the top bar's count of members, in accounts.js; not in the answer. A hidden one counts too, unnamed.)
+    if (me.hide_online) return { body: {}, account: me.id };
+    (this.hereAt ??= new Map()).set(me.id, now);
+    if (now - (me.last_seen ?? 0) >= LAST_SEEN_EVERY) this.sql.exec("UPDATE accounts SET last_seen = ? WHERE id = ?", now, me.id);
+    return { body: {}, account: me.id };
+  },
+
+  /** An account's online status: { now, last (Unix seconds, or null) }; hidden: null, or { hidden } to themselves. */
+  onlineOf(row, me, now) {
+    const self = me?.id === row.id;
+    if (row.hide_online) return self ? { hidden: true } : null;
+    if (me && !self && this.blocks(row.id, me.id)) return null;
+    const last = Math.max(this.hereAt?.get(row.id) ?? 0, row.last_seen ?? 0);
+    return { now: self || now - last < ONLINE_SECONDS, last: last || null };
+  },
+
   /** A public profile: everything ?p=<name> shows (Steam facts added in cheevio.js). */
-  profileOf(body, me) {
+  profileOf(body, me, now) {
     const row = this.byName(body.name);
     if (!row) return { status: 404, body: { error: "No Cheevio account with that name." } };
     const data = row.data ? JSON.parse(row.data) : {};
@@ -238,7 +267,7 @@ export const socialMethods = {
     };
     return { body: {
       profile: { name: row.name, created: row.created, unlocked, showcase: JSON.parse(row.showcase || "[]"),
-        badge: row.badge || "", banner: row.banner || "",
+        badge: row.badge || "", banner: row.banner || "", online: this.onlineOf(row, me, now),
         steam: row.steamid ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
         counts, comments, reactions },
       viewer: this.viewerOf(row, me),

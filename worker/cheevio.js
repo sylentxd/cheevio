@@ -45,9 +45,9 @@
            owner's address; anyone else gets 404. See VIP_CODE_LENGTH.
 
      GET /pulse
-       200 { "fuel", "online" }   today's server load (as /quota's "fuel") and how many visitors had a
-           Cheevio page open in the last few minutes (null when unknown). Asked every minute by each
-           open page: not counted towards the daily requests, only the limit per minute.
+       200 { "fuel", "online", "members", "guests" }   today's server load (as /quota's "fuel"), how many
+           visitors had a Cheevio page open in the last few minutes (null when unknown), and of those how many
+           accounts (signed in) and how many guests. Asked every minute by each open page: not counted towards the daily requests, only the limit per minute.
 
      GET /quota
        200 { "used", "free", "next", "wait", "after", "fuel" } | { "unlimited": true, "role": "owner" | "vip", "fuel" }   this
@@ -461,6 +461,7 @@ export default {
         // Made (or signed in) from the owner's link or address, or a VIP's link: the profile's badge.
         badge: list(env.EXEMPT_IPS).includes(address) || (code !== "" && list(env.OWNER_CODES).includes(code)) ? "owner" : vip ? "vip" : "",
         ownerSteamid: OWNER_STEAMID,
+        memberHere: (account) => board(env, (it) => it.presence(visitor, Date.now(), account)),
         dropHunter: (hunter) => board(env, (it) => it.dropHunter(hunter)),
         resolve: (input) => (input ? resolveSteamId(input, env, ctx) : null),
         steamFacts: (steamids, withRank) => board(env, (it) => it.socialFacts(steamids, withRank)),
@@ -628,7 +629,8 @@ const lookupFields = ({ used, next, after }) => ({
 // --- The live pulse (/pulse) ---------------------------------------------------------------------------
 // Each open page asks every PULSE_SECONDS while it's visible: today's server load (fuel, as /quota) and
 // how many visitors (networks, as the limits count them) had a page open in the last ONLINE_WINDOW_MS.
-// A household or office on one address counts once. Kept in the Scoreboard's memory only (presence).
+// A household or office on one address counts once. Signed-in accounts are counted one by one, as they say
+// they're here (/account/here); a visitor with none is a guest. Kept in the Scoreboard's memory only (presence).
 const ONLINE_WINDOW_MS = 3 * 60 * 1000;   // the page asks every minute: three missed asks and it's gone
 const ONLINE_MAX = 20000;                 // at most this many remembered (a flood can't fill the memory)
 
@@ -637,7 +639,7 @@ async function pulse(env, ctx, cors, visitor) {
     steamFuel(env, ctx).catch(() => null),
     board(env, (it) => it.presence(visitor, Date.now())),
   ]);
-  return reply({ fuel, online: Number.isFinite(online) ? online : null }, 200, { ...cors, "Cache-Control": "no-store" });
+  return reply({ fuel, online: online?.online ?? null, members: online?.members ?? null, guests: online?.guests ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 // --- /feats: how rare each of Cheevio's own cheevos is ----------------------------------------------
@@ -1485,9 +1487,11 @@ export class Scoreboard extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    // Who's on Cheevio right now (see pulse): visitor network → when last seen. In memory only, never
+    // Who's on Cheevio right now (see pulse): visitor network → { at: when last seen, member: when last seen
+    // signed in, or 0 }, and the accounts signed in (id → when last seen). In memory only, never
     // stored: it starts empty again whenever this object restarts, and fills back up within a minute.
     this.online = new Map();
+    this.members = new Map();
     // Friends of Cheevio (VIPs, see VIP_CODE_LENGTH): one row each, added and taken back in the owner's panel.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS vips (
       steamid TEXT PRIMARY KEY, code TEXT UNIQUE, name TEXT, avatar TEXT, added INTEGER)`);
@@ -1826,12 +1830,18 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("DELETE FROM vips WHERE steamid = ?", steamid);
   }
 
-  /** A page open on Cheevio just now (`visitor`): how many were, in the last ONLINE_WINDOW_MS. */
-  presence(visitor, now) {
-    this.online.set(visitor, now);
+  /**
+   * A page open on Cheevio just now (`visitor`; `account`: signed in as it). Who was, in the last ONLINE_WINDOW_MS:
+   * { online: visitors, members: accounts signed in, guests: visitors with no account signed in }.
+   */
+  presence(visitor, now, account = "") {
+    this.online.set(visitor, { at: now, member: account ? now : this.online.get(visitor)?.member ?? 0 });
+    if (account) this.members.set(account, now);
     if (this.online.size > ONLINE_MAX) this.online.delete(this.online.keys().next().value);   // the oldest
-    for (const [who, at] of this.online) if (now - at > ONLINE_WINDOW_MS) this.online.delete(who);
-    return this.online.size;
+    for (const [who, { at }] of this.online) if (now - at > ONLINE_WINDOW_MS) this.online.delete(who);
+    for (const [who, at] of this.members) if (now - at > ONLINE_WINDOW_MS) this.members.delete(who);
+    const guests = [...this.online.values()].filter(({ member }) => now - member > ONLINE_WINDOW_MS).length;
+    return { online: this.online.size, members: this.members.size, guests };
   }
 
   steamCallsToday(day) {

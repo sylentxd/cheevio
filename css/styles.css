@@ -2401,6 +2401,8 @@ a.challenge-name:hover { color: var(--perfect); }
   color: var(--text-soft); font-size: 0.75rem; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default;
 }
 .online[hidden] { display: none; }
+.online-part { display: inline-flex; align-items: center; gap: 0.45rem; }
+.online-part + .online-part { margin-left: 0.3rem; color: var(--text-muted); }
 .online-dot { position: relative; display: inline-block; width: 0.42rem; height: 0.42rem; border-radius: 50%; background: #4ade80; }
 .online-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #4ade80; animation: online-breathe 2.4s ease-out infinite; }
 @keyframes online-breathe { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(2.6); opacity: 0; } }
@@ -2839,6 +2841,15 @@ button.social-number:hover span, button.social-number:focus-visible span { color
 .profile-pill-icon { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--panel-hover); color: var(--perfect); }
 .profile-pill-icon svg { width: 0.85rem; height: 0.85rem; }
 .profile-pill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Its menu (js/app.js: openProfileMenu): your Cheevio profile, your stats, your account. */
+.profile-menu {
+  position: fixed; z-index: 60; display: grid; min-width: 15rem; padding: 0.35rem; border: 1px solid var(--line-hover); border-radius: 12px;
+  background: #0d0d0d; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
+}
+.profile-menu-item { display: grid; gap: 0.1rem; padding: 0.6rem 0.75rem; border-radius: 8px; color: var(--text); font-size: 0.88rem; text-decoration: none; }
+.profile-menu-item strong { font-weight: 600; }
+.profile-menu-item span { color: var(--text-muted); font-size: 0.74rem; }
+.profile-menu-item:hover, .profile-menu-item:focus-visible { background: #1b1b1b; outline: none; }
 .account-page { padding: 2rem 0 4rem; }
 .account-page .account-box { margin-top: 0; }
 /* The sign-in popup (openSignIn). */
@@ -2986,6 +2997,12 @@ button.social-number:hover span, button.social-number:focus-visible span { color
 .social-badge--steam strong { color: var(--text); font-weight: 600; }
 a.social-badge--steam:hover strong { text-decoration: underline; }
 .social-badge--soft { color: var(--text-muted); }
+/* Online status: a green dot, or a grey one. Yours is a button (hide or show it). */
+.social-badge--online { color: var(--text-muted); }
+.social-badge--online.is-online { color: #4ade80; border-color: rgba(74, 222, 128, 0.4); }
+.offline-dot { display: inline-block; width: 0.42rem; height: 0.42rem; border-radius: 50%; background: var(--text-muted); }
+button.social-badge { font-family: inherit; cursor: pointer; }
+button.social-badge:hover, button.social-badge:focus-visible { border-color: var(--line-hover); outline: none; }
 .social-badge--vip { color: var(--legendary); border-color: color-mix(in srgb, var(--legendary) 45%, transparent);
   background: color-mix(in srgb, var(--legendary) 10%, transparent); font-weight: 600; }
 .social-banner .social-since { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.5rem; margin-top: 0.75rem; color: var(--text-muted); font-size: 0.82rem; }
@@ -3022,6 +3039,12 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .social-note { margin: 0.8rem 0 0; color: var(--text-muted); font-size: 0.75rem; }
 
 /* A game row: art, name and count, the bar, then percent, playtime and the last unlock. */
+/* Cheevo progress: one line and bar per group of cheevos. */
+.social-groups { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+.social-group { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.3rem 0.8rem; font-size: 0.82rem; }
+.social-group-count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.social-group-bar { grid-column: 1 / -1; }
+.social-group--done .social-group-count { color: var(--legendary); }
 .social-games { display: grid; gap: 0.45rem; }
 .social-game { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0.9rem; align-items: center; padding: 0.5rem;
   border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); text-decoration: none;
@@ -3056,13 +3079,6 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .social-legend-item { display: flex; align-items: center; gap: 0.5rem; color: var(--text-soft); font-size: 0.8rem; }
 .social-legend-item strong { margin-left: auto; color: var(--text); font-variant-numeric: tabular-nums; }
 .social-legend-dot { width: 0.6rem; height: 0.6rem; border-radius: 3px; }
-.social-mini-list { display: grid; gap: 0.6rem; }
-.social-mini { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.7rem; align-items: center; color: var(--text); text-decoration: none; }
-.social-mini-art { display: block; aspect-ratio: 460 / 215; border-radius: 5px; overflow: hidden; background: var(--panel-hover); }
-.social-mini-words { display: grid; min-width: 0; }
-.social-mini-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.82rem; font-weight: 600; }
-.social-mini-when { color: var(--legendary); font-size: 0.7rem; }
-.social-mini:hover .social-mini-name { text-decoration: underline; }
 .social-faces { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .social-faces .loading { margin: 0; }
 .social-face { display: block; border-radius: 10px; transition: transform 0.15s; }
