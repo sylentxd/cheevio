@@ -525,10 +525,8 @@ a.segmented-button { text-decoration: none; }
 .player-verified svg { width: 100%; height: 100%; }
 .player-verified svg { filter: drop-shadow(0 0 5px rgba(92, 190, 255, 0.4)); }   /* the BETA tag's blue gradient and glow */
 .player-verified:hover, .player-verified:focus-visible { transform: scale(1.12); filter: drop-shadow(0 0 6px rgba(92, 190, 255, 0.65)); outline: none; }
-.player-links .player-steam { display: inline-flex; align-items: center; gap: 0.4rem; }
-.player-steam svg { flex: none; width: 1.05em; height: 1.05em; }
-.player-links .player-cheevio { color: var(--text-soft); }
-.player-links .player-cheevio:hover, .player-links .player-cheevio:focus-visible { color: var(--text); outline: none; }
+.player-links .player-steam, .player-links .player-cheevio { display: inline-flex; align-items: center; gap: 0.4rem; }
+.player-steam svg, .player-cheevio svg { flex: none; width: 1.05em; height: 1.05em; }
 /* Flairs after the name (FLAIRS in js/app.js). "Developer": the site's maker; "Friend of Cheevio": friends. */
 .flair {
   flex: none;
