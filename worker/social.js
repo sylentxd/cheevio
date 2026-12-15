@@ -29,6 +29,8 @@
      steam-verify {}                → { steam }           the code found in that profile's summary
      steam-unlink {}                → {}
      feed     {}                    → { items, people }   the latest from the accounts you follow and your friends
+   The profile (your own), follow, friend-add, comment and react answers may carry `earned`: the ids of the cheevos
+   about two accounts that you have earned (js/app.js unlocks them: noteEarned).
    Steam facts (Hunt Score, perfected games, game names) are added by cheevio.js, which has the Scoreboard. */
 
 const NAME = /^[A-Za-z0-9_-]{3,20}$/;
@@ -171,7 +173,21 @@ export const socialMethods = {
       case "react": return this.react(me, other, body, blockedBy, now);
       default: return { status: 404, body: { error: "No such thing." } };
     }
-    return { body: { viewer: this.viewerOf(other, me) } };
+    return { body: { viewer: this.viewerOf(other, me), earned: this.earnedBy(me) } };
+  },
+
+  /** The cheevos that take two accounts, as far as `me` has earned them: Companionship, Dear Hunter, Pen Pals, thx u2. */
+  earnedBy(me) {
+    const has = (query) => this.sql.exec(query, me.id).toArray().length > 0;
+    return [
+      has(`SELECT 1 FROM follows x JOIN follows y ON y.follower = x.followee AND y.followee = x.follower
+        WHERE x.follower = ?1 AND x.followee != ?1 LIMIT 1`) && "companionship",
+      has("SELECT 1 FROM comments WHERE author = ?1 AND profile != ?1 LIMIT 1") && "dear-hunter",
+      has(`SELECT 1 FROM comments x JOIN comments y ON y.author = x.profile AND y.profile = x.author
+        WHERE x.author = ?1 AND x.profile != ?1 LIMIT 1`) && "pen-pals",
+      has(`SELECT 1 FROM reactions x JOIN reactions y ON y.author = x.target AND y.target = x.author
+        WHERE x.author = ?1 AND x.target != ?1 LIMIT 1`) && "thx-u2",
+    ].filter(Boolean);
   },
 
   byName(name) {
@@ -226,6 +242,7 @@ export const socialMethods = {
         steam: row.steamid ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
         counts, comments, reactions },
       viewer: this.viewerOf(row, me),
+      ...(me?.id === row.id ? { earned: this.earnedBy(me) } : {}),
     } };
   },
 
@@ -281,7 +298,7 @@ export const socialMethods = {
     }
     this.sql.exec("INSERT INTO comments (profile, author, text, created) VALUES (?, ?, ?, ?)", other.id, me.id, text, now);
     const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
-    return { body: { comment: { id, text, created: now, author: this.card(me), canDelete: true } } };
+    return { body: { comment: { id, text, created: now, author: this.card(me), canDelete: true }, earned: this.earnedBy(me) } };
   },
 
   deleteComment(me, body) {
@@ -322,9 +339,15 @@ export const socialMethods = {
     if (blockedBy) return { status: 403, body: { error: "You can't react here." } };
     if (body.on) this.sql.exec("INSERT OR IGNORE INTO reactions (target, item, author, created) VALUES (?, ?, ?, ?)", other.id, item, me.id, now);
     else this.sql.exec("DELETE FROM reactions WHERE target = ? AND item = ? AND author = ?", other.id, item, me.id);
+    const count = this.count("SELECT COUNT(*) AS n FROM reactions WHERE target = ? AND item = ?", other.id, item);
     return { body: {
-      count: this.count("SELECT COUNT(*) AS n FROM reactions WHERE target = ? AND item = ?", other.id, item),
+      count,
       mine: Boolean(body.on),
+      ...(body.on ? {
+        earned: [...this.earnedBy(me), ...(count === 1 ? ["first-gg"] : [])],
+        // (For Good Sport: accounts.js compares their Hunt Scores, and takes this out of the answer.)
+        steamids: me.steamid && other.steamid ? [me.steamid, other.steamid] : null,
+      } : {}),
     } };
   },
 

@@ -1121,6 +1121,14 @@
     ["for-the-plot", "For the Plot", "Perfected an 18+ game. You were only there for the story, right?", true, false],
     ["franchise-fan", "Franchise Fan", "3 perfect games from the same series.", false, false, 3],
     ["moving-target", "Moving Target", "Your Hunt Score went up 10 visits in a row. (A visit: a day you open your ♡ profile.)", false, false, 10],
+    // Cheevio profiles (?p=): all but Doomscroller are worked out by the helper (worker/social.js: earnedBy, react).
+    ["companionship", "Companionship", "You and another hunter follow each other.", false, false],
+    ["dear-hunter", "Dear Hunter", "Wrote in another hunter's guestbook for the first time.", false, false],
+    ["pen-pals", "Pen Pals", "You and another hunter wrote in each other's guestbooks.", false, false],
+    ["good-sport", "Good Sport", "Gave a GG to a hunter with a higher Hunt Score than yours. (Both with Steam linked.)", false, false],
+    ["first-gg", "First!", "Gave the very first GG on someone's unlock.", true, false],
+    ["thx-u2", "thx u2", "You and another hunter gave each other a GG.", false, false],
+    ["doomscroller", "Doomscroller", "Scrolled to the very end of your Following feed. Nothing left to see here.", true, false],
   ];
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
   const FEAT_GROUPS = [
@@ -1129,6 +1137,7 @@
     ["Profiles and pins", "collector collector-2 collector-3 blood-slides globetrotter north-remembers speedrunner eeny-meeny picking-favorites "
       + "shelby full-house precious mayhem-vote the-purge surprise imposter second-opinion press-f echo"],
     ["Comparing", "rival self-love matchmaker underdog one-batch fist-my-bump preem-choom nemesis far-lands kindred-spirits great-minds generation-gap"],
+    ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 doomscroller"],
     ["Friends and scoreboards", "among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us "
       + "squad-goals among-the-best very-best prime-asset champion podium group-effort not-entertained ghost-town tourist aura-farming paul-allen"],
     ["Your Steam profile", "perfectionist perfectionist-2 full-stack perfectionist-3 needle addict fresh-unlock weekend-warrior on-fire grand-collector "
@@ -1149,7 +1158,7 @@
   ].map(([name, ids]) => [name, ids.split(" ")]);
   const featGroupOf = (id) => FEAT_GROUPS.find(([, ids]) => ids.includes(id))?.[0] ?? "Other";
   // Added in the last batch: "New" on the cheevos page even for a browser that never had a list of the known ones.
-  const FEATS_RECENT = ["psychosis", "prime-asset", "five-nights", "aura-farming", "for-the-plot", "franchise-fan", "moving-target"];
+  const FEATS_RECENT = ["companionship", "dear-hunter", "pen-pals", "good-sport", "first-gg", "thx-u2", "doomscroller"];
   const DRG_APPID = 548430;   // Deep Rock Galactic (Found Carl!)
   const OWNER_STEAMID = "76561198236452270";   // Sylent ([REDACTED])
   const recentOpens = [];   // [steamid, when] of the profiles opened in the last minute (Speedrunner)
@@ -2818,6 +2827,12 @@
     return { id, name: secret ? "A hidden cheevo" : name, text: secret ? "Find it yourself to see what it is." : text, secret, rare };
   }
 
+  /** The cheevos an answer from the helper says you've earned (worker/social.js: earned), unlocked. Gives the answer back. */
+  function noteEarned(answer) {
+    for (const id of answer?.earned ?? []) unlockSite(id);
+    return answer;
+  }
+
   /** The GG button on one of `target`'s unlocks. Clickable when signed in, on someone else's profile. */
   function makeGg(target, item, state, canReact) {
     const gg = make("button", "social-gg");
@@ -2832,7 +2847,7 @@
     gg.disabled = !canReact;
     gg.addEventListener("click", async () => {
       gg.disabled = true;
-      try { ({ count, mine } = await api.account("react", { name: target, item, on: !mine })); } catch { /* as it was */ }
+      try { ({ count, mine } = noteEarned(await api.account("react", { name: target, item, on: !mine }))); } catch { /* as it was */ }
       gg.disabled = false;
       draw();
     });
@@ -2879,7 +2894,7 @@
     if (!api.enabled) return app.replaceChildren(make("p", "games-empty", "Cheevio's helper isn't set up here."));
     let answer;
     try {
-      answer = await api.account("profile", { name });
+      answer = noteEarned(await api.account("profile", { name }));
     } catch (error) {
       const page = make("section", "social");
       page.append(make("h1", "social-missing-title", "No such hunter"),
@@ -2969,7 +2984,7 @@
       });
       return button;
     };
-    const on = (action) => () => api.account(action, { name: profile.name });
+    const on = (action) => () => api.account(action, { name: profile.name }).then(noteEarned);
     // (Their Steam stats: the full page, every game. Profile here, Stats there.)
     if (steam) {
       const stats = makeNavLink("button button--small social-stats-button", { u: steam.steamid });
@@ -3304,6 +3319,15 @@
         }
         panel.replaceChildren(card("What the people you follow did", feed.items.length ? list : make("p", "social-empty",
           feed.people.length ? "Nothing new from the people you follow in the last 30 days." : "Follow hunters (or add friends) to see what they unlock here.")));
+        // Doomscroller: the last of 15 or more, out of sight at first, then scrolled to.
+        if (list.children.length >= 15 && !siteUnlocked("doomscroller")) {
+          let below = false;
+          new IntersectionObserver(([entry], observer) => {
+            if (!entry.isIntersecting) { below = true; return; }
+            observer.disconnect();
+            if (below) unlockSite("doomscroller");
+          }).observe(list.lastElementChild);
+        }
       } catch (error) {
         panel.replaceChildren(make("p", "social-empty", error.message));
       }
@@ -3326,7 +3350,7 @@
           post.disabled = true;
           note.textContent = "";
           try {
-            const { comment } = await api.account("comment", { name: profile.name, text: box.value });
+            const { comment } = noteEarned(await api.account("comment", { name: profile.name, text: box.value }));
             profile.comments.unshift(comment);
             drawGuestbook();
           } catch (error) {

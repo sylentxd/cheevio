@@ -133,6 +133,17 @@ async function withPasswordHashes(action, body, store, token, env) {
 
 /** A profile's or feed's Steam side, added: Hunt Score and rank, and the games perfected lately (with names). */
 async function withSteam(action, body, helpers) {
+  // Good Sport: a GG to someone with a higher Hunt Score (both with a Steam profile linked).
+  if (action === "react") {
+    const { steamids } = body;
+    delete body.steamids;
+    if (!steamids || !helpers.steamFacts) return;
+    // (The GG is saved already: scores that can't be read don't make it fail.)
+    const facts = await Promise.resolve(helpers.steamFacts(steamids, false)).catch(() => null);
+    const [mine, theirs] = steamids.map((steamid) => facts?.[steamid]?.score);
+    if (mine != null && theirs > mine) body.earned.push("good-sport");
+    return;
+  }
   if (!helpers.steamFacts) return;
   const named = async (perfects) => {
     const info = await helpers.games?.(perfects.map((item) => item.appid)) ?? {};
