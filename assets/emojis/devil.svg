@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs><radialGradient id="f" cx=".38" cy=".28" r=".8"><stop offset="0" stop-color="#e9b3ff"/><stop offset=".5" stop-color="#a544e0"/><stop offset="1" stop-color="#5a1391"/></radialGradient>
+  <linearGradient id="g" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+  <path d="M7 11C3 8 2.500 4 3.500 1c2 3 5 4 8 4.500zM25 11c4-3 4.500-7 3.500-10-2 3-5 4-8 4.500z" fill="#d81e34" stroke="#5c0606" stroke-width="1" stroke-linejoin="round"/><circle cx="16" cy="17" r="13" fill="url(#f)" stroke="#320557" stroke-width="1.3"/>
+  <ellipse cx="16" cy="9.4" rx="8.6" ry="4.6" fill="url(#g)"/>
+  <ellipse cx="11.5" cy="16" rx="1.8" ry="2.8" fill="#3a2000"/><circle cx="12.1" cy="14.9" r=".7" fill="#fff"/><ellipse cx="20.5" cy="16" rx="1.8" ry="2.8" fill="#3a2000"/><circle cx="21.1" cy="14.9" r=".7" fill="#fff"/><path d="M7.500 11l6 2.500M24.500 11l-6 2.500" fill="none" stroke="#3a2000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.500 20.500c2 5.500 13 5.500 15 0" fill="none" stroke="#3a2000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.500 23l1.500 2.800 1.500-2zM20.500 23l-1.500 2.800-1.500-2z" fill="#fff"/>
+</svg>

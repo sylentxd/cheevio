@@ -2791,12 +2791,33 @@
     return row;
   }
 
+  // Our own emojis (assets/emojis/<name>.svg), written as ":name:".
+  const OWN_EMOJIS = ["smile", "lol", "wink", "tongue", "cool", "love", "cry", "rage", "shock", "sleepy", "devil", "champ"];
   // Emojis on guestbook entries (worker/social.js: COMMENT_EMOJIS), each once per person.
   const COMMENT_EMOJIS = [["gg", "GG"], ["heart", "❤️"], ["fire", "🔥"], ["laugh", "😂"], ["party", "🎉"], ["wow", "😮"],
-    ["trophy", "🏆"], ["clap", "👏"]];
+    ["trophy", "🏆"], ["clap", "👏"], ["thumbsup", "👍"], ["hundred", "💯"], ["skull", "💀"], ["eyes", "👀"], ["sob", "😭"],
+    ["sunglasses", "😎"], ["salute", "🫡"], ["rocket", "🚀"],
+    ...["lol", "love", "cool", "shock", "cry", "rage", "devil", "champ"].map((name) => [`own-${name}`, `:${name}:`])];
   // Emojis to put in what you write.
-  const WRITE_EMOJIS = ["😀", "😂", "🤣", "😊", "😍", "😎", "🤔", "😮", "😢", "😭", "😡", "💀", "👀", "👍", "👏", "🙌",
-    "🔥", "🎉", "🏆", "🥇", "💯", "⭐", "✨", "❤️", "🎮", "🕹️", "👾", "🤝", "🫡", "😤"];
+  const WRITE_EMOJIS = [...OWN_EMOJIS.map((name) => `:${name}:`),
+    "😀", "😂", "🤣", "😊", "😍", "😎", "🤔", "😮", "😢", "😭", "😡", "💀", "👀", "👍", "👏", "🙌",
+    "🔥", "🎉", "🏆", "🥇", "💯", "⭐", "✨", "❤️", "🎮", "🕹️", "👾", "🤝", "🫡", "😤",
+    "😅", "😉", "😇", "🥰", "😜", "🥳", "🤩", "🤯", "😱", "🥶", "😴", "🙄", "😬", "🥲", "😈", "🤡",
+    "👻", "🤖", "💪", "🙏", "👋", "🤞", "🫶", "💔", "🚀", "🎯", "👑", "💎", "⚔️", "🎲"];
+
+  /** An element with this text, our own emojis (":name:") drawn as pictures. */
+  function makeEmojiText(tag, className, text) {
+    const element = make(tag, className);
+    // Split on a captured name: every odd part is one.
+    String(text ?? "").split(new RegExp(`:(${OWN_EMOJIS.join("|")}):`)).forEach((part, i) => {
+      if (i % 2 === 0) return element.append(part);
+      const image = make("img", "own-emoji");
+      image.src = `assets/emojis/${part}.svg`;
+      image.alt = image.title = `:${part}:`;
+      element.append(image);
+    });
+    return element;
+  }
 
   /** A guestbook entry's emojis: one chip per emoji it has (yours lit), and "+" for the rest (signed in). */
   function makeCommentReactions(comment, canReact) {
@@ -2810,7 +2831,7 @@
           chip.title = mine ? "Take yours back" : "Add yours";
           chip.addEventListener("click", () => toggle(id, !mine));
         }
-        chip.append(make("span", "comment-reaction-glyph", glyph), make("span", "comment-reaction-count", format.number(count)));
+        chip.append(makeEmojiText("span", "comment-reaction-glyph", glyph), make("span", "comment-reaction-count", format.number(count)));
         return chip;
       });
       row.replaceChildren(...chips);
@@ -2823,7 +2844,7 @@
       open.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="12" r="8"/><path d="M8 14.5c1.6 1.6 4.4 1.6 6 0"/><path d="M8.5 9.5h.01M13.5 9.5h.01"/><path d="M20 3v5M17.5 5.5h5"/></svg>';   // our own SVG
       const pop = make("div", "emoji-pop");
       for (const [id, glyph] of COMMENT_EMOJIS) {
-        const pick = make("button", `emoji-pick${id === "gg" ? " emoji-pick--gg" : ""}`, glyph);
+        const pick = makeEmojiText("button", `emoji-pick${id === "gg" ? " emoji-pick--gg" : ""}`, glyph);
         pick.type = "button";
         pick.addEventListener("click", () => { add.classList.remove("is-open"); toggle(id, !comment.reactions?.[id]?.mine); });
         pop.appendChild(pick);
@@ -2860,7 +2881,7 @@
     open.textContent = "😊";
     const pop = make("div", "emoji-pop emoji-pop--write");
     for (const glyph of WRITE_EMOJIS) {
-      const pick = make("button", "emoji-pick", glyph);
+      const pick = makeEmojiText("button", "emoji-pick", glyph);
       pick.type = "button";
       pick.addEventListener("click", () => {
         if (box.value.length + glyph.length > box.maxLength) return;
@@ -3223,7 +3244,7 @@
         const item = make("li", "social-comment");
         const top = make("div", "social-comment-top");
         top.append(makePersonLink(comment.author), make("span", "social-event-when", format.ago(comment.created)));
-        item.append(top, make("p", "social-comment-text", comment.text), makeCommentReactions(comment, Boolean(viewer && !viewer.blockedBy)));
+        item.append(top, makeEmojiText("p", "social-comment-text", comment.text), makeCommentReactions(comment, Boolean(viewer && !viewer.blockedBy)));
         messages.appendChild(item);
       }
       main.appendChild(card("Guestbook", profile.comments.length ? messages : make("p", "social-empty", "No messages yet."),
@@ -3514,7 +3535,7 @@
           });
           top.appendChild(remove);
         }
-        item.append(top, make("p", "social-comment-text", comment.text),
+        item.append(top, makeEmojiText("p", "social-comment-text", comment.text),
           makeCommentReactions(comment, Boolean(viewer && !viewer.blockedBy)));
         list.appendChild(item);
       }

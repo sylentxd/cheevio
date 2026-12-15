@@ -3202,4 +3202,8 @@ button.comment-reaction:hover, button.comment-reaction:focus-visible { border-co
 .social-write-tools { display: flex; align-items: center; gap: 0.5rem; }
 .emoji-insert-open { width: 2rem; height: 2rem; border-style: solid; font-size: 1rem; filter: grayscale(0.6); }
 .emoji-insert-open:hover, .emoji-insert.is-open .emoji-insert-open { filter: none; border-color: var(--text-muted); }
-.emoji-pop--write { left: auto; right: 0; grid-template-columns: repeat(6, 2rem); }
+.emoji-pop--write { left: auto; right: 0; grid-template-columns: repeat(6, 2rem); max-height: 13.5rem; overflow: hidden scroll; overscroll-behavior: contain; scrollbar-width: thin; }
+/* Our own emojis (makeEmojiText). */
+.own-emoji { display: inline-block; width: 1.5em; height: 1.5em; vertical-align: -0.4em; }
+.comment-reaction-glyph .own-emoji { width: 1.2em; height: 1.2em; vertical-align: -0.25em; }
+.emoji-pick .own-emoji { vertical-align: middle; }
