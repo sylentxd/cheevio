@@ -2918,21 +2918,26 @@
     return answer;
   }
 
-  /** The GG button on one of `target`'s unlocks. Clickable when signed in, on someone else's profile. */
-  function makeGg(target, item, state, canReact) {
+  /**
+   * The GG button on one of `target`'s unlocks. Clickable when signed in, on someone else's profile; signed out, it
+   * opens the sign-in popup. `reactions[key]`: its GGs, kept up to date (the same unlock can show on another tab).
+   */
+  function makeGg(target, item, reactions, key, canReact) {
+    const guest = !api.signedIn();
     const gg = make("button", "social-gg");
     gg.type = "button";
-    let { count = 0, mine = false } = state ?? {};
+    let { count = 0, mine = false } = reactions[key] ?? {};
     const draw = () => {
       gg.textContent = count ? `GG ${format.number(count)}` : "GG";
       gg.setAttribute("aria-pressed", String(mine));
-      gg.title = canReact ? (mine ? "Take back your GG" : "Say GG") : count ? `${count} GG` : "";
-      gg.hidden = !canReact && !count;
+      gg.title = guest ? "Sign in to say GG" : canReact ? (mine ? "Take back your GG" : "Say GG") : count ? `${count} GG` : "";
+      gg.hidden = !canReact && !guest && !count;
     };
-    gg.disabled = !canReact;
+    gg.disabled = !canReact && !guest;
     gg.addEventListener("click", async () => {
+      if (!api.signedIn()) return openSignIn();
       gg.disabled = true;
-      try { ({ count, mine } = noteEarned(await api.account("react", { name: target, item, on: !mine }))); } catch { /* as it was */ }
+      try { ({ count, mine } = noteEarned(await api.account("react", { name: target, item, on: !mine }))); reactions[key] = { count, mine }; } catch { /* as it was */ }
       gg.disabled = false;
       draw();
     });
@@ -2968,7 +2973,7 @@
     if (entry.who) words.appendChild(makePersonLink({ name: entry.who }, "social-person social-person--inline"));
     words.append(what, make("span", "social-event-when", format.ago(entry.at)));
     words.lastChild.title = new Date(entry.at * 1000).toLocaleString();
-    row.append(words, makeGg(entry.who ?? who, entry.item, reactions[`${entry.who ?? who}|${entry.item}`] ?? reactions[entry.item], canReact));
+    row.append(words, makeGg(entry.who ?? who, entry.item, reactions, entry.who ? `${entry.who}|${entry.item}` : entry.item, canReact));
     return row;
   }
 
@@ -3412,7 +3417,7 @@
       return box;
     }
 
-    // Cheevos: the showcase (yours with Edit), then every cheevo they have, newest first.
+    // Cheevos: the showcase (yours with Edit), then every cheevo they have, newest first, each with its GGs.
     function drawCheevos() {
       const grid = make("ul", "social-showcase-grid social-showcase-grid--all");
       for (const id of [...owned].sort((a, b) => (profile.unlocked[b] || 0) - (profile.unlocked[a] || 0))) {
@@ -3421,6 +3426,8 @@
         const icon = make("span", "social-feat-icon");
         icon.innerHTML = featIcon(id, feat.secret);   // our own SVG
         item.append(icon, make("strong", "social-feat-name", feat.name), make("span", "social-feat-text", feat.text));
+        item.classList.add("social-feat--gg");
+        item.appendChild(makeGg(profile.name, `feat:${id}`, profile.reactions, `feat:${id}`, canReact));
         if (profile.unlocked[id]) item.title = `Unlocked ${format.date(profile.unlocked[id])}`;
         grid.appendChild(item);
       }
