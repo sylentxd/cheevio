@@ -1121,13 +1121,16 @@
     ["for-the-plot", "For the Plot", "Perfected an 18+ game. You were only there for the story, right?", true, false],
     ["franchise-fan", "Franchise Fan", "3 perfect games from the same series.", false, false, 3],
     ["moving-target", "Moving Target", "Your Hunt Score went up 10 visits in a row. (A visit: a day you open your ♡ profile.)", false, false, 10],
-    // Cheevio profiles (?p=): all but Doomscroller are worked out by the helper (worker/social.js: earnedBy, react).
+    // Cheevio profiles (?p=): all but Doomscroller, Ghost Mode and Caught You are worked out by the helper (worker/social.js: earnedBy, react).
     ["companionship", "Companionship", "You and another hunter follow each other.", false, false],
     ["dear-hunter", "Dear Hunter", "Wrote in another hunter's guestbook for the first time.", false, false],
     ["pen-pals", "Pen Pals", "You and another hunter wrote in each other's guestbooks.", false, false],
     ["good-sport", "Good Sport", "Gave a GG to a hunter with a higher Hunt Score than yours. (Both with Steam linked.)", false, false],
     ["first-gg", "First!", "Gave the very first GG on someone's unlock.", true, false],
     ["thx-u2", "thx u2", "You and another hunter gave each other a GG.", false, false],
+    ["conversation-starter", "Conversation Starter", "3 other hunters reacted to one of your guestbook messages.", false, false],
+    ["ghost-mode", "Ghost Mode", "Hid your online status. You were never here.", true, false],
+    ["caught-you", "Caught You", "Opened a friend's profile while they were online.", true, false],
     ["doomscroller", "Doomscroller", "Scrolled to the very end of your Following feed. Nothing left to see here.", true, false],
   ];
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
@@ -1137,7 +1140,7 @@
     ["Profiles and pins", "collector collector-2 collector-3 blood-slides globetrotter north-remembers speedrunner eeny-meeny picking-favorites "
       + "shelby full-house precious mayhem-vote the-purge surprise imposter second-opinion press-f echo"],
     ["Comparing", "rival self-love matchmaker underdog one-batch fist-my-bump preem-choom nemesis far-lands kindred-spirits great-minds generation-gap"],
-    ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 doomscroller"],
+    ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 conversation-starter ghost-mode caught-you doomscroller"],
     ["Friends and scoreboards", "among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us "
       + "squad-goals among-the-best very-best prime-asset champion podium group-effort not-entertained ghost-town tourist aura-farming paul-allen"],
     ["Your Steam profile", "perfectionist perfectionist-2 full-stack perfectionist-3 needle addict fresh-unlock weekend-warrior on-fire grand-collector "
@@ -1158,7 +1161,8 @@
   ].map(([name, ids]) => [name, ids.split(" ")]);
   const featGroupOf = (id) => FEAT_GROUPS.find(([, ids]) => ids.includes(id))?.[0] ?? "Other";
   // Added in the last batch: "New" on the cheevos page even for a browser that never had a list of the known ones.
-  const FEATS_RECENT = ["companionship", "dear-hunter", "pen-pals", "good-sport", "first-gg", "thx-u2", "doomscroller"];
+  const FEATS_RECENT = ["companionship", "dear-hunter", "pen-pals", "good-sport", "first-gg", "thx-u2", "doomscroller",
+    "conversation-starter", "ghost-mode", "caught-you"];
   const DRG_APPID = 548430;   // Deep Rock Galactic (Found Carl!)
   const OWNER_STEAMID = "76561198236452270";   // Sylent ([REDACTED])
   const recentOpens = [];   // [steamid, when] of the profiles opened in the last minute (Speedrunner)
@@ -2894,7 +2898,7 @@
       badge.type = "button";
       badge.addEventListener("click", async () => {
         badge.disabled = true;
-        try { ({ online } = await api.account("online", { show: Boolean(online.hidden) })); } catch { /* as it was */ }
+        try { ({ online } = await api.account("online", { show: Boolean(online.hidden) })); if (online.hidden) unlockSite("ghost-mode"); } catch { /* as it was */ }
         badge.disabled = false;
         draw();
       });
@@ -2996,6 +3000,7 @@
     if (profile.steam?.steamid === OWNER_STEAMID) profile.badge = "owner";   // the owner's own Steam profile linked
     setTitle(profile.name);
     const self = Boolean(viewer?.self);
+    if (viewer?.friend === "friends" && profile.online?.now) unlockSite("caught-you");
     const canReact = Boolean(viewer && !self && !viewer.blockedBy);
     const redraw = () => showSocialProfile(rawName);
     const steam = profile.steam ?? null;

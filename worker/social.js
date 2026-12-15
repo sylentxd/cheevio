@@ -187,7 +187,7 @@ export const socialMethods = {
     return { body: { viewer: this.viewerOf(other, me), earned: this.earnedBy(me) } };
   },
 
-  /** The cheevos that take two accounts, as far as `me` has earned them: Companionship, Dear Hunter, Pen Pals, thx u2. */
+  /** The cheevos that take two accounts, as far as `me` has earned them: Companionship, Dear Hunter, Pen Pals, thx u2, Conversation Starter. */
   earnedBy(me) {
     const has = (query) => this.sql.exec(query, me.id).toArray().length > 0;
     return [
@@ -198,6 +198,8 @@ export const socialMethods = {
         WHERE x.author = ?1 AND x.profile != ?1 LIMIT 1`) && "pen-pals",
       has(`SELECT 1 FROM reactions x JOIN reactions y ON y.author = x.target AND y.target = x.author
         WHERE x.author = ?1 AND x.target != ?1 LIMIT 1`) && "thx-u2",
+      has(`SELECT 1 FROM comments c JOIN comment_reactions r ON r.comment = c.id
+        WHERE c.author = ?1 AND r.author != ?1 GROUP BY c.id HAVING COUNT(DISTINCT r.author) >= 3 LIMIT 1`) && "conversation-starter",
     ].filter(Boolean);
   },
 

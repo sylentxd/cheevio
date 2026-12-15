@@ -143,6 +143,10 @@
   LINE["good-sport"] = "<path d=\"M7.5 11v9H4v-9z\"/><path d=\"M7.5 11.5l3.8-7.8a2 2 0 0 1 2 2.2l-.5 3.6h5.4a1.8 1.8 0 0 1 1.8 2.1l-1.1 6.8a1.9 1.9 0 0 1-1.9 1.6H7.5\"/>";
   LINE["first-gg"] = "<path d=\"M4 4.5h16a1.5 1.5 0 0 1 1.5 1.5v9.5A1.5 1.5 0 0 1 20 17h-8l-4 4v-4H4a1.5 1.5 0 0 1-1.5-1.5V6A1.5 1.5 0 0 1 4 4.5z\"/><path d=\"M9 8.5l1.8-1v6.5M15.5 7.5v3.8M15.5 14h.01\"/>";
   LINE["thx-u2"] = "<path d=\"M4 9h14l-3.5-3.5M20 15H6l3.5 3.5\"/><path d=\"M4 9v2.5M20 15v-2.5\"/>";
+  // A smiling message and its three readers, a ghost fading out, an eye wide open.
+  LINE["conversation-starter"] = "<path d=\"M5 3h14a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 19 13h-6.5L9 16v-3H5a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 5 3z\"/><path d=\"M9.5 6.3h.01M14.5 6.3h.01M9 9c1.6 1.5 4.4 1.5 6 0\"/><circle cx=\"5.5\" cy=\"20\" r=\"1.7\"/><circle cx=\"12\" cy=\"20\" r=\"1.7\"/><circle cx=\"18.5\" cy=\"20\" r=\"1.7\"/>";
+  LINE["ghost-mode"] = "<path d=\"M6 20V11a6 6 0 0 1 12 0v9l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5z\" stroke-dasharray=\"2.4 2.6\"/><path d=\"M9 11.5h2M13 11.5h2\"/><path d=\"M3.5 3.5l17 17\"/>";
+  LINE["caught-you"] = "<path d=\"M2.5 13S6 6.5 12 6.5 21.5 13 21.5 13 18 19.5 12 19.5 2.5 13 2.5 13z\"/><circle cx=\"12\" cy=\"13\" r=\"3\"/><path d=\"M12 1.8v2M5.2 3.8l1.2 1.7M18.8 3.8l-1.2 1.7\"/>";
   LINE["doomscroller"] = "<rect x=\"6\" y=\"2.5\" width=\"12\" height=\"19\" rx=\"2.5\"/><path d=\"M9 6.5h6M9 9.5h6\"/><path d=\"M12 12.5v5.5M9.5 15.5l2.5 2.5 2.5-2.5\"/>";
   const FEAT_LINE = {
     "companionship": "companionship",
@@ -151,6 +155,9 @@
     "good-sport": "good-sport",
     "first-gg": "first-gg",
     "thx-u2": "thx-u2",
+    "conversation-starter": "conversation-starter",
+    "ghost-mode": "ghost-mode",
+    "caught-you": "caught-you",
     "doomscroller": "doomscroller",
     "franchise-fan": "franchise-fan",
     "moving-target": "moving-target",
