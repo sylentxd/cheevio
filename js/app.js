@@ -1137,11 +1137,12 @@
     ["player-2", "Player 2", "A friend offered to help you with a game.", false, false],
     ["better-together", "Better Together", "One of you asked for help, the other offered, and now you've both perfected the game.", false, true],
     ["identity-crisis", "Identity Crisis", "Changed your title 5 times in a single day. Who are you, really?", true, false],
-    ["top-5", "I Like This", "Filled all 5 of your favorite games.", false, false],
+    ["top-5", "I Like This", "Filled all 12 favorite games.", false, false],
     ["left-on-read", "Left on Read", "Answered a friend request that had been waiting for 30 days or more.", true, false],
     ["emoji-movie", "Emoji Movie", "Wrote a guestbook message with nothing but emojis.", true, false],
     ["full-set", "Full Set", "Used every Cheevoticon on your profile, in guestbooks or as a reaction.", false, false],
     ["alt-f4", "Alt+F4", "Typed alt f4. It did exactly what it says.", true, false],
+    ["hunted", "The HUNTED", "Typed sylent, and something started looking for you. You are now being hunted.", true, true],
   ];
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
   const FEAT_GROUPS = [
@@ -1166,7 +1167,7 @@
       + "samurai high-noon patient-zero five-nights friday-13 ho-ho-ho new-year summer-sale early-adopter anniversary home-alone group-activity "
       + "blake tread-lightly offline-mode shift-tab"],
     ["Secrets", "curious grinder nice cookie-clicker meow gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
-      + "gravity quick-draw hello-there is-anyone-there fsociety coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 blind "
+      + "gravity quick-draw hello-there is-anyone-there fsociety coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
       + "keyboard-warrior flowers psychosis amaze"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking"],
   ].map(([name, ids]) => [name, ids.split(" ")]);
@@ -1190,6 +1191,7 @@
     "underdog": "Underdog",
     "better-together": "Player Two",
     "full-set": "Emoji Connoisseur",
+    "hunted": "The HUNTED",
   };
   // A title's colour: its cheevo's group's (FEAT_GROUPS).
   const TITLE_COLOURS = {
@@ -1197,9 +1199,20 @@
     "Friends and scoreboards": "#6c9dff", "Your Steam profile": "#ffcf5c", "Visits and time": "#a98bff", "Secrets": "#3ddc97",
     "Sylent's other sites": "#c9d4e3",
   };
+  /** Text, with any "HUNTED" or "The HUNTED" in it glitching (css: .glitch). */
+  function makeGlitchText(tag, className, text) {
+    const element = make(tag, className);
+    text.split(/((?:The )?HUNTED)/).forEach((part, i) => {
+      if (i % 2 === 0) return element.append(part);
+      const glitch = make("span", "glitch", part);
+      glitch.dataset.text = part;
+      element.append(glitch);
+    });
+    return element;
+  }
   /** A title in its group's colour. */
   function makeTitleName(id, tag = "span", className = "") {
-    const element = make(tag, `title-name ${className}`.trim(), TITLES[id]);
+    const element = makeGlitchText(tag, `title-name ${className}`.trim(), TITLES[id]);
     element.style.setProperty("--title", TITLE_COLOURS[featGroupOf(id)] ?? "#ffffff");   // (one of our own colours)
     return element;
   }
@@ -1225,7 +1238,7 @@
   const featGroupOf = (id) => FEAT_GROUPS.find(([, ids]) => ids.includes(id))?.[0] ?? "Other";
   // Added in the last batch: "New" on the cheevos page even for a browser that never had a list of the known ones.
   const FEATS_RECENT = ["i-got-you", "player-2", "better-together", "identity-crisis", "top-5", "left-on-read", "emoji-movie",
-    "full-set", "alt-f4"];
+    "full-set", "alt-f4", "hunted"];
   const DRG_APPID = 548430;   // Deep Rock Galactic (Found Carl!)
   const OWNER_STEAMID = "76561198236452270";   // Sylent ([REDACTED])
   const recentOpens = [];   // [steamid, when] of the profiles opened in the last minute (Speedrunner)
@@ -2159,6 +2172,79 @@
     setTimeout(() => { root.classList.remove("psychosis"); veil.remove(); }, 3000);
   }
 
+  /**
+   * The HUNTED: "sylent" typed: every word on screen turns into HUNTED, it goes dark, and a crosshair searches the
+   * page until it finds the pointer, and stays on it. About 8 seconds; a click or Escape ends it.
+   */
+  function beHunted() {
+    unlockSite("hunted");
+    const root = document.documentElement;
+    if (root.classList.contains("hunted")) return;
+    root.classList.add("hunted");
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timers = [];
+    const later = (ms, run) => timers.push(setTimeout(run, ms));
+    // The words, a few at a time (each keeps its length), and what they were.
+    const changed = [];
+    if (!still) {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      const words = [];
+      while (walker.nextNode() && words.length < 300) {
+        const node = walker.currentNode, parent = node.parentElement;
+        if (!node.data.trim() || !parent || parent.closest("script, style, noscript, svg, input, textarea, select, .unlock-toast")) continue;
+        const box = parent.getBoundingClientRect();
+        if (box.width && box.bottom > 0 && box.top < innerHeight) words.push(node);
+      }
+      words.sort(() => Math.random() - 0.5);
+      words.forEach((node, i) => later(600 + (i / words.length) * 2200, () => {
+        const was = node.data;
+        let at = 0;
+        node.data = was.replace(/\S/g, () => "HUNTED"[at++ % 6]);
+        changed.push([node, was, node.data]);
+      }));
+    }
+    const veil = make("div", "hunt-veil");
+    veil.setAttribute("aria-hidden", "true");
+    const scope = make("div", "hunt-scope");
+    scope.innerHTML = '<svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="50" cy="50" r="34"/><circle cx="50" cy="50" r="20" stroke-dasharray="6 8"/><path d="M50 4v26M50 70v26M4 50h26M70 50h26"/><circle cx="50" cy="50" r="2" fill="currentColor"/></svg>';   // our own SVG
+    const words = make("div", "hunt-words");
+    words.append(make("p", "hunt-lead", "You are now being"), makeGlitchText("p", "hunt-big", "HUNTED"));
+    veil.append(scope, words);
+    document.body.appendChild(veil);
+    // Where the pointer is (until it moves: above the words), and the crosshair on its way there.
+    let target = [innerWidth / 2, innerHeight * 0.24], found = still;
+    const aim = ([x, y]) => { scope.style.left = `${x}px`; scope.style.top = `${y}px`; };
+    const follow = (event) => { target = [event.clientX, event.clientY]; if (found) aim(target); };
+    const lock = () => {
+      found = true;
+      aim(target);
+      scope.classList.add("hunt-scope--locked");
+      veil.classList.add("hunt-veil--found");
+    };
+    if (still) lock(); else {
+      aim([innerWidth * 0.12, innerHeight * 0.2]);
+      [[0.8, 0.3], [0.3, 0.75], [0.72, 0.82], [0.2, 0.4]].forEach(([x, y], i) => later(100 + i * 750, () => aim([innerWidth * x, innerHeight * y])));
+      later(3100, () => aim(target));
+      later(3800, lock);
+    }
+    const end = () => {
+      for (const timer of timers) clearTimeout(timer);
+      removeEventListener("pointermove", follow, true);
+      removeEventListener("pointerdown", end, true);
+      removeEventListener("keydown", key, true);
+      // (Only where nothing else was written meanwhile.)
+      for (const [node, was, now] of changed) if (node.data === now) node.data = was;
+      root.classList.remove("hunted");
+      veil.classList.add("hunt-veil--out");
+      setTimeout(() => veil.remove(), 400);
+    };
+    const key = (event) => { if (event.key === "Escape") end(); };
+    addEventListener("pointermove", follow, true);
+    addEventListener("pointerdown", end, true);
+    addEventListener("keydown", key, true);
+    later(8000, end);
+  }
+
   /** Gravity: "gravity" typed: what's on screen drops to the bottom, bounces, and floats back up. */
   let falling = false;
   function gravity() {
@@ -2520,7 +2606,9 @@
       if (/(^|[^a-z])gg$/.test(typed)) unlockSite("great-sportsmanship");
       if (typed.endsWith("rm -rf")) niceTry();
       // (Not while writing something: the tab closes, and it would be lost.)
-      if (/alt ?\+? ?f4$/.test(typed) && !event.target.closest?.("textarea, [contenteditable], .social input, .account-box input, .account-dialog input")) altF4();
+      const writing = event.target.closest?.("textarea, [contenteditable], .social input, .account-box input, .account-dialog input");
+      if (/alt ?\+? ?f4$/.test(typed) && !writing) altF4();
+      if (typed.endsWith("sylent") && !writing) beHunted();
       if (typed.endsWith("ping")) pong();
       if (typed.endsWith("gravity")) gravity();
       if (typed.endsWith("night")) nightVision();
@@ -3187,7 +3275,7 @@
       icon.innerHTML = featIcon(feat.id, feat.secret);   // our own SVG (js/feat-icons.js)
       row.appendChild(icon);
       what = make("span", "social-event-text");
-      what.append("Unlocked ", make("strong", "", feat.name));
+      what.append("Unlocked ", makeGlitchText("strong", "", feat.name));
       what.title = feat.text;
     } else {
       const game = entry.game ?? {};
@@ -3208,6 +3296,7 @@
     return row;
   }
 
+  const FAVORITES = 12;   // favorite games on a profile, at most (worker/social.js: FAVORITES is the same)
   // The pictures beside some of a profile's card titles: our own SVG.
   const CARD_ICONS = {
     favorites: '<path d="M12 20.5 4.2 12.800a4.900 4.900 0 0 1 0-7 4.900 4.900 0 0 1 7 0l.8.8.8-.8a4.900 4.900 0 0 1 7 7Z"/>',
@@ -3355,7 +3444,7 @@
     if (profile.steam?.steamid === OWNER_STEAMID) profile.badge = "owner";   // the owner's own Steam profile linked
     setTitle(profile.name);
     const self = Boolean(viewer?.self);
-    if (self && profile.favorites?.length >= 5) unlockSite("top-5");
+    if (self && profile.favorites?.length >= FAVORITES) unlockSite("top-5");
     if (viewer?.friend === "friends" && profile.online?.now) unlockSite("caught-you");
     const canReact = Boolean(viewer && !self && !viewer.blockedBy);
     const redraw = () => showSocialProfile(rawName);
@@ -3866,7 +3955,7 @@
             const item = make("li", `social-feat${feat.rare && !feat.secret ? " social-feat--rare" : ""}`);
             const icon = make("span", "social-feat-icon");
             icon.innerHTML = featIcon(id, feat.secret);   // our own SVG
-            item.append(icon, make("strong", "social-feat-name", feat.name), make("span", "social-feat-text", feat.text));
+            item.append(icon, makeGlitchText("strong", "social-feat-name", feat.name), make("span", "social-feat-text", feat.text));
             grid.appendChild(item);
           }
           box.appendChild(grid);
@@ -3928,7 +4017,7 @@
         const item = make("li", `social-feat${feat.rare && !feat.secret ? " social-feat--rare" : ""}`);
         const icon = make("span", "social-feat-icon");
         icon.innerHTML = featIcon(id, feat.secret);   // our own SVG
-        item.append(icon, make("strong", "social-feat-name", feat.name), make("span", "social-feat-text", feat.text));
+        item.append(icon, makeGlitchText("strong", "social-feat-name", feat.name), make("span", "social-feat-text", feat.text));
         item.classList.add("social-feat--gg");
         item.appendChild(makeGg(profile.name, `feat:${id}`, profile.reactions, `feat:${id}`, canReact));
         if (profile.unlocked[id]) item.title = `Unlocked ${format.date(profile.unlocked[id])}`;
@@ -3957,7 +4046,7 @@
       return button;
     };
 
-    // Favorite games: up to 5, yours with a way to change them.
+    // Favorite games: up to FAVORITES, yours with a way to change them.
     function makeFavorites() {
       const box = card("");
       box.classList.add("social-card--favorites");
@@ -3971,12 +4060,12 @@
           if (editing) cell.appendChild(makeTakeOut(game, "favorite-remove", (answer) => { profile.favorites = answer.favorites; draw(); }));
           grid.appendChild(cell);
         }
-        box.replaceChildren(makeCardTitle("favorites", "Favorite games"), games.length ? grid : make("p", "social-empty", "Pick up to 5 games you love."));
+        box.replaceChildren(makeCardTitle("favorites", "Favorite games"), games.length ? grid : make("p", "social-empty", `Pick up to ${FAVORITES} games you love.`));
         if (!self) return;
-        if (editing && games.length < 5) {
+        if (editing && games.length < FAVORITES) {
           box.appendChild(makeGamePicker(library?.games ?? [], async (appid) => {
             profile.favorites = (await api.account("favorite-add", { appid })).favorites;
-            if (profile.favorites.length >= 5) unlockSite("top-5");
+            if (profile.favorites.length >= FAVORITES) unlockSite("top-5");
             draw();
           }, games));
         }
@@ -4436,7 +4525,7 @@
       const icon = make("span", "feat-icon");
       icon.innerHTML = featIcon(id, secret);   // our own SVG (js/feat-icons.js)
       const words = make("div", "feat-words");
-      const title = make("strong", "feat-name", secret ? "???" : name);
+      const title = makeGlitchText("strong", "feat-name", secret ? "???" : name);
       if (fresh) title.appendChild(make("span", "feat-new", "New"));
       words.append(title, make("span", "feat-text", secret ? "Hidden cheevo. Keep exploring…" : text));
       // The title it comes with (a hidden one's, still locked: only that there is one).
@@ -4668,7 +4757,7 @@
     icon.innerHTML = featIcon(id);   // our own SVG (js/feat-icons.js)
     const words = make("div", "unlock-toast-words");
     words.append(make("span", "unlock-toast-kicker", rare ? "Rare cheevo unlocked" : "Cheevo unlocked"),
-      make("strong", "unlock-toast-name", name), make("span", "unlock-toast-text", text));
+      makeGlitchText("strong", "unlock-toast-name", name), make("span", "unlock-toast-text", text));
     toast.append(icon, words);
     if (TITLES[id]) toast.appendChild(makeTitleUnlock(id));
     const shownAt = performance.now();

@@ -148,18 +148,21 @@
   LINE["ghost-mode"] = "<path d=\"M6 20V11a6 6 0 0 1 12 0v9l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5z\" stroke-dasharray=\"2.4 2.6\"/><path d=\"M9 11.5h2M13 11.5h2\"/><path d=\"M3.5 3.5l17 17\"/>";
   LINE["caught-you"] = "<path d=\"M2.5 13S6 6.5 12 6.5 21.5 13 21.5 13 18 19.5 12 19.5 2.5 13 2.5 13z\"/><circle cx=\"12\" cy=\"13\" r=\"3\"/><path d=\"M12 1.8v2M5.2 3.8l1.2 1.7M18.8 3.8l-1.2 1.7\"/>";
   LINE["doomscroller"] = "<rect x=\"6\" y=\"2.5\" width=\"12\" height=\"19\" rx=\"2.5\"/><path d=\"M9 6.5h6M9 9.5h6\"/><path d=\"M12 12.5v5.5M9.5 15.5l2.5 2.5 2.5-2.5\"/>";
-  // An arm round a friend, the second controller, two rings sharing a star, a face of two minds, a heart with a 5, a read message,
+  // An arm round a friend, the second controller, two rings sharing a star, a face of two minds, a heart with a 12, a read message,
   // a smiling clapperboard, four faces, and a window closing.
   LINE["i-got-you"] = "<circle cx=\"8\" cy=\"6.500\" r=\"3\"/><circle cx=\"16.500\" cy=\"7.500\" r=\"2.600\"/><path d=\"M2.500 20.500v-3a5 5 0 0 1 5-5h1c2 0 3.200 1 5 1h4a1.600 1.600 0 0 1 0 3.200h-4c-1 0-1.800-.2-2.500-.5v4.300\"/><path d=\"M20.500 20.500v-4.500c0-1.600-.8-2.800-2-3.400\"/>";
   LINE["player-2"] = "<path d=\"M7 8h10a4.500 4.500 0 0 1 4.400 3.600l.9 4.600a2.500 2.500 0 0 1-4.400 2L15.800 16H8.200l-2.100 2.200a2.500 2.500 0 0 1-4.400-2l.9-4.600A4.500 4.500 0 0 1 7 8z\"/><path d=\"M7.300 10.300v3M5.800 11.800h3M12 8V5.500M9.500 5.500h5\"/><text x=\"16.300\" y=\"14.300\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"6.500\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">2</text>";
   LINE["better-together"] = "<circle cx=\"8.500\" cy=\"13.500\" r=\"6\"/><circle cx=\"15.500\" cy=\"13.500\" r=\"6\"/><path d=\"M12 8.700a6 6 0 0 1 0 9.600 6 6 0 0 1 0-9.600z\" fill=\"currentColor\" fill-opacity=\".35\" stroke=\"none\"/><path d=\"M12 1.500l.9 1.900 2.100.3-1.500 1.500.3 2.100-1.800-1-1.800 1 .3-2.100L9 3.700l2.100-.3z\" fill=\"currentColor\" stroke=\"none\"/>";
   LINE["identity-crisis"] = "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 3v18\" stroke-dasharray=\"2 2.200\"/><path d=\"M8 9.500h.01M16 9.500h.01M12 16.500c-2 0-3.600-.8-4.500-2.300M12 14.300c1.900 0 3.500.8 4.500 2.300\"/>";
-  LINE["top-5"] = "<path d=\"M12 20.500l-7.700-7.600a5 5 0 0 1 7.100-7l.6.6.6-.6a5 5 0 0 1 7.100 7z\"/><text x=\"12\" y=\"15.200\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"8.500\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">5</text>";
+  LINE["top-5"] = "<path d=\"M12 20.500l-7.700-7.600a5 5 0 0 1 7.100-7l.6.6.6-.6a5 5 0 0 1 7.100 7z\"/><text x=\"12\" y=\"15.200\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"7.500\" letter-spacing=\"-.4\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">12</text>";
   LINE["left-on-read"] = "<path d=\"M5 4h14a1.500 1.500 0 0 1 1.500 1.500v9A1.500 1.500 0 0 1 19 16h-7l-4.500 4v-4H5a1.500 1.500 0 0 1-1.500-1.500v-9A1.500 1.500 0 0 1 5 4z\"/><path d=\"M6.500 10.300l2.300 2.300L13.300 8M11.500 12.300l.4.300L16.500 8\"/>";
   LINE["emoji-movie"] = "<rect x=\"3\" y=\"9.500\" width=\"18\" height=\"11.500\" rx=\"1.500\"/><path d=\"M3.200 9.300l-.5-3.100 17.100-3.400.6 3.100zM7.300 5.300l2.300 2.600M12.300 4.300l2.300 2.600\"/><path d=\"M9.500 13.500h.01M14.500 13.500h.01M8.800 16c1.700 2 4.700 2 6.400 0\"/>";
   LINE["full-set"] = "<circle cx=\"7\" cy=\"7\" r=\"4.3\"/><path d=\"M5.6 6h.01M8.4 6h.01M5.500 8.300c.9.9 2.100.9 3 0\"/><circle cx=\"17\" cy=\"7\" r=\"4.3\"/><path d=\"M15.6 6h.01M18.4 6h.01M15.500 8.700h3\"/><circle cx=\"7\" cy=\"17\" r=\"4.3\"/><path d=\"M5.6 16h.01M8.4 16h.01M5.500 19c.9-.9 2.100-.9 3 0\"/><path d=\"M17 21.200s-4.300-2.300-4.300-5.300a2.200 2.200 0 0 1 4.300-.9 2.200 2.200 0 0 1 4.300.9c0 3-4.300 5.300-4.300 5.300z\" fill=\"currentColor\" fill-opacity=\".3\"/>";
   LINE["alt-f4"] = "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 8.500h18M6 6.300h.01M8.500 6.300h.01\"/><path d=\"M9 11.500l6 5.500M15 11.500L9 17\"/>";
+  // Someone in the crosshair.
+  LINE["hunted"] = "<circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M12 1.500v5M12 17.500v5M1.500 12h5M17.500 12h5\"/><circle cx=\"12\" cy=\"10.300\" r=\"1.500\"/><path d=\"M9.300 15.200a2.700 2.700 0 0 1 5.400 0\"/>";
   const FEAT_LINE = {
+    "hunted": "hunted",
     "i-got-you": "i-got-you",
     "player-2": "player-2",
     "better-together": "better-together",

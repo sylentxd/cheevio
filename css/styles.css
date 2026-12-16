@@ -2749,6 +2749,45 @@ html.psychosis body > *:not(.psychosis-veil):not(.unlock-toast) {
 }
 @keyframes psychosis-tear { to { background-position: 0 200vh, 0 0; } }
 
+/* "HUNTED", glitching (js/app.js: makeGlitchText): its red and blue copies show behind it, and slip aside now and then in torn strips. */
+.glitch { position: relative; isolation: isolate; display: inline-block; white-space: nowrap; color: #eafff4; -webkit-text-fill-color: #eafff4; letter-spacing: 0.06em; }
+.glitch::before, .glitch::after { content: attr(data-text); content: attr(data-text) / ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.glitch::before { color: #ff2b55; -webkit-text-fill-color: #ff2b55; transform: translateX(-0.09em); clip-path: inset(0 0 30% 0); animation: glitch-a 3.4s steps(1) infinite; }
+.glitch::after { color: #2be8ff; -webkit-text-fill-color: #2be8ff; transform: translateX(0.09em); clip-path: inset(30% 0 0 0); animation: glitch-b 2.7s steps(1) infinite; }
+@keyframes glitch-a {
+  0%, 100% { transform: translateX(-0.09em); clip-path: inset(0 0 30% 0); }
+  62% { transform: translateX(-0.2em); clip-path: inset(18% 0 60% 0); }
+  67% { transform: translateX(0.16em); clip-path: inset(40% 0 35% 0); }
+  72% { transform: translateX(-0.1em); clip-path: inset(5% 0 78% 0); }
+  77% { transform: translateX(-0.09em); clip-path: inset(0 0 30% 0); }
+}
+@keyframes glitch-b {
+  0%, 100% { transform: translateX(0.09em); clip-path: inset(30% 0 0 0); }
+  48% { transform: translateX(0.22em); clip-path: inset(62% 0 14% 0); }
+  54% { transform: translateX(-0.14em); clip-path: inset(30% 0 50% 0); }
+  60% { transform: translateX(0.1em); clip-path: inset(80% 0 4% 0); }
+  66% { transform: translateX(0.09em); clip-path: inset(30% 0 0 0); }
+}
+@media (prefers-reduced-motion: reduce) { .glitch::before, .glitch::after { animation: none; } }
+@media (forced-colors: active) { .glitch { color: CanvasText; -webkit-text-fill-color: CanvasText; } .glitch::before, .glitch::after { display: none; } }
+
+/* The HUNTED (js/app.js: beHunted): it goes dark, and a crosshair looks for you. Nothing strobes. */
+html.hunted { overflow-x: clip; }
+.hunt-veil { position: fixed; inset: 0; z-index: 59; overflow: hidden; pointer-events: none; animation: hunt-in 0.6s ease-out;
+  background: radial-gradient(ellipse at center, rgba(20, 0, 6, 0.55) 0%, rgba(8, 0, 2, 0.88) 70%, #000 100%); transition: background-color 0.5s, opacity 0.4s; }
+.hunt-veil--found { background-color: rgba(10, 0, 3, 0.72); }
+.hunt-veil--out { opacity: 0; }
+@keyframes hunt-in { from { opacity: 0; } }
+.hunt-scope { position: absolute; width: 11rem; height: 11rem; margin: -5.5rem 0 0 -5.5rem; color: rgba(255, 92, 134, 0.75); transition: left 0.65s cubic-bezier(.5, 0, .2, 1), top 0.65s cubic-bezier(.5, 0, .2, 1), transform 0.3s, color 0.3s; }
+.hunt-scope svg { display: block; width: 100%; height: 100%; }
+.hunt-scope--locked { color: #ff1f4b; transform: scale(0.6); filter: drop-shadow(0 0 10px #ff1f4b); transition: left 0.18s ease-out, top 0.18s ease-out, transform 0.3s, color 0.3s; }
+.hunt-words { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; opacity: 0; transform: scale(1.08); transition: opacity 0.35s 0.25s, transform 0.5s 0.25s; }
+.hunt-veil--found .hunt-words { opacity: 1; transform: none; }
+.hunt-words p { margin: 0; }
+.hunt-lead { color: #ffd5de; font-size: clamp(1rem, 4vw, 1.7rem); letter-spacing: 0.04em; }
+.hunt-big { font-size: clamp(3.2rem, 17vw, 8.5rem); font-weight: 800; line-height: 1.1; }
+@media (prefers-reduced-motion: reduce) { .hunt-veil, .hunt-scope, .hunt-scope--locked, .hunt-words { animation: none; transition: none; } }
+
 /* Cheevio profiles (?p=<name>, showSocialProfile in app.js). */
 .social { max-width: 52rem; margin: 0 auto; padding-bottom: 3rem; }
 .social-missing-title { text-align: center; margin-top: 3rem; }

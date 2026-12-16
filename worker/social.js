@@ -73,14 +73,14 @@ const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy"
 // The cheevos that come with a title (js/app.js: TITLES has the titles and their colours).
 const TITLES = ["perfectionist-3", "one-who-knocks", "coin", "five-nights", "meow", "cookie-clicker", "doomscroller", "bundle-victim",
   "early-adopter", "best-user", "detective", "precious", "collector-3", "nemesis", "underdog",
-  "better-together", "full-set"];
+  "better-together", "full-set", "hunted"];
 // Cheevio's own emojis, ":name:" in texts (js/app.js: OWN_EMOJIS): Full Set takes them all.
 const OWN_EMOJIS = ["smile", "lol", "wink", "tongue", "cool", "love", "cry", "rage", "shock", "sleepy", "devil", "champ",
   "sad", "blush", "nerd", "think", "sick", "dead", "party", "gamer", "zip", "trophy",
   "diamond", "again", "broken", "perfect"];
 const LEFT_ON_READ = 30 * 86400;      // seconds a friend request waited (Left on Read)
 const BIO_MAX = 120;                  // characters
-const FAVORITES = 5;
+const FAVORITES = 12;                 // (js/app.js: FAVORITES is the same)
 const HELP_MAX = 5;                   // games an account can ask help with at once
 const HELP_NOTE_MAX = 140;
 const ALERT_DAYS = 30;                // how far back notifications go (friend requests waiting: however old)
