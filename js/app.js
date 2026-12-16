@@ -55,10 +55,13 @@
   // Seconds between refreshes of one profile, by library size: a big one costs many more Steam calls.
   // The helper keeps its answers for the shortest of these (PLAYER_SECONDS in worker/cheevio.js).
   const REFRESH_COOLDOWNS = [
-    { games: 1000, seconds: 24 * 3600 },   // 1,000 games or more: once a day (the helper keeps their profile this long)
+    { games: 1000, seconds: 24 * 3600 },   // 1,000 games or more: a full load (every game) once a day
     { games: 300, seconds: 5 * 60 },     // 300 to 999
     { games: 0, seconds: 2 * 60 },       // fewer than 300
   ];
+  // A quick refresh (only the games played since) of a 1,000+ library: the helper asks Steam for its game list
+  // anew this often (BIG_REFRESH_SECONDS in worker/cheevio.js).
+  const BIG_QUICK_REFRESH_SECONDS = 10 * 60;
   const refreshCooldown = (profile) =>
     REFRESH_COOLDOWNS.find(({ games }) => (profile?.games.length ?? 0) >= games).seconds;
   const STEAM_PRIVACY_URL = "https://steamcommunity.com/my/edit/settings";
@@ -353,7 +356,7 @@
 
       let profile;
       try {
-        profile = await api.profile(input);
+        profile = await api.profile(input, { refresh: Boolean(before) });
       } catch (error) {
         release();
         // A Refresh Steam (or the helper) turned down: the profile stays as it was, with a note why.
@@ -473,8 +476,8 @@
 
   /**
    * Seconds until this profile may be refreshed again: 0 when it may (always 0 for the owner; for VIPs
-   * too, except on a 1,000+ library: those wait like everyone, as the helper keeps their profile that long).
-   * A quick refresh (only the games played since) has the shortest cooldown; a full one, by library size.
+   * too, except on a 1,000+ library: those wait like everyone, as the helper asks Steam for its game list only so often).
+   * A quick refresh (only the games played since): 2 minutes, 10 on a 1,000+ library; a full one, by library size.
    */
   function refreshWait() {
     if (!player.savedAt) return 0;
@@ -482,11 +485,10 @@
     if (memory.get(FREE_KEY, false) && (!big || lookups?.role === "owner")) return 0;
     return Math.max(0, player.savedAt + nextRefreshCooldown() - Math.floor(Date.now() / 1000));
   }
-  // A full load waits by library size; a quick one the shortest, except a 1,000+ library's: the helper
-  // keeps its profile for that long (BIG_PLAYER_SECONDS in worker/cheevio.js), so sooner shows nothing new.
+  // A full load waits by library size; a quick one the shortest, or BIG_QUICK_REFRESH_SECONDS for a 1,000+ library.
   const nextRefreshCooldown = () =>
-    (fullRefreshDue(player.fullAt) || (player.profile?.games.length ?? 0) >= REFRESH_COOLDOWNS[0].games
-      ? refreshCooldown(player.profile) : REFRESH_COOLDOWNS.at(-1).seconds);
+    (fullRefreshDue(player.fullAt) ? refreshCooldown(player.profile)
+      : (player.profile?.games.length ?? 0) >= REFRESH_COOLDOWNS[0].games ? BIG_QUICK_REFRESH_SECONDS : REFRESH_COOLDOWNS.at(-1).seconds);
 
   const PARTIAL_SAVE_MS = 15000;   // a load in progress is saved this often
   const RETRY_PAUSE_MS = 3000;     // before trying the games that failed once more, at the end of a load
@@ -5704,16 +5706,20 @@
     ["wishlist", "Wishlist deals", "Games on your wishlist that are on sale, and how hard they are to complete."],
     ["country", "Scoreboards", "Rank against everyone, your country, your Steam friends or Cheevio's Steam group, all by Hunt Score."],
     ["challenge", "Weekly challenge", "A new goal every Monday, from perfect games to the rarest unlocks. Open to members of Cheevio's Steam group: play anything you like and climb the week's board."],
-    ["social", "Your Cheevio profile", "Get your own page: your cheevos, a showcase and your favorite games. You choose who sees your Steam stats."],
-    ["feed", "Hunt together", "Follow hunters and add friends, see what they unlocked and perfected, say GG and sign their guestbook."],
-    ["cheevos", "Cheevos", "Cheevio's own achievements, over 200 of them, many hidden, each with how many hunters have it."],
-    ["account", "One account, every device", `Sign in with a password or a passkey: no email, no Steam login. ${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)} follow you.`],
+    ["social", "Your Cheevio profile", "A page at your own name with your cheevos, a showcase, your favorite and perfect games, laid out the way you like. "
+      + "Link your Steam profile for the verified mark, and choose who sees your Steam stats: everyone, friends or nobody."],
+    ["feed", "Hunt together", "Follow hunters, add friends and see what they unlock and perfect. Say GG, sign guestbooks, "
+      + "and ask your friends for help with a tough game, or offer yours."],
+    ["cheevos", "Cheevos", "Cheevio's own achievements, many of them hidden, from your first lookup to 100 perfect games. "
+      + "Each shows how many hunters have it. The ones from your Steam stats count once your Steam profile is linked."],
+    ["account", "One account, every device", `Sign in with a password or a passkey: no email, no Steam login. ${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)} follow you. `
+      + "See where you're signed in, sign out a lost device, and download everything your account keeps."],
   ];
   // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
   const WHY_SHOT_SIZES = {
     profile: [2112, 1251], closest: [1424, 542], hidden: [2112, 1412], wrapped: [2112, 1318],
     "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1078, 199], country: [1984, 1377],
-    challenge: [1984, 1580], social: [1728, 1601], feed: [1728, 824], cheevos: [1984, 1064], account: [1184, 1140],
+    challenge: [1984, 1580], social: [1984, 1699], feed: [1984, 978], cheevos: [1984, 1064], account: [1184, 1140],
   };
 
   // One row per site: [site, flags or bans players, rarity from, ads, paid tier, without an
@@ -5739,7 +5745,7 @@
   // when a limit changes (worker/cheevio.js), change it here too.
   const WHY_DOWNSIDES = [
     ["Still in development", "Cheevio is new and made by one person. Now and then something breaks, changes, or looks a little off."],
-    ["Not live to the second", "To go easy on Steam, answers are kept for a while: Refresh waits a few minutes, and libraries of 1,000+ games refresh once a day."],
+    ["Not live to the second", "To go easy on Steam, answers are kept for a while: Refresh waits a few minutes (10 for libraries of 1,000+ games), and those load every game fully once a day."],
     ["Huge libraries take a while", "2,500+ games are explored a stretch a day, and it keeps going overnight while you're away. "
       + "The full map takes a few days, about a week for the very biggest."],
     ["Busy days happen", "Everyone shares one daily allowance from Steam. On a busy day, some games wait until the next one."],

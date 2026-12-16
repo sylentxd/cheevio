@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <!-- dealium christmas background: one tile of the near snow layer (it repeats) -->
+  <circle cx="145.6" cy="512.9" r="2.42" fill="#fff" fill-opacity="0.34"/>
+  <circle cx="425.3" cy="245.0" r="1.86" fill="#fff" fill-opacity="0.38"/>
+  <circle cx="512.3" cy="570.4" r="2.19" fill="#fff" fill-opacity="0.49"/>
+  <circle cx="559.7" cy="64.0" r="1.99" fill="#fff" fill-opacity="0.38"/>
+  <circle cx="198.3" cy="383.6" r="2.79" fill="#fff" fill-opacity="0.35"/>
+  <circle cx="166.5" cy="308.3" r="2.53" fill="#fff" fill-opacity="0.34"/>
+  <circle cx="338.2" cy="372.6" r="2.57" fill="#fff" fill-opacity="0.39"/>
+  <circle cx="192.0" cy="346.0" r="2.18" fill="#fff" fill-opacity="0.41"/>
+  <circle cx="466.4" cy="584.1" r="2.79" fill="#fff" fill-opacity="0.34"/>
+  <circle cx="324.7" cy="325.7" r="2.35" fill="#fff" fill-opacity="0.35"/>
+  <circle cx="194.4" cy="237.2" r="1.99" fill="#fff" fill-opacity="0.42"/>
+  <circle cx="544.9" cy="396.3" r="1.96" fill="#fff" fill-opacity="0.36"/>
+  <circle cx="219.7" cy="495.7" r="1.83" fill="#fff" fill-opacity="0.32"/>
+  <circle cx="504.8" cy="219.1" r="1.98" fill="#fff" fill-opacity="0.44"/>
+</svg>

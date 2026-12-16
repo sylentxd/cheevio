@@ -253,12 +253,14 @@ export { Accounts } from "./accounts.js";
 const STEAM_API = "https://api.steampowered.com";
 const BATCH = 25;                 // games per /progress request (each costs up to ~8 outside calls and some CPU time: fine on Workers Paid)
 const PLAYER_SECONDS = 2 * 60;    // a player's answers are reused for 2 minutes (the page's shortest Refresh cooldown)
-// A big library's profile (BIG_LIBRARY games or more) is reused for longer: each fresh one asks Steam
-// for the owned games and then the games played since, so frequent refreshes are where a big
-// library still costs calls: at most one a day. Kept by the Worker, so it holds for everyone, VIPs
-// too (the page's Refresh cooldown for these is the same, for VIPs as well). Not for the owner: their
-// requests take a kept answer only up to PLAYER_SECONDS old.
+// A big library's profile (BIG_LIBRARY games or more) is kept for a day: opening it again (anyone, any
+// tab) reuses it. A Refresh (&refresh=1: the page's Refresh button, which then loads only the games
+// played since) takes it only up to BIG_REFRESH_SECONDS old, and asks Steam for the owned games anew
+// past that: one key call, kept for everyone, so at most one every BIG_REFRESH_SECONDS a player, however
+// many refresh (the page waits as long: REFRESH_COOLDOWNS). Not for the owner: their requests take a
+// kept answer only up to PLAYER_SECONDS old.
 const BIG_PLAYER_SECONDS = 24 * 3600;
+const BIG_REFRESH_SECONDS = 10 * 60;
 const DAY = 24 * 3600;            // a game's names, icons and global percentages for a day
 
 // Requests per visitor per minute. A library of 1,000 games takes about 40 /progress requests,
@@ -610,7 +612,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
       text: JSON.stringify(fromSteam), note: String(games.length),
       seconds: games.length >= BIG_LIBRARY ? BIG_PLAYER_SECONDS : PLAYER_SECONDS,
     };
-  }, PLAYER_SECONDS, false, owner ? PLAYER_SECONDS : Infinity);   // the owner: never past PLAYER_SECONDS
+  }, PLAYER_SECONDS, false, owner ? PLAYER_SECONDS : url.searchParams.get("refresh") === "1" ? BIG_REFRESH_SECONDS : Infinity);
   if (!answer) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
   let mineLookups = lookups;
   // A private profile (or one whose games are hidden) shows nothing: the new profile it counted is given back.

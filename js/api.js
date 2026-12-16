@@ -68,7 +68,8 @@
    * { steamid, name, avatar, url, public, level, games: [{ appid, name, icon, playtime, lastPlayed }], lookups,
    *   free } (free: this visitor, the owner or a VIP, has no Refresh cooldown; a Refresh of a profile not opened today counts as a new one; see /profile's "lookups").
    */
-  const profile = (input) => request("/profile", { profile: input });
+  // (refresh: the Refresh button's: a big library's game list is asked anew once the kept one is 10 minutes old.)
+  const profile = (input, { refresh = false } = {}) => request("/profile", { profile: input, ...(refresh ? { refresh: "1" } : {}) });
 
   /**
    * { games: [{ appid, achievements: [{ id, name, description, achieved, time, percent }] }], failed: [appid, …] }
