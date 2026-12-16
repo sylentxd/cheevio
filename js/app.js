@@ -3452,16 +3452,22 @@
 
   // Our own emojis (assets/emojis/<name>.svg: 15×15 pixel art), written as ":name:".
   const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "love", "blush", "cry", "sad", "angry",
-    "surprised", "sleepy", "think", "dead", "party", "zip", "trophy", "diamond", "broken", "perfect"];
+    "surprised", "sleepy", "think", "dead", "skull", "party", "zip", "gg", "fire", "trophy", "medal", "diamond", "perfect",
+    "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken"];
   // The old set's (until 2026-12-16), in what was written before: drawn as the new one nearest (worker/social.js too).
   const OLD_EMOJIS = { rage: "angry", shock: "surprised", champ: "trophy" };
+  // Their address with this build's id (index.html's cheevio-build, stamped by the deploy): a changed emoji keeps
+  // its file name, and browsers keep files a while, so without it the old one could still show.
+  const BUILD_ID = document.querySelector('meta[name="cheevio-build"]')?.content ?? "dev";
+  const emojiSrc = (name) => `assets/emojis/${name}.svg${/^\d+$/.test(BUILD_ID) ? `?v=${BUILD_ID}` : ""}`;
   // Emojis on guestbook entries (worker/social.js: COMMENT_EMOJIS), each once per person.
   const COMMENT_EMOJIS = [["gg", "GG"], ["heart", "❤️"], ["fire", "🔥"], ["laugh", "😂"], ["party", "🎉"], ["wow", "😮"],
     ["trophy", "🏆"], ["clap", "👏"], ["thumbsup", "👍"], ["hundred", "💯"], ["skull", "💀"], ["eyes", "👀"], ["sob", "😭"],
     ["sunglasses", "😎"], ["salute", "🫡"], ["rocket", "🚀"],
-    ...["lol", "laugh", "grin", "love", "cool", "surprised", "cry", "angry",
-      "sad", "think", "blush", "dead", "party",
-      "trophy", "diamond", "broken", "perfect", "sleepy", "tongue"].map((name) => [`own-${name}`, `:${name}:`])];
+    ...["gg", "lol", "laugh", "grin", "love", "cool", "surprised", "cry", "angry",
+      "sad", "think", "blush", "dead", "skull", "party", "fire",
+      "trophy", "medal", "diamond", "perfect", "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken",
+      "sleepy", "tongue"].map((name) => [`own-${name}`, `:${name}:`])];
   // Emojis to put in what you write.
   const WRITE_EMOJIS = [...OWN_EMOJIS.map((name) => `:${name}:`),
     "😀", "😂", "🤣", "😊", "😍", "😎", "🤔", "😮", "😢", "😭", "😡", "💀", "👀", "👍", "👏", "🙌",
@@ -3477,7 +3483,7 @@
       if (i % 2 === 0) return element.append(part);
       const name = OLD_EMOJIS[part] ?? part;
       const image = make("img", "own-emoji");
-      image.src = `assets/emojis/${name}.svg`;
+      image.src = emojiSrc(name);
       image.alt = image.title = `:${name}:`;
       element.append(image);
     });
