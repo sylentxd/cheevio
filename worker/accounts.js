@@ -38,7 +38,7 @@ import {
   generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import { isoBase64URL } from "@simplewebauthn/server/helpers";
-import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction, OWNER_STEAMID } from "./social.js";
+import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction, giveNumbers, HELP_WANTS, OWNER_STEAMID } from "./social.js";
 import { hashPassword, passwordParams, attemptHash, storedHash, sameHash, weakPassword, normalPassword, PASSWORD_MAX } from "./passwords.js";
 
 // The pages accounts are made and used on, and the passkeys' site (rp ID) for each. Only Cheevio's own:
@@ -67,6 +67,7 @@ const LOCK_MAX = 15 * 60;
  *   steamGames(id)           { totals: { owned, started, perfect, achievements, completion, playtime },
  *                              games: [{ appid, got, total, last, playtime }] } (or null)
  *   games(appids)            { <appid>: { name, header } }
+ *   achievements(appid)      [{ id, name, description, icon, percent }]: a game's achievements (throws when Steam won't say)
  *   library(id)              [{ appid, name }]: every game on that Steam account (null: private, or Steam didn't answer)
  *   perfected(id, appids)    { <appid>: when (Unix seconds) } of these that the Steam profile has perfect, as Cheevio last saw it
  *   owns(id, appids)         { listed, owned: [appid] }: which of these are in that Steam library, as Cheevio last saw it
@@ -99,6 +100,15 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
       }
       if (!game?.name) return json({ error: "Couldn't find that game on Steam. Check the link, or try again in a minute." }, 400, headers);
       body.game = { appid, name: String(game.name).slice(0, 200), header: game.header || "" };
+      // The achievements the help is for: picked by id, the rest from Steam too.
+      const ids = action === "help-add" && Array.isArray(body.achievements) ? [...new Set(body.achievements.map(String))].slice(0, HELP_WANTS) : [];
+      body.wants = [];
+      if (ids.length) {
+        const all = await Promise.resolve(helpers.achievements?.(appid)).catch(() => null);
+        if (!all?.length) return json({ error: "Steam didn't give that game's achievements. Try again in a minute." }, 502, headers);
+        body.wants = ids.map((id) => all.find((item) => item.id === id)).filter(Boolean).map((item) => ({ id: item.id, name: String(item.name).slice(0, 120),
+          text: String(item.description ?? "").slice(0, 240), icon: /^https:\/\//.test(item.icon) ? item.icon : "", percent: item.percent ?? null }));
+      }
     }
     // Passwords: hashed here, so the store only ever gets (and keeps) the hash. See passwords.js.
     if (["register-password", "login-password", "password-set"].includes(action)) {
@@ -331,15 +341,15 @@ export class Accounts extends DurableObject {
 
   // --- The owner's panel (?vips, see vipsAdmin in cheevio.js: the owner's address only) ----------------
 
-  /** The accounts, newest first (or those whose name has `query` in it), with a few numbers each. */
+  /** The accounts, newest first (or those whose name has `query` in it, or that hunter number), with a few numbers each. */
   adminList(query = "") {
     const q = String(query).trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
-    const rows = this.sql.exec(`SELECT a.id, a.name, a.created, a.steamid, a.steam_name, a.steam_avatar, a.badge,
+    const rows = this.sql.exec(`SELECT a.id, a.name, a.number, a.created, a.steamid, a.steam_name, a.steam_avatar, a.badge,
         (SELECT MAX(seen) FROM sessions WHERE account = a.id) AS seen,
         (SELECT COUNT(*) FROM follows WHERE followee = a.id) AS followers,
         (SELECT COUNT(*) FROM comments WHERE author = a.id) AS comments,
         (SELECT COUNT(*) FROM passkeys WHERE account = a.id) AS passkeys
-      FROM accounts a WHERE ? = '' OR a.name_key LIKE '%' || ? || '%' ORDER BY a.created DESC LIMIT 100`, q, q).toArray();
+      FROM accounts a WHERE ? = '' OR a.name_key LIKE '%' || ? || '%' OR CAST(a.number AS TEXT) = ? ORDER BY a.created DESC LIMIT 100`, q, q, q).toArray();
     const total = this.sql.exec("SELECT COUNT(*) AS n FROM accounts").toArray()[0].n;
     return { total, accounts: rows.map(({ id, ...row }) => row) };
   }
@@ -384,7 +394,7 @@ export class Accounts extends DurableObject {
 
   summary(account) {
     const passkeys = this.sql.exec("SELECT COUNT(*) AS n FROM passkeys WHERE account = ?", account.id).toArray()[0]?.n ?? 0;
-    return { name: account.name, created: account.created, hunter: account.hunter, passkeys, synced: account.synced ?? 0,
+    return { name: account.name, number: account.number, created: account.created, hunter: account.hunter, passkeys, synced: account.synced ?? 0,
       password: Boolean(account.password),
       steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
       steamPending: account.steam_pending ? { steamid: account.steam_pending, code: account.steam_code } : null,
@@ -463,6 +473,7 @@ export class Accounts extends DurableObject {
     this.sql.exec(`INSERT INTO accounts (id, name, name_key, hunter, created, data, version, synced, recovery, password)
       VALUES (?, ?, ?, ?, ?, NULL, 0, 0, ?, ?)`,
       id, name, name.toLowerCase(), hex(randomBytes(12)), now, await sha256(plainCode(recovery)), password);
+    giveNumbers(this.sql);   // ("Hunter #42", what others see: social.js)
     if (passkey) this.keepPasskey(passkey, id, now);
     const session = await this.newSession(id, now);
     const account = this.sql.exec("SELECT * FROM accounts WHERE id = ?", id).toArray()[0];

@@ -2789,21 +2789,8 @@ html.hunted { overflow-x: clip; }
 /* Cheevio profiles (?p=<name>, showSocialProfile in app.js). */
 .social { max-width: 52rem; margin: 0 auto; padding-bottom: 3rem; }
 .social-missing-title { text-align: center; margin-top: 3rem; }
-.social-head { display: grid; grid-template-columns: auto 1fr; gap: 0.6rem 1.4rem; align-items: center; margin: 1rem 0 1.6rem; }
-.social-avatar { width: 2rem; height: 2rem; border-radius: 50%; object-fit: cover; flex: none; background: var(--panel-hover); }
-.social-avatar--big { width: 6.5rem; height: 6.5rem; border-radius: 18px; border: 1px solid var(--line); }
-.social-avatar--small { width: 1.6rem; height: 1.6rem; border-radius: 6px; }
-.social-avatar--letter { display: inline-grid; place-items: center; font-weight: 700; color: #fff; background: var(--perfect-gradient); }
-.social-avatar--big.social-avatar--letter { font-size: 2.6rem; }
-.social-avatar--small.social-avatar--letter { font-size: 0.8rem; }
-.social-name { margin: 0; font-size: clamp(1.6rem, 4vw, 2.2rem); line-height: 1.1; word-break: break-word; }
-.social-since { margin: 0.2rem 0 0; color: var(--text-muted); font-size: 0.82rem; }
-.social-tag { display: inline-block; margin-top: 0.4rem; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.7rem; color: var(--text-soft); background: var(--panel-hover); border: 1px solid var(--line); }
-.social-numbers { display: flex; flex-wrap: wrap; gap: 1.3rem; margin-top: 0.8rem; }
-.social-number { display: flex; align-items: baseline; gap: 0.35rem; padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 0.82rem; }
-.social-number strong { color: var(--text); font-size: 1rem; }
-button.social-number { cursor: pointer; }
-button.social-number:hover span, button.social-number:focus-visible span { color: var(--text); text-decoration: underline; }
+.social-number { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.social-number:hover, .social-number:focus-visible { color: var(--text); text-decoration: underline; }
 .social-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .social-error { color: var(--perfect); font-size: 0.8rem; }
 .social-card { margin: 0 0 1.2rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
@@ -2884,19 +2871,17 @@ button.social-number:hover span, button.social-number:focus-visible span { color
 .social-people-row .social-person { margin-right: auto; }
 .social-people--grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.2rem 1rem; }
 @media (max-width: 640px) {
-  .social-head { grid-template-columns: 1fr; justify-items: center; text-align: center; }
-  .social-numbers, .social-actions { justify-content: center; }
   .social-showcase-grid, .social-perfects, .social-people--grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* The top bar's profile pill (renderProfileNav) and the ?account page. */
 .profile-pill {
-  flex: none; display: inline-flex; align-items: center; gap: 0.4rem; max-width: 11rem; padding: 0.2rem 0.7rem 0.2rem 0.25rem;
+  flex: none; display: inline-flex; align-items: center; gap: 0.4rem; max-width: 11rem; min-height: 1.35rem; padding: 0.2rem 0.7rem;
   border: 1px solid var(--line); border-radius: 999px; color: var(--text-soft); font-size: 0.75rem; text-decoration: none;
   transition: border-color 0.2s, color 0.2s;
 }
+.profile-pill:has(.profile-pill-icon) { padding-left: 0.25rem; }
 .profile-pill[hidden] { display: none; }
 .profile-pill:hover, .profile-pill:focus-visible { border-color: var(--line-hover); color: var(--text); outline: none; }
-.profile-pill-avatar { width: 1.35rem; height: 1.35rem; font-size: 0.65rem; }
 .profile-pill-icon { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--panel-hover); color: var(--perfect); }
 .profile-pill-icon svg { width: 0.85rem; height: 0.85rem; }
 .profile-pill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2962,7 +2947,7 @@ button.social-number:hover span, button.social-number:focus-visible span { color
   width: min(100%, 22rem); padding: 1rem 1.1rem; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 14px;
   background: rgba(10, 10, 10, 0.72); backdrop-filter: blur(6px); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 92, 134, 0.08) inset;
   transform: rotate(-1.2deg); }
-.account-hero-avatar { width: 3.2rem; height: 3.2rem; border-radius: 12px; font-size: 1.4rem; }
+.account-hero-number { padding-right: 0.05em; color: var(--perfect); font-size: 2.5rem; font-weight: 800; letter-spacing: -0.045em; line-height: 1; }
 .account-hero-who { display: flex; flex-direction: column; min-width: 0; }
 .account-hero-name { font-size: 1.15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-hero-count { color: var(--text-muted); font-size: 0.75rem; }
@@ -2992,7 +2977,6 @@ button.social-number:hover span, button.social-number:focus-visible span { color
 @media (prefers-reduced-motion: reduce) { .account-hero-glow, .account-hero-icon, .account-dialog[open] { animation: none; } }
 /* The owner's panel: Cheevio accounts (makeAccountsAdmin). */
 .admin-accounts { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid var(--line); }
-.admin-account .vip-avatar { display: inline-grid; place-items: center; font-size: 0.95rem; }
 /* Password fields (makeAccountBox): the box with its Show button inside. */
 .account-form { display: block; }
 .account-password { position: relative; display: block; }
@@ -3055,7 +3039,6 @@ button.social-number:hover span, button.social-number:focus-visible span { color
 /* Phones: the showcase one cheevo per row, so its text has room. */
 @media (max-width: 640px) {
   .social-showcase-grid { grid-template-columns: minmax(0, 1fr); }
-  .social-numbers { gap: 0.6rem 1rem; }
 }
 
 /* A new account: the quick check's ring, in the sign-in box (js/app.js: showCreated). */
@@ -3072,31 +3055,68 @@ button.social-number:hover span, button.social-number:focus-visible span { color
 .social-banner::after { content: ""; position: absolute; inset: 0; z-index: -1;
   background: linear-gradient(90deg, rgba(6, 6, 8, 0.92) 0%, rgba(6, 6, 8, 0.6) 55%, rgba(6, 6, 8, 0.35) 100%),
     linear-gradient(0deg, rgba(6, 6, 8, 0.85), transparent 60%); }
-.social-banner-inner { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 1rem 1.6rem; padding: 2.2rem 2rem 1.8rem; }
-.social-banner .social-avatar--big { width: 7.5rem; height: 7.5rem; border-radius: 22px; border: 2px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.9), 0 0 0 6px rgba(255, 255, 255, 0.04); }
-.social-banner .social-name { font-size: clamp(1.8rem, 4.4vw, 2.8rem); letter-spacing: -0.01em; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6); }
-.social-badges { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
 .social-badge { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.22rem 0.65rem; border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 999px; background: rgba(0, 0, 0, 0.35); backdrop-filter: blur(6px); color: var(--text-soft); font-size: 0.75rem; text-decoration: none; }
-.social-badge .flag { width: 1rem; height: 0.7rem; }
-.social-badge--steam { color: var(--progress); border-color: color-mix(in srgb, var(--progress) 45%, transparent); }
-.social-badge--steam strong { color: var(--text); font-weight: 600; }
-a.social-badge--steam:hover strong { text-decoration: underline; }
-.social-badge--soft { color: var(--text-muted); }
 /* Online status: a green dot, or a grey one. Yours is a button (hide or show it). */
 .social-badge--online { color: var(--text-muted); }
 .social-badge--online.is-online { color: #4ade80; border-color: rgba(74, 222, 128, 0.4); }
 .offline-dot { display: inline-block; width: 0.42rem; height: 0.42rem; border-radius: 50%; background: var(--text-muted); }
 button.social-badge { font-family: inherit; cursor: pointer; }
 button.social-badge:hover, button.social-badge:focus-visible { border-color: var(--line-hover); outline: none; }
-.social-badge--vip { color: var(--legendary); border-color: color-mix(in srgb, var(--legendary) 45%, transparent);
-  background: color-mix(in srgb, var(--legendary) 10%, transparent); font-weight: 600; }
-.social-banner .social-since { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.5rem; margin-top: 0.75rem; color: var(--text-muted); font-size: 0.82rem; }
-.social-dot { color: var(--line-hover); }
-.social-number { cursor: pointer; }
-.social-number:hover strong, .social-number:focus-visible strong { text-decoration: underline; }
-.social-banner .social-actions { grid-column: auto; align-self: start; justify-content: flex-end; }
+
+/* The profile's header (showSocialProfile): the number in the banner's colours, the hunter's title, bio and facts, and what you can do. */
+.hunter-head { display: flex; align-items: center; gap: 1.5rem; padding: 1.8rem 2rem; }
+.social-banner--colour { border-color: color-mix(in srgb, var(--number-b) 22%, #151515); }
+/* (Always the same size, so the box is too: a longer number is drawn smaller, --size.) */
+.hunter-number { flex: none; display: grid; width: 13.8rem; margin: 0; line-height: 1; }
+.hunter-number-label { color: var(--text-soft); font-size: 1rem; font-weight: 500; }
+.hunter-number-big { display: flex; align-items: center; justify-self: start; height: 6.6rem; padding-right: 0.05em; color: var(--number-b);
+  font-size: var(--size); font-weight: 800; letter-spacing: -0.045em; white-space: nowrap; }
+.hunter-hash { color: var(--perfect); font-weight: 700; }
+@supports (background-clip: text) {
+  .hunter-number-big { color: transparent; background: linear-gradient(90deg, var(--number-a), var(--number-b)); background-clip: text; -webkit-background-clip: text; }
+}
+@media (forced-colors: active) { .hunter-number-big { color: CanvasText; background: none; } }
+.hunter-about { flex: 1; min-width: 0; display: grid; gap: 0.4rem; justify-items: start; }
+.hunter-title { margin: 0; font-size: 1.25rem; }
+.hunter-bio { margin: 0; color: var(--text); font-size: 0.98rem; line-height: 1.45; overflow-wrap: anywhere; }
+.hunter-facts { display: flex; flex-wrap: wrap; gap: 0.15rem 0; margin: 0; padding: 0; list-style: none; color: var(--text-soft); font-size: 0.86rem; }
+.hunter-facts li:not(:last-child)::after { content: "·"; margin: 0 0.5rem; opacity: 0.6; }
+.hunter-own-name { color: var(--text); font-weight: 600; }
+.hunter-vip { color: var(--legendary); }
+.hunter-site { color: var(--text); }
+.hunter-side { flex: none; align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; gap: 1rem; max-width: 27rem; }
+.hunter-side .social-actions { justify-content: flex-end; }
+.hunter-side .social-badge--online { padding: 0.4rem 1rem; font-size: 0.9rem; font-weight: 600; }
+.hunter-side .social-badge--online.is-online { color: #6ff0a0; background: #0b2415; font-size: 0.98rem; }
+.hunter-side .online-dot { width: 0.6rem; height: 0.6rem; margin-right: 0.15rem; box-shadow: 0 0 10px 2px rgba(74, 222, 128, 0.6); }
+.hunter-menu { width: auto; min-width: 0; }
+@media (max-width: 900px) {
+  .hunter-head { position: relative; flex-wrap: wrap; gap: 1.2rem; padding: 1.5rem 1.2rem; }
+  .hunter-about { flex-basis: 100%; }
+  .hunter-side { width: 100%; max-width: none; align-items: flex-start; }
+  .hunter-side .social-actions { justify-content: flex-start; }
+  .hunter-side .social-badge--online { position: absolute; top: 1.4rem; right: 1.2rem; }
+}
+/* (Narrow phones: the pill over the number's end otherwise.) */
+@media (max-width: 420px) { .hunter-head { padding-top: 1.2rem; } .hunter-side .social-badge--online, .hunter-side .social-badge--online.is-online { top: 1rem; right: 0.9rem; padding: 0.25rem 0.7rem; font-size: 0.8rem; } }
+
+/* Yours, behind Edit (makeEditPanel). */
+.hunter-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem 2rem; margin: 0.8rem 0 0; padding: 1.4rem 2rem; }
+.hunter-edit-part { display: grid; gap: 0.5rem; align-content: start; justify-items: start; min-width: 0; }
+.hunter-edit-part > .account-input, .hunter-edit-bio { width: 100%; box-sizing: border-box; }
+.hunter-edit-bio { display: flex; align-items: center; gap: 0.4rem; }
+.hunter-edit-bio > .account-input { flex: 1; min-width: 0; }
+.hunter-edit-bio .emoji-pop { bottom: auto; top: calc(100% + 0.35rem); }
+.hunter-edit-choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.hunter-edit-choices .social-pick-chip { padding: 0.4rem 0.95rem; font-size: 0.82rem; }
+.hunter-edit-status { color: var(--text-muted); font-size: 0.8rem; }
+.hunter-edit-status:empty { display: none; }
+.hunter-edit-account { justify-self: start; color: var(--text-soft); font-size: 0.86rem; }
+@media (max-width: 760px) { .hunter-edit { grid-template-columns: minmax(0, 1fr); padding: 1.2rem; } }
+
+/* Who someone is, anywhere else (makeHunter): "Hunter #42", and a friend's own name. */
+.hunter-real { margin-left: 0.15rem; color: var(--text-muted); font-weight: 400; }
 
 .social-scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.6rem; margin: 0.8rem 0 0; }
 .social-score { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.95rem 1.1rem; border: 1px solid var(--line); border-radius: 14px;
@@ -3183,18 +3203,15 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 .social-legend-dot { width: 0.6rem; height: 0.6rem; border-radius: 3px; }
 .social-faces { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .social-faces .loading { margin: 0; }
-.social-face { display: block; border-radius: 10px; transition: transform 0.15s; }
-.social-face:hover, .social-face:focus-visible { transform: translateY(-2px); outline: none; }
-.social-avatar--face { width: 2.4rem; height: 2.4rem; border-radius: 10px; }
-.social-avatar--face.social-avatar--letter { font-size: 1rem; }
+.social-face { padding: 0.35rem 0.65rem; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-hover); color: var(--text-muted); font-size: 0.82rem;
+  text-decoration: none; transition: transform 0.15s, border-color 0.15s; }
+.social-face b { color: var(--perfect); }
+.social-face:hover, .social-face:focus-visible { transform: translateY(-2px); border-color: var(--line-hover); outline: none; }
 
 @media (max-width: 900px) {
   .social-overview { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
-  .social-banner-inner { grid-template-columns: 1fr; justify-items: center; text-align: center; padding: 1.6rem 1rem 1.3rem; }
-  .social-badges, .social-name-row, .social-banner .social-since, .social-banner .social-actions { justify-content: center; }
-  .social-banner .social-avatar--big { width: 6rem; height: 6rem; }
   .social-scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .social-score { padding: 0.75rem 0.9rem; }
   .social-score-value { font-size: 1.3rem; }
@@ -3211,8 +3228,7 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
   background: linear-gradient(100deg, color-mix(in srgb, var(--brand) 16%, transparent), transparent 65%); }
 .cheevio-owner-who { display: flex; align-items: center; gap: 0.7rem; min-width: 0; color: var(--text); text-decoration: none; }
 .cheevio-owner-who:hover strong { text-decoration: underline; }
-.cheevio-owner-avatar { width: 2.4rem; height: 2.4rem; border-radius: 10px; }
-.cheevio-owner-avatar.social-avatar--letter { font-size: 1.05rem; }
+.cheevio-owner-number { color: var(--perfect); font-size: 1.6rem; font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
 .cheevio-owner-words { display: grid; min-width: 0; }
 .cheevio-owner-words strong { font-size: 0.92rem; }
 .cheevio-owner-facts { color: var(--text-muted); font-size: 0.75rem; }
@@ -3223,15 +3239,7 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 .again-stats:hover, .again-stats:focus-visible { color: var(--text); border-color: var(--line-hover); outline: none; }
 
 /* A Cheevio account's picture: its first three letters on its name's gradient (drawInitials in app.js). */
-.social-avatar--initials { display: inline-grid; place-items: center; overflow: hidden;
-  background: radial-gradient(120% 120% at 25% 15%, rgba(255, 255, 255, 0.22), transparent 55%), linear-gradient(140deg, var(--avatar-from), var(--avatar-to));
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
-.social-avatar--initials svg { display: block; width: 100%; height: 100%; font-family: inherit; letter-spacing: -0.02em;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); }
 
-/* The owner's picture: the Sylent mark (assets/sylent-avatar.svg), and their site after their name. */
-.social-avatar--owner { display: inline-block; overflow: hidden; background: #000; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
-.social-avatar-mark { display: block; width: 100%; height: 100%; }
 /* Titles (js/app.js: TITLES), each in its cheevo's group's colour (--title): under the name, on its cheevo, and at the bottom of its popup. */
 .title-name { color: var(--title, var(--text)); font-weight: 700; }
 /* Its own colour, lighter and darker, drifting across the letters (it starts and ends the same: no jump). */
@@ -3246,17 +3254,6 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 @keyframes title-drift { from { background-position: 200% 0; } to { background-position: 0% 0; } }
 @media (prefers-reduced-motion: reduce) { .title-name { animation: none; } }
 @media (forced-colors: active) { .title-name { color: CanvasText; background: none; } }
-.social-title { position: relative; min-height: 1.75rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.4rem; margin-top: 0.25rem; }
-.social-title > .title-name { font-size: 1.05rem; }
-.social-title > .social-link-button:only-child { margin-left: 0; }
-.title-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
-/* The title's and the bio's editors: over the page, under their line, so that nothing in the banner moves (openLinePop). */
-.line-pop { position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 3; box-sizing: border-box; width: min(34rem, calc(100vw - 3rem)); padding: 0.8rem; border: 1px solid var(--line-hover);
-  border-radius: 12px; background: #0d0d0d; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6); }
-.social-banner:has(.line-pop) { overflow: visible; z-index: 6; }
-.social-banner:has(.line-pop)::after { border-radius: inherit; }
-@media (max-width: 640px) { .line-pop { left: 50%; transform: translateX(-50%); } }
-.title-picker .is-locked { opacity: 0.5; cursor: default; }
 .feat--secret:has(.feat-clue) { opacity: 1; }
 .feat--secret:has(.feat-clue) .feat-text { color: var(--text-soft); }
 .feat-clue { margin-right: 0.45rem; padding: 0.05rem 0.4rem; border: 1px solid color-mix(in srgb, var(--legendary) 45%, transparent); border-radius: 999px; color: var(--legendary); font-size: 0.66rem; font-weight: 600; }
@@ -3265,17 +3262,6 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 .unlock-toast:has(.unlock-toast-title) .unlock-toast-words { flex: 1; }
 .unlock-toast-title { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--line); text-align: left; }
 .unlock-toast-title .button { flex: none; }
-@media (max-width: 640px) { .social-title, .title-picker { justify-content: center; } }
-/* The bio under the name (makeBio). */
-.social-bio { position: relative; min-height: 1.5rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.4rem; margin-top: 0.6rem; }
-.social-bio-text { margin: 0; color: var(--text-soft); font-size: 0.92rem; line-height: 1.5; overflow-wrap: anywhere; }
-.social-bio > .social-link-button:only-child { margin-left: 0; }
-.social-bio-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
-.social-bio-form > .account-input { flex: 1 1 14rem; min-width: 0; }
-.social-bio-form .social-error { flex-basis: 100%; }
-/* (Its emoji picker opens below: above, the banner's edge is too close.) */
-.social-bio-form .emoji-pop { bottom: auto; top: calc(100% + 0.35rem); }
-@media (max-width: 640px) { .social-bio { justify-content: center; } }
 /* Card titles with a picture (makeCardTitle), and the two highlighted cards (--accent). */
 .social-card-title--icon { display: flex; align-items: center; gap: 0.5rem; }
 .social-card-title--icon svg { flex: none; width: 1.15rem; height: 1.15rem; color: var(--accent, var(--legendary)); }
@@ -3307,6 +3293,24 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 .help-item .social-link-button { margin-left: 0; }
 .help-note, .help-offers { margin: 0; color: var(--text-soft); font-size: 0.82rem; line-height: 1.45; overflow-wrap: anywhere; }
 .help-offers { color: var(--text-muted); }
+.help-tools { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; }
+/* The achievements a help request is about (makeWant), and picking them (makeWantPicker). */
+.wants { display: grid; gap: 0.4rem; width: 100%; }
+.want { display: flex; align-items: center; gap: 0.65rem; width: 100%; box-sizing: border-box; padding: 0.45rem 0.5rem; border: 1px solid var(--line); border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03); color: var(--text); font: inherit; text-align: left; }
+.want-icon { flex: none; width: 2.3rem; height: 2.3rem; border-radius: 6px; background: var(--panel-hover); }
+.want-words { display: grid; flex: 1; min-width: 0; font-size: 0.84rem; line-height: 1.3; overflow-wrap: anywhere; }
+.want-words span { color: var(--text-muted); font-size: 0.74rem; }
+.want-share { flex: none; font-size: 0.76rem; font-weight: 600; }
+.want-picker { display: grid; gap: 0.6rem; width: 100%; min-width: 0; padding-top: 0.9rem; border-top: 1px solid var(--line); }
+.help-list + .want-picker { margin-top: 0.9rem; }
+.want-picker-title { font-size: 0.88rem; }
+.want-picker .account-input { width: 100%; box-sizing: border-box; }
+.want-list { display: grid; gap: 0.35rem; align-content: start; max-height: 17rem; overflow: auto; scrollbar-width: thin; }
+button.want { cursor: pointer; }
+button.want:hover:not(:disabled), button.want:focus-visible { border-color: var(--line-hover); outline: none; }
+button.want[aria-pressed="true"] { border-color: #5cd6ff; background: rgba(92, 214, 255, 0.1); }
+button.want:disabled { opacity: 0.45; cursor: default; }
 .help-offers a { color: var(--text); }
 /* Notifications: the bell beside the profile pill, its count, and the panel under it (makeAlerts). */
 .bell { position: relative; flex: none; display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; padding: 0; border: 1px solid var(--line); border-radius: 50%;
@@ -3330,47 +3334,19 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 .alert.is-new { background: color-mix(in srgb, var(--brand) 12%, transparent); }
 .alert-link { color: var(--text); }
 .alert-quote { flex-basis: 100%; margin: 0.15rem 0 0; color: var(--text-muted); font-size: 0.82rem; overflow-wrap: anywhere; }
-.social-name-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; }
-.social-site { padding: 0.2rem 0.65rem; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 999px; color: var(--text-soft);
-  font-size: 0.85rem; font-weight: 600; text-decoration: none; transition: color 0.2s, border-color 0.2s; align-self: center; }
-.social-site:hover, .social-site:focus-visible { color: var(--text); border-color: var(--line-hover); outline: none; }
 
 /* A banner in its owner's colours (paintBanner): no game art, a soft glow of the two colours on near-black. */
 .social-banner--colour { background: radial-gradient(130% 150% at 0% 0%, var(--banner-a), transparent 62%),
   radial-gradient(110% 130% at 100% 100%, var(--banner-b), transparent 70%), linear-gradient(120deg, var(--banner-a), var(--banner-b)); }
 .social-banner--colour::after { background: linear-gradient(0deg, rgba(6, 6, 8, 0.55), transparent 65%); }
 
-/* Your banner's swatches (makeBannerSwatches), along its bottom. */
-.banner-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.85rem 2rem 1.1rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.08); background: rgba(0, 0, 0, 0.35); }
-.banner-swatch { width: 2.1rem; height: 2.1rem; padding: 0; border: 2px solid rgba(255, 255, 255, 0.14); border-radius: 50%; cursor: pointer;
+/* The banner colours to pick from (makeBannerSwatches), under Edit. */
+.banner-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.banner-swatch { width: 1.8rem; height: 1.8rem; padding: 0; border: 2px solid rgba(255, 255, 255, 0.14); border-radius: 50%; cursor: pointer;
   background: linear-gradient(135deg, var(--banner-a), var(--banner-b)); transition: transform 0.15s, border-color 0.15s; }
 .banner-swatch:hover, .banner-swatch:focus-visible { transform: scale(1.1); border-color: rgba(255, 255, 255, 0.5); outline: none; }
 .banner-swatch.is-current { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.18); }
 .banner-swatches-status { color: var(--perfect); font-size: 0.82rem; }
-/* "Edit" in your banner's bottom-right corner; hovered (or tapped), the colours pop up above it. */
-.banner-edit { position: absolute; right: 0.9rem; bottom: 0.8rem; z-index: 2; }
-.banner-edit-button { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.55rem; border: 0; border-radius: 6px;
-  background: rgba(0, 0, 0, 0.35); color: var(--text-muted); font: inherit; font-size: 0.78rem; cursor: pointer; transition: color 0.2s, background 0.2s; }
-.banner-edit-button svg { width: 0.95em; height: 0.95em; }
-.banner-edit:hover .banner-edit-button, .banner-edit.is-open .banner-edit-button, .banner-edit-button:focus-visible { color: var(--text); background: rgba(0, 0, 0, 0.6); outline: none; }
-.banner-edit-pop { position: absolute; right: 0; bottom: 100%; padding-bottom: 0.45rem; width: max-content; max-width: min(19rem, calc(100vw - 3rem));
-  opacity: 0; visibility: hidden; transform: translateY(4px); transition: opacity 0.15s, transform 0.15s, visibility 0.15s; }
-.banner-edit:hover .banner-edit-pop, .banner-edit:focus-within .banner-edit-pop, .banner-edit.is-open .banner-edit-pop { opacity: 1; visibility: visible; transform: none; }
-.banner-edit-pop .banner-swatches { padding: 0; border: 0; background: none; gap: 0.4rem; justify-content: flex-start; }
-.banner-edit-pop > * { position: relative; }
-.banner-edit-pop::before { content: ""; position: absolute; inset: 0 0 0.45rem; border: 1px solid var(--line-hover); border-radius: 12px;
-  background: #0c0c0e; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); }
-.banner-edit-pop { display: block; }
-.banner-edit-pop > .banner-edit-title, .banner-edit-pop > .banner-swatches { margin: 0 0.75rem; }
-.banner-edit-title { display: block; padding-top: 0.65rem; margin-bottom: 0.5rem !important; color: var(--text-muted); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-.banner-edit-pop > .banner-swatches { padding-bottom: 0.75rem; }
-.banner-edit-pop .banner-swatch { width: 1.85rem; height: 1.85rem; }
-@media (max-width: 760px) {   /* (the actions sit along the bottom there: Edit goes to the top-right corner, its popup below it) */
-  .banner-edit { top: 0.7rem; bottom: auto; right: 0.7rem; }
-  .banner-edit-pop { top: 100%; bottom: auto; padding: 0.45rem 0 0; transform: translateY(-4px); }
-  .banner-edit-pop::before { inset: 0.45rem 0 0; }
-}
 
 /* Guestbook emojis (makeCommentReactions): chips under an entry, yours lit; "+" opens the picker. */
 /* The pinned entry, what can be done with one, and its replies (makeComment). */
@@ -3385,7 +3361,6 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 .social-more.comment-more { margin: 0.5rem 0 0 2.05rem; font-size: 0.78rem; }
 .comment-replies { display: grid; gap: 0.7rem; margin: 0.7rem 0 0 2.05rem; padding: 0 0 0 0.9rem; border-left: 2px solid var(--line-hover); list-style: none; }
 .comment-replies:empty { display: none; }
-.comment-reply .social-avatar--small { width: 1.35rem; height: 1.35rem; }
 .comment-reply .social-person { font-size: 0.82rem; }
 .comment-reply .social-comment-text { margin: 0.2rem 0 0 1.8rem; font-size: 0.84rem; }
 .comment-reply-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.7rem 0 0 2.05rem; }

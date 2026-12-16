@@ -151,7 +151,8 @@
     if (params.has("expedition")) return showExpeditionInfo();
     if (params.has("vips")) return showVipPanel();
     if (params.has("achievements")) return showAchievementsPage();
-    if (params.has("p")) return showSocialProfile(params.get("p"));
+    if (params.has("hunter")) return showSocialProfile(`Hunter #${params.get("hunter").replace(/\D/g, "")}`);
+    if (params.has("p")) return showSocialProfile(params.get("p"));   // (the address from when profiles had names: still opens yours and your friends')
     if (params.has("account")) return showAccountPage();
     if (params.has("hunt-score")) return showHuntScore();
     if (params.has("ranks")) {   // the old address, from when there were ranks
@@ -1540,20 +1541,20 @@
   // whichever device was used. The ♡ and the pins go by which device changed them last (PREFS_AT_KEY).
   const PREFS_AT_KEY = "cheevio.prefsAt";   // when the ♡ or the pins were last changed here (Unix seconds)
   let accountInfo = null;   // the signed-in account ({ name, created, hunter, passkeys, synced, steam, showcase }), once known
-  const ACCOUNT_NAME_KEY = "cheevio.accountName";       // its name and avatar, kept for the top bar's profile pill
+  const ACCOUNT_NAME_KEY = "cheevio.accountName";       // its name: what it signs in with, shown to friends only
+  const ACCOUNT_NUMBER_KEY = "cheevio.accountNumber";   // its hunter number, kept for the top bar's profile pill
   const ACCOUNT_STEAM_KEY = "cheevio.accountSteam";     // its proven Steam profile's steamid (the ♡ chip opens the profile then)
-  const ACCOUNT_BADGE_KEY = "cheevio.accountBadge";     // its badge ("owner": the owner's picture in the pill)
   /** The signed-in account (null: signed out), here and in the top bar. */
   function noteAccount(info) {
     accountInfo = info;
     if (info?.name) {
       memory.set(ACCOUNT_NAME_KEY, info.name);
+      if (info.number) memory.set(ACCOUNT_NUMBER_KEY, info.number);
       memory.set(ACCOUNT_STEAM_KEY, info.steam?.steamid ?? "");
-      memory.set(ACCOUNT_BADGE_KEY, info.badge ?? "");
     } else if (!info && !api.signedIn()) {
       memory.remove(ACCOUNT_NAME_KEY);
+      memory.remove(ACCOUNT_NUMBER_KEY);
       memory.remove(ACCOUNT_STEAM_KEY);
-      memory.remove(ACCOUNT_BADGE_KEY);
     }
     renderProfileNav();
   }
@@ -1572,26 +1573,22 @@
     count.textContent = alertCount > 99 ? "99+" : String(alertCount);
   }
 
-  /** The top bar's profile pill: your avatar and name (your profile, ?p=<name>), or Sign in (?account). */
+  /** The top bar's profile pill: "Hunter #42" (your profile), or Sign in (?account). */
   function renderProfileNav() {
     const pill = document.querySelector("[data-profile-pill]");
     if (!pill) return;
     if (!api.signedIn()) { alertCount = 0; memory.remove(ALERTS_KEY); }
     renderAlertDot();
     pill.hidden = !api.enabled;
-    const name = api.signedIn() ? memory.get(ACCOUNT_NAME_KEY) : null;
-    // (The owner's: by the badge, or by their own Steam profile linked, even before the badge is known.)
-    const badge = !name ? "" : memory.get(ACCOUNT_STEAM_KEY) === OWNER_STEAMID ? "owner" : String(memory.get(ACCOUNT_BADGE_KEY) || "");
-    const key = name ? `${name}|${badge}` : "";
+    const key = api.signedIn() ? myHunter() : "";
     if (pill.dataset.drawn === key && pill.childNodes.length) return;
     pill.dataset.drawn = key;
-    if (name) {
-      pill.href = `?p=${encodeURIComponent(name)}`;
+    if (key) {
+      pill.href = `?${new URLSearchParams(hunterTo(key))}`;
       pill.title = "Your profile and stats";
       pill.setAttribute("aria-haspopup", "menu");
       pill.setAttribute("aria-expanded", "false");
-      pill.replaceChildren(makeAccountAvatar({ name, badge }, "social-avatar profile-pill-avatar"),
-        make("span", "profile-pill-name", name));
+      pill.replaceChildren(makeHunter({ name: key }, "profile-pill-name"));
     } else {
       pill.href = "?account";
       pill.title = "Make a Cheevio profile, or sign in";
@@ -1638,12 +1635,11 @@
   /** The menu under the pill (signed in): your Cheevio profile, your Steam stats, your account. A second click closes it. */
   let closeProfileMenu = null;
   function openProfileMenu(pill) {
-    const name = memory.get(ACCOUNT_NAME_KEY) ?? "";
     // (The Steam profile linked to the account, or else the ♡ one.)
     const steam = memory.get(ACCOUNT_STEAM_KEY) || myProfile()?.steamid || myProfile()?.input || "";
     const menu = make("div", "profile-menu");
     menu.setAttribute("role", "menu");
-    for (const [label, note, to] of [["Cheevio profile", "Cheevos, guestbook, friends", { p: name }],
+    for (const [label, note, to] of [["Cheevio profile", "Cheevos, guestbook, friends", hunterTo(myHunter())],
       ...(steam ? [["Stats", "Your Steam games and achievements", { u: steam }]] : []), ["Account", "Sign-in and sync", { account: "" }]]) {
       const item = makeNavLink("profile-menu-item", to);
       item.setAttribute("role", "menuitem");
@@ -1666,18 +1662,18 @@
     const answer = noteEarned(await api.account("alerts"));
     alertCount = 0;
     renderAlertDot();
-    memory.set(ALERTS_KEY, { me: memory.get(ACCOUNT_NAME_KEY), items: answer.items });
+    memory.set(ALERTS_KEY, { me: myHunter(), items: answer.items });
     return answer;
   }
   /** The bell's list: what others did about you, the new ones (after `seen`) marked. */
   function makeAlerts(answer) {
-    const me = memory.get(ACCOUNT_NAME_KEY) ?? "";
+    const me = myHunter();
     const list = make("ul", "social-events");
     for (const alert of answer.items) {
       const row = make("li", `social-event alert${alert.at > answer.seen ? " is-new" : ""}`);
       const words = make("div", "social-event-words");
       const what = make("span", "social-event-text");
-      const toBook = (name, label) => { const link = makeNavLink("alert-link", { p: name, tab: "guestbook" }); link.textContent = label; return link; };
+      const toBook = (name, label) => { const link = makeNavLink("alert-link", hunterTo(name, { tab: "guestbook" })); link.textContent = label; return link; };
       if (alert.kind === "follow") what.append("followed you");
       else if (alert.kind === "request") what.append("wants to be friends");
       else if (alert.kind === "friend") what.append("accepted your friend request");
@@ -1734,7 +1730,7 @@
     box.tabIndex = -1;
     const body = make("div", "bell-panel-list");
     const kept = memory.get(ALERTS_KEY, null);
-    if (kept?.items && kept.me === memory.get(ACCOUNT_NAME_KEY)) {
+    if (kept?.items && kept.me === myHunter()) {
       body.appendChild(makeAlerts({ items: kept.items, seen: Infinity }));
       // (Not to answer a friend request that may be answered already: in a moment, from the new list.)
       for (const button of body.querySelectorAll("button")) button.disabled = true;
@@ -3082,11 +3078,12 @@
     // then the new profile opens.
     function showCreated() {
       const name = accountInfo?.name ?? memory.get(ACCOUNT_NAME_KEY) ?? "";
+      const hunter = myHunter();
       const done = make("div", "pow account-made");
       const ring = make("div", "pow-ring");
       ring.innerHTML = ICONS.shield;
       const heading = make("p", "pow-title", "Making your profile…");
-      const text = make("p", "pow-text", `cheevio.sylent.eu/?p=${name}`);
+      const text = make("p", "pow-text", `You are ${hunter}`);
       done.append(ring, heading, text);
       show(done);
       onName(name);   // (the popup's card: the new name)
@@ -3098,7 +3095,7 @@
         done.style.setProperty("--pow", (100 * (1 - (1 - share) ** 3)).toFixed(1));   // (eases out)
         if (share < 1) return requestAnimationFrame(step);
         done.classList.add("pow--done");
-        heading.textContent = "Profile created!";
+        heading.textContent = `Welcome, ${hunter}!`;
         text.textContent = "Opening your profile…";
         setTimeout(() => { if (done.isConnected) toProfile(); }, calm ? 400 : 900);
       };
@@ -3109,7 +3106,7 @@
       if (!api.enabled) return box.remove();
       onName("");
       const intro = popup ? [title("Claim your profile"), makePerks()]
-        : [title("Your Cheevio profile"), words("A public profile for your cheevos and Steam hunting, friends and followers, and your progress on every device. Sign in with a password or a passkey: no email, no Steam login.")];
+        : [title("Your Cheevio profile"), words("Your own hunter page for your cheevos, friends and followers, and your progress on every device. You choose who sees your Steam stats. Sign in with a password or a passkey: no email, no Steam login.")];
       show(...intro,
         row(action("Create account", true, async () => showCreate()),
           action("Sign in", false, async () => showSignIn())));
@@ -3118,7 +3115,7 @@
     // The popup's reasons, each with its icon (our own SVGs), and the passkey line under them.
     function makePerks() {
       const PERKS = [
-        ["M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4", "Show off", "Your cheevos, a showcase and your Steam hunting on a public page."],
+        ["M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4", "Show off", "Your cheevos and a showcase on your own hunter page. You choose who sees your Steam stats."],
         ["M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8", "Hunt together", "Follow hunters, add friends, say GG, sign guestbooks."],
         ["M4 5h12v9H4zM2 18h16M19 9h3v10h-3z", "Everywhere", "Your cheevos, ♡ profile and pins on every device."],
       ];
@@ -3167,7 +3164,7 @@
       }
       buttons.push(action("Back", false, async () => showSignedOut()));
       show(title("Create an account"),
-        words("Your name is your public profile's (cheevio.sylent.eu/?p=name). Pick a password, or use a passkey instead: your device's fingerprint, face or PIN, no password to remember."),
+        words("Everyone sees you as a hunter number, like Hunter #42. Your name is for signing in, and only friends you add see it. Pick a password, or use a passkey instead: your device's fingerprint, face or PIN, no password to remember."),
         form(create, nameField, passwordBox, againBox, row(...buttons)));
       name.addEventListener("input", () => onName(name.value.trim()));   // (the popup's card shows it as it's typed)
       name.focus();
@@ -3238,7 +3235,7 @@
     function showSignedIn() {
       const info = accountInfo;
       const line = make("p", "account-words");
-      line.append("Signed in as ", make("strong", "account-name", info?.name ?? "…"),
+      line.append("Signed in as ", make("strong", "account-name", info?.name ?? "…"), info?.number ? ` (Hunter #${info.number} to everyone but your friends)` : "",
         info?.synced ? `. Synced ${when(info.synced)}.` : ". Syncing…");
       if (info) line.append(` ${info.password ? "Password set" : "No password"}, ${info.passkeys} passkey${info.passkeys === 1 ? "" : "s"}.`);
       const remove = action("Delete account", false, async () => {
@@ -3257,7 +3254,7 @@
         redraw();
       });
       remove.classList.add("account-danger");
-      const view = makeNavLink("button button--small button--primary", { p: info?.name ?? memory.get(ACCOUNT_NAME_KEY) ?? "" });
+      const view = makeNavLink("button button--small button--primary", hunterTo(myHunter()));
       view.textContent = "View my profile";
       show(title("Your Cheevio account"), line,
         row(view, action("Sync now", false, async () => { await syncAccount(); redraw(); }),
@@ -3293,60 +3290,42 @@
     return box;
   }
 
-  // --- Cheevio profiles (?p=<name>): an account's public page (worker/social.js) ----------------------------
+  // --- Cheevio profiles (?hunter=<number>): an account's public page (worker/social.js) ----------------------------
 
   const SHOWCASE_MAX = 6;
   const featById = new Map(SITE_ACHIEVEMENTS.map((item) => [item[0], item]));
 
-  // A Cheevio account's picture: the first three letters of its name, on a gradient made from the name.
-  // Never a photo, not even its Steam one. Drawn as SVG text, so it fits any size.
-  const AVATAR_GRADIENTS = [["#aa0030", "#ff5c86"], ["#5b1fd1", "#a78bfa"], ["#0a6e8f", "#5cc8ff"], ["#067a5a", "#6ee0c0"],
-    ["#b3541e", "#ffb347"], ["#8a1f6b", "#ff7ad9"], ["#7a5a00", "#f5c542"], ["#1e3a8a", "#7c9cff"]];
-  function avatarGradient(name) {
-    let hash = 2166136261;   // FNV-1a over the name (any case: one name, one gradient)
-    for (const char of String(name ?? "").toLowerCase()) hash = Math.imul(hash ^ char.codePointAt(0), 16777619) >>> 0;
-    return AVATAR_GRADIENTS[hash % AVATAR_GRADIENTS.length];
+  // Cheevio accounts are anonymous: everyone sees "Hunter #42", only friends the name behind it (worker/social.js: card).
+  /** The address of an account's profile: ?hunter=<number>. `name`: "Hunter #42" (or its own name: opens for itself and its friends). */
+  function hunterTo(name, extra = {}) {
+    const number = /#(\d+)$/.exec(String(name ?? ""))?.[1];
+    return { ...(number ? { hunter: number } : { p: name ?? "" }), ...extra };
   }
-
-  /** Draw `name`'s picture into `picture`: its gradient and its first three letters. */
-  function drawInitials(picture, name) {
-    const [from, to] = avatarGradient(name);
-    picture.style.setProperty("--avatar-from", from);   // (one of our own colours)
-    picture.style.setProperty("--avatar-to", to);
-    const letters = [...String(name ?? "?")].slice(0, 3).join("").toUpperCase() || "?";
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 100 100");
-    svg.setAttribute("aria-hidden", "true");
-    const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    for (const [key, value] of Object.entries({ x: "50", y: "52", "text-anchor": "middle", "dominant-baseline": "central",
-      "font-size": letters.length > 2 ? "38" : letters.length > 1 ? "46" : "56", "font-weight": "700", fill: "#fff" })) text.setAttribute(key, value);
-    text.textContent = letters;   // (as text: never markup)
-    svg.appendChild(text);
-    picture.replaceChildren(svg);
+  /** Who an account is, as a label: "Hunter #42", and a friend's own name after it. */
+  function makeHunter(person, className = "") {
+    const label = make("span", `hunter ${className}`.trim());
+    const number = /#(\d+)$/.exec(String(person?.name ?? ""))?.[1];
+    if (!number) { label.textContent = person?.name ?? ""; return label; }
+    label.append("Hunter ", make("b", "hunter-hash", `#${number}`));
+    if (person.real) label.append(" ", make("span", "hunter-real", person.real));
+    return label;
   }
-
-  /** A Cheevio account's avatar: its first three letters (`person.avatar` is never shown); the owner's, the Sylent mark. */
-  function makeAccountAvatar(person, className = "social-avatar") {
-    if (person?.owner || person?.badge === "owner" || (person?.steamid && person.steamid === OWNER_STEAMID)) {
-      const mark = make("span", `${className} social-avatar--owner`);
-      mark.setAttribute("aria-hidden", "true");
-      mark.appendChild(makeImage("social-avatar-mark", "assets/sylent-avatar.svg"));
-      return mark;
-    }
-    const picture = make("span", `${className} social-avatar--initials`);
-    picture.setAttribute("aria-hidden", "true");
-    drawInitials(picture, person?.name ?? "?");
-    return picture;
+  /** Your own "Hunter #42" (your name until the number is known; "": signed out). */
+  function myHunter() {
+    const number = accountInfo?.number ?? memory.get(ACCOUNT_NUMBER_KEY);
+    return number ? `Hunter #${number}` : accountInfo?.name ?? memory.get(ACCOUNT_NAME_KEY) ?? "";
   }
 
   // A profile banner's colours, picked by its owner (worker/social.js: BANNERS). Dark, so the name and the
-  // facts on it stay easy to read. "" (the default): black.
+  // facts on it stay easy to read. "" (the default): black. [id, name, its two colours, the number's two]
   const BANNERS = [
-    ["", "Black", "#161618", "#030304"],
-    ["crimson", "Crimson", "#4a0618", "#14040a"], ["ember", "Ember", "#4a1d06", "#160904"], ["gold", "Gold", "#3f3006", "#141004"],
-    ["forest", "Forest", "#0a3a22", "#04120b"], ["teal", "Teal", "#063a40", "#041316"], ["ocean", "Ocean", "#0c2558", "#050b1c"],
-    ["violet", "Violet", "#2c1460", "#0c0720"], ["plum", "Plum", "#47123f", "#140512"], ["slate", "Slate", "#232c3a", "#0a0d12"],
-    ["midnight", "Midnight", "#12123a", "#040410"], ["aurora", "Aurora", "#063a36", "#2a0e4e"], ["dusk", "Dusk", "#4a0d2a", "#3a2408"],
+    ["", "Black", "#161618", "#030304", "#aa0030", "#ff5c86"],
+    ["crimson", "Crimson", "#4a0618", "#14040a", "#ff2f63", "#ffb0c4"], ["ember", "Ember", "#4a1d06", "#160904", "#ff6a13", "#ffc48f"],
+    ["gold", "Gold", "#3f3006", "#141004", "#e3a008", "#ffe391"], ["forest", "Forest", "#0a3a22", "#04120b", "#1fae5c", "#93f0b8"],
+    ["teal", "Teal", "#063a40", "#041316", "#0fb5c4", "#95f1f8"], ["ocean", "Ocean", "#0c2558", "#050b1c", "#3d7dff", "#aecbff"],
+    ["violet", "Violet", "#2c1460", "#0c0720", "#8b5cff", "#d0bcff"], ["plum", "Plum", "#47123f", "#140512", "#e04fc4", "#ffb8ef"],
+    ["slate", "Slate", "#232c3a", "#0a0d12", "#8195b5", "#dbe5f5"], ["midnight", "Midnight", "#12123a", "#040410", "#6a6cff", "#c0c1ff"],
+    ["aurora", "Aurora", "#063a36", "#2a0e4e", "#19d3b0", "#b794ff"], ["dusk", "Dusk", "#4a0d2a", "#3a2408", "#ff4f8b", "#ffb96f"],
   ];
 
   /** Colour a banner with one of BANNERS (black when it's none of them). */
@@ -3355,13 +3334,15 @@
     banner.classList.add("social-banner--colour");
     banner.style.setProperty("--banner-a", found[2]);   // (our own colours)
     banner.style.setProperty("--banner-b", found[3]);
+    banner.style.setProperty("--number-a", found[4]);
+    banner.style.setProperty("--number-b", found[5]);
   }
 
-  /** The swatches under your banner: pick one, see it at once, kept with your account. */
+  /** The banner colours to pick from (each shown as its number's): see it at once, kept with your account. */
   function makeBannerSwatches(banner, profile) {
     const row = make("div", "banner-swatches");
     const status = make("span", "banner-swatches-status");
-    const swatch = (id, label, from, to) => {
+    const swatch = ([id, label, , , from, to]) => {
       const button = make("button", `banner-swatch${(profile.banner || "") === id ? " is-current" : ""}`);
       button.type = "button";
       button.title = label;
@@ -3382,7 +3363,7 @@
       });
       return button;
     };
-    row.append(...BANNERS.map(([id, label, from, to]) => swatch(id, label, from, to)), status);
+    row.append(...BANNERS.map(swatch), status);
     return row;
   }
 
@@ -3504,10 +3485,10 @@
     return wrap;
   }
 
-  /** A link to someone's Cheevio profile: avatar and name. */
+  /** A link to someone's Cheevio profile. */
   function makePersonLink(person, className = "social-person") {
-    const link = makeNavLink(className, { p: person.name });
-    link.append(makeAccountAvatar(person, "social-avatar social-avatar--small"), make("span", "social-person-name", person.name));
+    const link = makeNavLink(className, hunterTo(person.name));
+    link.appendChild(makeHunter(person, "social-person-name"));
     return link;
   }
 
@@ -3633,7 +3614,7 @@
       what.append("Perfected ", link);
     }
     const words = make("div", "social-event-words");
-    if (entry.who) words.appendChild(makePersonLink({ name: entry.who }, "social-person social-person--inline"));
+    if (entry.who) words.appendChild(makePersonLink(entry.person ?? { name: entry.who }, "social-person social-person--inline"));
     words.append(what, make("span", "social-event-when", format.ago(entry.at)));
     words.lastChild.title = new Date(entry.at * 1000).toLocaleString();
     row.append(words, makeGg(entry.who ?? who, entry.item, reactions, entry.who ? `${entry.who}|${entry.item}` : entry.item, canReact));
@@ -3661,8 +3642,9 @@
     const row = make("li", "social-event");
     const icon = make("span", "social-event-icon social-event-icon--people");
     icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round">${entry.kind === "comment" ? TAB_ICONS.guestbook : TAB_ICONS.people}</svg>`;
-    const whom = makeNavLink("alert-link", entry.kind === "comment" ? { p: entry.whom, tab: "guestbook" } : { p: entry.whom });
-    whom.textContent = entry.kind === "comment" ? `${entry.whom}'s guestbook` : entry.whom;
+    const whom = makeNavLink("alert-link", hunterTo(entry.whom, entry.kind === "comment" ? { tab: "guestbook" } : {}));
+    const called = entry.whomReal ? `${entry.whom} (${entry.whomReal})` : entry.whom;
+    whom.textContent = entry.kind === "comment" ? `${called}'s guestbook` : called;
     const what = make("span", "social-event-text");
     what.append({ follow: "followed ", friend: "became friends with ", comment: "wrote in " }[entry.kind] ?? "", whom);
     const words = make("div", "social-event-words");
@@ -3769,8 +3751,11 @@
     return box;
   }
 
+  /** A hunter's profile. `rawName`: "Hunter #42", or an account's own name (the helper answers that to itself and its friends only). */
   async function showSocialProfile(rawName) {
     const name = String(rawName ?? "").trim();
+    const whoInAddress = () => { const params = new URLSearchParams(location.search); return params.get("hunter") ?? params.get("p"); };
+    const cameFor = whoInAddress();
     setTitle(name || "Profile");
     app.replaceChildren(makeLoading());
     if (!api.enabled) return app.replaceChildren(make("p", "games-empty", "Cheevio's helper isn't set up here."));
@@ -3780,141 +3765,26 @@
     } catch (error) {
       const page = make("section", "social");
       page.append(make("h1", "social-missing-title", "No such hunter"),
-        make("p", "games-empty", error.status === 404 ? `There's no Cheevio account called “${name}”.` : error.message));
+        make("p", "games-empty", error.status !== 404 ? error.message : /#\d*$/.test(name) ? "Nobody has this number (yet)."
+          : "Profiles go by number now, like Hunter #42. By name, only your friends' profiles open."));
       return app.replaceChildren(page);
     }
-    if (new URLSearchParams(location.search).get("p") !== rawName) return;   // moved on meanwhile
+    if (whoInAddress() !== cameFor) return;   // moved on meanwhile
     const { profile, viewer } = answer;
+    // (Opened by name: its own address from now on, without it.)
+    if (new URLSearchParams(location.search).has("p")) {
+      const params = new URLSearchParams(location.search);
+      params.delete("p");
+      history.replaceState(history.state, "", `?${new URLSearchParams([["hunter", profile.number], ...params])}`);
+    }
     if (profile.steam?.steamid === OWNER_STEAMID) profile.badge = "owner";   // the owner's own Steam profile linked
     setTitle(profile.name);
     const self = Boolean(viewer?.self);
     if (self && profile.favorites?.length >= FAVORITES) unlockSite("top-5");
     if (viewer?.friend === "friends" && profile.online?.now) unlockSite("caught-you");
     const canReact = Boolean(viewer && !self && !viewer.blockedBy);
-    const redraw = () => showSocialProfile(rawName);
+    const redraw = () => showSocialProfile(profile.name);
 
-    /** `pop`, opened over the page under its line in the banner (`box`), so that nothing moves. Returns what closes it. keep(): stays open on a click outside. */
-    function openLinePop(box, button, pop, keep = () => false) {
-      const outside = (event) => { if (!pop.isConnected || (!pop.contains(event.target) && !button.contains(event.target) && !keep())) close(); };
-      const key = (event) => { if (event.key === "Escape") { close(); button.focus(); } };
-      const close = () => {
-        pop.remove();
-        button.setAttribute("aria-expanded", "false");
-        document.removeEventListener("pointerdown", outside, true);
-        document.removeEventListener("keydown", key);
-      };
-      pop.classList.add("line-pop");
-      button.setAttribute("aria-expanded", "true");
-      document.addEventListener("pointerdown", outside, true);
-      document.addEventListener("keydown", key);
-      box.appendChild(pop);
-      return close;
-    }
-
-    /** The title under the name; yours with a button to pick another. */
-    function makeTitleLine() {
-      const box = make("div", "social-title");
-      let close = () => {};
-      const draw = () => {
-        close();
-        box.replaceChildren();
-        if (TITLES[profile.title]) box.appendChild(makeTitleName(profile.title));
-        if (!self) return;
-        const change = make("button", "social-link-button", TITLES[profile.title] ? "Change" : "Choose a title");
-        change.type = "button";
-        if (TITLES[profile.title]) change.setAttribute("aria-label", "Change your title");
-        change.setAttribute("aria-expanded", "false");
-        change.addEventListener("click", () => { if (change.getAttribute("aria-expanded") === "true") close(); else choose(change); });
-        box.appendChild(change);
-      };
-      const choose = (change) => {
-        const list = make("div", "title-picker");
-        const error = make("span", "social-error");
-        const option = (id, label) => {
-          const button = make("button", "social-pick-chip");
-          button.type = "button";
-          button.append(label);
-          button.setAttribute("aria-pressed", String((profile.title || "") === id));
-          button.addEventListener("click", async () => {
-            for (const other of list.querySelectorAll("button")) other.disabled = true;
-            error.textContent = "";
-            const before = profile.title || "";
-            try { profile.title = await wearTitle(id); if (id !== before) noteTitleChange(); draw(); box.querySelector(".social-link-button")?.focus(); } catch (problem) {
-              error.textContent = problem.message;
-              for (const other of list.querySelectorAll("button")) other.disabled = other.classList.contains("is-locked");
-            }
-          });
-          return button;
-        };
-        const ids = Object.keys(TITLES);
-        list.append(option("", "No title"), ...ids.filter((id) => siteUnlocked(id)).map((id) => option(id, makeTitleName(id))),
-          // The rest, with the cheevo each takes (a hidden one's: not told).
-          ...ids.filter((id) => !siteUnlocked(id)).map((id) => {
-            const feat = featShown(id);
-            const button = option(id, feat.secret ? "???" : TITLES[id]);
-            button.classList.add("is-locked");
-            button.disabled = true;
-            button.title = feat.secret ? "Comes with a hidden cheevo" : `Comes with the cheevo ${feat.name}: ${feat.text}`;
-            return button;
-          }));
-        const cancel = make("button", "social-link-button", "Cancel");
-        cancel.type = "button";
-        cancel.addEventListener("click", () => { close(); change.focus(); });
-        list.append(cancel, error);
-        close = openLinePop(box, change, list);
-      };
-      draw();
-      return box;
-    }
-
-    /** The line under the name; yours with a button to write it. */
-    function makeBio() {
-      const box = make("div", "social-bio");
-      let close = () => {};
-      const draw = () => {
-        close();
-        box.replaceChildren();
-        if (profile.bio) box.appendChild(makeEmojiText("p", "social-bio-text", profile.bio));
-        if (!self) return;
-        const edit = make("button", "social-link-button", profile.bio ? "Edit" : "Add a bio");
-        edit.type = "button";
-        if (profile.bio) edit.setAttribute("aria-label", "Edit your bio");
-        edit.setAttribute("aria-expanded", "false");
-        edit.addEventListener("click", () => { if (edit.getAttribute("aria-expanded") === "true") close(); else write(edit); });
-        box.appendChild(edit);
-      };
-      const write = (edit) => {
-        const form = make("form", "social-bio-form");
-        const input = make("input", "account-input");
-        Object.assign(input, { type: "text", maxLength: 120, value: profile.bio ?? "", placeholder: "One line about you", autocomplete: "off" });
-        input.setAttribute("aria-label", "Your bio");
-        const save = make("button", "button button--small button--primary", "Save");
-        save.type = "submit";
-        const cancel = make("button", "button button--small", "Cancel");
-        cancel.type = "button";
-        cancel.addEventListener("click", () => { close(); edit.focus(); });
-        const error = make("span", "social-error");
-        form.addEventListener("submit", async (event) => {
-          event.preventDefault();
-          save.disabled = true;
-          error.textContent = "";
-          try {
-            profile.bio = noteEarned(await api.account("bio", { text: input.value })).bio;
-            draw();
-            box.querySelector(".social-link-button")?.focus();
-          } catch (problem) {
-            error.textContent = problem.message;
-            save.disabled = false;
-          }
-        });
-        form.append(input, makeEmojiInsert(input), save, cancel, error);
-        // (A click outside doesn't throw away what's written.)
-        close = openLinePop(box, edit, form, () => input.value !== (profile.bio ?? ""));
-        input.focus();
-      };
-      draw();
-      return box;
-    }
     const steam = profile.steam ?? null;
     const library = steam?.library ?? null;
     const totals = library?.totals ?? null;
@@ -3928,60 +3798,48 @@
       return box;
     };
 
-    // --- The banner: their latest game's art behind the avatar, name, badges, people and what you can do.
+    // --- The banner: the hunter's number, their title, bio and a line of facts, and what you can do.
     const banner = make("header", "social-banner");
     paintBanner(banner, profile.banner);
-    const inner = make("div", "social-banner-inner");
-    const who = make("div", "social-who");
-    const nameRow = make("div", "social-name-row");
-    nameRow.appendChild(make("h1", "social-name", profile.name));
-    // The owner's: their site, after the name.
-    if (profile.badge === "owner") {
-      const site = makeLink("social-site", "https://sylent.eu", "sylent.eu ↗");
-      site.title = "Sylent's site";
-      nameRow.appendChild(site);
-    }
-    who.appendChild(nameRow);
-    if (self || TITLES[profile.title]) who.appendChild(makeTitleLine());
-    const badges = make("div", "social-badges");
-    if (profile.online) badges.appendChild(makeOnlineBadge(profile.online, self));
-    if (steam) {
-      const link = makeNavLink("social-badge social-badge--steam", { u: steam.steamid });
-      link.append("✓ Steam: ", make("strong", "", steam.name || "profile"));
-      link.title = "Verified Steam profile: open its Stats";
-      badges.appendChild(link);
-    }
-    if (profile.badge === "vip") {
-      const vip = make("span", "social-badge social-badge--vip", "★ Friend of Cheevio");
-      vip.title = "A VIP: made with a personal Friend of Cheevio link";
-      badges.appendChild(vip);
-    }
-    if (steam) {
-      if (steam.country) {
-        const where = make("span", "social-badge");
-        where.append(makeFlag(steam.country), steam.country);
-        badges.appendChild(where);
-      }
-      if (steam.level != null) badges.appendChild(make("span", "social-badge", `Level ${steam.level}`));
-    }
-    if (viewer?.followsYou && !self) badges.appendChild(make("span", "social-badge social-badge--soft", "Follows you"));
-    who.appendChild(badges);
-    if (self || profile.bio) who.appendChild(makeBio());
-    const people = make("p", "social-since");
-    const peopleLink = (value, one, many, kind) => {
-      const button = make("button", "social-number");
-      button.type = "button";
-      button.append(make("strong", "", format.number(value)), ` ${value === 1 ? one : many}`);
-      button.addEventListener("click", () => openTab("people", kind));
-      return button;
+    const inner = make("div", "hunter-head");
+    const heading = make("h1", "hunter-number");
+    const number = make("b", "hunter-number-big", `#${profile.number}`);
+    // (The box stays the same: a longer number gets smaller.)
+    number.style.setProperty("--size", `${[6.6, 6.6, 5.8, 4.8, 4][String(profile.number).length - 1] ?? 3.4}rem`);
+    heading.append(make("span", "hunter-number-label", "Hunter"), number);
+    const about = make("div", "hunter-about");
+    const drawAbout = () => {
+      about.replaceChildren();
+      if (TITLES[profile.title]) about.appendChild(makeTitleName(profile.title, "p", "hunter-title"));
+      if (profile.bio) about.appendChild(makeEmojiText("p", "hunter-bio", profile.bio));
+      const facts = make("ul", "hunter-facts");
+      const fact = (content, title = "", className = "") => {
+        const item = make("li", className);
+        item.append(content);
+        if (title) item.title = title;
+        facts.appendChild(item);
+      };
+      const peopleLink = (value, one, many, kind) => {
+        const button = make("button", "social-number", `${format.number(value)} ${value === 1 ? one : many}`);
+        button.type = "button";
+        button.addEventListener("click", () => openTab("people", kind));
+        return button;
+      };
+      if (profile.real) fact(profile.real, self ? "Only you and your friends see your name" : "You see the name because you're friends", "hunter-own-name");
+      else fact("Name not known", "Only friends see a hunter's name");
+      fact(peopleLink(profile.counts.friends, "friend", "friends", "friends"));
+      fact(peopleLink(profile.counts.followers, "follower", "followers", "followers"));
+      // (The owner's: since the beginning, Cheevio being theirs.)
+      fact(profile.badge === "owner" ? "since the beginning"
+        : `since ${new Date(profile.created * 1000).toLocaleDateString(undefined, { month: "short", year: "numeric" })}`, `On Cheevio since ${format.date(profile.created)}`);
+      if (viewer?.followsYou && !self) fact("follows you");
+      if (profile.badge === "vip") fact("★ Friend of Cheevio", "A VIP: made with a personal Friend of Cheevio link", "hunter-vip");
+      if (profile.badge === "owner") fact(makeLink("hunter-site", "https://sylent.eu", "sylent.eu ↗"), "Sylent's site");
+      about.appendChild(facts);
     };
-    // (The owner's: since the beginning, Cheevio being theirs.)
-    people.append(profile.badge === "owner" ? "Hunting since the beginning" : `Hunting on Cheevio since ${format.date(profile.created)}`, make("span", "social-dot", "·"),
-      peopleLink(profile.counts.followers, "follower", "followers", "followers"), make("span", "social-dot", "·"),
-      peopleLink(profile.counts.following, "following", "following", "following"), make("span", "social-dot", "·"),
-      peopleLink(profile.counts.friends, "friend", "friends", "friends"));
-    who.appendChild(people);
+    drawAbout();
 
+    const side = make("div", "hunter-side");
     const actions = make("div", "social-actions");
     const act = (label, primary, run) => {
       const button = make("button", `button button--small${primary ? " button--primary" : ""}`, label);
@@ -3997,67 +3855,172 @@
       return button;
     };
     const on = (action) => () => api.account(action, { name: profile.name }).then(noteEarned);
-    // (Their Steam stats: the full page, every game. Profile here, Stats there.)
+    // What you can do about them comes first.
+    if (viewer && !self && !viewer.blockedBy && !viewer.blocked) {
+      actions.appendChild(viewer.following ? act("Following ✓", false, on("unfollow")) : act("Follow", true, on("follow")));
+      actions.appendChild({
+        none: () => act("Add friend", false, on("friend-add")),
+        sent: () => act("Request sent · Cancel", false, on("friend-remove")),
+        received: () => act("Accept friend request", true, on("friend-add")),
+        friends: () => act("Friends ✓", false, async () => {
+          if (!confirm(`Remove ${profile.name} (${profile.real}) from your friends?`)) throw new Error("");
+          await on("friend-remove")();
+        }),
+      }[viewer.friend]());
+      if (viewer.friend === "received") actions.appendChild(act("Decline", false, on("friend-remove")));
+    } else if (!viewer) {
+      const join = makeNavLink("button button--small button--primary", { account: "" });
+      join.textContent = "Sign in to follow";
+      actions.appendChild(join);
+    }
+    // (Their Steam stats: the full page, every game. Only for those they show it to: profile.steam is null for the rest.)
     if (steam) {
       const stats = makeNavLink("button button--small social-stats-button", { u: steam.steamid });
       stats.textContent = "Full stats →";
       stats.title = `${steam.name || profile.name}'s Steam stats on Cheevio`;
       actions.appendChild(stats);
     }
+    const share = make("button", "button button--small", "Copy link");
+    share.type = "button";
+    share.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(`${location.origin}${location.pathname}?hunter=${profile.number}`).catch(() => {});
+      share.textContent = "Copied!";
+    });
+    actions.appendChild(share);
     if (self) {
-      const share = make("button", "button button--small", "Copy link");
-      share.type = "button";
-      share.addEventListener("click", async () => {
-        await navigator.clipboard.writeText(`${location.origin}${location.pathname}?p=${encodeURIComponent(profile.name)}`).catch(() => {});
-        share.textContent = "Copied!";
+      const edit = make("button", "button button--small", "Edit");
+      edit.type = "button";
+      edit.setAttribute("aria-expanded", "false");
+      let panel = null;
+      edit.addEventListener("click", () => {
+        if (panel) { panel.remove(); panel = null; } else { panel = makeEditPanel(); banner.after(panel); }
+        edit.textContent = panel ? "Done" : "Edit";
+        edit.setAttribute("aria-expanded", String(Boolean(panel)));
       });
-      const settings = makeNavLink("button button--small", { account: "" });
-      settings.textContent = "Account";
-      actions.append(share, settings);
-    } else if (viewer && !viewer.blockedBy) {
-      if (!viewer.blocked) {
-        actions.appendChild(viewer.following ? act("Following ✓", false, on("unfollow")) : act("Follow", true, on("follow")));
-        actions.appendChild({
-          none: () => act("Add friend", false, on("friend-add")),
-          sent: () => act("Request sent · Cancel", false, on("friend-remove")),
-          received: () => act("Accept friend request", true, on("friend-add")),
-          friends: () => act("Friends ✓", false, async () => {
-            if (!confirm(`Remove ${profile.name} from your friends?`)) throw new Error("");
-            await on("friend-remove")();
-          }),
-        }[viewer.friend]());
-        if (viewer.friend === "received") actions.appendChild(act("Decline", false, on("friend-remove")));
-      }
-      actions.appendChild(viewer.blocked ? act("Unblock", false, on("unblock")) : act("Block", false, async () => {
-        if (!confirm(`Block ${profile.name}? They won't be able to follow you, add you, write on your profile or GG your unlocks, and their comments here go.`)) throw new Error("");
-        await on("block")();
-      }));
+      actions.appendChild(edit);
+    } else if (viewer?.blocked) {
+      actions.appendChild(act("Unblock", false, on("unblock")));
       actions.lastChild.classList.add("account-danger");
-    } else if (!viewer) {
-      const join = makeNavLink("button button--small button--primary", { account: "" });
-      join.textContent = "Sign in to follow";
-      actions.appendChild(join);
-    }
-    inner.append(makeAccountAvatar({ name: profile.name, badge: profile.badge }, "social-avatar social-avatar--big"), who, actions);
-    banner.appendChild(inner);
-    // Yours: "Edit" in the banner's bottom-right corner, its colours in a popup over it (on hover; a tap or
-    // the keyboard opens it too).
-    if (self) {
-      const edit = make("div", "banner-edit");
-      const open = make("button", "banner-edit-button");
-      open.type = "button";
-      open.setAttribute("aria-expanded", "false");
-      open.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';   // our own SVG
-      open.append("Edit");
-      const pop = make("div", "banner-edit-pop");
-      pop.append(make("span", "banner-edit-title", "Banner colour"), makeBannerSwatches(banner, profile));
-      open.addEventListener("click", () => {
-        const shown = edit.classList.toggle("is-open");
-        open.setAttribute("aria-expanded", String(shown));
+    } else if (viewer && !viewer.blockedBy) {
+      // Blocking: rarely needed, so behind "⋯".
+      const more = make("button", "button button--small hunter-more", "⋯");
+      more.type = "button";
+      more.title = "More";
+      more.setAttribute("aria-label", "More");
+      more.setAttribute("aria-expanded", "false");
+      let close = null;
+      more.addEventListener("click", () => {
+        if (close) return close();
+        const block = act("Block this hunter", false, async () => {
+          if (!confirm(`Block ${profile.name}? They won't be able to follow you, add you, write on your profile or GG your unlocks, and their comments here go.`)) throw new Error("");
+          await on("block")();
+        });
+        block.classList.add("account-danger");
+        const box = make("div", "profile-menu hunter-menu");
+        box.appendChild(block);
+        block.addEventListener("click", () => close?.());
+        close = dropUnder(more, box, () => { close = null; });
+        block.focus({ preventScroll: true });
       });
-      edit.addEventListener("mouseleave", () => { edit.classList.remove("is-open"); open.setAttribute("aria-expanded", "false"); });
-      edit.append(pop, open);
-      banner.appendChild(edit);
+      actions.appendChild(more);
+    }
+    side.appendChild(actions);
+    if (profile.online) side.appendChild(makeOnlineBadge(profile.online, self));
+    inner.append(heading, about, side);
+    banner.appendChild(inner);
+
+    /** Yours, behind Edit: title, bio, banner colour, who sees your full stats, and on to your account. Each kept as you change it. */
+    function makeEditPanel() {
+      const panel = make("section", "social-card hunter-edit");
+      panel.setAttribute("aria-label", "Edit your profile");
+      const part = (label, tag, ...content) => {
+        const box = make(tag, "hunter-edit-part");
+        box.append(make("span", "account-field-label", label), ...content);
+        panel.appendChild(box);
+      };
+      const status = () => { const line = make("span", "hunter-edit-status"); line.setAttribute("role", "status"); return line; };
+
+      const titles = make("select", "account-input");
+      const titleStatus = status();
+      const option = (id, label, off = false) => { const item = make("option", "", label); item.value = id; item.disabled = off; titles.appendChild(item); };
+      const ids = Object.keys(TITLES);
+      option("", "No title");
+      for (const id of ids.filter((each) => siteUnlocked(each))) option(id, TITLES[id]);
+      // The rest, with the cheevo each takes (a hidden one's: not told).
+      for (const id of ids.filter((each) => !siteUnlocked(each))) {
+        const feat = featShown(id);
+        option(id, feat.secret ? "??? (a hidden cheevo)" : `${TITLES[id]} (cheevo: ${feat.name})`, true);
+      }
+      titles.value = TITLES[profile.title] ? profile.title : "";
+      titles.addEventListener("change", async () => {
+        const before = profile.title || "";
+        titles.disabled = true;
+        titleStatus.textContent = "";
+        try {
+          profile.title = await wearTitle(titles.value);
+          if (profile.title !== before) noteTitleChange();
+          drawAbout();
+        } catch (error) { titles.value = before; titleStatus.textContent = error.message; }
+        titles.disabled = false;
+      });
+      part("Title", "label", titles, titleStatus);
+
+      const bio = make("input", "account-input");
+      Object.assign(bio, { type: "text", maxLength: 120, value: profile.bio ?? "", placeholder: "One line about you", autocomplete: "off" });
+      bio.setAttribute("aria-label", "Your bio");
+      const bioStatus = status();
+      const save = make("button", "button button--small", "Save");
+      save.type = "submit";
+      save.hidden = true;
+      const changed = () => { save.hidden = bio.value === (profile.bio ?? ""); bioStatus.textContent = ""; };
+      const emojis = makeEmojiInsert(bio);
+      emojis.addEventListener("click", changed);
+      bio.addEventListener("input", changed);
+      const form = make("form", "hunter-edit-bio");
+      form.append(bio, emojis, save);
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        save.disabled = true;
+        try {
+          profile.bio = noteEarned(await api.account("bio", { text: bio.value })).bio;
+          bio.value = profile.bio;
+          drawAbout();
+          changed();
+          bioStatus.textContent = "Saved.";
+        } catch (error) { bioStatus.textContent = error.message; }
+        save.disabled = false;
+      });
+      part("Bio", "div", form, bioStatus);
+
+      part("Banner", "div", makeBannerSwatches(banner, profile));
+
+      if (steam) {
+        const row = make("div", "hunter-edit-choices");
+        const showStatus = status();
+        const NOTES = { everyone: "Everyone sees your Steam profile, Hunt Score and games.", friends: "Only your friends see your Steam profile, Hunt Score and games.",
+          nobody: "Nobody but you sees your Steam profile, Hunt Score and games." };
+        const draw = () => {
+          for (const button of row.children) button.setAttribute("aria-pressed", String(button.dataset.who === profile.steamShow));
+          showStatus.textContent = NOTES[profile.steamShow] ?? "";
+        };
+        for (const [who, label] of [["everyone", "Everyone"], ["friends", "Friends"], ["nobody", "Only me"]]) {
+          const button = make("button", "social-pick-chip", label);
+          button.type = "button";
+          button.dataset.who = who;
+          button.addEventListener("click", async () => {
+            for (const other of row.children) other.disabled = true;
+            try { profile.steamShow = (await api.account("steam-show", { who })).steamShow; draw(); } catch (error) { showStatus.textContent = error.message; }
+            for (const other of row.children) other.disabled = false;
+          });
+          row.appendChild(button);
+        }
+        draw();
+        part("Who sees your full stats", "div", row, showStatus);
+      } else part("Full stats", "div", makeMore("Link your Steam profile →", "steam"));
+      const settings = makeNavLink("hunter-edit-account", { account: "" });
+      settings.textContent = "Account settings →";
+      panel.appendChild(settings);
+      return panel;
     }
 
     // --- The scores: big boxes under the banner, Cheevio's own numbers (Steam's are on the Steam tab).
@@ -4165,9 +4128,10 @@
         parts.side.set("friends", box);
         api.account("people", { name: profile.name, kind: "friends" }).then(({ people: list }) => {
           faces.replaceChildren(...list.slice(0, 12).map((person) => {
-            const link = makeNavLink("social-face", { p: person.name });
-            link.title = person.name;
-            link.appendChild(makeAccountAvatar(person, "social-avatar social-avatar--face"));
+            const link = makeNavLink("social-face", hunterTo(person.name));
+            link.title = person.real ? `${person.name} (${person.real})` : person.name;
+            link.appendChild(make("b", "", `#${person.number}`));
+            if (person.real) link.append(` ${person.real}`);
             return link;
           }));
         }).catch(() => box.remove());
@@ -4513,47 +4477,160 @@
       return button;
     }
 
-    // Hunting buddies: the games they want help with. Only friends see them.
+    // Hunting buddies: the games they want help with, and which achievements there. Only friends see them.
     function makeHelp() {
       const box = card("");
       box.classList.add("social-card--help");
-      let adding = false;
+      let step = null;   // what's open: "game" (pick one), or { appid, name, note, ids, changing } (its achievements)
       const draw = () => {
         const list = make("ul", "help-list");
         for (const game of profile.help) {
           const item = make("li", "help-item");
-          item.appendChild(tileFor(game));
+          item.append(tileFor(game), ...makeWants(game));
           if (game.note) item.appendChild(makeEmojiText("p", "help-note", game.note));
           if (self) {
             const offers = make("p", "help-offers", game.offers.length ? "Can help: " : "No offers yet.");
-            game.offers.forEach((person, i) => { if (i) offers.append(", "); const link = makeNavLink("", { p: person.name }); link.textContent = person.name; offers.appendChild(link); });
-            item.append(offers, makeTakeOut(game, "help-remove", (answer) => { profile.help = answer.help; draw(); }));
+            game.offers.forEach((person, i) => {
+              if (i) offers.append(", ");
+              const link = makeNavLink("", hunterTo(person.name));
+              link.appendChild(makeHunter(person));
+              offers.appendChild(link);
+            });
+            const change = make("button", "social-link-button", game.wants?.length ? "Change achievements" : "Choose achievements");
+            change.type = "button";
+            change.addEventListener("click", () => {
+              step = { appid: game.appid, name: game.name, note: game.note, ids: (game.wants ?? []).map((want) => want.id), changing: true };
+              draw();
+            });
+            const tools = make("div", "help-tools");
+            tools.append(change, makeTakeOut(game, "help-remove", (answer) => { profile.help = answer.help; if (step?.appid === game.appid) step = null; draw(); }));
+            item.append(offers, tools);
           } else item.appendChild(makeOffer(profile.name, game));
+          if (step?.changing && step.appid === game.appid) item.appendChild(makeWantPicker(step, done, close));
           list.appendChild(item);
         }
         box.replaceChildren(makeCardTitle("help", "Needs help with"));
         if (profile.help.length) box.appendChild(list);
         if (!self) return;
-        if (!profile.help.length && !adding) box.appendChild(make("p", "social-empty", "Stuck on a co-op achievement? Ask here: your friends who own the game see it."));
-        if (adding) {
-          const note = make("input", "account-input");
-          Object.assign(note, { type: "text", maxLength: 140, placeholder: "What for? (optional)", autocomplete: "off" });
-          note.setAttribute("aria-label", "What you need help with");
-          box.append(note, makeGamePicker(library?.games ?? [], async (appid) => {
-            profile.help = (await api.account("help-add", { appid, note: note.value })).help;
-            adding = false;
-            draw();
-          }, profile.help));
-        }
-        if (adding || profile.help.length < 5) {
-          const add = make("button", "button button--small", adding ? "Cancel" : "Ask for help");
+        if (!profile.help.length && !step) box.appendChild(make("p", "social-empty", "Stuck on an achievement? Ask here: your friends who own the game see it."));
+        if (step === "game") {
+          box.appendChild(makeGamePicker(library?.games ?? [], async (appid) => { step = { appid, name: "", note: "", ids: [] }; draw(); }, profile.help));
+        } else if (step && !step.changing) return box.appendChild(makeWantPicker(step, done, close));
+        if (step === "game" || (!step && profile.help.length < 5)) {
+          const add = make("button", "button button--small", step ? "Cancel" : "Ask for help");
           add.type = "button";
-          add.addEventListener("click", () => { adding = !adding; draw(); });
+          add.addEventListener("click", () => { step = step ? null : "game"; draw(); });
           box.appendChild(add);
         }
       };
+      const close = () => { step = null; draw(); };
+      const done = (help) => { profile.help = help; close(); };
       draw();
       return box;
+    }
+
+    /** One achievement in a help request: its picture, name, what it takes, and how many players have it. */
+    function makeWant(want, tag = "div") {
+      const row = make(tag, "want");
+      if (want.icon) row.appendChild(makeImage("want-icon", want.icon)); else row.appendChild(make("span", "want-icon"));
+      const words = make("span", "want-words");
+      words.appendChild(make("strong", "", want.name));
+      if (want.text) words.appendChild(make("span", "", want.text));
+      row.appendChild(words);
+      if (want.percent != null) {
+        const level = want.percent < 1 ? "legendary" : want.percent < 5 ? "epic" : want.percent < 10 ? "rare" : want.percent < 25 ? "uncommon" : "common";
+        const share = make("span", "want-share", `${want.percent < 10 ? Number(want.percent).toFixed(1) : Math.round(want.percent)}%`);
+        share.style.color = `var(--${level})`;
+        share.title = "of players have it";
+        row.appendChild(share);
+      }
+      return row;
+    }
+    /** The achievements a help request is about (none picked: the whole game, so nothing). */
+    function makeWants(game) {
+      if (!game.wants?.length) return [];
+      const list = make("div", "wants");
+      list.append(...game.wants.map((want) => makeWant(want)));
+      return [list];
+    }
+
+    /**
+     * Which achievements of a game you need help with (up to HELP_WANTS of the ones you don't have; none: the whole
+     * game), and a note. `asked`: { appid, name, note, ids, changing }. done(help): your help list, as kept now.
+     */
+    function makeWantPicker(asked, done, cancel) {
+      const HELP_WANTS = 3, SHOWN = 60;
+      const picker = make("div", "want-picker");
+      const title = make("strong", "want-picker-title", "Which achievements?");
+      const find = make("input", "account-input");
+      Object.assign(find, { type: "search", placeholder: "Search achievements…", autocomplete: "off", spellcheck: false, hidden: true });
+      find.setAttribute("aria-label", "Search achievements");
+      const list = make("div", "want-list");
+      list.appendChild(makeLoading());
+      const count = make("p", "social-empty");
+      count.setAttribute("role", "status");
+      const note = make("input", "account-input");
+      Object.assign(note, { type: "text", maxLength: 140, value: asked.note ?? "", placeholder: "Anything to add? (optional)", autocomplete: "off" });
+      note.setAttribute("aria-label", "A note for your friends");
+      const problem = make("p", "social-error game-picker-error");
+      const send = make("button", "button button--small button--primary", asked.changing ? "Save" : "Ask for help");
+      const back = make("button", "button button--small", "Cancel");
+      send.type = back.type = "button";
+      const buttons = make("div", "account-actions");
+      buttons.append(send, back);
+      const picked = new Set(asked.ids);
+      let items = [];
+      const tell = () => { count.textContent = picked.size ? `${picked.size} of ${HELP_WANTS} picked` : "None picked: you need help with the whole game."; };
+      const draw = () => {
+        const text = find.value.trim().toLowerCase();
+        const found = items.filter((item) => `${item.name} ${item.text}`.toLowerCase().includes(text));
+        list.replaceChildren(...found.slice(0, SHOWN).map((item) => {
+          const row = makeWant(item, "button");
+          row.type = "button";
+          row.dataset.id = item.id;
+          const on = picked.has(item.id);
+          row.setAttribute("aria-pressed", String(on));
+          row.disabled = !on && picked.size >= HELP_WANTS;
+          row.addEventListener("click", () => {
+            if (on) picked.delete(item.id); else picked.add(item.id);
+            const at = list.scrollTop;
+            draw();
+            list.scrollTop = at;
+            [...list.children].find((other) => other.dataset.id === item.id)?.focus({ preventScroll: true });   // (the keyboard stays where it was)
+          });
+          return row;
+        }));
+        if (!found.length) list.appendChild(make("p", "social-empty", "No achievement like that."));
+        else if (found.length > SHOWN) list.appendChild(make("p", "social-empty", `${format.number(found.length - SHOWN)} more: search to find yours.`));
+        tell();
+      };
+      find.addEventListener("input", draw);
+      back.addEventListener("click", cancel);
+      send.addEventListener("click", async () => {
+        send.disabled = true;
+        problem.textContent = "";
+        try {
+          done((await api.account("help-add", { appid: asked.appid, note: note.value, achievements: [...picked] })).help);
+        } catch (error) { problem.textContent = error.message; send.disabled = false; }
+      });
+      picker.append(title, find, list, count, note, problem, buttons);
+      tell();
+      // Its achievements, the most common first, without the ones you have (when Cheevio can see which).
+      Promise.all([api.game(asked.appid),
+        steam ? api.progress(steam.steamid, [asked.appid]).catch(() => null) : null]).then(([game, mine]) => {
+        if (asked.name || game.name) title.textContent = `Which achievements in ${asked.name || game.name}?`;
+        const have = new Set((mine?.games?.[0]?.achievements ?? []).filter((item) => item.achieved).map((item) => item.id));
+        items = game.achievements.filter((item) => !have.has(item.id) || picked.has(item.id))
+          .map((item) => ({ id: item.id, name: item.name, text: item.description || (item.hidden ? "A hidden achievement" : ""), icon: item.icon, percent: item.percent }))
+          .sort((a, b) => (b.percent ?? 0) - (a.percent ?? 0));
+        if (!items.length) {
+          list.replaceChildren(make("p", "social-empty", game.achievements.length ? "You have every achievement here." : "This game has no achievements."));
+          return;
+        }
+        find.hidden = items.length < 8;
+        draw();
+      }).catch(() => { list.replaceChildren(make("p", "social-empty", "Couldn't get this game's achievements right now. You can still ask for help with the game.")); });
+      return picker;
     }
 
     /** On your Activity tab: friends' games that need help, and that you own. */
@@ -4564,7 +4641,7 @@
         const item = make("li", "help-item");
         const top = make("div", "social-comment-top");
         top.append(makePersonLink(game.who), make("span", "social-event-when", format.ago(game.at)));
-        item.append(top, tileFor(game));
+        item.append(top, tileFor(game), ...makeWants(game));
         if (game.note) item.appendChild(makeEmojiText("p", "help-note", game.note));
         item.appendChild(makeOffer(game.who.name, game));
         list.appendChild(item);
@@ -4581,6 +4658,7 @@
       try {
         const feed = await api.account("feed");
         const list = make("ul", "social-events");
+        for (const entry of feed.items) entry.person = feed.people.find((person) => person.name === entry.who);   // (with a friend's name)
         for (const entry of [...feed.items, ...(feed.social ?? [])].sort((a, b) => b.at - a.at)) {
           const row = entry.kind ? makeSocialRow(entry) : makeActivityRow(entry, { reactions: feed.reactions, canReact: true });
           if (row) list.appendChild(row);
@@ -4857,7 +4935,7 @@
         try { showCode(await api.account("steam-code", { profile: input.value.trim() })); } catch (error) { fail(error); go.disabled = false; }
       });
       card.replaceChildren(make("h2", "social-card-title", "Link your Steam profile"),
-        make("p", "account-words", "Show your Hunt Score and the games you perfect on your profile. To prove the Steam profile is yours, you put a short code in its summary for a minute: no Steam sign-in."),
+        make("p", "account-words", "Show your Hunt Score and the games you perfect on your profile: to your friends only, unless you choose otherwise under Edit. To prove the Steam profile is yours, you put a short code in its summary for a minute: no Steam sign-in."),
         field, go, status);
     };
     const showCode = ({ code, steamid }) => {
@@ -4904,13 +4982,13 @@
     }
     setTitle("Account");
     const page = make("section", "account-page");
-    page.appendChild(makeAccountBox(showAccountPage, () => go({ p: accountInfo?.name ?? memory.get(ACCOUNT_NAME_KEY) ?? "" })));
+    page.appendChild(makeAccountBox(showAccountPage, () => go(hunterTo(myHunter()))));
     app.replaceChildren(page);
   }
 
   /**
    * The popup's top: what your profile would look like, from what this browser knows (the ♡ profile's Steam
-   * name and avatar, your cheevos, the rarest first), its icons floating. `setName`: the name being typed.
+   * name, your cheevos, the rarest first), its icons floating. `setName`: the name being typed.
    */
   function makeAccountHero() {
     const hero = make("div", "account-hero");
@@ -4925,9 +5003,9 @@
     const card = make("div", "account-hero-card");
     const fallbackName = mine?.name ? String(mine.name).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 20) : "";
     const label = make("strong", "account-hero-name", fallbackName || "you");
-    const avatar = makeAccountAvatar({ name: fallbackName || "you" }, "social-avatar account-hero-avatar");
+    const number = make("b", "account-hero-number", "#?");   // (theirs, once the account is made)
     const who = make("div", "account-hero-who");
-    who.append(label, make("span", "account-hero-count", unlocked.length
+    who.append(label, make("span", "account-hero-count", "Only friends see this name"), make("span", "account-hero-count", unlocked.length
       ? `${unlocked.length} of ${SITE_ACHIEVEMENTS.length} cheevos, ready to show`
       : `${SITE_ACHIEVEMENTS.length} cheevos to hunt`));
     const icons = make("div", `account-hero-icons${best.length ? "" : " account-hero-icons--goal"}`);
@@ -4938,18 +5016,18 @@
       icon.style.animationDelay = `${-i * 0.7}s`;
       icons.appendChild(icon);
     });
-    const url = make("span", "account-hero-url", "cheevio.sylent.eu/?p=");
-    const urlName = make("span", "account-hero-url-name", fallbackName || "you");
-    url.appendChild(urlName);
-    card.append(avatar, who, icons);
+    const url = make("span", "account-hero-url", "cheevio.sylent.eu/?hunter=");
+    const urlNumber = make("span", "account-hero-url-name", "?");
+    url.appendChild(urlNumber);
+    card.append(number, who, icons);
     hero.append(glow, card, url);
     return {
       element: hero,
       setName(name) {
-        const shownName = name || fallbackName || "you";
-        label.textContent = shownName;
-        urlName.textContent = shownName;
-        drawInitials(avatar, shownName);   // (the letters of the name being typed)
+        label.textContent = name || fallbackName || "you";
+        const mine = api.signedIn() ? accountInfo?.number : null;
+        number.textContent = `#${mine ?? "?"}`;
+        urlNumber.textContent = mine ?? "?";
       },
     };
   }
@@ -4963,8 +5041,9 @@
     // (From someone's profile, e.g. "Sign in to follow": that profile again, now with its buttons.)
     const toProfile = () => {
       close();
-      if (new URLSearchParams(location.search).has("p")) route();
-      else go({ p: accountInfo?.name ?? memory.get(ACCOUNT_NAME_KEY) ?? "" });
+      const here = new URLSearchParams(location.search);
+      if (here.has("hunter") || here.has("p")) route();
+      else go(hunterTo(myHunter()));
     };
     const shut = make("button", "account-dialog-close", "×");
     shut.type = "button";
@@ -5359,7 +5438,7 @@
     ["wishlist", "Wishlist deals", "Games on your wishlist that are on sale, and how hard they are to complete."],
     ["country", "Scoreboards", "Rank against everyone, your country, your Steam friends or Cheevio's Steam group, all by Hunt Score."],
     ["challenge", "Weekly challenge", "A new goal every Monday, from perfect games to the rarest unlocks: play anything you like and climb the week's board."],
-    ["social", "Your Cheevio profile", "Claim a name and get a public page: your verified Steam hunting, the games you perfected lately and a showcase of your favourite cheevos."],
+    ["social", "Your Cheevio profile", "Get your own hunter number and page: your cheevos, a showcase and your favorite games. Only friends see your name, and you choose who sees your Steam stats."],
     ["feed", "Hunt together", "Follow hunters and add friends, see what they unlocked and perfected, say GG and sign their guestbook."],
     ["cheevos", "Cheevos", "Cheevio's own achievements, over 200 of them, many hidden, each with how many hunters have it."],
     ["account", "One account, every device", "Sign in with a password or a passkey: no email, no Steam login. Your cheevos, ♡ profile and pins follow you."],
@@ -5410,7 +5489,7 @@
     ["Where does rarity come from?",
       "From Steam itself: the share of everyone who owns a game that has each achievement. Not just the players who use Cheevio."],
     ["Is my data stored anywhere?",
-      "Your loaded stats are saved in your own browser, so your profile opens instantly next time. Cheevio's helper keeps Steam's answers for up to 30 days, so it doesn't ask Steam again for games you haven't played since. With an account, Cheevio also keeps its name, password hash, cheevos and what you put on your public profile. "
+      "Your loaded stats are saved in your own browser, so your profile opens instantly next time. Cheevio's helper keeps Steam's answers for up to 30 days, so it doesn't ask Steam again for games you haven't played since. With an account, Cheevio also keeps its name (shown only to friends you add), password hash, cheevos and what you put on your profile. "
       + "Public profiles looked up on Cheevio get a place on the scoreboard. Rather not be on it? ",
       ["Send a message", "https://www.sylent.eu/?site=Cheevio#contact"]],
     ["What if my profile is private?",
@@ -5618,7 +5697,7 @@
     const heading = make("h2", "vip-panel-title admin-accounts-title", "Cheevio accounts");
     const search = make("form", "search vip-panel-add");
     const query = make("input");
-    Object.assign(query, { type: "search", placeholder: "Find an account by name", autocomplete: "off", spellcheck: false });
+    Object.assign(query, { type: "search", placeholder: "Find an account by name or hunter number", autocomplete: "off", spellcheck: false });
     const find = make("button", "button", "Find");
     find.type = "submit";
     search.append(query, find);
@@ -5642,13 +5721,12 @@
     const draw = (accounts) => {
       list.replaceChildren(...accounts.map((row) => {
         const item = make("li", "vip-row admin-account");
-        const who = makeNavLink("vip-who", { p: row.name });
-        who.appendChild(makeAccountAvatar({ name: row.name, badge: row.badge }, "social-avatar vip-avatar"));
+        const who = makeNavLink("vip-who", { hunter: row.number });
         const words = make("span", "vip-words");
         const facts = [`Joined ${format.date(row.created)}`, row.seen ? `seen ${format.ago(row.seen)}` : "",
           `${row.passkeys} passkey${row.passkeys === 1 ? "" : "s"}`, `${row.followers} follower${row.followers === 1 ? "" : "s"}`,
           `${row.comments} comment${row.comments === 1 ? "" : "s"}`, row.steamid ? `Steam: ${row.steam_name || row.steamid}` : ""].filter(Boolean);
-        words.append(make("strong", "", row.name), make("span", "vip-added", facts.join(" · ")));
+        words.append(make("strong", "", `Hunter #${row.number} · ${row.name}`), make("span", "vip-added", facts.join(" · ")));
         who.appendChild(words);
 
         const rename = make("button", "button vip-copy", "Rename");
@@ -6700,8 +6778,8 @@ Type the name to confirm:`) !== row.name) return;
       const row = make("div", `again-row again-row--${where}`);
       // (Your ♡, when your signed-in account is linked to it: your Cheevio profile, its Stats a click away.)
       const accountName = where === "mine" && api.signedIn() && item.steamid && memory.get(ACCOUNT_STEAM_KEY) === item.steamid
-        ? memory.get(ACCOUNT_NAME_KEY) : null;
-      const link = makeNavLink("again", accountName ? { p: accountName } : { u: item.input });
+        ? myHunter() : null;
+      const link = makeNavLink("again", accountName ? hunterTo(accountName) : { u: item.input });
       if (item.avatar) link.appendChild(makeImage("again-avatar", item.avatar));
       link.append(make("span", "again-name", item.name || item.input));
       if (where === "mine") link.appendChild(make("span", "again-mine", "My profile"));
@@ -7421,12 +7499,11 @@ Type the name to confirm:`) !== row.name) return;
     if (!cheevioOwners.has(steamid)) cheevioOwners.set(steamid, api.account("by-steam", { steamid }).catch(() => null));
     cheevioOwners.get(steamid).then((answer) => {
       if (!answer?.account || !header.isConnected || header.nextElementSibling?.classList.contains("cheevio-owner")) return;
-      if (steamid === OWNER_STEAMID) answer.account.owner = true;   // the owner's: their mark, whatever the helper knows yet
       const { name } = answer.account;
       // A verified mark after the name (the Steam profile is proven theirs), and their profile next to Steam's.
       const title = header.querySelector(".player-name");
       if (title && !header.querySelector(".player-verified")) {
-        const mark = makeNavLink("player-verified", { p: name });
+        const mark = makeNavLink("player-verified", hunterTo(name));
         mark.title = `Verified: ${name}'s Cheevio profile`;
         mark.setAttribute("aria-label", mark.title);
         mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="verified-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a8dff"/><stop offset="1" stop-color="#5ce1ff"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#verified-fill)"/><path d="M7.3 12.4l3 3 6.2-6.4" fill="none" stroke="#04162e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';   // our own SVG
@@ -7434,7 +7511,7 @@ Type the name to confirm:`) !== row.name) return;
       }
       const links = header.querySelector(".player-links");
       if (links && !links.querySelector(".player-cheevio")) {
-        const link = makeNavLink("player-cheevio", { p: name });
+        const link = makeNavLink("player-cheevio", hunterTo(name));
         link.innerHTML = CHEEVIO_ICON;   // our own constant SVG
         link.append("Cheevio");
         link.title = `${name} on Cheevio`;
@@ -7446,7 +7523,7 @@ Type the name to confirm:`) !== row.name) return;
 
   function makeOwnerStrip(account, viewer, steamid) {
     const strip = make("div", "cheevio-owner");
-    const who = makeNavLink("cheevio-owner-who", { p: account.name });
+    const who = makeNavLink("cheevio-owner-who", hunterTo(account.name));
     const words = make("span", "cheevio-owner-words");
     const facts = make("span", "cheevio-owner-facts");
     const drawFacts = () => {
@@ -7456,7 +7533,7 @@ Type the name to confirm:`) !== row.name) return;
     };
     drawFacts();
     words.append(make("strong", "", viewer?.self ? "This is you on Cheevio" : `${account.name} on Cheevio`), facts);
-    who.append(makeAccountAvatar(account, "social-avatar cheevio-owner-avatar"), words);
+    who.append(make("b", "cheevio-owner-number", `#${account.number}`), words);
     const actions = make("div", "cheevio-owner-actions");
     if (viewer && !viewer.self && !viewer.blocked && !viewer.blockedBy) {
       const follow = make("button", "button button--small");
@@ -7484,7 +7561,7 @@ Type the name to confirm:`) !== row.name) return;
       join.textContent = "Follow";
       actions.appendChild(join);
     }
-    const open = makeNavLink("button button--small", { p: account.name });
+    const open = makeNavLink("button button--small", hunterTo(account.name));
     open.textContent = "Profile →";
     actions.appendChild(open);
     strip.append(who, actions);

@@ -470,6 +470,10 @@ export default {
         owns: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).owns(appids) : null),
         library: (steamid) => wholeLibrary(steamid, env, ctx),
         perfected: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).perfected(appids) : {}),
+        achievements: async (appid) => {
+          const [items, percents] = await Promise.all([listedAchievements(appid, env, ctx), globalPercents(appid, ctx).catch(() => ({}))]);
+          return items.map((item) => ({ ...item, percent: Number.isFinite(percents[item.id]) ? percents[item.id] : null }));
+        },
         games: async (appids) => Object.fromEntries(await Promise.all(appids.map(async (appid) => [appid, await storeInfo(appid, ctx)]))),
       });
     }
@@ -1137,15 +1141,15 @@ async function gameSets(appid, ctx) {
 
 // --- /game ----------------------------------------------------------------------------------------
 
-async function game(url, env, ctx, cors) {
-  const appid = Number(url.searchParams.get("appid"));
-  if (!Number.isInteger(appid) || appid <= 0) return reply({ error: "No game in the request." }, 400, cors);
-
-  // From the store's own list (no key); only when Steam won't give that, from the game's schema (with the key).
+/**
+ * A game's achievements: [{ id, name, description, icon, iconGray, hidden }]. From the store's own list (no key);
+ * only when Steam won't give that, from the game's schema (with the key).
+ */
+async function listedAchievements(appid, env, ctx) {
   const listed = await gameAchievements(appid, ctx).catch(() => null);
-  const achievements = listed
+  return listed
     ? listed.map(({ id, name, description, icon, iconGray, hidden }) => ({ id, name, description, icon, iconGray, hidden }))
-    : await cached(ctx, `schema/${appid}`, async () => {
+    : cached(ctx, `schema/${appid}`, async () => {
     const data = await steam("ISteamUserStats/GetSchemaForGame/v2", {
       key: env.STEAM_API_KEY, appid: String(appid), l: "english",
     });
@@ -1158,6 +1162,13 @@ async function game(url, env, ctx, cors) {
       hidden: item.hidden === 1,
     }));
   }, 7 * DAY);
+}
+
+async function game(url, env, ctx, cors) {
+  const appid = Number(url.searchParams.get("appid"));
+  if (!Number.isInteger(appid) || appid <= 0) return reply({ error: "No game in the request." }, 400, cors);
+
+  const achievements = await listedAchievements(appid, env, ctx);
   const [name, percents] = await Promise.all([
     storeInfo(appid, ctx).then((info) => info.name).catch(() => null),
     globalPercents(appid, ctx).catch(() => ({})),
