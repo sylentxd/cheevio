@@ -74,13 +74,14 @@ const FEED_ITEMS = 80;
 // The emojis a guestbook entry can get (js/app.js: COMMENT_EMOJIS draws them), each once per person.
 const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy", "clap",
   "thumbsup", "hundred", "skull", "eyes", "sob", "sunglasses", "salute", "rocket",
-  "own-lol", "own-love", "own-cool", "own-shock", "own-cry", "own-rage", "own-devil", "own-champ",
-  "own-sad", "own-think", "own-nerd", "own-sick", "own-dead", "own-party", "own-gamer",
-  "own-trophy", "own-diamond", "own-again", "own-broken", "own-perfect", "own-sleepy", "own-tongue"];
+  "own-lol", "own-laugh", "own-grin", "own-love", "own-cool", "own-surprised", "own-cry", "own-angry",
+  "own-sad", "own-think", "own-blush", "own-dead", "own-party",
+  "own-trophy", "own-diamond", "own-broken", "own-perfect", "own-sleepy", "own-tongue"];
 // Cheevio's own emojis, ":name:" in texts (js/app.js: OWN_EMOJIS): Full Set takes them all.
-const OWN_EMOJIS = ["smile", "lol", "wink", "tongue", "cool", "love", "cry", "rage", "shock", "sleepy", "devil", "champ",
-  "sad", "blush", "nerd", "think", "sick", "dead", "party", "gamer", "zip", "trophy",
-  "diamond", "again", "broken", "perfect"];
+const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "love", "blush", "cry", "sad", "angry",
+  "surprised", "sleepy", "think", "dead", "party", "zip", "trophy", "diamond", "broken", "perfect"];
+// The old set's (until 2026-12-16), on guestbook entries: as the new one nearest (js/app.js: OLD_EMOJIS too).
+const OLD_EMOJIS = { rage: "angry", shock: "surprised", champ: "trophy" };
 const LEFT_ON_READ = 30 * 86400;      // seconds a friend request waited (Left on Read)
 const FAVORITES = 12;                 // (js/app.js: FAVORITES is the same)
 const REPLIES_MAX = 50;               // under one guestbook entry
@@ -165,6 +166,11 @@ export function socialTables(sql) {
   sql.exec("CREATE TABLE IF NOT EXISTS reactions (target TEXT, item TEXT, author TEXT, created INTEGER, PRIMARY KEY (target, item, author))");
   sql.exec("CREATE INDEX IF NOT EXISTS reactions_author ON reactions (author)");
   sql.exec("CREATE TABLE IF NOT EXISTS comment_reactions (comment INTEGER, emoji TEXT, author TEXT, created INTEGER, PRIMARY KEY (comment, emoji, author))");
+  // (The old set's emojis on entries: as the new ones nearest; one already given with the new one: dropped.)
+  for (const [old, now] of Object.entries(OLD_EMOJIS)) {
+    sql.exec("UPDATE OR IGNORE comment_reactions SET emoji = ? WHERE emoji = ?", `own-${now}`, `own-${old}`);
+    sql.exec("DELETE FROM comment_reactions WHERE emoji = ?", `own-${old}`);
+  }
   sql.exec("CREATE INDEX IF NOT EXISTS comment_reactions_author ON comment_reactions (author)");
   sql.exec("CREATE TABLE IF NOT EXISTS blocks (owner TEXT, blocked TEXT, created INTEGER, PRIMARY KEY (owner, blocked))");
   sql.exec("CREATE INDEX IF NOT EXISTS blocks_blocked ON blocks (blocked)");

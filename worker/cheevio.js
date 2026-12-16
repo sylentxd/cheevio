@@ -175,9 +175,10 @@
            Take a player off the scoreboard for good (they asked to be), or put them back.
 
      GET /guard                                        (only for EXEMPT_IPS, typed in the address bar: the owner)
-       200 { "steam", "cycleStart", "usage", "included", "share", "over", "off", "reachable" }
+       200 { "steam", "preload", "cycleStart", "usage", "included", "share", "over", "off", "reachable" }
            "steam": the Steam key's calls today (UTC day) { day, calls, guard, limit, resetsIn }: the
-           site-wide guard stops new achievement loads at "guard" (see STEAM_GUARD). The rest: the
+           site-wide guard stops new achievement loads at "guard" (see STEAM_GUARD). "preload": the
+           end-of-day preload's last days (on or off, and why) and its list (see PRELOAD_HOUR). The rest: the
            spending guard's reading of this billing cycle (see "Spending guard" below), when its
            secrets are set. Changes nothing.
 
@@ -1739,6 +1740,14 @@ export class Scoreboard extends DurableObject {
       ORDER BY tier ASC, added ASC LIMIT ?`, now - 2 * 60 * 1000, limit).toArray();
     for (const row of rows) this.sql.exec("UPDATE preload SET ran = ? WHERE steamid = ?", now, row.steamid);
     return rows.map((row) => ({ steamid: row.steamid, state: row.state }));
+  }
+
+  /** The preload for /guard: its last days ({ day, callsAtHour, on, listMade }) and how many profiles are in each state. */
+  preloadReport() {
+    const days = this.sql.exec("SELECT day, start, active, found FROM preload_days ORDER BY day DESC").toArray()
+      .map((row) => ({ day: row.day, callsAtHour: row.start, on: Boolean(row.active), listMade: Boolean(row.found) }));
+    const states = Object.fromEntries(this.sql.exec("SELECT state, COUNT(*) AS n FROM preload GROUP BY state").toArray().map((row) => [row.state, row.n]));
+    return { days, states };
   }
 
   /** A preload's state: "loading", "done" or "skip" (with its library's size, when known). */
@@ -3615,20 +3624,27 @@ async function guardReport(env, cors, owner) {
     topPlayers: today?.topPlayers ?? [],
     yesterday: before ? { day: yesterday, ...before } : null,
   };
+  // The end-of-day preload: on only when the day had used under PRELOAD_BELOW of Steam's allowance by its hour.
+  const kept = await board(env, (it) => it.preloadReport());
+  const preload = {
+    hourUtc: PRELOAD_HOUR, onWhenUnder: STEAM_DAILY_CALLS * PRELOAD_BELOW,
+    note: "Preloaded profiles aren't put on the scoreboard: only once their owner opens Cheevio.",
+    days: kept?.days ?? [], profiles: kept?.states ?? {},
+  };
   if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID) {
-    return reply({ steam, spending: "Set the CF_ACCOUNT_ID and CF_API_TOKEN secrets to see it." }, 200, { ...cors, "Cache-Control": "no-store" });
+    return reply({ steam, preload, spending: "Set the CF_ACCOUNT_ID and CF_API_TOKEN secrets to see it." }, 200, { ...cors, "Cache-Control": "no-store" });
   }
   const cycle = cycleStart(env.BILLING_DAY);
   try {
     const usage = await accountUsage(env, cycle);
     return reply({
-      steam,
+      steam, preload,
       cycleStart: cycle.toISOString(), usage, included: INCLUDED, share: GUARD_SHARE,
       over: overIncluded(usage), off: (await board(env, (it) => it.guardOff())) ?? "",
       reachable: await isReachable(env),   // whether the workers.dev address is on (and the token can see it)
     }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
-    return reply({ steam, error: String(error.message ?? error) }, 502, cors);
+    return reply({ steam, preload, error: String(error.message ?? error) }, 502, cors);
   }
 }
 

@@ -10,7 +10,8 @@
                  /feats), created, data (what the site syncs: a JSON object, at most DATA_MAX) and its
                  version, and recovery (the SHA-256 of its recovery code)
      passkeys    each passkey's id, public key, signature counter and transports, whose it is, when made and last used
-     sessions    the SHA-256 of each sign-in's token (the page keeps the token, and sends it as X-Cheevio-Session)
+     sessions    the SHA-256 of each sign-in's token (the page keeps the token, and sends it as X-Cheevio-Session),
+                 when it began and was last used, and its device ("Chrome on Windows": from the browser's User-Agent)
      challenges  the one-time challenges handed out, for CHALLENGE_SECONDS
 
    POST /account/<action>, a JSON body, from Cheevio's own page only (ACCOUNT_SITES):
@@ -30,8 +31,12 @@
      recovery-new     {}                     → { recovery }                    a new code (the old one stops working)
      password-set     { password, current }  → { account }   a new password (with the current one; a first one: within
                                                               FRESH_SECONDS of signing in). Other sign-ins end.
-     rename           { name }               → { account }   a new name (what it signs in with, and what friends see):
+     rename           { name }               → { account }   a new name (what it signs in with, and what everyone sees):
                                                               once every RENAME_SECONDS (account.renameAfter: when again)
+     devices          {}                     → { devices: [{ id, device, created, seen, current }] }   where it's signed in
+     device-end       { id }                 → { devices }   that sign-in ends (another device's: this one's is logout)
+     export           {}                     → { export }    everything kept about the account (no secrets: no password
+                                                              or recovery hash, no tokens, no passkeys' keys)
      logout           {}                     → {}
      delete           {}                     → { hunter }                      everything about the account, gone */
 
@@ -54,9 +59,10 @@ const DATA_MAX = 64 * 1024;            // what an account keeps in sync, at most
 const BODY_MAX = 96 * 1024;
 // Signing in and making accounts: the actions that get the stricter limit per minute (see cheevio.js).
 export const ACCOUNT_STRICT = ["register-options", "register-verify", "login-options", "login-verify", "recover",
-  "passkey-options", "passkey-verify", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set", "rename"];
+  "passkey-options", "passkey-verify", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set", "rename", "export"];
 const FRESH_SECONDS = 15 * 60;   // a first password, added to a passkey account: only this soon after signing in
 const RENAME_SECONDS = 7 * 86400;   // a new name: once a week at most (no churning through names, or holding many)
+const SEEN_EVERY = 3600;            // a sign-in's "last used": kept to the hour (one write an hour, at most, for each)
 const LOCK_AFTER = 5;            // wrong passwords in a row before the account waits (30 s, doubling, at most LOCK_MAX)
 const LOCK_MAX = 15 * 60;
 
@@ -122,7 +128,7 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
       if (ready.error) return json({ error: ready.error }, ready.status ?? 400, headers);
       body = ready.body;
     }
-    const answer = await store.act(action, body, { origin, rpID, token, badge: helpers.badge ?? "" });
+    const answer = await store.act(action, body, { origin, rpID, token, badge: helpers.badge ?? "", device: deviceLabel(request.headers.get("User-Agent")) });
     if (action === "here" && answer.account) await helpers.memberHere?.(answer.account);
     if (action === "delete" && answer.body?.hunter) await helpers.dropHunter?.(answer.body.hunter);
     if (!answer.status || answer.status === 200) await withSteam(action, answer.body, helpers);
@@ -285,6 +291,15 @@ function newRecoveryCode() {
   return chars.match(/.{4}/g).join("-");
 }
 const plainCode = (code) => String(code ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+/** A sign-in's device, from its browser's User-Agent: "Chrome on Windows". Only a label (the browser says it). */
+export function deviceLabel(agent) {
+  const ua = String(agent ?? "").slice(0, 500);
+  const browser = /Edg(?:e|A|iOS)?\//.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /SamsungBrowser\//.test(ua) ? "Samsung Internet"
+    : /Firefox\/|FxiOS\//.test(ua) ? "Firefox" : /Chrome\/|CriOS\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  const system = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows"
+    : /CrOS/.test(ua) ? "ChromeOS" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+  return browser && system ? `${browser} on ${system}` : browser || system || "Unknown device";
+}
 
 export class Accounts extends DurableObject {
   constructor(ctx, env) {
@@ -298,6 +313,7 @@ export class Accounts extends DurableObject {
     this.sql.exec("CREATE INDEX IF NOT EXISTS passkeys_account ON passkeys (account)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, account TEXT, created INTEGER, seen INTEGER)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account)");
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'device'").toArray().length) this.sql.exec("ALTER TABLE sessions ADD COLUMN device TEXT");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS challenges (
       id TEXT PRIMARY KEY, challenge TEXT, kind TEXT, account TEXT, name TEXT, user_id TEXT, expires INTEGER)`);
     socialTables(this.sql);
@@ -311,21 +327,26 @@ export class Accounts extends DurableObject {
   }
 
   /** An action (see the top of this file): { status?, body }. */
-  async act(action, body, { origin, rpID, token, badge = "" }) {
+  async act(action, body, { origin, rpID, token, badge = "", device = "" }) {
     const now = Math.floor(Date.now() / 1000);
+    // (A new sign-in: which device it's on, for the account's list of them.)
+    const labelled = async (answer) => {
+      if (answer?.body?.session) this.sql.exec("UPDATE sessions SET device = ? WHERE token = ?", device || null, await sha256(answer.body.session));
+      return answer;
+    };
     switch (action) {
       case "register-options": return this.registerOptions(body, rpID, now);
-      case "register-verify": return this.badged(await this.registerVerify(body, origin, rpID, now), badge);
+      case "register-verify": return labelled(this.badged(await this.registerVerify(body, origin, rpID, now), badge));
       case "login-options": return this.loginOptions(rpID, now);
-      case "login-verify": return this.loginVerify(body, origin, rpID, now);
-      case "recover": return this.recover(body, now);
-      case "register-password": return this.badged(await this.registerPassword(body, now), badge);
-      case "login-password": return this.loginPassword(body, now);
+      case "login-verify": return labelled(await this.loginVerify(body, origin, rpID, now));
+      case "recover": return labelled(await this.recover(body, now));
+      case "register-password": return labelled(this.badged(await this.registerPassword(body, now), badge));
+      case "login-password": return labelled(await this.loginPassword(body, now));
     }
     // Profiles are public: a sign-in only adds how the viewer stands with one.
-    if (isPublicSocialAction(action)) return this.social(action, body, await this.signedIn(token, now), now);
+    if (isPublicSocialAction(action)) return this.social(action, body, await this.signedIn(token, now, device), now);
     // The rest: signed in only.
-    let account = await this.signedIn(token, now);
+    let account = await this.signedIn(token, now, device);
     if (!account) return { status: 401, body: { error: "Not signed in.", signedOut: true } };
     if (isSocialAction(action)) return this.social(action, body, account, now);
     switch (action) {
@@ -338,6 +359,15 @@ export class Accounts extends DurableObject {
       case "passkey-verify": return this.passkeyVerify(account, body, origin, rpID, now);
       case "password-set": return this.passwordSet(account, body, token, now);
       case "rename": return this.rename(account, body, now);
+      case "devices": return { body: { devices: await this.devicesOf(account, token) } };
+      case "device-end": {
+        const id = String(body.id ?? "");
+        if (!/^[0-9a-f]{12}$/.test(id)) return { status: 400, body: { error: "No such sign-in." } };
+        if ((await sha256(token)).startsWith(id)) return { status: 400, body: { error: "That's this device: sign out instead." } };
+        this.sql.exec("DELETE FROM sessions WHERE account = ? AND substr(token, 1, 12) = ?", account.id, id);
+        return { body: { devices: await this.devicesOf(account, token) } };
+      }
+      case "export": return { body: { export: this.exportOf(account, now) } };
       case "recovery-new": {
         const recovery = newRecoveryCode();
         this.sql.exec("UPDATE accounts SET recovery = ? WHERE id = ?", await sha256(plainCode(recovery)), account.id);
@@ -441,18 +471,58 @@ export class Accounts extends DurableObject {
       showcase: JSON.parse(account.showcase || "[]"), badge: account.badge || "" };
   }
 
-  /** The account a sign-in token belongs to (and the sign-in kept fresh), or null. */
-  async signedIn(token, now) {
+  /** The account a sign-in token belongs to (and the sign-in kept fresh), or null. `device`: this request's (for one from before devices were kept). */
+  async signedIn(token, now, device = "") {
     if (!/^[A-Za-z0-9_-]{30,100}$/.test(token)) return null;
     const hash = await sha256(token);
-    const session = this.sql.exec("SELECT account, seen FROM sessions WHERE token = ?", hash).toArray()[0];
+    const session = this.sql.exec("SELECT account, seen, device FROM sessions WHERE token = ?", hash).toArray()[0];
     if (!session) return null;
     if (now - session.seen > SESSION_SECONDS) {
       this.sql.exec("DELETE FROM sessions WHERE token = ?", hash);
       return null;
     }
-    if (now - session.seen > 86400) this.sql.exec("UPDATE sessions SET seen = ? WHERE token = ?", now, hash);   // once a day at most
+    if (now - session.seen > SEEN_EVERY) this.sql.exec("UPDATE sessions SET seen = ? WHERE token = ?", now, hash);   // once an hour at most
+    if (!session.device && device) this.sql.exec("UPDATE sessions SET device = ? WHERE token = ?", device, hash);
     return this.sql.exec("SELECT * FROM accounts WHERE id = ?", session.account).toArray()[0] ?? null;
+  }
+
+  /** Where an account is signed in, the latest used first. `id`: the start of its token's hash (enough to name it, not to use it). */
+  async devicesOf(account, token) {
+    const mine = await sha256(token);
+    return this.sql.exec("SELECT token, device, created, seen FROM sessions WHERE account = ? ORDER BY seen DESC", account.id).toArray()
+      .map((row) => ({ id: row.token.slice(0, 12), device: row.device || "Unknown device", created: row.created, seen: row.seen, current: row.token === mine }));
+  }
+
+  /**
+   * Everything kept about an account, for its owner to download: its account, what it syncs, its sign-ins and
+   * passkeys (when made and used only), and its social side (who by name). No secrets: no password or recovery
+   * hash, no tokens, no passkeys' keys.
+   */
+  exportOf(account, now) {
+    const all = (query, ...args) => this.sql.exec(query, ...args).toArray();
+    const id = account.id;
+    const name = (other) => this.sql.exec("SELECT name FROM accounts WHERE id = ?", other).toArray()[0]?.name ?? null;
+    const parse = (text, fallback) => { try { return text ? JSON.parse(text) : fallback; } catch { return fallback; } };
+    return {
+      exported: now,
+      account: { name: account.name, number: account.number ?? null, created: account.created, password: Boolean(account.password),
+        renamed: account.renamed || null, badge: account.badge || "", banner: account.banner || "", steamShow: account.steam_show || "friends",
+        showOnline: !account.hide_online, steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "" } : null,
+        showcase: parse(account.showcase, []), favorites: parse(account.favorites, []), layout: parse(account.layout, null) },
+      synced: { data: parse(account.data, null), version: account.version ?? 0, at: account.synced ?? null },
+      signIns: all("SELECT device, created, seen FROM sessions WHERE account = ? ORDER BY seen DESC", id),
+      passkeys: all("SELECT created, used FROM passkeys WHERE account = ? ORDER BY created", id),
+      following: all("SELECT followee AS who, created FROM follows WHERE follower = ? ORDER BY created", id).map((row) => ({ name: name(row.who), since: row.created })),
+      followers: all("SELECT follower AS who, created FROM follows WHERE followee = ? ORDER BY created", id).map((row) => ({ name: name(row.who), since: row.created })),
+      friends: all("SELECT CASE WHEN a = ?1 THEN b ELSE a END AS who, status, asker, created FROM friends WHERE a = ?1 OR b = ?1 ORDER BY created", id)
+        .map((row) => ({ name: name(row.who), status: row.status === "friends" ? "friends" : row.asker === id ? "you asked" : "they asked", since: row.created })),
+      blocked: all("SELECT blocked AS who, created FROM blocks WHERE owner = ? ORDER BY created", id).map((row) => ({ name: name(row.who), since: row.created })),
+      guestbookWritten: all("SELECT profile, text, created FROM comments WHERE author = ? ORDER BY created", id).map((row) => ({ on: name(row.profile), text: row.text, at: row.created })),
+      guestbookReceived: all("SELECT author, text, created FROM comments WHERE profile = ? AND author != ? ORDER BY created", id, id).map((row) => ({ from: name(row.author), text: row.text, at: row.created })),
+      ggsGiven: all("SELECT target, item, created FROM reactions WHERE author = ? ORDER BY created", id).map((row) => ({ on: name(row.target), item: row.item, at: row.created })),
+      helpWanted: all("SELECT appid, name, note, created FROM help WHERE account = ? ORDER BY created", id),
+      helpOffered: all("SELECT account, appid, created FROM help_offers WHERE author = ? ORDER BY created", id).map((row) => ({ to: name(row.account), appid: row.appid, at: row.created })),
+    };
   }
 
   async newSession(accountId, now) {

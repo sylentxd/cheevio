@@ -32,6 +32,9 @@
   const MINE_KEY = "cheevio.mine";        // the visitor's own profile (the heart): { input, steamid, name, avatar }
   const SAVED_KEY = "cheevio.saved";      // profiles saved with the pin (at most SAVED_MAX), the same shape
   const RECENT_MAX = 5;
+  const RECENT_GAMES_KEY = "cheevio.recentGames";   // the last RECENT_GAMES_MAX games opened: [{ appid, name, input, owner, at }]
+  const RECENT_GAMES_MAX = 6;
+  const GAME_SORT_KEY = "cheevio.gameSort";   // a game's achievements: their order
   const SAVED_MAX = 5;
   const FREE_KEY = "cheevio.free";       // whether the helper last said this visitor has no cooldown
   // "Bookmark Cheevio", once, for a new visitor: "due" on the first visit (nothing of Cheevio's in this
@@ -1494,10 +1497,17 @@
   }
 
   // --- Cheevio accounts: what syncs, and how two devices' copies come together -----------------------
-  // Signed in (worker/accounts.js), this browser's cheevos (SITE_KEY), its ♡ profile and its pins are kept
-  // with the account. Each device merges what's kept with its own, then saves the merge: nothing is lost,
-  // whichever device was used. The ♡ and the pins go by which device changed them last (PREFS_AT_KEY).
+  // Signed in (worker/accounts.js), this browser's cheevos (SITE_KEY), its ♡ profile and its pins, the profiles
+  // and games it opened lately, and its settings (SYNC_SETTINGS) are kept with the account. Each device merges
+  // what's kept with its own, then saves the merge: nothing is lost, whichever device was used. The ♡ and the pins
+  // go by which device changed them last (PREFS_AT_KEY), the settings too (SETTINGS_AT_KEY); the recent ones by when
+  // each was opened.
   const PREFS_AT_KEY = "cheevio.prefsAt";   // when the ♡ or the pins were last changed here (Unix seconds)
+  const SETTINGS_AT_KEY = "cheevio.settingsAt";   // when a setting was last changed here (Unix seconds)
+  // The settings that follow the account: the lists' filters and orders.
+  const SYNC_SETTINGS = { list: LIST_KEY, gameSort: GAME_SORT_KEY, featsFilter: "cheevio.featsFilter", featsSort: "cheevio.featsSort" };
+  // And two "once done, done everywhere" notes: the Steam group joined, the bookmark tip seen.
+  const SYNC_FLAGS = { group: ["cheevio.group", "joined"], bookmark: ["cheevio.bookmark", "shown"] };
   let accountInfo = null;   // the signed-in account ({ name, created, hunter, passkeys, synced, steam, showcase }), once known
   const ACCOUNT_NAME_KEY = "cheevio.accountName";       // its name: what it signs in with, and its profile's
   const ACCOUNT_STEAM_KEY = "cheevio.accountSteam";     // its proven Steam profile's steamid (the ♡ chip opens the profile then)
@@ -1601,6 +1611,27 @@
       item.append(make("strong", "", label), make("span", "", note));
       menu.appendChild(item);
     }
+    // Last: how up to date this device is with the account, and Sync now.
+    const sync = make("button", "profile-menu-item profile-menu-sync");
+    sync.type = "button";
+    sync.setAttribute("role", "menuitem");
+    const syncNote = make("span", "");
+    const drawSync = (failed = false) => {
+      syncNote.textContent = syncing ? "Syncing…" : failed ? "Couldn't sync: try again"
+        : lastSyncAt ? `Synced ${Date.now() - lastSyncAt < 60000 ? "just now" : format.ago(Math.floor(lastSyncAt / 1000))}` : "Not synced yet on this device";
+    };
+    sync.append(make("strong", "", "Sync now"), syncNote);
+    drawSync();
+    sync.addEventListener("click", async () => {
+      const before = lastSyncAt;
+      const run = syncAccount();
+      drawSync();
+      sync.disabled = true;
+      await run;
+      sync.disabled = false;
+      drawSync(lastSyncAt === before);
+    });
+    menu.appendChild(sync);
     const arrows = (event) => {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       event.preventDefault();
@@ -1713,6 +1744,29 @@
   const SYNC_LIST_CAPS = { profiles: 151, days: 50, games: 50, countries: 50, nights: 50, typedNameList: 50, comparedFriends: 50,
     mornings: 10, contracts: 50, friends: 500 };
 
+  /** A setting changed here (one of SYNC_SETTINGS): kept, and it wins over other devices' until one changes it again. */
+  function setSetting(key, value) {
+    memory.set(key, value);
+    memory.set(SETTINGS_AT_KEY, Math.floor(Date.now() / 1000));
+    syncSoon();
+  }
+
+  /** The profiles or games opened lately, from two devices, as one: each once (`key`), the latest first, at most `max`. */
+  function mergeRecent(a, b, key, max) {
+    const seen = new Map();
+    for (const item of [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]) {
+      const id = item && typeof item === "object" ? key(item) : "";
+      if (!id) continue;
+      const before = seen.get(id);
+      if (!before || (Number(item.at) || 0) > (Number(before.at) || 0)) seen.set(id, item);
+    }
+    // (By when each was opened; ones from before that was kept: in their order, after.)
+    return [...seen.values()].map((item, i) => [item, i]).sort(([x, i], [y, j]) => (Number(y.at) || 0) - (Number(x.at) || 0) || i - j)
+      .map(([item]) => item).slice(0, max);
+  }
+  const recentProfileKey = (item) => String(item.steamid || item.input || "");
+  const recentGameKey = (item) => (Number(item.appid) > 0 ? `${item.appid}|${item.input ?? ""}` : "");
+
   /** A change to the ♡ or the pins, made here: it wins over other devices' until one changes them again. */
   function notePrefsChanged() {
     memory.set(PREFS_AT_KEY, Math.floor(Date.now() / 1000));
@@ -1723,7 +1777,11 @@
   function localSync() {
     const feats = { ...memory.get(SITE_KEY, {}) };
     for (const key of SYNC_LOCAL_ONLY) delete feats[key];
-    return { feats, mine: memory.get(MINE_KEY) ?? null, saved: memory.get(SAVED_KEY, []), prefsAt: Number(memory.get(PREFS_AT_KEY, 0)) || 0 };
+    const settings = Object.fromEntries(Object.entries(SYNC_SETTINGS).map(([name, key]) => [name, memory.get(key) ?? null]).filter(([, value]) => value !== null));
+    const flags = Object.fromEntries(Object.entries(SYNC_FLAGS).filter(([, [key, done]]) => memory.get(key) === done).map(([name]) => [name, true]));
+    return { feats, mine: memory.get(MINE_KEY) ?? null, saved: memory.get(SAVED_KEY, []), prefsAt: Number(memory.get(PREFS_AT_KEY, 0)) || 0,
+      recent: memory.get(RECENT_KEY, []), recentGames: memory.get(RECENT_GAMES_KEY, []),
+      settings, settingsAt: Number(memory.get(SETTINGS_AT_KEY, 0)) || 0, flags };
   }
 
   /** Two copies of the cheevos' state as one (`mine`: this device's; `theirs`: the account's). Keys in order, so equal copies compare equal. */
@@ -1774,8 +1832,14 @@
     // (When each saved profile was pinned goes with the pins: one unpinned elsewhere isn't brought back.)
     const pinned = prefs === local ? local.feats.pinned : theirs.feats?.pinned;
     if (pinned) feats.pinned = pinned; else delete feats.pinned;
+    const settings = (theirs.settingsAt ?? 0) > local.settingsAt ? theirs : local;
+    const flags = { ...local.flags };
+    for (const name of Object.keys(SYNC_FLAGS)) if (theirs.flags?.[name] === true) flags[name] = true;
     return { feats, mine: prefs.mine ?? null, saved: Array.isArray(prefs.saved) ? prefs.saved : [],
-      prefsAt: prefs.prefsAt || Math.floor(Date.now() / 1000) };
+      prefsAt: prefs.prefsAt || Math.floor(Date.now() / 1000),
+      recent: mergeRecent(local.recent, theirs.recent, recentProfileKey, RECENT_MAX),
+      recentGames: mergeRecent(local.recentGames, theirs.recentGames, recentGameKey, RECENT_GAMES_MAX),
+      settings: settings.settings && typeof settings.settings === "object" ? settings.settings : {}, settingsAt: settings.settingsAt || 0, flags };
   }
 
   /** The merge, here: kept in this browser (this device's own fields stay as they are). */
@@ -1786,6 +1850,11 @@
     memory.set(MINE_KEY, merged.mine);
     memory.set(SAVED_KEY, merged.saved);
     memory.set(PREFS_AT_KEY, merged.prefsAt);
+    memory.set(RECENT_KEY, merged.recent);
+    memory.set(RECENT_GAMES_KEY, merged.recentGames);
+    for (const [name, key] of Object.entries(SYNC_SETTINGS)) if (name in merged.settings) memory.set(key, merged.settings[name]);
+    memory.set(SETTINGS_AT_KEY, merged.settingsAt);
+    for (const [name, [key, done]] of Object.entries(SYNC_FLAGS)) if (merged.flags[name]) memory.set(key, done);
   }
 
   /** The same, whatever the order of keys: for "nothing changed". */
@@ -3228,6 +3297,51 @@
       remove.classList.add("account-danger");
       const view = makeNavLink("button button--small button--primary", hunterTo(myHunter()));
       view.textContent = "View my profile";
+      // Everything the account keeps, as a file (worker/accounts.js: export).
+      const download = action("Download my data", false, async () => {
+        const { export: data } = await api.account("export");
+        const file = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        const link = make("a");
+        link.href = URL.createObjectURL(file);
+        link.download = `cheevio-${info?.name ?? "account"}-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        showSignedIn();
+        status.textContent = "Downloaded: everything your account keeps, as a JSON file.";
+      });
+      // Where it's signed in: each device, when last used, and a sign-out for the others (worker/accounts.js: devices).
+      const devices = make("div", "account-devices");
+      const devicesTitle = make("h3", "account-subtitle", "Signed in on");
+      devices.append(devicesTitle, makeLoading("Loading your devices…"));
+      const drawDevices = (list) => {
+        const items = make("ul", "account-device-list");
+        for (const device of list) {
+          const item = make("li", `account-device${device.current ? " is-current" : ""}`);
+          const words = make("div", "account-device-words");
+          const used = device.current ? "This device" : Date.now() / 1000 - device.seen < 3600 ? "Used in the last hour" : `Last used ${format.ago(device.seen)}`;
+          words.append(make("strong", "", device.device), make("span", "", `${used} · signed in ${format.date(device.created)}`));
+          item.appendChild(words);
+          if (!device.current) {
+            const end = make("button", "button button--small", "Sign out");
+            end.type = "button";
+            end.addEventListener("click", async () => {
+              end.disabled = true;
+              try { drawDevices((await api.account("device-end", { id: device.id })).devices); } catch (error) {
+                end.disabled = false;
+                status.textContent = error.message;
+                status.classList.add("account-status--error");
+              }
+            });
+            item.appendChild(end);
+          }
+          items.appendChild(item);
+        }
+        devices.replaceChildren(devicesTitle, items);
+      };
+      api.account("devices").then((answer) => drawDevices(answer.devices ?? []))
+        .catch(() => devices.replaceChildren(devicesTitle, make("p", "account-words", "Couldn't load your devices. Try again in a minute.")));
       show(title("Your Cheevio account"), line,
         row(view, action("Sync now", false, async () => { await syncAccount(); redraw(); }),
           action("Change name", false, async () => showRename()),
@@ -3241,12 +3355,14 @@
             status.textContent = "Passkey added: this device can sign in with it now.";
           })] : []),
           action("New recovery code", false, async () => showRecovery((await api.account("recovery-new")).recovery, false)),
+          download,
           action("Sign out", false, async () => {
             await api.account("logout").catch(() => api.forgetSession());
             noteAccount(null);
             redraw();
           }),
           remove),
+        devices,
         words("Signing out keeps your cheevos in this browser. Deleting the account deletes what it kept, not what's here."));
     }
 
@@ -3334,17 +3450,18 @@
     return row;
   }
 
-  // Our own emojis (assets/emojis/<name>.svg), written as ":name:".
-  const OWN_EMOJIS = ["smile", "lol", "wink", "tongue", "cool", "love", "cry", "rage", "shock", "sleepy", "devil", "champ",
-    "sad", "blush", "nerd", "think", "sick", "dead", "party", "gamer", "zip", "trophy",
-    "diamond", "again", "broken", "perfect"];
+  // Our own emojis (assets/emojis/<name>.svg: 15×15 pixel art), written as ":name:".
+  const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "love", "blush", "cry", "sad", "angry",
+    "surprised", "sleepy", "think", "dead", "party", "zip", "trophy", "diamond", "broken", "perfect"];
+  // The old set's (until 2026-12-16), in what was written before: drawn as the new one nearest (worker/social.js too).
+  const OLD_EMOJIS = { rage: "angry", shock: "surprised", champ: "trophy" };
   // Emojis on guestbook entries (worker/social.js: COMMENT_EMOJIS), each once per person.
   const COMMENT_EMOJIS = [["gg", "GG"], ["heart", "❤️"], ["fire", "🔥"], ["laugh", "😂"], ["party", "🎉"], ["wow", "😮"],
     ["trophy", "🏆"], ["clap", "👏"], ["thumbsup", "👍"], ["hundred", "💯"], ["skull", "💀"], ["eyes", "👀"], ["sob", "😭"],
     ["sunglasses", "😎"], ["salute", "🫡"], ["rocket", "🚀"],
-    ...["lol", "love", "cool", "shock", "cry", "rage", "devil", "champ",
-      "sad", "think", "nerd", "sick", "dead", "party", "gamer",
-      "trophy", "diamond", "again", "broken", "perfect", "sleepy", "tongue"].map((name) => [`own-${name}`, `:${name}:`])];
+    ...["lol", "laugh", "grin", "love", "cool", "surprised", "cry", "angry",
+      "sad", "think", "blush", "dead", "party",
+      "trophy", "diamond", "broken", "perfect", "sleepy", "tongue"].map((name) => [`own-${name}`, `:${name}:`])];
   // Emojis to put in what you write.
   const WRITE_EMOJIS = [...OWN_EMOJIS.map((name) => `:${name}:`),
     "😀", "😂", "🤣", "😊", "😍", "😎", "🤔", "😮", "😢", "😭", "😡", "💀", "👀", "👍", "👏", "🙌",
@@ -3356,11 +3473,12 @@
   function makeEmojiText(tag, className, text) {
     const element = make(tag, className);
     // Split on a captured name: every odd part is one.
-    String(text ?? "").split(new RegExp(`:(${OWN_EMOJIS.join("|")}):`)).forEach((part, i) => {
+    String(text ?? "").split(new RegExp(`:(${[...OWN_EMOJIS, ...Object.keys(OLD_EMOJIS)].join("|")}):`)).forEach((part, i) => {
       if (i % 2 === 0) return element.append(part);
+      const name = OLD_EMOJIS[part] ?? part;
       const image = make("img", "own-emoji");
-      image.src = `assets/emojis/${part}.svg`;
-      image.alt = image.title = `:${part}:`;
+      image.src = `assets/emojis/${name}.svg`;
+      image.alt = image.title = `:${name}:`;
       element.append(image);
     });
     return element;
@@ -5225,7 +5343,7 @@
     let filterNow = "all";
     const applyFilter = (kind) => {
       filterNow = kind;
-      memory.set(FEATS_FILTER_KEY, kind);
+      setSetting(FEATS_FILTER_KEY, kind);
       for (const li of items) li.hidden = kind !== "all" && !li.dataset.kind.split(" ").includes(kind);
       for (const button of filters.children) button.setAttribute("aria-pressed", String(button.dataset.filter === kind));
       // A group with nothing left to show goes too.
@@ -5250,7 +5368,7 @@
     let sortNow = "groups";
     const layout = (sort) => {
       sortNow = sort;
-      memory.set(FEATS_SORT_KEY, sort);
+      setSetting(FEATS_SORT_KEY, sort);
       for (const button of sorter.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.sort === sort));
       const compare = SORTS.find(([key]) => key === sort)[2];
       if (sort === "groups") {
@@ -5469,7 +5587,7 @@
     ["social", "Your Cheevio profile", "Get your own page: your cheevos, a showcase and your favorite games. You choose who sees your Steam stats."],
     ["feed", "Hunt together", "Follow hunters and add friends, see what they unlocked and perfected, say GG and sign their guestbook."],
     ["cheevos", "Cheevos", "Cheevio's own achievements, over 200 of them, many hidden, each with how many hunters have it."],
-    ["account", "One account, every device", "Sign in with a password or a passkey: no email, no Steam login. Your cheevos, ♡ profile and pins follow you."],
+    ["account", "One account, every device", "Sign in with a password or a passkey: no email, no Steam login. Your cheevos, ♡ profile, pins, recent profiles and games, and your settings follow you."],
   ];
   // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
   const WHY_SHOT_SIZES = {
@@ -6756,7 +6874,8 @@ Type the name to confirm:`) !== row.name) return;
     if (myProfile()?.steamid === profile.steamid && profile.games?.some((game) => game.appid === DRG_APPID)) unlockSite("carl");
     const entry = { input, steamid: profile.steamid, name: profile.name, avatar: profile.avatar };
     const recent = memory.get(RECENT_KEY, []).filter((item) => item?.steamid && item.steamid !== entry.steamid);
-    memory.set(RECENT_KEY, [entry, ...recent].slice(0, RECENT_MAX));
+    memory.set(RECENT_KEY, [{ ...entry, at: Math.floor(Date.now() / 1000) }, ...recent].slice(0, RECENT_MAX));
+    syncSoon();   // (to your other devices too)
     const mine = memory.get(MINE_KEY);
     // (Or "My profile" marked without its steamid, from an older entry: the same input fills it in.)
     if (mine && (mine.steamid === entry.steamid || (!mine.steamid && mine.input === input))) memory.set(MINE_KEY, entry);
@@ -6788,8 +6907,9 @@ Type the name to confirm:`) !== row.name) return;
     const isSaved = (item) => saved.some((other) => same(other, item));
     const others = saved.filter((item) => !same(item, mine));
     const unsaved = recent.filter((item) => !same(item, mine) && !isSaved(item));
+    const games = memory.get(RECENT_GAMES_KEY, []).filter((item) => Number(item?.appid) > 0 && item.input);
     const box = make("div", "recent-profiles");
-    if (!mine && !others.length && !unsaved.length) return box;
+    if (!mine && !others.length && !unsaved.length && !games.length) return box;
     const redraw = () => box.replaceWith(makeRecent());
 
     const button = (kind, on, title, onClick) => {
@@ -6871,6 +6991,17 @@ Type the name to confirm:`) !== row.name) return;
     if (mine) box.appendChild(chip(mine, "mine"));
     group(`Saved (${others.length}/${SAVED_MAX})`, others, "saved");
     group("Recent", unsaved.slice(0, RECENT_MAX), "recent");
+    // The games opened lately (on any of your devices, signed in), each on to that profile's page for it.
+    if (games.length) {
+      box.appendChild(make("span", "recent-label", "Recent games"));
+      for (const item of games) {
+        const link = makeNavLink("again again--game", { u: item.input, app: item.appid });
+        link.appendChild(makeArt("again-game-art", item.appid));
+        link.append(make("span", "again-name", item.name || `App ${item.appid}`));
+        if (item.owner) link.title = `${item.name} · ${item.owner}`;
+        box.appendChild(link);
+      }
+    }
     return box;
   }
 
@@ -8939,7 +9070,7 @@ Type the name to confirm:`) !== row.name) return;
     section.append(head, list, more, empty);   // a new filter, sort or search starts from GAMES_PAGE again
 
     function save() {
-      memory.set(LIST_KEY, { filter: settings.filter, sort: settings.sort });
+      setSetting(LIST_KEY, { filter: settings.filter, sort: settings.sort });
     }
 
     function render(summaries) {
@@ -9074,6 +9205,7 @@ Type the name to confirm:`) !== row.name) return;
     if (!owned) return showUnownedGame(profile, appid);
     const game = owned;
     setTitle(`${game.name} · ${profile.name}`);
+    noteRecentGame(input, profile, appid, game.name);
     // Time Traveller: one of your own games, last played 5 or more years ago.
     if (myProfile()?.steamid === profile.steamid && game.lastPlayed > 0 && Date.now() / 1000 - game.lastPlayed >= 5 * 365 * 86400) unlockSite("time-traveller");
 
@@ -9114,6 +9246,7 @@ Type the name to confirm:`) !== row.name) return;
     if (Number(new URLSearchParams(location.search).get("app")) !== appid) return;   // moved on meanwhile
     const name = info.name || `App ${appid}`;
     setTitle(`${name} · ${profile.name}`);
+    noteRecentGame(input, profile, appid, name);
     const achievements = info.achievements.map((item) => ({
       ...item, achieved: false, time: 0, percent: item.percent ?? undefined,
     }));
@@ -9123,6 +9256,14 @@ Type the name to confirm:`) !== row.name) return;
         : `Not in ${profile.name || "this player"}'s Steam library · no achievements`,
     });
     app.replaceChildren(makeBack(), header, makeAchievementsSection(achievements));
+  }
+
+  /** A game opened: first among the recent ones (on the home page, and on your other devices). */
+  function noteRecentGame(input, profile, appid, name) {
+    const item = { appid, name: String(name ?? ""), input, owner: profile.name || "", at: Math.floor(Date.now() / 1000) };
+    const rest = memory.get(RECENT_GAMES_KEY, []).filter((other) => other && recentGameKey(other) !== recentGameKey(item));
+    memory.set(RECENT_GAMES_KEY, [item, ...rest].slice(0, RECENT_GAMES_MAX));
+    syncSoon();
   }
 
   const pick = (schemaItem) => schemaItem
@@ -9206,7 +9347,7 @@ Type the name to confirm:`) !== row.name) return;
   function makeAchievementsSection(achievements) {
     const section = make("section", "achievements");
     if (!achievements.length) return section;
-    let sortBy = memory.get("cheevio.gameSort", "unlocked");
+    let sortBy = memory.get(GAME_SORT_KEY, "unlocked");
     if (!GAME_SORTS.some(([id]) => id === sortBy)) sortBy = "unlocked";
 
     // Show (all, unlocked, locked, hidden), a search over names and descriptions, and the sort, as on
@@ -9252,7 +9393,7 @@ Type the name to confirm:`) !== row.name) return;
       sort.appendChild(option);
     }
     sort.value = sortBy;
-    sort.addEventListener("change", () => { sortBy = sort.value; memory.set("cheevio.gameSort", sortBy); render(); });
+    sort.addEventListener("change", () => { sortBy = sort.value; setSetting(GAME_SORT_KEY, sortBy); render(); });
     controls.append(search, sort);
     head.append(title, controls);
 
