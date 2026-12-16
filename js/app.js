@@ -1036,7 +1036,7 @@
     ["coin", "Coin for the Witcher", "Perfected a game from your Closest to perfect list. Contract done.", false, false],
     ["netrunner", "Netrunner", "Jacked in through the console. Hello, choom.", true, true],
     ["friend-of-a-friend", "A Friend of a Friend", "One of your Steam friends is friends with Sylent, who made Cheevio.", true, false],
-    ["thank-you", "Thank You for Hunting", "Opened this page on the day of your 50th cheevo.", false, true],
+    ["thank-you", "Thank You for Hunting", "Here on the day of your 50th cheevo.", false, true],
     ["shelby", "Shelby Company Limited", "3 profiles pinned and your own marked with the ♡.", false, false],
     ["mentalist", "The Mentalist", "Unlocked 3 hidden cheevos without ever looking at this page.", true, true],
     ["wishful-thinking", "Wishful Thinking", "Opened your wishlist on Dealium.", false, false],
@@ -1337,6 +1337,24 @@
     "thank-you": "Fifty cheevos in. Thank you for hunting on Cheevio: it started as a little side project, "
       + "and people like you make it worth every late night. ♥ Sylent",
   };
+  /** "Read the note": opens it in a small popup under the link. */
+  function makeNoteLink(text) {
+    const link = make("button", "feat-note-toggle", "✉ Read the note");
+    link.type = "button";
+    link.setAttribute("aria-haspopup", "dialog");
+    link.setAttribute("aria-expanded", "false");
+    let close = null;
+    link.addEventListener("click", () => {
+      if (close) return close();
+      const box = make("div", "feat-note", text);
+      box.setAttribute("role", "dialog");
+      box.setAttribute("aria-label", "A note");
+      box.tabIndex = -1;
+      close = dropUnder(link, box, () => { close = null; });
+      box.focus({ preventScroll: true });
+    });
+    return link;
+  }
   const siteUnlocked = (id) => Boolean(siteState().unlocked[id]);
 
   /** Unlock a site achievement (once): saved, the top bar's count updated, and its toast shown. */
@@ -5023,14 +5041,11 @@
         line.append(secret ? "???" : makeTitleName(id));
         words.appendChild(line);
       }
-      // The note folds away behind "Read the note", so its card stays the size of the others in its row.
-      if (at && SITE_NOTES[id]) {
-        const note = make("details", "feat-note-box");
-        note.append(make("summary", "feat-note-toggle", "✉ Read the note"), make("span", "feat-note", SITE_NOTES[id]));
-        words.appendChild(note);
-      }
       if (at) {
-        words.appendChild(make("span", "feat-when", `Unlocked ${new Date(at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`));
+        const when = make("span", "feat-when", `Unlocked ${new Date(at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`);
+        // The note: a link on the same line, opened over the page, so its card is as big as any other.
+        if (SITE_NOTES[id]) when.append(" · ", makeNoteLink(SITE_NOTES[id]));
+        words.appendChild(when);
       } else if (!secret) {
         // (A hidden one still locked shows none: the count would give it away.)
         const progress = siteProgress(id, state);

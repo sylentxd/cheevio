@@ -2574,12 +2574,10 @@ a.challenge-name:hover { color: var(--perfect); }
 .hidden-cat--found::after { content: "meow!"; position: absolute; left: 50%; bottom: 140%; transform: translateX(-50%); color: #ffcf5c; font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
 @keyframes cat-found { 30% { transform: scale(2.2) rotate(-12deg); } 100% { transform: scale(2.2) translateY(-14px); opacity: 0; } }
 
-.feat-note-box { margin-top: 0.3rem; }
-.feat-note-toggle { width: fit-content; color: #ffcf5c; font-size: 0.78rem; cursor: pointer; list-style: none; opacity: 0.85; transition: opacity 0.2s; }
-.feat-note-toggle::-webkit-details-marker { display: none; }
-.feat-note-toggle:hover, .feat-note-toggle:focus-visible { opacity: 1; outline: none; text-decoration: underline; text-underline-offset: 0.2em; }
-.feat-note-box[open] .feat-note-toggle { margin-bottom: 0.1rem; }
-.feat-note { display: block; margin-top: 0.35rem; padding-left: 0.6rem; border-left: 2px solid rgba(255, 207, 92, 0.5); color: var(--text-soft); font-size: 0.78rem; font-style: italic; line-height: 1.5; }
+.feat-note-toggle { padding: 0; border: 0; background: none; color: #ffcf5c; font: inherit; cursor: pointer; opacity: 0.85; transition: opacity 0.2s; }
+.feat-note-toggle:hover, .feat-note-toggle:focus-visible, .feat-note-toggle[aria-expanded="true"] { opacity: 1; outline: none; text-decoration: underline; text-underline-offset: 0.2em; }
+.feat-note { position: fixed; z-index: 60; width: min(19rem, calc(100vw - 1rem)); box-sizing: border-box; padding: 0.9rem 1rem; border: 1px solid rgba(255, 207, 92, 0.5); border-radius: 12px; background: #0d0d0d;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6); color: var(--text-soft); font-size: 0.85rem; font-style: italic; line-height: 1.5; outline: none; }
 
 /* Press F to Pay Respects (js/app.js, payRespects): an F rises, the page goes grey for a moment. */
 .respect-f {
