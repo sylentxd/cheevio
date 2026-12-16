@@ -1132,6 +1132,16 @@
     ["ghost-mode", "Ghost Mode", "Hid your online status. You were never here.", true, false],
     ["caught-you", "Caught You", "Opened a friend's profile while they were online.", true, false],
     ["doomscroller", "Doomscroller", "Scrolled to the very end of your Activity feed. Nothing left to see here.", true, false],
+    // (Better Together: worker/accounts.js. The rest of these: worker/social.js, or here: Identity Crisis, I Like This, Emoji Movie.)
+    ["i-got-you", "I Got You, Fam", "Offered to help a friend with a game.", false, false],
+    ["player-2", "Player 2", "A friend offered to help you with a game.", false, false],
+    ["better-together", "Better Together", "One of you asked for help, the other offered, and now you've both perfected the game.", false, true],
+    ["identity-crisis", "Identity Crisis", "Changed your title 5 times in a single day. Who are you, really?", true, false],
+    ["top-5", "I Like This", "Filled all 5 of your favorite games.", false, false],
+    ["left-on-read", "Left on Read", "Answered a friend request that had been waiting for 30 days or more.", true, false],
+    ["emoji-movie", "Emoji Movie", "Wrote a guestbook message with nothing but emojis.", true, false],
+    ["full-set", "Full Set", "Used every Cheevoticon on your profile, in guestbooks or as a reaction.", false, false],
+    ["alt-f4", "Alt+F4", "Typed alt f4. It did exactly what it says.", true, false],
   ];
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
   const FEAT_GROUPS = [
@@ -1140,7 +1150,8 @@
     ["Profiles and pins", "collector collector-2 collector-3 blood-slides globetrotter north-remembers speedrunner eeny-meeny picking-favorites "
       + "shelby full-house precious mayhem-vote the-purge surprise imposter second-opinion press-f echo"],
     ["Comparing", "rival self-love matchmaker underdog one-batch fist-my-bump preem-choom nemesis far-lands kindred-spirits great-minds generation-gap"],
-    ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 conversation-starter ghost-mode caught-you doomscroller"],
+    ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 conversation-starter ghost-mode caught-you doomscroller "
+      + "i-got-you player-2 better-together identity-crisis top-5 left-on-read emoji-movie full-set"],
     ["Friends and scoreboards", "among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us "
       + "squad-goals among-the-best very-best prime-asset champion podium group-effort not-entertained ghost-town tourist aura-farming paul-allen"],
     ["Your Steam profile", "perfectionist perfectionist-2 full-stack perfectionist-3 needle addict fresh-unlock weekend-warrior on-fire grand-collector "
@@ -1155,7 +1166,7 @@
       + "samurai high-noon patient-zero five-nights friday-13 ho-ho-ho new-year summer-sale early-adopter anniversary home-alone group-activity "
       + "blake tread-lightly offline-mode shift-tab"],
     ["Secrets", "curious grinder nice cookie-clicker meow gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
-      + "gravity quick-draw hello-there is-anyone-there fsociety coral rock-and-stone netrunner great-sportsmanship nice-try blind "
+      + "gravity quick-draw hello-there is-anyone-there fsociety coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 blind "
       + "keyboard-warrior flowers psychosis amaze"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking"],
   ].map(([name, ids]) => [name, ids.split(" ")]);
@@ -1177,6 +1188,8 @@
     "collector-3": "The Collector",
     "nemesis": "Arch Nemesis",
     "underdog": "Underdog",
+    "better-together": "Player Two",
+    "full-set": "Emoji Connoisseur",
   };
   // A title's colour: its cheevo's group's (FEAT_GROUPS).
   const TITLE_COLOURS = {
@@ -1198,10 +1211,21 @@
       return (await api.account("title", { id })).title;
     }
   }
+  /** Identity Crisis: a title changed, the 5th time today. */
+  function noteTitleChange() {
+    const today = new Date().toDateString();
+    const was = memory.get("cheevio.titleChanges", null);
+    const changes = was?.day === today ? was.changes + 1 : 1;
+    memory.set("cheevio.titleChanges", { day: today, changes });
+    if (changes >= 5) unlockSite("identity-crisis");
+  }
+  /** Emoji Movie: nothing but emojis (our own ":name:" ones too) in this text. */
+  const onlyEmojis = (text) => Boolean(text.trim()) && !text.replace(new RegExp(`:(${OWN_EMOJIS.join("|")}):`, "g"), "")
+    .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200d\ufe0f]/gu, "").trim();
   const featGroupOf = (id) => FEAT_GROUPS.find(([, ids]) => ids.includes(id))?.[0] ?? "Other";
   // Added in the last batch: "New" on the cheevos page even for a browser that never had a list of the known ones.
-  const FEATS_RECENT = ["companionship", "dear-hunter", "pen-pals", "good-sport", "first-gg", "thx-u2", "doomscroller",
-    "conversation-starter", "ghost-mode", "caught-you"];
+  const FEATS_RECENT = ["i-got-you", "player-2", "better-together", "identity-crisis", "top-5", "left-on-read", "emoji-movie",
+    "full-set", "alt-f4"];
   const DRG_APPID = 548430;   // Deep Rock Galactic (Found Carl!)
   const OWNER_STEAMID = "76561198236452270";   // Sylent ([REDACTED])
   const recentOpens = [];   // [steamid, when] of the profiles opened in the last minute (Speedrunner)
@@ -1562,7 +1586,7 @@
   }
   /** The bell's list: what others did about you, the new ones marked. (Asking for it marks them all seen.) */
   async function makeAlerts() {
-    const answer = await api.account("alerts");
+    const answer = noteEarned(await api.account("alerts"));
     alertCount = 0;
     renderAlertDot();
     const me = memory.get(ACCOUNT_NAME_KEY) ?? "";
@@ -2266,6 +2290,39 @@
     }, 2600);
   }
 
+  /**
+   * Alt+F4, typed: the page switches off like an old TV and the tab closes. A browser may not let a page close a tab
+   * it didn't open: then it stays dark, until a click or a key turns it back on.
+   */
+  function altF4() {
+    const root = document.documentElement;
+    if (root.classList.contains("switched-off")) return;
+    const fresh = !siteUnlocked("alt-f4");
+    unlockSite("alt-f4");
+    // (A new unlock: its popup is seen first, and it's in the account before the tab goes.)
+    const saved = fresh ? Promise.race([syncAccount().catch(() => {}), new Promise((done) => setTimeout(done, 4000))]) : null;
+    setTimeout(async () => {
+      await saved;
+      root.classList.add("switched-off");
+      setTimeout(() => {
+        window.close();
+        setTimeout(() => {   // (still here)
+          const note = make("div", "off-note");
+          note.append(make("p", "off-note-text", "It's now safe to close this tab."), make("p", "off-note-small", "Your browser wouldn't let Cheevio do it. Press any key to come back."));
+          document.body.appendChild(note);
+          const back = () => {
+            root.classList.remove("switched-off");
+            note.remove();
+            removeEventListener("keydown", back, true);
+            removeEventListener("pointerdown", back, true);
+          };
+          addEventListener("keydown", back, true);
+          addEventListener("pointerdown", back, true);
+        }, 400);
+      }, 600);
+    }, fresh ? 2600 : 100);
+  }
+
   /** Press F to Pay Respects: an F rises over the page, which goes grey for a moment. Every press, another F. */
   function payRespects() {
     unlockSite("press-f");
@@ -2462,6 +2519,8 @@
       if (typed.endsWith("hello there")) unlockSite("hello-there");
       if (/(^|[^a-z])gg$/.test(typed)) unlockSite("great-sportsmanship");
       if (typed.endsWith("rm -rf")) niceTry();
+      // (Not while writing something: the tab closes, and it would be lost.)
+      if (/alt ?\+? ?f4$/.test(typed) && !event.target.closest?.("textarea, [contenteditable], .social input, .account-box input, .account-dialog input")) altF4();
       if (typed.endsWith("ping")) pong();
       if (typed.endsWith("gravity")) gravity();
       if (typed.endsWith("night")) nightVision();
@@ -3008,7 +3067,7 @@
       comment.reactions = { ...before, [id]: { count: Math.max(0, now.count + (on ? 1 : -1) * (now.mine === on ? 0 : 1)), mine: on } };
       draw();
       try {
-        comment.reactions = (await api.account("comment-react", { id: comment.id, emoji: id, on })).reactions ?? {};
+        comment.reactions = noteEarned(await api.account("comment-react", { id: comment.id, emoji: id, on })).reactions ?? {};
       } catch {
         comment.reactions = before;
       }
@@ -3296,6 +3355,7 @@
     if (profile.steam?.steamid === OWNER_STEAMID) profile.badge = "owner";   // the owner's own Steam profile linked
     setTitle(profile.name);
     const self = Boolean(viewer?.self);
+    if (self && profile.favorites?.length >= 5) unlockSite("top-5");
     if (viewer?.friend === "friends" && profile.online?.now) unlockSite("caught-you");
     const canReact = Boolean(viewer && !self && !viewer.blockedBy);
     const redraw = () => showSocialProfile(rawName);
@@ -3345,7 +3405,8 @@
           button.addEventListener("click", async () => {
             for (const other of list.querySelectorAll("button")) other.disabled = true;
             error.textContent = "";
-            try { profile.title = await wearTitle(id); draw(); box.querySelector(".social-link-button")?.focus(); } catch (problem) {
+            const before = profile.title || "";
+            try { profile.title = await wearTitle(id); if (id !== before) noteTitleChange(); draw(); box.querySelector(".social-link-button")?.focus(); } catch (problem) {
               error.textContent = problem.message;
               for (const other of list.querySelectorAll("button")) other.disabled = other.classList.contains("is-locked");
             }
@@ -3405,7 +3466,7 @@
           save.disabled = true;
           error.textContent = "";
           try {
-            profile.bio = (await api.account("bio", { text: input.value })).bio;
+            profile.bio = noteEarned(await api.account("bio", { text: input.value })).bio;
             draw();
             box.querySelector(".social-link-button")?.focus();
           } catch (problem) {
@@ -3915,6 +3976,7 @@
         if (editing && games.length < 5) {
           box.appendChild(makeGamePicker(library?.games ?? [], async (appid) => {
             profile.favorites = (await api.account("favorite-add", { appid })).favorites;
+            if (profile.favorites.length >= 5) unlockSite("top-5");
             draw();
           }, games));
         }
@@ -3938,7 +4000,7 @@
       };
       button.addEventListener("click", async () => {
         button.disabled = true;
-        try { game.mine = (await api.account("help-offer", { name, appid: game.appid, on: !game.mine })).mine; draw(); } catch (error) { button.title = button.textContent = error.message; }
+        try { game.mine = noteEarned(await api.account("help-offer", { name, appid: game.appid, on: !game.mine })).mine; draw(); } catch (error) { button.title = button.textContent = error.message; }
         button.disabled = false;
       });
       draw();
@@ -4054,6 +4116,7 @@
           note.textContent = "";
           try {
             const { comment } = noteEarned(await api.account("comment", { name: profile.name, text: box.value }));
+            if (onlyEmojis(comment.text)) unlockSite("emoji-movie");
             profile.comments.unshift(comment);
             drawGuestbook();
           } catch (error) {

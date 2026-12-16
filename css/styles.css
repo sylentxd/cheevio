@@ -2642,6 +2642,15 @@ html.rmrf body > *:nth-child(2n):not(.rmrf-note):not(.unlock-toast) { --rmrf-tur
 .rmrf-err { color: #ff7a7a; }
 .rmrf-nice { margin-top: 8px !important; font: 800 22px/1.2 Geom, system-ui, sans-serif; color: #fff; }
 .rmrf-note--out { opacity: 0; }
+/* Alt+F4 (js/app.js: altF4): the page switches off like an old TV. */
+html.switched-off { background: #000; overflow: hidden; }
+html.switched-off body > *:not(.off-note) { animation: switch-off 0.55s ease-in forwards; pointer-events: none; }
+@keyframes switch-off { 55% { transform: scale(1, 0.004); filter: brightness(6); opacity: 1; } 100% { transform: scale(0, 0.002); filter: brightness(10); opacity: 0; } }
+.off-note { position: fixed; inset: 0; z-index: 1000; display: grid; place-content: center; gap: 0.6rem; padding: 1.5rem; background: #000; text-align: center; cursor: pointer; }
+.off-note p { margin: 0; }
+.off-note-text { color: #ff8a1f; font: 600 clamp(1.1rem, 4vw, 1.8rem)/1.3 ui-monospace, Consolas, monospace; }
+.off-note-small { color: #777; font-size: 0.8rem; }
+@media (prefers-reduced-motion: reduce) { html.switched-off body > *:not(.off-note) { animation: none; opacity: 0; } }
 
 /* Most played right now (js/app.js, renderPlaying): cards like Recently perfected's (the spotlight-*
    classes), with the completion highlighted and a bar along the art. */

@@ -469,6 +469,7 @@ export default {
         steamGames: (steamid) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).summary(40) : null),
         owns: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).owns(appids) : null),
         library: (steamid) => wholeLibrary(steamid, env, ctx),
+        perfected: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).perfected(appids) : {}),
         games: async (appids) => Object.fromEntries(await Promise.all(appids.map(async (appid) => [appid, await storeInfo(appid, ctx)]))),
       });
     }
@@ -2664,6 +2665,19 @@ export class AchievementStore extends DurableObject {
     const list = this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games;
     const all = JSON.parse(list ?? "{}");
     return { listed: list != null, owned: appids.filter((appid) => appid in all) };
+  }
+
+  /** Which of these games the player has perfect, as kept here: { <appid>: when the last achievement came } (accounts.js: Better Together). */
+  async perfected(appids) {
+    const out = {};
+    for (const appid of appids.slice(0, 60)) {
+      const row = this.sql.exec(`SELECT json_array_length(data) AS total,
+          (SELECT COUNT(*) FROM json_each(games.data) WHERE json_extract(value, '$.achieved')) AS got,
+          (SELECT MAX(json_extract(value, '$.time')) FROM json_each(games.data)) AS last
+        FROM games WHERE appid = ?`, appid).toArray()[0];
+      if (row?.total > 0 && row.got >= row.total) out[appid] = row.last || 0;
+    }
+    return out;
   }
 
   /**

@@ -68,6 +68,7 @@ const LOCK_MAX = 15 * 60;
  *                              games: [{ appid, got, total, last, playtime }] } (or null)
  *   games(appids)            { <appid>: { name, header } }
  *   library(id)              [{ appid, name }]: every game on that Steam account (null: private, or Steam didn't answer)
+ *   perfected(id, appids)    { <appid>: when (Unix seconds) } of these that the Steam profile has perfect, as Cheevio last saw it
  *   owns(id, appids)         { listed, owned: [appid] }: which of these are in that Steam library, as Cheevio last saw it
  */
 export async function accountRequest(request, url, env, cors, helpers = {}) {
@@ -159,6 +160,25 @@ async function withSteam(action, body, helpers) {
     const [mine, theirs] = steamids.map((steamid) => facts?.[steamid]?.score);
     if (mine != null && theirs > mine) body.earned.push("good-sport");
     return;
+  }
+  // Better Together: a game one asked help with and the other offered, perfected by both: the one who asked after the offer.
+  if (action === "profile" && body.helped) {
+    const pairs = body.helped;
+    const mine = body.profile.steam?.steamid;
+    delete body.helped;
+    if (pairs.length && mine && helpers.perfected) {
+      const perfected = (steamid, list) => Promise.resolve(helpers.perfected(steamid, [...new Set(list.map((pair) => pair.appid))])).catch(() => ({}));
+      const done = (pair, whose, steamid) => pair.appid in whose && (steamid !== pair.asked || whose[pair.appid] >= pair.at);
+      const own = await perfected(mine, pairs);
+      const left = pairs.filter((pair) => done(pair, own, mine));
+      const others = [...new Set(left.map((pair) => (pair.asked === mine ? pair.offered : pair.asked)))].slice(0, 5);
+      const found = await Promise.all(others.map(async (steamid) => {
+        const shared = left.filter((pair) => pair.asked === steamid || pair.offered === steamid);
+        const theirs = await perfected(steamid, shared);
+        return shared.some((pair) => done(pair, theirs, steamid));
+      }));
+      if (found.includes(true)) body.earned.push("better-together");
+    }
   }
   // Hunting buddies: only the games in your own library.
   if (action === "buddies") {

@@ -11,6 +11,7 @@
      blocks     who blocked whom: a blocked account can't follow, befriend, write or react to the blocker
      help       games an account wants help with (Hunting buddies: its friends see them)
      help_offers  a friend's "I can help" on one of those
+     helped     who offered whom help with what, kept after the request is taken out (Better Together)
    Notifications aren't kept on their own: they're read out of these tables (alertsOf), newer than alerts_seen.
 
    POST /account/<action> (see accounts.js); without signing in (a sign-in, when there is one, adds how the
@@ -44,7 +45,7 @@
      steam-unlink {}                → {}
      feed     {}                    → { items, people, social }   the latest from the accounts you follow and your friends: their unlocks
                                        (items), and whom they followed, befriended or wrote to (social: FEED_SOCIAL)
-   The profile (your own), follow, friend-add, comment and react answers may carry `earned`: the ids of the cheevos
+   The profile (your own), bio, follow, friend-add, friend-remove, comment, comment-react, react, help-offer and alerts answers may carry `earned`: the ids of the cheevos
    about two accounts that you have earned (js/app.js unlocks them: noteEarned).
    Steam facts (Hunt Score, perfected games, game names) are added by cheevio.js, which has the Scoreboard. */
 
@@ -71,7 +72,13 @@ const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy"
   "own-trophy", "own-diamond", "own-again", "own-broken", "own-perfect", "own-sleepy", "own-tongue"];
 // The cheevos that come with a title (js/app.js: TITLES has the titles and their colours).
 const TITLES = ["perfectionist-3", "one-who-knocks", "coin", "five-nights", "meow", "cookie-clicker", "doomscroller", "bundle-victim",
-  "early-adopter", "best-user", "detective", "precious", "collector-3", "nemesis", "underdog"];
+  "early-adopter", "best-user", "detective", "precious", "collector-3", "nemesis", "underdog",
+  "better-together", "full-set"];
+// Cheevio's own emojis, ":name:" in texts (js/app.js: OWN_EMOJIS): Full Set takes them all.
+const OWN_EMOJIS = ["smile", "lol", "wink", "tongue", "cool", "love", "cry", "rage", "shock", "sleepy", "devil", "champ",
+  "sad", "blush", "nerd", "think", "sick", "dead", "party", "gamer", "zip", "trophy",
+  "diamond", "again", "broken", "perfect"];
+const LEFT_ON_READ = 30 * 86400;      // seconds a friend request waited (Left on Read)
 const BIO_MAX = 120;                  // characters
 const FAVORITES = 5;
 const HELP_MAX = 5;                   // games an account can ask help with at once
@@ -143,6 +150,11 @@ export function socialTables(sql) {
   sql.exec("CREATE TABLE IF NOT EXISTS help (account TEXT, appid INTEGER, name TEXT, header TEXT, note TEXT, created INTEGER, PRIMARY KEY (account, appid))");
   sql.exec("CREATE TABLE IF NOT EXISTS help_offers (account TEXT, appid INTEGER, author TEXT, created INTEGER, PRIMARY KEY (account, appid, author))");
   sql.exec("CREATE INDEX IF NOT EXISTS help_offers_author ON help_offers (author)");
+  if (!sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'helped'").toArray().length) {
+    sql.exec("CREATE TABLE helped (account TEXT, appid INTEGER, author TEXT, created INTEGER, PRIMARY KEY (account, appid, author))");
+    sql.exec("CREATE INDEX helped_author ON helped (author)");
+    sql.exec("INSERT INTO helped SELECT account, appid, author, created FROM help_offers");   // (the offers from before this table)
+  }
 }
 
 /** Everything social about an account, gone (its deletion). */
@@ -155,6 +167,7 @@ export function dropSocial(sql, id) {
   sql.exec("DELETE FROM blocks WHERE owner = ? OR blocked = ?", id, id);
   sql.exec("DELETE FROM help WHERE account = ?", id);
   sql.exec("DELETE FROM help_offers WHERE account = ? OR author = ?", id, id);
+  sql.exec("DELETE FROM helped WHERE account = ? OR author = ?", id, id);
 }
 
 const PUBLIC_ACTIONS = ["profile", "people", "by-steam"];
@@ -198,7 +211,7 @@ export const socialMethods = {
       case "bio": {
         const bio = cleanText(String(body.text ?? "").replace(/\s+/g, " "), BIO_MAX);
         this.sql.exec("UPDATE accounts SET bio = ? WHERE id = ?", bio, me.id);
-        return { body: { bio } };
+        return { body: { bio, earned: this.earnedBy(me) } };
       }
       case "title": {
         const id = String(body.id ?? "");
@@ -224,6 +237,8 @@ export const socialMethods = {
     if (!other) return { status: 404, body: { error: "No Cheevio account with that name." } };
     if (other.id === me.id) return { status: 400, body: { error: "That's you." } };
     const blockedBy = this.blocks(other.id, me.id);
+    const extra = [];   // cheevos earned by this very action
+    const late = (row) => { if (row?.status === "pending" && row.asker === other.id && now - row.created >= LEFT_ON_READ) extra.push("left-on-read"); };
     switch (action) {
       case "follow": {
         if (blockedBy) return { status: 403, body: { error: "You can't follow this account." } };
@@ -240,6 +255,7 @@ export const socialMethods = {
         if (blockedBy) return { status: 403, body: { error: "You can't add this account." } };
         const [a, b] = [me.id, other.id].sort();
         const row = this.sql.exec("SELECT * FROM friends WHERE a = ? AND b = ?", a, b).toArray()[0];
+        late(row);
         if (row?.status === "pending" && row.asker === other.id) {
           this.sql.exec("UPDATE friends SET status = 'friends', created = ? WHERE a = ? AND b = ?", now, a, b);   // they asked first: accepted
         } else if (!row) {
@@ -252,6 +268,7 @@ export const socialMethods = {
       }
       case "friend-remove": {   // unfriend, decline or take back a request
         const [a, b] = [me.id, other.id].sort();
+        late(this.sql.exec("SELECT * FROM friends WHERE a = ? AND b = ?", a, b).toArray()[0]);
         this.sql.exec("DELETE FROM friends WHERE a = ? AND b = ?", a, b);
         break;
       }
@@ -263,7 +280,9 @@ export const socialMethods = {
         this.sql.exec("DELETE FROM friends WHERE a = ? AND b = ?", a, b);
         this.sql.exec("DELETE FROM comments WHERE profile = ? AND author = ?", me.id, other.id);
         this.sql.exec("DELETE FROM reactions WHERE target = ? AND author = ?", me.id, other.id);
-        this.sql.exec("DELETE FROM help_offers WHERE (account = ? AND author = ?) OR (account = ? AND author = ?)", me.id, other.id, other.id, me.id);
+        for (const table of ["help_offers", "helped"]) {
+          this.sql.exec(`DELETE FROM ${table} WHERE (account = ? AND author = ?) OR (account = ? AND author = ?)`, me.id, other.id, other.id, me.id);
+        }
         break;
       }
       case "unblock":
@@ -276,16 +295,19 @@ export const socialMethods = {
         if (!this.count("SELECT COUNT(*) AS n FROM help WHERE account = ? AND appid = ?", other.id, appid)) {
           return { status: 404, body: { error: "They don't need help with this one anymore." } };
         }
-        if (body.on) this.sql.exec("INSERT OR IGNORE INTO help_offers (account, appid, author, created) VALUES (?, ?, ?, ?)", other.id, appid, me.id, now);
-        else this.sql.exec("DELETE FROM help_offers WHERE account = ? AND appid = ? AND author = ?", other.id, appid, me.id);
-        return { body: { mine: Boolean(body.on) } };
+        for (const table of ["help_offers", "helped"]) {
+          if (body.on) this.sql.exec(`INSERT OR IGNORE INTO ${table} (account, appid, author, created) VALUES (?, ?, ?, ?)`, other.id, appid, me.id, now);
+          else this.sql.exec(`DELETE FROM ${table} WHERE account = ? AND appid = ? AND author = ?`, other.id, appid, me.id);
+        }
+        return { body: { mine: Boolean(body.on), earned: this.earnedBy(me) } };
       }
       default: return { status: 404, body: { error: "No such thing." } };
     }
-    return { body: { viewer: this.viewerOf(other, me), earned: this.earnedBy(me) } };
+    return { body: { viewer: this.viewerOf(other, me), earned: [...this.earnedBy(me), ...extra] } };
   },
 
-  /** The cheevos that take two accounts, as far as `me` has earned them: Companionship, Dear Hunter, Pen Pals, thx u2, Conversation Starter. */
+  /** The cheevos that take two accounts, as far as `me` has earned them: Companionship, Dear Hunter, Pen Pals, thx u2, Conversation Starter,
+   *  I Got You, Fam, Player 2; and Full Set. */
   earnedBy(me) {
     const has = (query) => this.sql.exec(query, me.id).toArray().length > 0;
     return [
@@ -298,7 +320,32 @@ export const socialMethods = {
         WHERE x.author = ?1 AND x.target != ?1 LIMIT 1`) && "thx-u2",
       has(`SELECT 1 FROM comments c JOIN comment_reactions r ON r.comment = c.id
         WHERE c.author = ?1 AND r.author != ?1 GROUP BY c.id HAVING COUNT(DISTINCT r.author) >= 3 LIMIT 1`) && "conversation-starter",
+      has("SELECT 1 FROM helped WHERE author = ?1 LIMIT 1") && "i-got-you",
+      has("SELECT 1 FROM helped WHERE account = ?1 LIMIT 1") && "player-2",
+      this.usedEveryEmoji(me) && "full-set",
     ].filter(Boolean);
+  },
+
+  /** Whether `me` has used every one of Cheevio's own emojis: in their messages, bio and help notes, or as a reaction. */
+  usedEveryEmoji(me) {
+    const left = new Set(OWN_EMOJIS);
+    for (const { emoji } of this.sql.exec("SELECT DISTINCT emoji FROM comment_reactions WHERE author = ? AND emoji LIKE 'own-%'", me.id).toArray()) left.delete(emoji.slice(4));
+    for (const query of ["SELECT text FROM comments WHERE author = ? AND text LIKE '%:%:%' ORDER BY created DESC LIMIT 500",
+      "SELECT bio AS text FROM accounts WHERE id = ?", "SELECT note AS text FROM help WHERE account = ?"]) {
+      for (const { text } of this.sql.exec(query, me.id).toArray()) for (const name of left) if (text?.includes(`:${name}:`)) left.delete(name);
+    }
+    return !left.size;
+  },
+
+  /**
+   * The games someone offered `me` help with, or `me` offered, both with a Steam profile linked: whether both have them
+   * perfect by now is accounts.js's to say (Better Together). `asked`: whose request it was, as a SteamID64.
+   */
+  helpedPairs(me) {
+    if (!me.steamid) return [];
+    return this.sql.exec(`SELECT h.appid, h.created AS at, a.steamid AS asked, o.steamid AS offered
+      FROM helped h JOIN accounts a ON a.id = h.account JOIN accounts o ON o.id = h.author
+      WHERE (h.account = ?1 OR h.author = ?1) AND a.steamid IS NOT NULL AND o.steamid IS NOT NULL ORDER BY h.created DESC LIMIT 60`, me.id).toArray();
   },
 
   byName(name) {
@@ -397,7 +444,7 @@ export const socialMethods = {
       .sort((a, b) => b.at - a.at).slice(0, ALERTS_SHOWN)
       .map((row) => ({ kind: row.kind, who: this.card(row), at: row.at, item: row.item, text: row.text, place: row.place }));
     this.sql.exec("UPDATE accounts SET alerts_seen = ? WHERE id = ?", now, me.id);
-    return { body: { items, seen: me.alerts_seen ?? 0 } };
+    return { body: { items, seen: me.alerts_seen ?? 0, earned: this.earnedBy(me) } };
   },
 
   /** How the viewer stands with an account. */
@@ -466,7 +513,7 @@ export const socialMethods = {
         help: me && (me.id === row.id || this.areFriends(me.id, row.id)) ? this.helpOf(row, me) : null,
         counts, comments, reactions },
       viewer: this.viewerOf(row, me),
-      ...(me?.id === row.id ? { earned: this.earnedBy(me) } : {}),
+      ...(me?.id === row.id ? { earned: this.earnedBy(me), ...(unlocked["better-together"] ? {} : { helped: this.helpedPairs(me) }) } : {}),   // (helped: for accounts.js, which takes it out)
     } };
   },
 
@@ -542,7 +589,7 @@ export const socialMethods = {
     if (this.blocks(row.profile, me.id) || this.blocks(row.author, me.id)) return { status: 403, body: { error: "You can't react here." } };
     if (body.on) this.sql.exec("INSERT OR IGNORE INTO comment_reactions (comment, emoji, author, created) VALUES (?, ?, ?, ?)", row.id, emoji, me.id, now);
     else this.sql.exec("DELETE FROM comment_reactions WHERE comment = ? AND emoji = ? AND author = ?", row.id, emoji, me.id);
-    return { body: { reactions: this.commentReactions(me, [row.id])[row.id] ?? {} } };
+    return { body: { reactions: this.commentReactions(me, [row.id])[row.id] ?? {}, earned: body.on ? this.earnedBy(me) : [] } };
   },
 
   /** The emojis on these guestbook entries: { <comment id>: { <emoji>: { count, mine } } }. */
