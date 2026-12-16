@@ -1516,7 +1516,7 @@
   function renderProfileNav() {
     const pill = document.querySelector("[data-profile-pill]");
     if (!pill) return;
-    if (!api.signedIn()) alertCount = 0;
+    if (!api.signedIn()) { alertCount = 0; memory.remove(ALERTS_KEY); }
     renderAlertDot();
     pill.hidden = !api.enabled;
     const name = api.signedIn() ? memory.get(ACCOUNT_NAME_KEY) : null;
@@ -1597,11 +1597,18 @@
     document.addEventListener("keydown", arrows);
     closeProfileMenu = dropUnder(pill, menu, () => { document.removeEventListener("keydown", arrows); closeProfileMenu = null; });
   }
-  /** The bell's list: what others did about you, the new ones marked. (Asking for it marks them all seen.) */
-  async function makeAlerts() {
+  // The bell's list as last asked for, on this device: shown at once while the new one is on its way. { me, items }
+  const ALERTS_KEY = "cheevio.alerts";
+  /** Your notifications, asked for anew. (That marks them all seen.) */
+  async function loadAlerts() {
     const answer = noteEarned(await api.account("alerts"));
     alertCount = 0;
     renderAlertDot();
+    memory.set(ALERTS_KEY, { me: memory.get(ACCOUNT_NAME_KEY), items: answer.items });
+    return answer;
+  }
+  /** The bell's list: what others did about you, the new ones (after `seen`) marked. */
+  function makeAlerts(answer) {
     const me = memory.get(ACCOUNT_NAME_KEY) ?? "";
     const list = make("ul", "social-events");
     for (const alert of answer.items) {
@@ -1663,11 +1670,16 @@
     box.setAttribute("aria-label", "Notifications");
     box.tabIndex = -1;
     const body = make("div", "bell-panel-list");
-    body.appendChild(makeLoading());
+    const kept = memory.get(ALERTS_KEY, null);
+    if (kept?.items && kept.me === memory.get(ACCOUNT_NAME_KEY)) {
+      body.appendChild(makeAlerts({ items: kept.items, seen: Infinity }));
+      // (Not to answer a friend request that may be answered already: in a moment, from the new list.)
+      for (const button of body.querySelectorAll("button")) button.disabled = true;
+    } else body.appendChild(makeLoading());
     box.append(make("h2", "social-card-title", "Notifications"), body);
     closeAlerts = dropUnder(bell, box, () => { closeAlerts = null; });
     box.focus({ preventScroll: true });
-    try { body.replaceChildren(await makeAlerts()); } catch (error) { body.replaceChildren(make("p", "social-empty", error.message)); }
+    try { body.replaceChildren(makeAlerts(await loadAlerts())); } catch (error) { body.replaceChildren(make("p", "social-empty", error.message)); }
   });
   // A plain click on the pill opens the menu; with Ctrl, Shift or the middle button it's a link to your profile.
   document.addEventListener("click", (event) => {

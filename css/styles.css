@@ -3279,6 +3279,7 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
   background: #0d0d0d; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6); outline: none; }
 .bell-panel .social-card-title { margin: 0 0.6rem 0.6rem; }
 .bell-panel-list { max-height: min(28rem, calc(100vh - 11rem)); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.bell-panel-list .loading { margin: 0.4rem 0.6rem 0.8rem; text-align: left; font-size: 0.85rem; }
 .bell-panel-list .social-empty { margin: 0.2rem 0.6rem 0.6rem; }
 .bell-panel-list .social-event { flex-wrap: wrap; padding-right: 0.6rem; }
 .bell-panel-list .social-event:last-child { border-bottom: 0; }
