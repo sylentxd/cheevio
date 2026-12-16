@@ -77,11 +77,13 @@ const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy"
   "own-gg", "own-lol", "own-laugh", "own-grin", "own-love", "own-cool", "own-surprised", "own-cry", "own-angry",
   "own-sad", "own-think", "own-blush", "own-dead", "own-skull", "own-party", "own-fire",
   "own-trophy", "own-medal", "own-diamond", "own-perfect", "own-levelup", "own-unlocked", "own-locked", "own-gamepad", "own-hourglass", "own-broken",
-  "own-sleepy", "own-tongue"];
+  "own-sleepy", "own-tongue", "own-heart", "own-sweat", "own-facepalm", "own-sus", "own-ghost", "own-crown", "own-gem", "own-coin", "own-dice",
+  "own-sword", "own-bug", "own-popcorn", "own-coffee", "own-check", "own-progress", "own-f"];
 // Cheevio's own emojis, ":name:" in texts (js/app.js: OWN_EMOJIS): Full Set takes them all.
 const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "love", "blush", "cry", "sad", "angry",
   "surprised", "sleepy", "think", "dead", "skull", "party", "zip", "gg", "fire", "trophy", "medal", "diamond", "perfect",
-  "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken"];
+  "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken",
+  "sweat", "facepalm", "sus", "ghost", "heart", "crown", "gem", "coin", "dice", "sword", "bug", "popcorn", "coffee", "check", "progress", "f"];
 // The old set's (until 2026-12-16), on guestbook entries: as the new one nearest (js/app.js: OLD_EMOJIS too).
 const OLD_EMOJIS = { rage: "angry", shock: "surprised", champ: "trophy" };
 const LEFT_ON_READ = 30 * 86400;      // seconds a friend request waited (Left on Read)

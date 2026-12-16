@@ -73,6 +73,7 @@ window.cheevio = {};
 
   const numberFormat = new Intl.NumberFormat("en-US");
   const dateFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const dateTimeFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
   const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
   const format = {
@@ -95,6 +96,9 @@ window.cheevio = {};
 
     /** Unix seconds → "4 Dec 2026"; "" when unknown. */
     date: (seconds) => (seconds > 0 ? dateFormat.format(new Date(seconds * 1000)) : ""),
+
+    /** Unix seconds → "Dec 16, 2026, 7:47 PM" (the same style as date, with the time: for tooltips); "" when unknown. */
+    dateTime: (seconds) => (seconds > 0 ? dateTimeFormat.format(new Date(seconds * 1000)) : ""),
 
     /** Unix seconds → "3 days ago", "2 years ago". */
     ago(seconds) {
@@ -128,7 +132,8 @@ window.cheevio = {};
 
   /**
    * How rare an achievement is, by the share of players who have it, like loot in a game:
-   * under 1% legendary, under 5% epic, under 10% rare, under 25% uncommon, the rest common.
+   * 1% or rarer legendary, 5% or rarer epic, 10% or rarer rare, 25% or rarer uncommon, the rest common. (A
+   * share right on a line counts for the rarer tier: the Hunt Score page's "1%" column is legendary, as here.)
    */
   const RARITIES = [
     { max: 1, id: "legendary", label: "Legendary" },
@@ -138,7 +143,7 @@ window.cheevio = {};
     { max: Infinity, id: "common", label: "Common" },
   ];
   const rarity = (percent) =>
-    percent == null || !Number.isFinite(percent) ? null : RARITIES.find((tier) => percent < tier.max);
+    percent == null || !Number.isFinite(percent) ? null : RARITIES.find((tier) => percent <= tier.max);
 
   /** Steam's store header picture for a game. */
   const headerImage = (appid) =>

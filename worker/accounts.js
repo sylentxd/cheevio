@@ -292,6 +292,21 @@ function newRecoveryCode() {
 }
 const plainCode = (code) => String(code ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
 /** A sign-in's device, from its browser's User-Agent: "Chrome on Windows". Only a label (the browser says it). */
+// The cheevos earned from the ♡ profile's Steam stats or its place on the boards: kept in step with
+// PROVEN_FEATS in js/app.js (the "Your Steam profile" group, and the board ones). See save().
+const PROVEN_FEATS = new Set(("perfectionist perfectionist-2 full-stack perfectionist-3 needle addict fresh-unlock weekend-warrior on-fire grand-collector "
+  + "saving-people over-9000 bay-harbor pure quality-time necromancer pile-of-shame bundle-victim window-shopper valve-time new-game-plus "
+  + "pixel-perfect early-bird instant-classic birthday-gift free-spirit castaway butterfly-effect glass-half-full im-back-baby friday-hunter "
+  + "day-one frank-castle fight-club float-down-here speed-freak one-more-run absolute-cinema coin carl long-haul so-close baby-steps "
+  + "achievement-diet snowball speedrun balanced-diet night-shift insomniac jack-of-all-trades jack-of-all-trades-2 jack-of-all-trades-3 "
+  + "commitment-issues tutorial-expert alpha-omega sequel-hunter mastered-remaster deja-vu all-year-round combo-breaker library-card "
+  + "main-character two-weeks-notice free-trial trusted-dealer patient-gamer short-king simulation-theory big-spender biome-hopper "
+  + "old-faithful second-chance for-the-plot franchise-fan moving-target "
+  + "peaceful-life five-more-minutes half-a-day nice-run welcome-back one-more-turn "
+  + "triple-digits honest-work year-of-my-life wrong-button no-thoughts "
+  + "among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us squad-goals "
+  + "among-the-best very-best prime-asset champion podium group-effort aura-farming paul-allen").split(" "));
+
 export function deviceLabel(agent) {
   const ua = String(agent ?? "").slice(0, 500);
   const browser = /Edg(?:e|A|iOS)?\//.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /SamsungBrowser\//.test(ua) ? "Samsung Internet"
@@ -736,6 +751,15 @@ export class Accounts extends DurableObject {
   save(account, body, now) {
     const data = body.data;
     if (!data || typeof data !== "object" || Array.isArray(data)) return { status: 400, body: { error: "Nothing to keep." } };
+    // Cheevos from the ♡ profile's Steam stats or board place (PROVEN_FEATS): new ones are kept only when
+    // that ♡ is the Steam profile linked to this account. Anyone can ♡ anyone; nobody earns another's stats.
+    // (Ones the account already had stay.)
+    const unlocked = data.feats?.unlocked;
+    if (unlocked && typeof unlocked === "object" && !(account.steamid && data.mine?.steamid === account.steamid)) {
+      let had = {};
+      try { had = JSON.parse(account.data || "{}")?.feats?.unlocked ?? {}; } catch { /* nothing kept yet */ }
+      for (const id of Object.keys(unlocked)) if (PROVEN_FEATS.has(id) && !(id in had)) delete unlocked[id];
+    }
     const text = JSON.stringify(data);
     if (text.length > DATA_MAX) return { status: 413, body: { error: "That's too much to keep." } };
     if (Number(body.version) !== account.version) {

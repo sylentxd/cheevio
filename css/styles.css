@@ -35,10 +35,10 @@
   --progress-gradient: linear-gradient(90deg, #09bc8a, #6ee0c0);
 
   /* Rarity, by the share of players who have an achievement. */
-  --legendary: #f5c542;   /* under 1% */
-  --epic: #c084fc;        /* under 5% */
-  --rare: #60a5fa;        /* under 10% */
-  --uncommon: #4cd964;    /* under 25% */
+  --legendary: #f5c542;   /* 1% or rarer (js/util.js: RARITIES) */
+  --epic: #c084fc;        /* 5% or rarer */
+  --rare: #60a5fa;        /* 10% or rarer */
+  --uncommon: #4cd964;    /* 25% or rarer */
   --common: #8a8a8a;      /* the rest */
 
   --content-width: 64rem;
@@ -195,6 +195,17 @@ img.is-broken { visibility: hidden; }
 }
 .footer-report:hover, .footer-report:focus-visible { color: #fff; border-color: #e0204f; background: rgba(224, 32, 79, 0.14); outline: none; }
 .footer-report-icon { flex: none; color: #ff4d6d; }
+.footer-privacy { grid-row: 3; grid-column: 1 / -1; justify-self: center; margin-top: 0.7rem; color: var(--footer-credit); font-size: 0.75rem; text-decoration: none; }
+.footer-privacy:hover, .footer-privacy:focus-visible { color: var(--text); text-decoration: underline; text-underline-offset: 0.2em; outline: none; }
+.account-name-taken { margin: -0.3rem 0 0.6rem; color: #ff9f3a; font-size: 0.82rem; }
+.feats-group-note { margin: -0.3rem 0 0.9rem; color: var(--text-muted); font-size: 0.82rem; }
+/* ?privacy (js/app.js: showPrivacy). */
+.privacy { width: min(100%, 44rem); margin: 0 auto; }
+.privacy-section { margin-top: 2rem; }
+.privacy-list { margin: 0; padding-left: 1.2rem; color: var(--text-soft); font-size: 0.92rem; line-height: 1.6; }
+.privacy-list li + li { margin-top: 0.4rem; }
+.privacy-contact { margin-top: 2.2rem; color: var(--text-muted); font-size: 0.85rem; }
+.privacy-contact a { color: var(--progress); }
 /* So it gets noticed: every 6 seconds the icon wiggles and a crimson ring pulses out of the pill.
    Calm again on hover, and off for people who ask for less motion. */
 .footer-report { position: relative; }
@@ -343,6 +354,15 @@ a.segmented-button { text-decoration: none; }
 .human-status-icon { display: inline-grid; }
 .human-status-icon svg { width: 1.2rem; height: 1.2rem; stroke-width: 2.2; }
 .message-text { margin: 0 0 1.5rem; color: var(--text-soft); font-size: 0.9rem; line-height: 1.55; }
+/* A typed name that went to someone else's Steam profile (js/app.js: showNameHint). */
+.name-hint { margin: 0.75rem 0 0; padding: 0.6rem 0.9rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text-soft); font-size: 0.86rem; }
+.name-hint a { color: var(--progress); font-weight: 600; }
+/* The friends board's "Is this you?" before a profile becomes the ♡ (js/app.js: showBoard). */
+.board-pick-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem; margin: 0.9rem auto 0; max-width: 34rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.board-pick-ask p { flex-basis: 100%; margin: 0 0 0.3rem; color: var(--text-soft); font-size: 0.86rem; text-align: center; }
+/* "Open this profile?" (js/app.js: showLookupAsk): what a new profile costs, before it's spent. */
+.message-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; }
+.lookup-ask-never { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 1rem; color: var(--text-soft); font-size: 0.82rem; cursor: pointer; }
 /* "A short wait" (js/app.js: showProfileError): a dial counting down to the next new profile.
    --wait: its colour, from red to green as the wait runs out; registered so it glides, never jumps. */
 @property --wait { syntax: "<color>"; inherits: true; initial-value: #09bc8a; }
@@ -1197,6 +1217,9 @@ a.segmented-button { text-decoration: none; }
 }
 .hunt-tag--wish::before { content: "♥"; }
 .hunt-card--wish:hover, .hunt-card--wish:focus-visible { border-color: rgba(255, 111, 165, 0.5); }
+.hunt-card--wish-none { display: flex; flex-direction: column; justify-content: center; gap: 0.5rem; }
+.hunt-card--wish-none .hunt-tag { align-self: flex-start; }
+.hunt-card--wish-none:hover { border-color: var(--line); }
 .hunt-price { color: var(--progress); font-weight: 600; }
 .hunt-ease { font-weight: 600; }
 .hunt-ease--easy { color: #06d6a0; }
@@ -2438,7 +2461,9 @@ a.challenge-name:hover { color: var(--perfect); }
   background: linear-gradient(135deg, #1a0a10, #0a0a0a 70%); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
   animation: unlock-in 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
 }
-.unlock-toast--out { animation: unlock-out 0.5s ease forwards; }
+.unlock-toast { cursor: pointer; }
+.unlock-toast--joined { animation: none; }   /* a cheevo joining the toast already up: no slide in again */
+.unlock-toast--out { animation: unlock-out 0.5s ease forwards; pointer-events: none; }
 @keyframes unlock-in { from { transform: translateY(120%); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes unlock-out { to { transform: translateY(120%); opacity: 0; } }
 .unlock-toast-icon { flex: none; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 10px; color: #ff5c86; background: color-mix(in srgb, var(--brand) 18%, transparent); }

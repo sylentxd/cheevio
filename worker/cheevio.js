@@ -609,6 +609,15 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
     };
   }, PLAYER_SECONDS, false, owner ? PLAYER_SECONDS : Infinity);   // the owner: never past PLAYER_SECONDS
   if (!answer) return reply({ error: "No Steam profile with that link or name." }, 404, cors);
+  let mineLookups = lookups;
+  // A private profile (or one whose games are hidden) shows nothing: the new profile it counted is given back.
+  if (lookups?.counted && env.DAILY_LIMIT && (answer.note === "0" || /^\{[^]*?"public":false/.test(answer.text.slice(0, 2000)))) {
+    try {
+      mineLookups = { ...lookups, ...(await dailyCounter(env.DAILY_LIMIT, visitor).giveBack(steamid, lookups.before)) };
+    } catch (error) {
+      console.error("daily give back:", error);
+    }
+  }
   const gameCount = Number(answer.note) || 0;
   // A big library: tell this visitor's counter its size, so its loads count towards bigAllowance()
   // (the owner and VIPs have none).
@@ -628,7 +637,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
     })));
   }
   // This visitor's fields, put in front of the kept answer's: {"free":…,"lookups":…, + "steamid":…}
-  const mine = JSON.stringify({ free, lookups: lookups && lookupFields(lookups) });
+  const mine = JSON.stringify({ free, lookups: mineLookups && lookupFields(mineLookups) });
   return replyText(`${mine.slice(0, -1)},${answer.text.slice(1)}`, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
@@ -807,8 +816,8 @@ function wholeLibrary(steamid, env, ctx) {
 
 // night: the overnight run's or the loading queue's own run (not a visit). cap: how far it may take the site's calls today
 // (see queueCap). bigGuard: BIG_GUARD, raised for the end-of-day preload (see PRELOAD_HOUR). quiet: a
-// preload for someone who never opened Cheevio: kept in their store, but nothing goes to the scoreboard
-// or the weekly challenge (that happens when they open their profile, from the same kept answers).
+// preload for someone who never opened Cheevio: kept in their store and counted on the scoreboard, but
+// not the weekly challenge (a backlog loaded overnight isn't this week's gains).
 async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip = false, night = false, cap = null,
   bigGuard = BIG_GUARD, quiet = false, usage = { keys: 0 } } = {}) {
   const steamid = url.searchParams.get("steamid") ?? "";
@@ -1058,7 +1067,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     };
   }, PLAYER_SECONDS);
   const points = JSON.parse(answer.note || "[]");
-  if (points.length && !quiet) {
+  if (points.length) {   // (a preload's too: it's on the scoreboard, see preloadRun)
     ctx.waitUntil(board(env, (it) => it.tally(steamid, points.map(([appid, value]) => ({ appid, points: value })))));
   }
   return replyText(answer.text, 200, { ...cors, "Cache-Control": "no-store" });
@@ -2258,8 +2267,8 @@ async function chartPlayer(env, ctx, steamid, { cap, bigGuard = BIG_GUARD, quiet
 // loading queue's profiles (opened, not fully loaded), then profiles nobody opened yet, so they open
 // fast the day they do: Cheevio's Steam group members, then the owner's Steam friends, then the friends
 // of people who opened Cheevio lately (PRELOAD_FRIENDS_OF of them a day). Only public profiles of up to
-// PRELOAD_MAX_LIBRARY games. A preloaded profile isn't put on the scoreboard or the weekly challenge
-// (quiet): that waits until its owner opens it. The burst: a cron every minute of that hour (wrangler.toml)
+// PRELOAD_MAX_LIBRARY games. A preloaded profile goes on the scoreboard once all its games are counted
+// (since 2026-12-16; before, only when its owner opened it), but not the weekly challenge (quiet). The burst: a cron every minute of that hour (wrangler.toml)
 // starts PRELOAD_RUNS runs at once, each its own invocation (the SELF service binding: an invocation may
 // only use the Cache API about 1,000 times, ~5 a game), PRELOAD_RUN_GAMES games each.
 const PRELOAD_HOUR = 23;
@@ -2328,6 +2337,30 @@ async function internalToken(env) {
 }
 
 /**
+ * A preloaded player, expected on the scoreboard (as /profile does for a visit): its points then count
+ * as the runs load its games, and it's listed once all are in. Once per player per invocation; the
+ * summary and the games are kept answers after the first (a call each at most). Someone who asked to
+ * be left off stays off (expect).
+ */
+const preloadExpected = new Set();
+async function preloadExpect(env, ctx, steamid) {
+  if (preloadExpected.has(steamid)) return;
+  preloadExpected.add(steamid);
+  try {
+    const summary = await playerSummary(steamid, env, ctx);
+    if (!summary?.public) return;
+    const [games, level] = await Promise.all([ownedGames(steamid, env), steamLevel(steamid, env, ctx)]);
+    if (!games.length) return;
+    await board(env, (it) => it.expect(steamid, { name: summary.name, avatar: summary.avatar, level, country: summary.country ?? "",
+      created: summary.created ?? 0, appids: games.map((item) => item.appid) }));
+  } catch (error) {
+    preloadExpected.delete(steamid);
+    if (error.outage || error.keyDown) throw error;
+    console.warn("preload expect:", String(error));
+  }
+}
+
+/**
  * One preload run (its own invocation, from preloadHour): one player's next PRELOAD_RUN_GAMES games.
  * kind "queue": a profile someone opened (the loading queue's rules); "new": a preload not looked at
  * yet (public? small enough? its games listed); "preload": one under way.
@@ -2351,6 +2384,7 @@ async function preloadRun(params, env, ctx) {
       await achievementStore(env, steamid).setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]));
       await board(env, (it) => it.preloadMark(steamid, "loading", games.length));
     }
+    if (kind !== "queue") await preloadExpect(env, ctx, steamid);
     const queue = kind === "queue";
     const result = await chartPlayer(env, ctx, steamid, { cap, bigGuard: cap, quiet: !queue, games: PRELOAD_RUN_GAMES });
     if (queue) await board(env, (it) => it.expeditionNight(steamid, day, result.none ? "done" : result.rest ? "rest" : "ran"));
@@ -3039,10 +3073,25 @@ export class DailyCounter extends DurableObject {
     const suspicious = today.profiles.length >= HUMAN_SUSPICIOUS_LOOKUPS || (today.odd ?? 0) >= HUMAN_SUSPICIOUS_STRIKES
       || (today.strikes ?? 0) >= HUMAN_SUSPICIOUS_SLOWDOWNS;
     if (check.turnstile && suspicious && !today.human) return { allowed: false, human: true, ...state };
+    const before = today.lastLookup ?? 0;
     today.profiles.push(steamid);
     today.lastLookup = Date.now();
     await this.ctx.storage.put("today", today);
-    return { allowed: true, ...this.lookupState(today) };
+    return { allowed: true, counted: true, before, ...this.lookupState(today) };
+  }
+
+  /**
+   * A new profile counted by lookup() that turned out private: nothing could be loaded, so it's given
+   * back (no longer counted, and the wait it started is undone: `before`, the last lookup's time then).
+   */
+  async giveBack(steamid, before) {
+    const today = await this.today();
+    const at = today.profiles.lastIndexOf(steamid);
+    if (at < 0) return this.lookupState(today);
+    today.profiles.splice(at, 1);
+    today.lastLookup = Number(before) || 0;
+    await this.ctx.storage.put("today", today);
+    return this.lookupState(today);
   }
 
   /** The visitor passed a human check: "solved" (the puzzle) or "human" (Turnstile), for the rest of today. */
@@ -3628,7 +3677,7 @@ async function guardReport(env, cors, owner) {
   const kept = await board(env, (it) => it.preloadReport());
   const preload = {
     hourUtc: PRELOAD_HOUR, onWhenUnder: STEAM_DAILY_CALLS * PRELOAD_BELOW,
-    note: "Preloaded profiles aren't put on the scoreboard: only once their owner opens Cheevio.",
+    note: "Preloaded profiles go on the scoreboard once all their games are counted (not the weekly challenge).",
     days: kept?.days ?? [], profiles: kept?.states ?? {},
   };
   if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID) {

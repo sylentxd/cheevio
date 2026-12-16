@@ -24,6 +24,10 @@
 
   const app = document.getElementById("app");
   const topSearch = document.getElementById("top-search");
+  // What an account carries to every device: said the same way everywhere (perks, features, FAQ).
+  const ACCOUNT_SYNCS = "your cheevos, ♡ profile, pins, recent profiles and games, and settings";
+  /** "1 game", "3 games": a count and its noun, singular or plural. */
+  const counted = (count, one, many = `${one}s`) => `${format.number(count)} ${Number(count) === 1 ? one : many}`;
 
   const CONCURRENT = 4;          // /progress requests running at once
   const LIST_KEY = "cheevio.list";
@@ -158,6 +162,7 @@
     if (params.has("hunter")) return showSocialProfile(`Hunter #${params.get("hunter").replace(/\D/g, "")}`);   // (from when profiles went by number: on to ?p=)
     if (params.has("account")) return showAccountPage();
     if (params.has("hunt-score")) return showHuntScore();
+    if (params.has("privacy")) return showPrivacy();
     if (params.has("ranks")) {   // the old address, from when there were ranks
       history.replaceState(null, "", "?hunt-score");
       return route();
@@ -204,6 +209,13 @@
   });
   // Back and Forward: the page as it was, scrolled to where it was left (once it's drawn).
   window.addEventListener("popstate", async (event) => {
+    // Back from the sign-in popup (?account): it closes, and the page under it stays as it was.
+    const signInBox = document.querySelector(".account-dialog");
+    if (signInBox) {
+      const under = signInUnder;
+      signInBox.close();
+      if (location.href === under) return;
+    }
     const scroll = Number(event.state?.scroll) || 0;
     await route();
     if (scroll) requestAnimationFrame(() => window.scrollTo(0, scroll));
@@ -730,9 +742,17 @@
 
   function makeMessage(title, text, ...extra) {
     const box = make("section", "message");
-    box.append(make("h1", "message-title", title));
+    box.append(make("h1", "message-title", title));   // (under a player's header, which has the page's h1: subMessage)
     if (text) box.append(make("p", "message-text", text));
     box.append(...extra);
+    return box;
+  }
+
+  /** makeMessage() for under a player's header: its title an h2, so the page keeps one h1 (the name). */
+  function subMessage(title, text, ...extra) {
+    const box = makeMessage(title, text, ...extra);
+    const heading = box.querySelector(".message-title");
+    heading.replaceWith(make("h2", "message-title", heading.textContent));
     return box;
   }
 
@@ -823,6 +843,7 @@
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const input = form.elements.profile.value.trim();
+      typedProfile = profileKey(input);   // asked for by name: no "Open this profile?"
       // A whole Steam ID typed by hand (nothing pasted into the box since it was last empty): Patrick Jane.
       if (/^7656119\d{10}$/.test(input) && !form.dataset.pasted) unlockSite("patrick-jane");
       if (/^[a-z0-9_-]{2,32}$/i.test(input) && !/^\d+$/.test(input) && !form.dataset.pasted) {
@@ -941,7 +962,7 @@
     ["needle", "Needle in a Haystack", "Own an achievement fewer than 1% of players have.", false, false],
     ["addict", "Addict", "1,000 hours in a single game.", false, false],
     ["fresh-unlock", "Fresh Unlock", "Unlocked a Steam achievement today.", false, false],
-    ["weekend-warrior", "Weekend Warrior", "Unlocked something 7 days in a row.", false, false],
+    ["weekend-warrior", "Week Warrior", "Unlocked something 7 days in a row.", false, false],   // (once "Weekend Warrior": the id stays)
     ["on-fire", "On Fire", "Unlocked something 30 days in a row.", false, true],
     ["grand-collector", "Grand Collector", "Finished an expedition: every game of a 2,500+ library on the map.", false, true],
     ["champion", "Champion", "Won a weekly challenge.", false, true],
@@ -1233,6 +1254,15 @@
   const onlyEmojis = (text) => Boolean(text.trim()) && !text.replace(new RegExp(`:(${OWN_EMOJIS.join("|")}):`, "g"), "")
     .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200d\ufe0f]/gu, "").trim();
   const featGroupOf = (id) => FEAT_GROUPS.find(([, ids]) => ids.includes(id))?.[0] ?? "Other";
+  // Cheevos earned from the ♡ profile's Steam stats or its place on the boards. Anyone can ♡ anyone's
+  // profile, so these unlock only once the ♡ is proven yours: signed in, with that same Steam profile
+  // linked to the account (the code in its summary, steam-verify). worker/accounts.js keeps the same
+  // list (PROVEN_FEATS) and drops new ones an account without a linked Steam profile sends.
+  const PROVEN_FEATS = new Set([...FEAT_GROUPS.find(([name]) => name === "Your Steam profile")[1],
+    ..."among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us squad-goals "
+      .concat("among-the-best very-best prime-asset champion podium group-effort aura-farming paul-allen").split(" ")]);
+  /** Whether the ♡ profile is proven the visitor's own (see PROVEN_FEATS). */
+  const steamProven = () => api.signedIn() && Boolean(myProfile()?.steamid) && memory.get("cheevio.accountSteam") === myProfile().steamid;
   // Added in the last batch: "New" on the cheevos page even for a browser that never had a list of the known ones.
   const FEATS_RECENT = ["snake", "tails", "peaceful-life", "five-more-minutes", "half-a-day", "nice-run", "welcome-back",
     "one-more-turn", "triple-digits", "honest-work", "year-of-my-life", "wrong-button", "no-thoughts"];
@@ -1283,6 +1313,7 @@
   let boardRun = 0;           // profiles opened from the scoreboard in a row
   let sawHigherScore = false; // a profile with a higher Hunt Score than yours, this visit (Let's See Paul Allen's Card)
   let typed = "";
+  let typedProfile = "";     // the profile just asked for in the search box (profileKey): opened without "Open this profile?"
   let profileOpenedAt = 0;   // when the profile page was asked for (showProfile, Date.now()): Speedy Delivery
   let awaySeconds = 0;   // how long since the visit before this one (noteSiteVisit): Touch Grass, Quality Time
   const FEATS_FILTER_KEY = "cheevio.featsFilter";   // the ?achievements page's filter: all, unlocked, locked, rare, hidden, new
@@ -1329,6 +1360,7 @@
     const state = siteState();
     const item = SITE_ACHIEVEMENTS.find(([key]) => key === id);
     if (!item || state.unlocked[id]) return;
+    if (PROVEN_FEATS.has(id) && !steamProven()) return;   // someone else's ♡ profile earns you nothing
     state.unlocked[id] = Math.floor(Date.now() / 1000);
     // (Only the cheevos there still are: a removed one may still be in a browser's list.)
     if (SITE_ACHIEVEMENTS.filter(([key]) => state.unlocked[key]).length === 50) state.fiftyDay = new Date().toDateString();   // Thank You for Hunting
@@ -2951,7 +2983,13 @@
     // Back from another sylent.eu site's tab: what was done there unlocks at once.
     document.addEventListener("visibilitychange", () => { if (!document.hidden) readSiteCookie(); });
     document.querySelector(".footer-credit")?.addEventListener("click", () => unlockSite("credits"));
-    document.querySelector(".footer-report")?.addEventListener("click", () => unlockSite("better-call-saul"));
+    // "Report an issue" takes the page you're on along (sylent.eu's form puts it in the message), so nobody has to paste it.
+    document.querySelector(".footer-report")?.addEventListener("click", (event) => {
+      unlockSite("better-call-saul");
+      const report = new URL(event.currentTarget.href);
+      report.searchParams.set("page", location.href);
+      event.currentTarget.href = report.href;
+    });
     // Days in a row with a visit (this device's days): Carry On Wayward Son.
     {
       const state = siteState();
@@ -3141,7 +3179,7 @@
       const PERKS = [
         ["M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4", "Show off", "Your cheevos and a showcase on your own hunter page. You choose who sees your Steam stats."],
         ["M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8", "Hunt together", "Follow hunters, add friends, say GG, sign guestbooks."],
-        ["M4 5h12v9H4zM2 18h16M19 9h3v10h-3z", "Everywhere", "Your cheevos, ♡ profile and pins on every device."],
+        ["M4 5h12v9H4zM2 18h16M19 9h3v10h-3z", "Everywhere", `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, on every device.`],
       ];
       const list = make("ul", "account-perks");
       for (const [path, name, text] of PERKS) {
@@ -3190,7 +3228,23 @@
       show(title("Create an account"),
         words("Your name is what everyone sees on your profile, and what you sign in with. You can change it later. Pick a password, or use a passkey instead: your device's fingerprint, face or PIN, no password to remember."),
         form(create, nameField, passwordBox, againBox, row(...buttons)));
-      name.addEventListener("input", () => onName(name.value.trim()));   // (the popup's card shows it as it's typed)
+      // The popup's card shows the name as it's typed, and a name someone already has is said at once.
+      const taken = make("p", "account-name-taken");
+      taken.hidden = true;
+      nameField.after(taken);
+      let checking = 0;
+      name.addEventListener("input", () => {
+        const wanted = name.value.trim();
+        onName(wanted);
+        taken.hidden = true;
+        clearTimeout(checking);
+        if (!/^[A-Za-z0-9_-]{3,20}$/.test(wanted)) return;
+        checking = setTimeout(() => nameTaken(wanted).then((yes) => {
+          if (!yes || name.value.trim() !== wanted) return;
+          taken.textContent = `${wanted} is taken. Pick another name.`;
+          taken.hidden = false;
+        }), 400);
+      });
       name.focus();
     }
 
@@ -3453,7 +3507,8 @@
   // Our own emojis (assets/emojis/<name>.svg: 15×15 pixel art), written as ":name:".
   const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "love", "blush", "cry", "sad", "angry",
     "surprised", "sleepy", "think", "dead", "skull", "party", "zip", "gg", "fire", "trophy", "medal", "diamond", "perfect",
-    "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken"];
+    "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken",
+    "sweat", "facepalm", "sus", "ghost", "heart", "crown", "gem", "coin", "dice", "sword", "bug", "popcorn", "coffee", "check", "progress", "f"];
   // The old set's (until 2026-12-16), in what was written before: drawn as the new one nearest (worker/social.js too).
   const OLD_EMOJIS = { rage: "angry", shock: "surprised", champ: "trophy" };
   // Their address with this build's id (index.html's cheevio-build, stamped by the deploy): a changed emoji keeps
@@ -3467,7 +3522,8 @@
     ...["gg", "lol", "laugh", "grin", "love", "cool", "surprised", "cry", "angry",
       "sad", "think", "blush", "dead", "skull", "party", "fire",
       "trophy", "medal", "diamond", "perfect", "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken",
-      "sleepy", "tongue"].map((name) => [`own-${name}`, `:${name}:`])];
+      "sleepy", "tongue", "heart", "sweat", "facepalm", "sus", "ghost", "crown", "gem", "coin", "dice", "sword", "bug", "popcorn", "coffee",
+      "check", "progress", "f"].map((name) => [`own-${name}`, `:${name}:`])];
   // Emojis to put in what you write.
   const WRITE_EMOJIS = [...OWN_EMOJIS.map((name) => `:${name}:`),
     "😀", "😂", "🤣", "😊", "😍", "😎", "🤔", "😮", "😢", "😭", "😡", "💀", "👀", "👍", "👏", "🙌",
@@ -3592,7 +3648,7 @@
       badge.replaceChildren(make("i", on ? "online-dot" : "offline-dot"),
         online.hidden ? "Online status hidden" : on ? "Online" : online.last ? `Last online ${format.ago(online.last)}` : "Offline");
       badge.title = self ? (online.hidden ? "Only you see this. Click to show when you're online." : "Everyone sees this on your profile. Click to hide it.")
-        : on ? "On Cheevio right now" : online.last ? new Date(online.last * 1000).toLocaleString() : "";
+        : on ? "On Cheevio right now" : online.last ? format.dateTime(online.last) : "";
     };
     if (self) {
       badge.type = "button";
@@ -3707,7 +3763,7 @@
     const words = make("div", "social-event-words");
     if (entry.who) words.appendChild(makePersonLink(entry.person ?? { name: entry.who }, "social-person social-person--inline"));
     words.append(what, make("span", "social-event-when", format.ago(entry.at)));
-    words.lastChild.title = new Date(entry.at * 1000).toLocaleString();
+    words.lastChild.title = format.dateTime(entry.at);
     row.append(words, makeGg(entry.who ?? who, entry.item, reactions, entry.who ? `${entry.who}|${entry.item}` : entry.item, canReact));
     return row;
   }
@@ -3754,7 +3810,7 @@
     what.append({ follow: "followed ", friend: "became friends with ", comment: "wrote in " }[entry.kind] ?? "", whom);
     const words = make("div", "social-event-words");
     words.append(makePersonLink(entry.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(entry.at)));
-    words.lastChild.title = new Date(entry.at * 1000).toLocaleString();
+    words.lastChild.title = format.dateTime(entry.at);
     if (entry.text) words.appendChild(makeEmojiText("p", "alert-quote", entry.text));
     row.append(icon, words);
     return row;
@@ -4374,10 +4430,10 @@
       const blocks = [];
       if (totals) {
         const numbers = make("div", "social-scores");
-        numbers.append(makeScore(format.number(totals.achievements), "Achievements", `in ${format.number(totals.started)} games`),
+        numbers.append(makeScore(format.number(totals.achievements), "Achievements", `in ${counted(totals.started, "game")}`),
           makeScore(format.number(totals.perfect), "Perfect games", totals.started ? `${Math.round(totals.perfect / totals.started * 100)}% of games started` : "", "gold"));
         if (totals.completion != null) numbers.appendChild(makeScore(`${totals.completion}%`, "Avg. completion", "of games started"));
-        if (totals.playtime) numbers.appendChild(makeScore(hours(totals.playtime), "Playtime", `${format.number(totals.owned)} games owned`));
+        if (totals.playtime) numbers.appendChild(makeScore(hours(totals.playtime), "Playtime", `${counted(totals.owned, "game")} owned`));
         blocks.push(numbers);
       }
       // Always there: until Cheevio has loaded their Steam library, an empty bar and how to fill it.
@@ -4609,7 +4665,7 @@
         bars.appendChild(item);
       };
       if (rated) bar("Unlocks under 10%", numbers.rare, `${format.number(library.rarity.rare)} of ${format.number(rated)} unlocks are had by under 10% of players`);
-      bar("Games perfected", numbers.perfected, `${format.number(totals.perfect)} of ${format.number(totals.started)} games started`);
+      bar("Games perfected", numbers.perfected, `${format.number(totals.perfect)} of ${counted(totals.started, "game")} started`);
       if (totals.completion != null) bar("Average completion", totals.completion / 100, "Over the games started");
       return card("Hunter type", head, bars);
     }
@@ -4725,7 +4781,7 @@
       if (want.text) words.appendChild(make("span", "", want.text));
       row.appendChild(words);
       if (want.percent != null) {
-        const level = want.percent < 1 ? "legendary" : want.percent < 5 ? "epic" : want.percent < 10 ? "rare" : want.percent < 25 ? "uncommon" : "common";
+        const level = rarity(Number(want.percent))?.id ?? "common";
         const share = make("span", "want-share", `${want.percent < 10 ? Number(want.percent).toFixed(1) : Math.round(want.percent)}%`);
         share.style.color = `var(--${level})`;
         share.title = "of players have it";
@@ -5175,6 +5231,16 @@
     app.replaceChildren(page);
   }
 
+  /** Whether a Cheevio account already has this name (true/false; false when the helper can't say). */
+  const takenNames = new Map();
+  function nameTaken(name) {
+    const key = String(name).toLowerCase();
+    if (!takenNames.has(key)) {
+      takenNames.set(key, api.account("profile", { name }).then((answer) => Boolean(answer?.profile), (error) => (error.status === 404 ? false : null)));
+    }
+    return takenNames.get(key).then((taken) => taken === true);
+  }
+
   /**
    * The popup's top: what your profile would look like, from what this browser knows (the ♡ profile's Steam
    * name, your cheevos, the rarest first), its icons floating. `setName`: the name being typed.
@@ -5190,7 +5256,9 @@
     const best = [...unlocked].sort((a, b) => Number(Boolean(b[4])) - Number(Boolean(a[4])) || state.unlocked[b[0]] - state.unlocked[a[0]]).slice(0, 5);
     const shown = best.length ? best : SITE_ACHIEVEMENTS.filter(([, , , hidden]) => !hidden).slice(0, 5);
     const card = make("div", "account-hero-card");
-    const fallbackName = mine?.name ? String(mine.name).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 20) : "";
+    // The ♡ profile's Steam name as the suggestion, while nobody has it (checked below: a taken one isn't offered).
+    let fallbackName = mine?.name ? String(mine.name).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 20) : "";
+    if (fallbackName.length < 3) fallbackName = "";
     const label = make("strong", "account-hero-name", fallbackName || "you");
     const who = make("div", "account-hero-who");
     who.append(label, make("span", "account-hero-count", "Your name on your profile"), make("span", "account-hero-count", unlocked.length
@@ -5209,27 +5277,49 @@
     url.appendChild(urlNumber);
     card.append(who, icons);
     hero.append(glow, card, url);
+    let typed = "";
+    if (fallbackName) {
+      nameTaken(fallbackName).then((taken) => {
+        if (!taken) return;
+        fallbackName = "";
+        if (!typed) label.textContent = urlNumber.textContent = "you";
+      });
+    }
     return {
       element: hero,
       setName(name) {
+        typed = name;
         label.textContent = name || fallbackName || "you";
         urlNumber.textContent = name || fallbackName || "you";
       },
     };
   }
 
-  /** The sign-in popup: make an account, sign in, or use a recovery code. Signed in: on to your profile. */
+  /**
+   * The sign-in popup: make an account, sign in, or use a recovery code. Signed in: on to your profile.
+   * While it's open the address is ?account (a history entry of its own on top of the page under it,
+   * signInUnder), so it can be linked to and Back closes it.
+   */
+  let signInUnder = null;
   function openSignIn() {
     if (api.signedIn() || document.querySelector(".account-dialog")) return;
     const dialog = make("dialog", "account-dialog");
     dialog.setAttribute("aria-label", "Sign in to Cheevio");
+    signInUnder = location.href;
+    history.replaceState({ ...history.state, scroll: window.scrollY }, "");
+    history.pushState({ signIn: true }, "", "?account");
     const close = () => dialog.close();
     // (From someone's profile, e.g. "Sign in to follow": that profile again, now with its buttons.)
     const toProfile = () => {
-      close();
-      const here = new URLSearchParams(location.search);
-      if (here.has("hunter") || here.has("p")) route();
-      else go(hunterTo(myHunter()));
+      const under = new URL(signInUnder ?? location.href);
+      if (under.searchParams.has("hunter") || under.searchParams.has("p")) {
+        history.replaceState(null, "", under);   // the ?account entry becomes the profile again
+        close();
+        route();
+      } else {
+        go(hunterTo(myHunter()), { replace: true });
+        close();
+      }
     };
     const shut = make("button", "account-dialog-close", "×");
     shut.type = "button";
@@ -5241,7 +5331,11 @@
     let downOutside = false;
     dialog.addEventListener("pointerdown", (event) => { downOutside = event.target === dialog; });
     dialog.addEventListener("click", (event) => { if (event.target === dialog && downOutside) close(); });
-    dialog.addEventListener("close", () => dialog.remove());
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      signInUnder = null;
+      if (history.state?.signIn) history.back();   // closed with ×, Esc or a click outside: off ?account
+    });
     document.body.appendChild(dialog);
     dialog.showModal();
     dialog.querySelector(".account-box .button--primary")?.focus();   // (not the ×: Enter makes an account)
@@ -5320,7 +5414,8 @@
       words.appendChild(rarity);
       rarityOf.set(id, rarity);
       item.prepend(icon, words);
-      item.dataset.kind = [at ? "unlocked" : "locked", rare && !secret ? "rare" : "", hidden ? "hidden" : "", fresh ? "new" : ""].join(" ");
+      // (Rare counts every rare one, secret ones as "???" too: the same total as the hunter page's "Rare cheevos of N".)
+      item.dataset.kind = [at ? "unlocked" : "locked", rare ? "rare" : "", hidden ? "hidden" : "", fresh ? "new" : ""].join(" ");
       cards.set(id, item);
     }
 
@@ -5386,7 +5481,15 @@
           heading.appendChild(make("span", "feats-group-count", `${ids.filter((id) => state.unlocked[id]).length} / ${ids.length}`));
           const list = make("ul", "feats-grid");
           list.append(...ids.map((id) => cards.get(id)));
-          section.append(heading, list);
+          section.append(heading);
+          if (ids.some((id) => PROVEN_FEATS.has(id)) && !steamProven()) {
+            const from = ids.every((id) => PROVEN_FEATS.has(id)) ? "These come from your ♡ profile's Steam stats."
+              : "Most of these come from your ♡ profile's place on the scoreboards.";
+            section.appendChild(make("p", "feats-group-note", api.signedIn()
+              ? `${from} Link that Steam profile to your account (the Steam tab of your hunter page) to earn them.`
+              : `${from} Sign in and link that Steam profile to your account to earn them: anyone can ♡ anyone, so it has to be proven yours.`));
+          }
+          section.appendChild(list);
           return section;
         }).filter(Boolean);
         body.replaceChildren(...sections);
@@ -5474,37 +5577,45 @@
     }, 1500);
   }
 
-  // Toasts wait their turn: two unlocks at once (e.g. one and Amaze! Amaze! Amaze!) show one after the other.
-  const toastQueue = [];
-  let toastShowing = false;
+  /**
+   * An "Achievement unlocked" toast that slides in at the bottom right, and leaves after a few seconds
+   * (a click sends it away at once). Shown the moment the cheevo is earned, never queued for later (a
+   * queue ran into the next page): one earned while another shows joins it, "2 cheevos unlocked".
+   */
+  let toastNames = [];   // the cheevos on the toast showing now
+  let toastRare = false;
+  let toastTimer = 0;
   function showUnlockToast(name, text, rare, id) {
-    toastQueue.push([name, text, rare, id]);
-    if (!toastShowing) nextUnlockToast();
-  }
-
-  /** An "Achievement unlocked" toast that slides in at the bottom right, and leaves after a few seconds. */
-  function nextUnlockToast() {
-    const next = toastQueue.shift();
-    toastShowing = Boolean(next);
-    if (!next) return;
-    const [name, text, rare, id] = next;
-    document.querySelector(".unlock-toast")?.remove();
-    const toast = make("div", `unlock-toast${rare ? " unlock-toast--rare" : ""}`);
+    const showing = document.querySelector(".unlock-toast:not(.unlock-toast--out)");
+    toastNames = showing ? [...toastNames, name] : [name];
+    toastRare = (showing && toastRare) || rare;
+    clearTimeout(toastTimer);
+    showing?.remove();
+    const many = toastNames.length > 1;
+    const toast = make("div", `unlock-toast${toastRare ? " unlock-toast--rare" : ""}${showing ? " unlock-toast--joined" : ""}`);
     toast.setAttribute("role", "status");
+    toast.title = "Click to close";
     const icon = make("span", "unlock-toast-icon");
     icon.innerHTML = featIcon(id);   // our own SVG (js/feat-icons.js)
     const words = make("div", "unlock-toast-words");
-    words.append(make("span", "unlock-toast-kicker", rare ? "Rare cheevo unlocked" : "Cheevo unlocked"),
-      makeGlitchText("strong", "unlock-toast-name", name), make("span", "unlock-toast-text", text));
+    words.append(make("span", "unlock-toast-kicker", many ? `${toastNames.length} cheevos unlocked` : rare ? "Rare cheevo unlocked" : "Cheevo unlocked"),
+      makeGlitchText("strong", "unlock-toast-name", name),
+      make("span", "unlock-toast-text", !many ? text : toastNames.length <= 4 ? `And ${toastNames.slice(0, -1).join(", ")}`
+        : `And ${toastNames.slice(-3, -1).join(", ")} and ${format.number(toastNames.length - 3)} more: see them on the cheevos page`));
     toast.append(icon, words);
     const shownAt = performance.now();
-    toast.addEventListener("click", () => { if (performance.now() - shownAt <= 1000) unlockSite("quick-draw"); });
-    (document.querySelector(".arcade[open]") ?? document.body).appendChild(toast);   // (over an open Snake, not behind it)
     const leave = () => {
+      clearTimeout(toastTimer);
+      if (toast.classList.contains("unlock-toast--out")) return;
       toast.classList.add("unlock-toast--out");
-      setTimeout(() => { toast.remove(); nextUnlockToast(); }, 600);
+      setTimeout(() => toast.remove(), 600);
     };
-    setTimeout(leave, 4200);
+    toast.addEventListener("click", () => {
+      if (performance.now() - shownAt <= 1000) unlockSite("quick-draw");
+      leave();
+    });
+    (document.querySelector(".arcade[open]") ?? document.body).appendChild(toast);   // (over an open Snake, not behind it)
+    toastTimer = setTimeout(leave, many ? 5200 : 4200);
   }
 
   function makeTagline() {
@@ -5574,7 +5685,7 @@
     [whyIcon('<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12"/><path d="M12 8C10 4 6 4 6 6.5S12 8 12 8zM12 8c2-4 6-4 6-1.5S12 8 12 8z"/>'),
       "Free, without ads", "No paywall, no paid tier, no ads. If support ever comes, it'll be voluntary, any amount, and nothing gets locked."],
     [whyIcon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
-      "Your stats stay with you", "Loaded profiles are saved in your own browser. An account, if you make one, keeps only your cheevos and profile."],
+      "Your stats stay with you", `Loaded profiles are saved in your own browser. An account, if you make one, keeps ${ACCOUNT_SYNCS}: never your Steam login.`],
     [whyIcon('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5" opacity=".5"/>'),
       "Big libraries welcome", "Thousands of games? Cheevio explores every one, the biggest libraries a stretch a day, and keeps what it has when Steam needs a break."],
   ];
@@ -5589,11 +5700,11 @@
     ["share", "Share images", "Your profile or your Wrapped as a picture, in one click."],
     ["wishlist", "Wishlist deals", "Games on your wishlist that are on sale, and how hard they are to complete."],
     ["country", "Scoreboards", "Rank against everyone, your country, your Steam friends or Cheevio's Steam group, all by Hunt Score."],
-    ["challenge", "Weekly challenge", "A new goal every Monday, from perfect games to the rarest unlocks: play anything you like and climb the week's board."],
+    ["challenge", "Weekly challenge", "A new goal every Monday, from perfect games to the rarest unlocks. Open to members of Cheevio's Steam group: play anything you like and climb the week's board."],
     ["social", "Your Cheevio profile", "Get your own page: your cheevos, a showcase and your favorite games. You choose who sees your Steam stats."],
     ["feed", "Hunt together", "Follow hunters and add friends, see what they unlocked and perfected, say GG and sign their guestbook."],
     ["cheevos", "Cheevos", "Cheevio's own achievements, over 200 of them, many hidden, each with how many hunters have it."],
-    ["account", "One account, every device", "Sign in with a password or a passkey: no email, no Steam login. Your cheevos, ♡ profile, pins, recent profiles and games, and your settings follow you."],
+    ["account", "One account, every device", `Sign in with a password or a passkey: no email, no Steam login. ${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)} follow you.`],
   ];
   // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
   const WHY_SHOT_SIZES = {
@@ -5629,7 +5740,7 @@
     ["Huge libraries take a while", "2,500+ games are explored a stretch a day, and it keeps going overnight while you're away. "
       + "The full map takes a few days, about a week for the very biggest."],
     ["Busy days happen", "Everyone shares one daily allowance from Steam. On a busy day, some games wait until the next one."],
-    ["Your saved stats live in one browser", "Loaded profiles are kept in the browser you used. An account carries your cheevos, ♡ profile and pins to every device, "
+    ["Your saved stats live in one browser", `Loaded profiles are kept in the browser you used. An account carries ${ACCOUNT_SYNCS} to every device, `
       + "but a new device loads your Steam stats fresh. The scoreboard still remembers your score."],
     ["Only as good as Steam's data", "Rarity updates on Steam's schedule, and a few games never answer on Steam's side."],
   ];
@@ -5641,7 +5752,8 @@
     ["Where does rarity come from?",
       "From Steam itself: the share of everyone who owns a game that has each achievement. Not just the players who use Cheevio."],
     ["Is my data stored anywhere?",
-      "Your loaded stats are saved in your own browser, so your profile opens instantly next time. Cheevio's helper keeps Steam's answers for up to 30 days, so it doesn't ask Steam again for games you haven't played since. With an account, Cheevio also keeps its name (shown only to friends you add), password hash, cheevos and what you put on your profile. "
+      "Your loaded stats are saved in your own browser, so your profile opens instantly next time. Cheevio's helper keeps Steam's answers for up to 30 days, so it doesn't ask Steam again for games you haven't played since. With an account, Cheevio also keeps its name (public: it's your hunter page's address, ?p=name), a password hash, the devices you're signed in on, "
+      + `and ${ACCOUNT_SYNCS} (all of it on the Privacy page, ?privacy). `
       + "Public profiles looked up on Cheevio get a place on the scoreboard. Rather not be on it? ",
       ["Send a message", "https://www.sylent.eu/?site=Cheevio#contact"]],
     ["What if my profile is private?",
@@ -6088,6 +6200,55 @@ Type the name to confirm:`) !== row.name) return;
   // Shares of players to show the points scale with (the points themselves come from js/score.js).
   const SCORE_EXAMPLES = [100, 50, 20, 10, 5, 1, 0.1];
 
+  /** ?privacy: what Cheevio keeps, where, for how long, and who sees it. Keep it in step with the code. */
+  function showPrivacy() {
+    setTitle("Privacy");
+    const page = make("article", "privacy");
+    const intro = make("header", "why-intro");
+    intro.append(make("p", "why-kicker", "Privacy"), make("h1", "why-title", "What Cheevio keeps."),
+      make("p", "why-lead", "Cheevio reads what Steam shows publicly. No ads, no trackers, no analytics, no Steam login, no email."));
+    page.appendChild(intro);
+    const section = (title, ...items) => {
+      const box = make("section", "privacy-section");
+      box.appendChild(make("h2", "why-heading", title));
+      const list = make("ul", "privacy-list");
+      for (const item of items) list.appendChild(make("li", "", item));
+      box.appendChild(list);
+      page.appendChild(box);
+    };
+    section("In your browser",
+      "The stats of the profiles you open, so they open instantly next time.",
+      "Your cheevos, ♡ profile, pins, recent profiles and games, and settings.",
+      "Your sign-in, when you have an account (a session key), and a Friends of Cheevio link if you were given one.",
+      "It stays on your device. Clearing this site's data in your browser removes all of it.",
+      "One cookie, sylent_feats on sylent.eu: only the names of cheevos earned on sylent.eu (sending a report, for one).");
+    section("On Cheevio's helper (a Cloudflare Worker)",
+      "Steam's answers, so Steam isn't asked again: a profile for a few minutes to a day, each player's achievements for up to 30 days.",
+      "The scoreboard: every public profile looked up on Cheevio gets a place, with its Steam ID, name, avatar, level, the country shown on Steam, and its Hunt Score over time.",
+      "Your connection's IP address (on IPv6, its /64 network), to count requests and new profiles for the daily limits. Forgotten at midnight UTC.",
+      "How many people have Cheevio open right now: counted in memory only, never stored.");
+    section("With an account",
+      "Its name, which is public: it's your hunter page's address (?p=name).",
+      "A hash of your password (salted, 100,000 rounds of PBKDF2), never the password itself; your passkeys' public keys; a hash of your recovery code.",
+      "The devices you're signed in on: the browser and system (\"Chrome on Windows\") and when each was last used.",
+      `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, so they follow you to every device.`,
+      "What you do on Cheevio's social side: follows, friends, guestbook entries, GGs, your showcase and banner, and the Steam profile you linked, if you did.",
+      "Your hunter page is public. Who sees your Steam stats on it is your choice: everyone, friends, or nobody.");
+    section("Others involved",
+      "GitHub Pages hosts the site and Cloudflare runs the helper: like any host, they see the requests that reach them.",
+      "Cloudflare Turnstile, a quick human check, only for connections that look like a bot.",
+      "Game pictures and avatars load from Steam's servers. Wishlist deals come from Dealium.",
+      "Reports go through sylent.eu's contact form: your message, the page it was about, and a way to reply if you give one.");
+    section("Your choices",
+      "Download everything your account keeps, as a file, from your account box. Sign out of any device from there too.",
+      "Delete your account: everything it kept goes with it. What's saved in your browser stays until you clear it.",
+      "Rather not be on the scoreboard? Send a message, and your profile is taken off.");
+    const contact = make("p", "privacy-contact");
+    contact.append("Questions about your data: ", makeLink("", "https://www.sylent.eu/?site=Cheevio#contact", "send a message"), ". Last updated December 16, 2026.");
+    page.appendChild(contact);
+    app.replaceChildren(page);
+  }
+
   function showHuntScore() {
     unlockSite("scholar");
     setTitle("Hunt Score");
@@ -6246,21 +6407,69 @@ Type the name to confirm:`) !== row.name) return;
   /** Whether opening `steamid` again has to wait: it's new today, and a new profile's wait is running. */
   const lookupWaitsFor = (steamid) => lookupsOut() && !openedToday().includes(steamid);
 
+  // A profile opened from a link (the scoreboard, friends, Compare) that would use one of today's
+  // lookups is asked about first, never spent without a word. Not for a name typed in the search
+  // box (asking for it is the point), the ♡ profile, one saved in this browser or opened today, or
+  // the owner and VIPs. LOOKUP_ASK_KEY: false once "Don't ask again" is ticked.
+  const LOOKUP_ASK_KEY = "cheevio.askLookup";
+  const lookupSaidYes = new Set();   // steamids said yes to this visit
+  async function lookupNeedsAsk(input) {
+    if (!lookups || lookups.unlimited || lookupsOut() || memory.get(LOOKUP_ASK_KEY, true) === false) return false;
+    const id = profileKey(input);
+    if (!/^7656119\d{10}$/.test(id) || lookupSaidYes.has(id) || openedToday().includes(id) || myProfile()?.steamid === id) return false;
+    const saved = await store.get(id.toLowerCase()).catch(() => null);
+    return !(saved?.profile && saved.complete !== false);
+  }
+  /** "Open this profile?": what it costs, Open (then `open()`) or Go back. */
+  function showLookupAsk(inputs, open) {
+    const left = Math.max(0, lookups.free - lookups.used);
+    const many = inputs.length > 1;
+    const what = many ? "These are new profiles today" : "It's a new profile today";
+    const text = left >= inputs.length
+      ? `${what}, so opening ${many ? "them uses" : "it uses"} ${inputs.length === 1 ? "one" : inputs.length} of your ${left} free `
+        + `${left === 1 ? "lookup" : "lookups"} left. You get ${lookups.free} a day, new ones at ${lookupsResetTime()}; profiles you've opened today stay free.`
+      : `${what}, and today's free lookups are used up: opening ${many ? "them" : "it"} starts a ${lookups.after} min wait before your next new profile.`;
+    const yes = make("button", "button button--primary", many ? "Open both" : "Open profile");
+    yes.type = "button";
+    const no = make("button", "button", "Go back");
+    no.type = "button";
+    const never = make("label", "lookup-ask-never");
+    const tick = make("input");
+    tick.type = "checkbox";
+    never.append(tick, " Don't ask again");
+    yes.addEventListener("click", () => {
+      if (tick.checked) memory.set(LOOKUP_ASK_KEY, false);
+      for (const input of inputs) lookupSaidYes.add(profileKey(input));
+      open();
+    });
+    no.addEventListener("click", () => (history.length > 1 ? history.back() : go({})));
+    const buttons = make("div", "message-actions");
+    buttons.append(yes, no);
+    app.replaceChildren(makeMessage(many ? "Open these profiles?" : "Open this profile?", text, buttons, never));
+    yes.focus();
+  }
+
   // Huge libraries have their own, smaller allowance (BIG_LIBRARY in worker/cheevio.js), whatever lookups are left.
   const BIG_LIBRARY_NOTE = "Libraries of 1,000+ games load fully once a day, so there's enough for everyone. "
     + "Refresh still picks up what you've played since.";
 
-  /** When the day's count starts over (midnight UTC), in the visitor's own time: "1:00 AM". */
-  function lookupsResetTime() {
+  /**
+   * When the day's count starts over (midnight UTC), in the visitor's own time, saying whose clock:
+   * "1:00 AM your time (midnight UTC)", or "midnight UTC" where the two are the same. `short`: only
+   * "1:00 AM" (the top bar, where there's no room).
+   */
+  function lookupsResetTime(short = false) {
     const now = new Date();
     const midnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
-    return midnight.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const local = midnight.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    if (short) return local;
+    return midnight.getTimezoneOffset() === 0 ? "midnight UTC" : `${local} your time (midnight UTC)`;
   }
 
   function lookupsText() {
     // By today's server load: "Ready to hunt", "Busy" under FUEL_LOW, and when it's used up
     // "Paused until 1:00 AM" (profiles still open; new games load after the refill).
-    if (fuel === 0) return `Paused until ${lookupsResetTime()}`;
+    if (fuel === 0) return `Paused until ${lookupsResetTime(true)}`;
     const low = fuel != null && fuel < FUEL_LOW;
     const base = low ? "Busy" : "Ready to hunt";
     if (lookups.unlimited) return `${base} (∞)`;
@@ -7014,9 +7223,14 @@ Type the name to confirm:`) !== row.name) return;
   // --- Player ------------------------------------------------------------------------------------------
 
   async function showProfile(input) {
-    profileOpenedAt = Date.now();   // Speedy Delivery: fully loaded from Steam within 5 seconds of this
     clearInterval(viewTimer);   // Refresh shows the profile again without going through route()
     onProgress = null;
+    if (typedProfile !== profileKey(input) && await lookupNeedsAsk(input)) {
+      if (new URLSearchParams(location.search).get("u") === input) showLookupAsk([input], () => showProfile(input));
+      return;
+    }
+    typedProfile = "";
+    profileOpenedAt = Date.now();   // Speedy Delivery: fully loaded from Steam within 5 seconds of this
     app.replaceChildren(makeLoading("Looking up the profile…"));
     topSearch.elements.profile.value = "";
 
@@ -7042,7 +7256,7 @@ Type the name to confirm:`) !== row.name) return;
       return;
     }
     if (!profile.public || !profile.games.length) {
-      const message = makeMessage(
+      const message = subMessage(
         !profile.public ? "This profile is private" : "No games to show",
         !profile.public
           ? "Cheevio can only see public Steam profiles. If it's yours, set your profile to Public in Steam's privacy settings."
@@ -7063,7 +7277,8 @@ Type the name to confirm:`) !== row.name) return;
 
   /**
    * The visitor's own profile (the heart) keeps itself up to date: the day's first visit refreshes
-   * it, as pressing Refresh would (a quick one: the games played since; it counts as a new profile). Only for libraries under
+   * it, as pressing Refresh would (a quick one: the games played since), but only when that's free (opened
+   * today already, or no limit): a Refresh counts as a new profile, and lookups aren't spent unasked. Only for libraries under
    * AUTO_REFRESH_GAMES, which load in moments; bigger ones get the "Updated … ago" nudge instead.
    * Once per visit at most, so a refresh that fails isn't tried again and again.
    */
@@ -7075,7 +7290,7 @@ Type the name to confirm:`) !== row.name) return;
       && profile.public && profile.games.length > 0 && profile.games.length < AUTO_REFRESH_GAMES
       && player.savedAt > 0 && player.checked >= profile.games.length
       && utcDay(new Date(player.savedAt * 1000)) !== utcDay(new Date())
-      && !refreshWait() && !lookupWaitsFor(profile.steamid);
+      && !refreshWait() && (lookups?.unlimited || openedToday().includes(profile.steamid));   // never spends a lookup unasked
   }
 
   // The Cheevio mark (assets/mark.svg) drawn inline, so its parts can move: the ring turns around
@@ -7195,14 +7410,15 @@ Type the name to confirm:`) !== row.name) return;
     // with the compare form ready, so the friend only types their own profile.
     const own = myProfile()?.steamid === profile.steamid;
     const challenge = own && makeCopyLink(() => `${location.origin}${location.pathname}?${new URLSearchParams({ u: profile.steamid, vs: "" })}`,
-      "Challenge", "Challenge a friend: copy a link that invites them to compare with you");
+      "Challenge a friend", "Copies a link for a friend: it opens your profile ready to compare, so they only type their own",
+      "Challenge link copied: send it to a friend");
     if (challenge) {
       challenge.classList.add("player-action--challenge");
       challenge.querySelector("svg").outerHTML = COMPARE_ICON;
       challenge.addEventListener("click", () => unlockSite("those-who-come-after"));
     }
     const compare = makeCompareAction(input, profile);
-    const header = makePlayerHeader(profile, wrapped, shareButton, compare, makeCopyLink(), ...(challenge ? [challenge] : []), refresh.box);
+    const header = makePlayerHeader(profile, wrapped, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
     // Opened from someone's challenge link (?u=…&vs=): the compare form, open, with a note on who's asking.
     const params = new URLSearchParams(location.search);
     if (!own && params.has("vs") && !params.get("vs")) {
@@ -7257,7 +7473,7 @@ Type the name to confirm:`) !== row.name) return;
     render();
     onProgress = throttled(render);
     viewTimer = setInterval(refresh.update, 1000);   // the countdown and "Updated … ago"
-    wishlistDeal(profile).then((deal) => { if (deal && onPlayerPage()) hunt.setWish({ ...deal, steamid: profile.steamid }); });
+    wishlistDeal(profile).then((deal) => { if (deal && onPlayerPage()) hunt.setWish({ ...deal, steamid: profile.steamid, name: profile.name }); });
   }
 
   // --- Wishlist deal (from Dealium) -------------------------------------------------------------------
@@ -7268,8 +7484,9 @@ Type the name to confirm:`) !== row.name) return;
   /**
    * A game on the player's Steam wishlist that's on sale on Dealium right now and has achievements,
    * the easiest to complete (then the cheapest): { appid, title, image, eur, discount, endsAt,
-   * achievements, median }, or null. Dealium's deals come from its data.json; the Worker checks the
-   * wishlist and how easy each game's achievements are.
+   * achievements, median }; { none: true, count } when the wishlist was checked and nothing on it is on
+   * sale (count: the games on it, 0 also when it's private); null when it couldn't be asked. Dealium's
+   * deals come from its data.json; the Worker checks the wishlist and how easy each game's achievements are.
    */
   function wishlistDeal(profile) {
     if (!wishDeals.has(profile.steamid)) wishDeals.set(profile.steamid, (async () => {
@@ -7287,7 +7504,7 @@ Type the name to confirm:`) !== row.name) return;
             deals.set(appid, { ...game, appid });
           }
         }
-        if (!deals.size) return null;
+        if (!deals.size) return { none: true, count: null };
         const cheapest = [...deals.values()].sort((a, b) => (a.eur ?? Infinity) - (b.eur ?? Infinity));
         const { games: found, count } = await api.wishlist(profile.steamid, cheapest.map((game) => game.appid));
         if (myProfile()?.steamid === profile.steamid) {
@@ -7296,7 +7513,7 @@ Type the name to confirm:`) !== row.name) return;
         }
         const best = found.sort((a, b) => b.median - a.median
           || (deals.get(a.appid).eur ?? Infinity) - (deals.get(b.appid).eur ?? Infinity))[0];
-        return best ? { ...deals.get(best.appid), achievements: best.achievements, median: best.median } : null;
+        return best ? { ...deals.get(best.appid), achievements: best.achievements, median: best.median } : { none: true, count: Number(count) || 0 };
       } catch (error) {
         console.warn("Cheevio: no wishlist deal", error);
         return null;
@@ -7307,6 +7524,19 @@ Type the name to confirm:`) !== row.name) return;
 
   /** How easy a game's achievements are, by the share of players who have a typical one. */
   const ease = (median) => (median >= 30 ? "Easy" : median >= 10 ? "Fair" : "Tough");
+
+  /** The wishlist card when nothing on it is on sale: says so, so an empty spot doesn't look broken. */
+  function makeWishNone(wish) {
+    const item = make("li");
+    const card = make("div", "hunt-card hunt-card--wish hunt-card--wish-none");
+    const whose = wish.steamid === myProfile()?.steamid ? "your" : `${wish.name || "their"}'s`;
+    card.append(make("span", "hunt-tag hunt-tag--wish", "Wishlist deals"), make("span", "hunt-left",
+      wish.count === null ? "Dealium has no sales on games with achievements right now."
+        : wish.count === 0 ? `Nothing to check: ${whose} wishlist is empty, or its game details are private.`
+          : `Nothing on ${whose} wishlist (${counted(wish.count, "game")}) is on sale on Dealium right now. Check back during the next sale.`));
+    item.appendChild(card);
+    return item;
+  }
 
   /** The wishlist card in "Hunt next": opens the game on Dealium. */
   function makeWishCard(deal) {
@@ -7329,7 +7559,7 @@ Type the name to confirm:`) !== row.name) return;
     title.append(name, tag);
     const line = make("span", "hunt-left");
     const price = Number.isFinite(deal.eur) ? (deal.eur === 0 ? "Free" : `€${deal.eur.toFixed(2)}`) : "";
-    line.append(make("span", "hunt-left-count", format.number(deal.achievements)), " cheevos · ",
+    line.append(make("span", "hunt-left-count", format.number(deal.achievements)), ` ${deal.achievements === 1 ? "achievement" : "achievements"} · `,
       make("span", `hunt-ease hunt-ease--${ease(deal.median).toLowerCase()}`, ease(deal.median)));
     if (price) line.append(" · ", make("span", "hunt-price", price), deal.discount ? ` −${deal.discount}%` : "");
     line.title = `A typical achievement here is unlocked by ${deal.median}% of players.`;
@@ -7635,6 +7865,10 @@ Type the name to confirm:`) !== row.name) return;
     };
     const honour = (data) => {
       checkOwnHonours(profile, data);
+      if (data?.now?.games >= EXPEDITION_LIBRARY && !boardCollectors.has(profile.steamid)) {
+        boardCollectors.add(profile.steamid);
+        syncHoardFlair(profile);
+      }
       if (!data?.champion && !data?.medals) return;
       if (data.champion && !header.classList.contains("player--champion")) {
         header.classList.add("player--champion");
@@ -7650,6 +7884,7 @@ Type the name to confirm:`) !== row.name) return;
     };
     honour(profile);
     if (api.enabled && profile.steamid) showCheevioOwner(header, profile.steamid);
+    if (api.enabled && profile.steamid) showNameHint(header, profile.steamid);
     if (api.enabled && profile.public && profile.steamid) {
       if (!climbs.has(profile.steamid)) climbs.set(profile.steamid, api.history(profile.steamid).catch(() => null));
       climbs.get(profile.steamid).then(honour);
@@ -7686,13 +7921,38 @@ Type the name to confirm:`) !== row.name) return;
     });
   }
 
+  /**
+   * A name typed in the search box goes to the Steam profile with that custom address
+   * (steamcommunity.com/id/<name>), which may be someone else entirely than the Cheevio hunter of the
+   * same name. When such a hunter exists and this Steam profile isn't proven theirs: a line saying so,
+   * with their Cheevio page.
+   */
+  const hunterByName = new Map();   // name (lower case) → the promise of the profile answer
+  function showNameHint(header, steamid) {
+    const typed = new URLSearchParams(location.search).get("u")?.trim() ?? "";
+    if (!/^[a-z0-9_-]{2,32}$/i.test(typed) || /^\d+$/.test(typed)) return;
+    const key = typed.toLowerCase();
+    if (!hunterByName.has(key)) hunterByName.set(key, api.account("profile", { name: typed }).catch(() => null));
+    if (!cheevioOwners.has(steamid)) cheevioOwners.set(steamid, api.account("by-steam", { steamid }).catch(() => null));
+    Promise.all([hunterByName.get(key), cheevioOwners.get(steamid)]).then(([found, owner]) => {
+      const name = found?.profile?.name;
+      if (!name || name.toLowerCase() !== key || owner?.account?.name?.toLowerCase() === key) return;
+      if (!header.isConnected || header.parentNode.querySelector(".name-hint")) return;
+      const hint = make("p", "name-hint");
+      const link = makeNavLink("", hunterTo(name));
+      link.textContent = `${name}'s Cheevio page →`;
+      hint.append(`Looking for ${name} the Cheevio hunter? This is the Steam profile at steamcommunity.com/id/${typed}, someone else. `, link);
+      header.after(hint);
+    });
+  }
+
   function makeOwnerStrip(account, viewer, steamid) {
     const strip = make("div", "cheevio-owner");
     const who = makeNavLink("cheevio-owner-who", hunterTo(account.name));
     const words = make("span", "cheevio-owner-words");
     const facts = make("span", "cheevio-owner-facts");
     const drawFacts = () => {
-      facts.textContent = [`${format.number(account.cheevos)} cheevos`,
+      facts.textContent = [counted(account.cheevos, "cheevo"),
         `${format.number(account.followers)} ${account.followers === 1 ? "follower" : "followers"}`,
         `${format.number(account.friends)} ${account.friends === 1 ? "friend" : "friends"}`].join(" · ");
     };
@@ -7743,7 +8003,7 @@ Type the name to confirm:`) !== row.name) return;
 
   /** "Copy link": puts a link to this player's Cheevio page (or `address()`) on the clipboard, and says so for a moment. */
   function makeCopyLink(address = () => `${location.origin}${location.pathname}?${new URLSearchParams({ u: player.input })}`,
-    text = "Copy link", hint = "Copy a link to this page") {
+    text = "Copy link", hint = "Copy a link to this page", copied = "Copied!") {
     const button = make("button", "player-action player-action--copy");
     button.type = "button";
     const label = make("span", "", text);
@@ -7769,13 +8029,13 @@ Type the name to confirm:`) !== row.name) return;
         try { done = document.execCommand("copy"); } catch { /* nothing more to try */ }
         box.remove();
       }
-      label.textContent = done ? "Copied!" : "Couldn't copy";
+      label.textContent = done ? copied : "Couldn't copy";
       button.classList.toggle("player-action--copied", done);
       clearTimeout(timer);
       timer = setTimeout(() => {
         label.textContent = text;
         button.classList.remove("player-action--copied");
-      }, 1800);
+      }, copied.length > 12 ? 3500 : 1800);
     });
     return button;
   }
@@ -7868,17 +8128,13 @@ Type the name to confirm:`) !== row.name) return;
       if (note) item.title = note;
       return item;
     };
-    // Perfect as Steam counts it (the base set done); "(3)": how many of those still have extra sets
-    // (DLC, or the developer's bonus ones) to finish for every achievement.
+    // Perfect as Steam counts it (the base set done); "3 with extra sets left": how many of those still have
+    // extra sets (DLC, or the developer's bonus ones) to finish for every achievement. Said in words, not "(3)".
     const extrasLeft = perfect.filter((game) => game.unlocked < game.total).length;
-    const perfectTile = tile(format.number(perfect.length), "Perfect games", "Show your perfect games", "stat--perfect");
+    const perfectTile = tile(format.number(perfect.length), "Perfect games", "Show the perfect games", "stat--perfect");
     if (extrasLeft) {
-      // A pill beside the number (outside it, so the number's gradient text doesn't clip it).
-      const value = perfectTile.querySelector(".stat-value");
-      const row = make("span", "stat-value-row");
-      value.replaceWith(row);
-      row.append(value, make("span", "stat-extra", `(${format.number(extrasLeft)})`));
-      perfectTile.title = `Show your perfect games. Like Steam, a game counts once its base achievements are done; `
+      perfectTile.appendChild(make("span", "stat-extra", `${format.number(extrasLeft)} with extra sets left`));
+      perfectTile.title = `Show the perfect games. Like Steam, a game counts once its base achievements are done; `
         + `${format.number(extrasLeft)} of them still have extra sets (DLC or bonus achievements) to finish.`;
     }
     const perfectButton = make("button", perfectTile.className + " stat--link");
@@ -7996,7 +8252,7 @@ Type the name to confirm:`) !== row.name) return;
       makeProgressBar(share, "playtime-bar"),
     );
     box.title = `${hours(total)}${span.long ? ` (${span.long} of play, day and night)` : ""} across all `
-      + `${format.number(summaries.length)} games; ${hours(onPerfect)} in your ${format.number(perfect.length)} perfect games.`;
+      + `${counted(summaries.length, "game")}; ${hours(onPerfect)} in your ${counted(perfect.length, "perfect game")}.`;
     return box;
   }
 
@@ -8055,6 +8311,12 @@ Type the name to confirm:`) !== row.name) return;
   let librarySplit = null;   // the helper's /libraries answer, once asked: { players, split, median }
   let librarySplitAsked = false;
 
+  // Players the scoreboard has fully counted with a 2,500+ library (/history's "now"): Grand Collectors
+  // already, and every game is kept by the helper, so they load in one go, no stretch a day.
+  const boardCollectors = new Set();
+  /** "Your library" on your own ♡ profile, "Zillu's library" on anyone else's. */
+  const libraryOf = (profile) => (myProfile()?.steamid === profile.steamid ? "Your library" : `${profile.name || "This player"}'s library`);
+
   /** Whether the player's expedition is over: every game charted (a few Steam always errors for don't count). */
   const expeditionDone = (state, profile) => profile.games.length >= EXPEDITION_LIBRARY
     && state.checked >= profile.games.length && state.busy !== "expedition";
@@ -8076,7 +8338,11 @@ Type the name to confirm:`) !== row.name) return;
     const done = total - waiting.length;
     const percent = (value) => `${Math.max(value > 0 ? 1 : 0, Math.round((value / total) * 100))}%`;
     const text = make("p", "profile-loading-share");
-    text.append(`Your library has ${format.number(total)} games, too many for one go, so it's explored a stretch a day. `);
+    if (boardCollectors.has(profile.steamid)) {
+      text.append(`${libraryOf(profile)} has ${format.number(total)} games, all on the map already (a Grand Collector), so it loads in one go.`);
+      return text;
+    }
+    text.append(`${libraryOf(profile)} has ${format.number(total)} games, too many for one go, so it's explored a stretch a day. `);
     if (done) text.append(`${format.number(done)} (${percent(done)}) are on the map already; `);
     text.append(done ? "today adds " : "Today covers ", make("b", "", `about ${format.number(today)} (${percent(today)})`),
       waiting.length > today ? ", and the rest follow on the next days." : ": that should finish it.");
@@ -8088,8 +8354,8 @@ Type the name to confirm:`) !== row.name) return;
     if (day <= 1) return "This one needs an expedition.";
     if (last) return "The final stretch.";
     if (day === 2) return "Welcome back, explorer.";
-    if (share >= 0.4 && share <= 0.65) return "Halfway. Your backlog has a backlog.";
-    return day % 2 ? "Still exploring. You really do own all of them." : "Deep in the library now.";
+    if (share >= 0.4 && share <= 0.65) return "Halfway. This backlog has a backlog.";
+    return day % 2 ? "Still exploring. Somebody really does own all of them." : "Deep in the library now.";
   }
 
   const COMPASS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" '
@@ -8200,11 +8466,12 @@ Type the name to confirm:`) !== row.name) return;
       const heading = make("div");
       heading.append(make("p", "exp-kicker", "Expedition complete"), make("p", "exp-title", "The whole library is on the map."));
       const days = make("div", "exp-day");
-      days.append(make("b", "", `${format.number(info.day)} ${info.day === 1 ? "day" : "days"}`), make("span", "", `${format.number(total)} games`));
+      days.append(make("b", "", `${format.number(info.day)} ${info.day === 1 ? "day" : "days"}`), make("span", "", counted(total, "game")));
       top.append(icon, heading, days);
       const text = make("p", "exp-text");
-      text.append("Every game explored. You've earned the ", make("em", "", "Grand Collector"),
-        " badge: it stays on your profile and the scoreboard, a mark of one of the biggest libraries on Cheevio. "
+      const own = myProfile()?.steamid === profile.steamid;
+      text.append(own ? "Every game explored. You've earned the " : `Every game explored. ${profile.name || "This player"} earned the `, make("em", "", "Grand Collector"),
+        ` badge: it stays on ${own ? "your" : "their"} profile and the scoreboard, a mark of one of the biggest libraries on Cheevio. `
         + "From here on, only what you play gets checked again.");
       card.append(top, text);
       return card;
@@ -8245,7 +8512,7 @@ Type the name to confirm:`) !== row.name) return;
       text.append(`Only ${format.number(left)} ${left === 1 ? "game is" : "games are"} left to explore: `, make("em", "", "today's stretch can finish the map."));
     } else {
       text.append("Welcome back. ", make("em", "", `${format.number(charted)} games`),
-        " mapped so far, and your Hunt Score grows with every stretch.");
+        ` mapped so far, and ${myProfile()?.steamid === profile.steamid ? "your" : "the"} Hunt Score grows with every stretch.`);
     }
 
     // The trail: one leg per day (at most 14 drawn), today's filling as its stretch is used.
@@ -8271,7 +8538,7 @@ Type the name to confirm:`) !== row.name) return;
     // Charted by the overnight run (worker/cheevio.js: nightExpeditions): nobody had to open the profile.
     if (today && info.night) stats.append(stat(make("b", "", `+${format.number(info.night)}`), " explored overnight"));
     if (ready) stats.append(stat("Today's stretch is ", make("b", "", "starting…")));
-    else stats.append(stat("Today's stretch is done · next after ", make("b", "", lookupsResetTime())));
+    else stats.append(stat("Today's stretch is done · next after ", make("b", "", lookupsResetTime(true))));
 
     card.append(top, text, trail, names, stats);
     if (ready) {
@@ -8320,7 +8587,7 @@ Type the name to confirm:`) !== row.name) return;
     const title = document.querySelector(".player .player-title");
     if (!title) return;
     const has = title.querySelector(".flair--hoard");
-    const done = expeditionDone(player, profile);
+    const done = expeditionDone(player, profile) || boardCollectors.has(profile.steamid);   // (the board's: not lost while it loads)
     if (done && !has) {
       const flair = makeHoardFlair();
       const score = title.querySelector(".score-badge, .hunt-score");
@@ -8608,8 +8875,11 @@ Type the name to confirm:`) !== row.name) return;
       item.append(make("strong", "", value), ` ${label}`);
       return item;
     };
+    // The squares shown, not a calendar year: Wrapped counts Jan 1 to Dec 31, so its total differs. Said so.
+    const counted12 = fact(format.number(unlocks), unlocks === 1 ? "achievement in the last 52 weeks" : "achievements in the last 52 weeks");
+    counted12.title = `Since ${dayFormat.format(start)}: the squares below. Wrapped counts a calendar year (Jan 1 to Dec 31) instead.`;
     facts.append(
-      fact(format.number(unlocks), unlocks === 1 ? "achievement in the past year" : "achievements in the past year"),
+      counted12,
       fact(format.number(active), active === 1 ? "active day" : "active days"),
       fact(`${format.number(current)}`, `day${current === 1 ? "" : "s"} current streak`),
       fact(`${format.number(longest)}`, `day${longest === 1 ? "" : "s"} longest streak`),
@@ -8694,7 +8964,7 @@ Type the name to confirm:`) !== row.name) return;
       const text = make("div", "spotlight-text");
       const when = make("span", "spotlight-when", `Perfected ${format.ago(perfectedAt(game))}`);
       when.title = format.date(perfectedAt(game));
-      const facts = [`${format.number(game.total)} achievements`];
+      const facts = [counted(game.total, "achievement")];
       if (game.playtime) facts.push(format.playtime(game.playtime));
       text.append(make("span", "spotlight-name", game.name), when, make("span", "spotlight-facts", facts.join(" · ")));
       card.append(art, text);
@@ -8834,7 +9104,7 @@ Type the name to confirm:`) !== row.name) return;
 
   /** "120 achievements, 15 h played" (play time only when there is some). */
   const size = (game) =>
-    `${format.number(game.total)} achievements${game.playtime ? `, ${format.playtime(game.playtime)} played` : ""}`;
+    `${counted(game.total, "achievement")}${game.playtime ? `, ${format.playtime(game.playtime)} played` : ""}`;
 
   /** `count` items picked at random from `items`, none twice. */
   function pickRandom(items, count) {
@@ -8924,7 +9194,7 @@ Type the name to confirm:`) !== row.name) return;
       head.append(make("h2", "section-title", "Hunt next"), shuffle);
       const list = make("ol", `hunt-list${wish ? " hunt-list--wish" : ""}`);
       for (const kind of kinds) list.appendChild(makeHuntCard(pools[kind].get(picked[kind]), kind));
-      if (wish) list.appendChild(makeWishCard(wish));
+      if (wish) list.appendChild(wish.none ? makeWishNone(wish) : makeWishCard(wish));
       section.replaceChildren(head, list);
     }
 
@@ -8945,15 +9215,15 @@ Type the name to confirm:`) !== row.name) return;
     return { section, render, setWish };
   }
 
-  /** "12 cheevos left · 85%": the number in mint, the words in grey, the percentage in the progress bar's green. */
+  /** "12 achievements left · 85%": the number in mint, the words in grey, the percentage in the progress bar's green. */
   function makeHuntLeft(left, completion) {
     const line = make("span", "hunt-left");
-    line.append(make("span", "hunt-left-count", format.number(left)), ` ${left === 1 ? "cheevo" : "cheevos"} left · `,
+    line.append(make("span", "hunt-left-count", format.number(left)), ` ${left === 1 ? "achievement" : "achievements"} left · `,
       make("span", "hunt-left-percent", format.completion(completion)));
     return line;
   }
 
-  /** A compact card that opens the game: icon, name, cheevos left, progress. */
+  /** A compact card that opens the game: icon, name, achievements left, progress. */
   function makeHuntCard(game, kind) {
     const item = make("li");
     const card = makeNavLink("hunt-card", { u: player.input, app: game.appid });
@@ -9082,6 +9352,10 @@ Type the name to confirm:`) !== row.name) return;
     function render(summaries) {
       latest = summaries;
       const games = summaries.filter((game) => game.loaded && game.total);
+      // Only games with achievements are listed: said so when that's fewer than the header's count.
+      const without = summaries.filter((game) => game.loaded && !game.total).length;
+      title.textContent = without ? "Games with achievements" : "Games";
+      title.title = without ? `${counted(games.length, "game")} of ${format.number(summaries.length)} have achievements; ${counted(without, "game")} without any aren't listed.` : "";
       const counts = {
         all: games.length,
         perfect: games.filter((game) => game.perfect).length,
@@ -9258,7 +9532,7 @@ Type the name to confirm:`) !== row.name) return;
     }));
     const header = makeGameHeader(profile, { appid, name, total: 0, unlocked: 0, completion: 0, playtime: 0 }, {
       note: achievements.length
-        ? `Not in ${profile.name || "this player"}'s Steam library · ${format.number(achievements.length)} achievements`
+        ? `Not in ${profile.name || "this player"}'s Steam library · ${counted(achievements.length, "achievement")}`
         : `Not in ${profile.name || "this player"}'s Steam library · no achievements`,
     });
     app.replaceChildren(makeBack(), header, makeAchievementsSection(achievements));
@@ -9324,14 +9598,14 @@ Type the name to confirm:`) !== row.name) return;
       const numbers = make("p", "game-numbers");
       numbers.append(
         make("strong", game.perfect ? "game-perfect" : "", format.completion(game.completion)),
-        ` · ${format.number(game.unlocked)} of ${format.number(game.total)} achievements`,
+        ` · ${format.number(game.unlocked)} of ${counted(game.total, "achievement")}`,
       );
       if (game.playtime) numbers.append(` · ${format.playtime(game.playtime)} played`);
       const points = score.game(player.progress.get(game.appid));
       const pointsLine = make("p", "game-points");
       pointsLine.append(make("strong", "", `${format.number(points.total)} pts`),
         ` of ${format.number(Math.round(points.possible * (1 + score.SCORE.perfectBonus)))} possible`);
-      if (points.bonus) pointsLine.append(make("span", "game-points-bonus", ` · +${format.number(points.bonus)} perfect bonus`));
+      if (points.bonus) pointsLine.append(make("span", "game-points-bonus", ` · incl. +${format.number(points.bonus)} perfect bonus`));
       pointsLine.title = `Hunt Score points from this game. ${SCORE_RULES}`;
       info.append(numbers, makeProgressBar(game.completion, "bar--big", game.perfect), pointsLine);
       const rank = makeGameRank(player.progress.get(game.appid), game.unlocked, game.total);
@@ -9406,7 +9680,7 @@ Type the name to confirm:`) !== row.name) return;
     const legend = make("p", "legend");
     for (const tier of RARITIES) {
       const item = make("span", `legend-item rarity--${tier.id}`, tier.label);
-      item.title = Number.isFinite(tier.max) ? `Under ${tier.max}% of players` : "25% of players or more";
+      item.title = Number.isFinite(tier.max) ? `${tier.max}% of players or fewer` : "More than 25% of players";
       legend.appendChild(item);
     }
 
@@ -9530,13 +9804,26 @@ Type the name to confirm:`) !== row.name) return;
           chip.type = "button";
           if (item.avatar) chip.appendChild(makeImage("again-avatar", item.avatar));
           chip.append(make("span", "again-name", item.name || item.input));
+          // Asked first: the ♡ is "this is me" everywhere on Cheevio, not just for this board.
           chip.addEventListener("click", () => {
-            memory.set(MINE_KEY, item);   // as the heart on the home page does
-            unlockSite("know-thyself");
-            memory.set(SAVED_KEY, memory.get(SAVED_KEY, []).filter((other) => other?.steamid !== item.steamid));
-            store.persist();
-            notePrefsChanged();
-            showBoard();
+            const ask = make("div", "board-pick-ask");
+            const yes = make("button", "button button--primary button--small", "Yes, that's me");
+            const no = make("button", "button button--small", "Not me");
+            yes.type = no.type = "button";
+            ask.append(make("p", "", `Is ${item.name || item.input} you? It becomes your ♡ profile: Cheevio shows your place `
+              + "on every board from it, finds your Steam friends with it, and keeps it on your home page."), yes, no);
+            yes.addEventListener("click", () => {
+              memory.set(MINE_KEY, item);   // as the heart on the home page does
+              unlockSite("know-thyself");
+              memory.set(SAVED_KEY, memory.get(SAVED_KEY, []).filter((other) => other?.steamid !== item.steamid));
+              store.persist();
+              notePrefsChanged();
+              showBoard();
+            });
+            no.addEventListener("click", () => ask.remove());
+            pick.parentNode.querySelector(".board-pick-ask")?.remove();
+            pick.after(ask);
+            yes.focus();
           });
           pick.appendChild(chip);
         }
@@ -9703,11 +9990,12 @@ Type the name to confirm:`) !== row.name) return;
     return tabs;
   }
 
-  /** The title for the friends or group board: the trophy, "Scoreboard", and whose board it is. */
-  function makeBoardHeading(among, players) {
+  /** The title for the friends or group board: the trophy, "Scoreboard", and whose board it is
+   *  (`emblem`: the weekly challenge's own, this week's). */
+  function makeBoardHeading(among, players, emblem) {
     const heading = makeBoardTitle("", [], null);
     const where = heading.querySelector(".board-where");
-    where.replaceChildren(make("span", "board-where-globe", { friends: "👥", group: "🛡️", challenge: "📈" }[among]),
+    where.replaceChildren(make("span", "board-where-globe", emblem ?? { friends: "👥", group: "🛡️", challenge: "📈" }[among]),
       make("span", "board-where-name", BOARD_CIRCLES[among]));
     if (players) where.append(` · ${format.number(players)} ${players === 1 ? "hunter" : "hunters"}`);
     const row = make("div", "board-title-row");
@@ -9759,7 +10047,7 @@ Type the name to confirm:`) !== row.name) return;
     const shown = (kind, value) => `${kind.plus ? "+" : ""}${format.number(value)}`;
     const units = (kind, value) => `${shown(kind, value)} ${value === 1 ? kind.unit[0] : kind.unit[1]}`;
     const intro = make("header", "board-intro");
-    intro.append(makeBoardHeading("challenge", players.length), tabs);
+    intro.append(makeBoardHeading("challenge", players.length, challenge.emblem), tabs);
 
     const card = make("div", `challenge-game challenge-game--${challenge.id}`);
     const text = make("div", "challenge-text");
@@ -9972,7 +10260,7 @@ Type the name to confirm:`) !== row.name) return;
     if (isMe) line.appendChild(make("span", "board-you", "You"));   // last, so a long name never hides it
     who.append(line);
     const meta = [];
-    if (entry.games) meta.push(`${format.number(entry.games)} games`);
+    if (entry.games) meta.push(counted(entry.games, "game"));
     if (entry.counted) meta.push(`counted ${format.ago(entry.counted)}`);
     who.append(make("span", "board-meta", meta.join(" · ")));
     const points = make("span", "board-score");
@@ -10056,6 +10344,10 @@ Type the name to confirm:`) !== row.name) return;
       app.replaceChildren(makeMessage("That's the same profile", "Pick someone else to compare with."));
     };
     if (profileKey(inputA).toLowerCase() === profileKey(inputB).toLowerCase()) { unlockSite("self-love"); return same(); }
+    const asks = [];
+    for (const input of [inputA, inputB]) if (await lookupNeedsAsk(input)) asks.push(input);
+    if (!here()) return;
+    if (asks.length) return showLookupAsk(asks, () => showCompare(inputA, inputB));
 
     // Both sides load at the same time: one into `player` (the side already on screen, if either
     // is, so it isn't loaded again), the other into compareLoad.
@@ -10079,7 +10371,7 @@ Type the name to confirm:`) !== row.name) return;
       if (!here()) return;
       if (sides[0]?.profile.steamid === profile.steamid) { unlockSite("self-love"); return same(); }
       if (!profile.public || !profile.games.length) {
-        app.replaceChildren(makePlayerHeader(profile), makeMessage(
+        app.replaceChildren(makePlayerHeader(profile), subMessage(
           !profile.public ? "This profile is private" : "No games to compare",
           "Cheevio can only compare public Steam profiles whose game details are public too."));
         return;
@@ -10237,7 +10529,7 @@ Type the name to confirm:`) !== row.name) return;
     const common = [...a.games.values()].filter((game) => b.games.has(game.appid))
       .map((game) => ({ game, mine: game, theirs: b.games.get(game.appid) }));
     const section = make("section", "compare-games");
-    section.appendChild(make("h2", "compare-heading", `${format.number(common.length)} games in common`));
+    section.appendChild(make("h2", "compare-heading", `${counted(common.length, "game")} in common`));
     if (!common.length) {
       section.appendChild(make("p", "compare-note", "No games with achievements that you both own."));
       page.appendChild(section);
@@ -10325,9 +10617,15 @@ Type the name to confirm:`) !== row.name) return;
     const from = new Date(year, 0, 1).getTime() / 1000;
     const to = new Date(year + 1, 0, 1).getTime() / 1000;
     const lastFrom = new Date(year - 1, 0, 1).getTime() / 1000;
+    // A year still running is compared with the same stretch of the one before (Jan 1 to today's date),
+    // not all of it: a part year against a whole one always looks like a drop.
+    const today = new Date();
+    const running = today.getFullYear() === year;
+    const lastTo = running ? new Date(year - 1, today.getMonth(), today.getDate() + 1).getTime() / 1000 : from;
+    const until = running ? today.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
     const all = unlockedAchievements(profile).filter((item) => item.time);
     const unlocks = all.filter((item) => item.time >= from && item.time < to).sort((a, b) => a.time - b.time);
-    const lastYearUnlocks = all.filter((item) => item.time >= lastFrom && item.time < from).length;
+    const lastYearUnlocks = all.filter((item) => item.time >= lastFrom && item.time < lastTo).length;
 
     const months = new Array(12).fill(0);
     const days = new Map();
@@ -10357,19 +10655,19 @@ Type the name to confirm:`) !== row.name) return;
     const perfect = profile.games.map(summarize).filter((game) => game.loaded && game.perfect);
     const perfected = perfect.filter((game) => game.lastUnlock >= from && game.lastUnlock < to)
       .sort((a, b) => a.lastUnlock - b.lastUnlock);
-    const lastYearPerfected = perfect.filter((game) => game.lastUnlock >= lastFrom && game.lastUnlock < from).length;
+    const lastYearPerfected = perfect.filter((game) => game.lastUnlock >= lastFrom && game.lastUnlock < lastTo).length;
 
     return {
       year,
       unlocks,
-      lastYear: { unlocks: lastYearUnlocks, perfected: lastYearPerfected },
+      lastYear: { unlocks: lastYearUnlocks, perfected: lastYearPerfected, until },
       months,
       activeDays: days.size,
       streak,
       busiestDay,
       games: [...perGame.values()].sort((a, b) => b.count - a.count || a.game.name.localeCompare(b.game.name)),
       perfected,
-      legendary: unlocks.filter((item) => item.percent != null && item.percent < 1).length,
+      legendary: unlocks.filter((item) => rarity(item.percent)?.id === "legendary").length,
     };
   }
 
@@ -10458,13 +10756,16 @@ Type the name to confirm:`) !== row.name) return;
       else if (note) item.append(note);
       return item;
     };
-    const versus = (now, before) => (done ? makeYearChange(now, before, numbers.year - 1) : null);
+    const versus = (now, before) => (done ? makeYearChange(now, before, numbers.year - 1, numbers.lastYear.until) : null);
+    const achievementsTile = tile(format.number(numbers.unlocks.length), "Achievements", versus(numbers.unlocks.length, numbers.lastYear.unlocks));
+    achievementsTile.title = `Unlocked from Jan 1 to ${numbers.lastYear.until ? `today (${numbers.lastYear.until})` : "Dec 31"}, ${numbers.year}. `
+      + "The profile's calendar counts the last 52 weeks instead, so its total differs.";
     stats.append(
-      tile(format.number(numbers.unlocks.length), "Achievements", versus(numbers.unlocks.length, numbers.lastYear.unlocks)),
+      achievementsTile,
       tile(format.number(numbers.perfected.length), "Games perfected",
         versus(numbers.perfected.length, numbers.lastYear.perfected), "stat--perfect"),
       tile(format.number(numbers.games.length), "Games with unlocks"),
-      tile(format.number(numbers.legendary), "Legendary unlocks", "Under 1% of players", "stat--legendary"),
+      tile(format.number(numbers.legendary), "Legendary unlocks", "1% of players or fewer", "stat--legendary"),
       tile(format.number(numbers.activeDays), "Days hunting"),
       tile(format.number(numbers.streak), numbers.streak === 1 ? "Day streak" : "Days in a row", "Longest streak"),
     );
@@ -10499,16 +10800,19 @@ Type the name to confirm:`) !== row.name) return;
 
   /**
    * The change on last year: "▲ 120 (+15%) vs 2025" in green, "▼ 30 (−12%) vs 2025" in red,
-   * "= Same as 2025" in grey; nothing when both years are zero.
+   * "= Same as 2025" in grey; nothing when both years are zero. `until` ("Dec 16"): this year is still
+   * running, and `before` counts last year only up to the same date ("vs 2025 to Dec 16").
    */
-  function makeYearChange(now, before, lastYear) {
+  function makeYearChange(now, before, lastYear, until = null) {
     if (!now && !before) return null;
     const diff = now - before;
-    if (!diff) return make("span", "stat-change stat-change--same", `= Same as ${lastYear}`);
+    const when = until ? `${lastYear} to ${until}` : String(lastYear);
+    const title = `${format.number(before)} in ${until ? `${lastYear}, Jan 1 to ${until}` : lastYear}`;
+    if (!diff) return Object.assign(make("span", "stat-change stat-change--same", `= Same as ${when}`), { title });
     const percent = before ? ` (${diff > 0 ? "+" : "−"}${format.number(Math.abs(Math.round((diff / before) * 100)))}%)` : "";
     const change = make("span", `stat-change stat-change--${diff > 0 ? "up" : "down"}`,
-      `${diff > 0 ? "▲" : "▼"} ${format.number(Math.abs(diff))}${percent} vs ${lastYear}`);
-    change.title = `${format.number(before)} in ${lastYear}`;
+      `${diff > 0 ? "▲" : "▼"} ${format.number(Math.abs(diff))}${percent} vs ${when}`);
+    change.title = title;
     return change;
   }
 
@@ -10544,7 +10848,7 @@ Type the name to confirm:`) !== row.name) return;
     const chart = make("ol", "month-chart");
     numbers.months.forEach((count, month) => {
       const item = make("li", `month${month === busiest ? " month--busiest" : ""}`);
-      item.title = `${MONTHS[month]}: ${format.number(count)} achievements`;
+      item.title = `${MONTHS[month]}: ${counted(count, "achievement")}`;
       const bar = make("span", "month-bar");
       bar.style.height = `${most ? Math.max(count ? 3 : 0, (count / most) * 100) : 0}%`;
       item.append(make("span", "month-count", count ? format.number(count) : ""), make("span", "month-track"), make("span", "month-label", MONTHS[month]));
@@ -10592,7 +10896,7 @@ Type the name to confirm:`) !== row.name) return;
         [format.number(numbers.perfected.length), "Games perfected", PERFECT_GRADIENT],
         [format.number(numbers.unlocks.length), "Achievements"],
         [format.number(numbers.legendary), "Legendary unlocks", "#f5c542"],
-        [format.number(numbers.streak), "Longest streak (days)"],
+        [format.number(numbers.streak), numbers.streak === 1 ? "Day streak" : "Days in a row"],
       ],
       highlight: null,
       filename: fileName(profile.name, `-${numbers.year}-wrapped`),
