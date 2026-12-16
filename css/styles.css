@@ -3052,7 +3052,7 @@ html.hunted { overflow-x: clip; }
 .social { max-width: none; }
 .social-banner { position: relative; overflow: hidden; margin: 0.5rem 0 0; border: 1px solid var(--line); border-radius: 18px;
   background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--brand) 28%, #0b0b0d), #0b0b0d 60%); isolation: isolate; }
-.social-banner::after { content: ""; position: absolute; inset: 0; z-index: -1;
+.social-banner::after { content: ""; position: absolute; inset: 0; z-index: -2;
   background: linear-gradient(90deg, rgba(6, 6, 8, 0.92) 0%, rgba(6, 6, 8, 0.6) 55%, rgba(6, 6, 8, 0.35) 100%),
     linear-gradient(0deg, rgba(6, 6, 8, 0.85), transparent 60%); }
 .social-badge { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.22rem 0.65rem; border: 1px solid rgba(255, 255, 255, 0.14);
@@ -3068,8 +3068,9 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 .hunter-head { display: flex; align-items: center; gap: 1.5rem; padding: 1.8rem 2rem; }
 .social-banner--colour { border-color: color-mix(in srgb, var(--number-b) 22%, #151515); }
 /* (Always the same size, so the box is too: a longer number is drawn smaller, --size.) */
-.hunter-number { flex: none; display: grid; width: 13.8rem; margin: 0; line-height: 1; }
-.hunter-number-label { color: var(--text-soft); font-size: 1rem; font-weight: 500; }
+.hunter-id { flex: none; display: grid; gap: 0.6rem; justify-items: start; width: 13.8rem; }
+.hunter-number { display: grid; margin: 0; line-height: 1; }
+.hunter-number-label { color: var(--number-b); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.34em; text-transform: uppercase; }
 .hunter-number-big { display: flex; align-items: center; justify-self: start; height: 6.6rem; padding-right: 0.05em; color: var(--number-b);
   font-size: var(--size); font-weight: 800; letter-spacing: -0.045em; white-space: nowrap; }
 .hunter-hash { color: var(--perfect); font-weight: 700; }
@@ -3083,7 +3084,6 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 .hunter-facts { display: flex; flex-wrap: wrap; gap: 0.15rem 0; margin: 0; padding: 0; list-style: none; color: var(--text-soft); font-size: 0.86rem; }
 .hunter-facts li:not(:last-child)::after { content: "·"; margin: 0 0.5rem; opacity: 0.6; }
 .hunter-own-name { color: var(--text); font-weight: 600; }
-.hunter-vip { color: var(--legendary); }
 .hunter-site { color: var(--text); }
 .hunter-side { flex: none; align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; gap: 1rem; max-width: 27rem; }
 .hunter-side .social-actions { justify-content: flex-end; }
@@ -3100,6 +3100,48 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 }
 /* (Narrow phones: the pill over the number's end otherwise.) */
 @media (max-width: 420px) { .hunter-head { padding-top: 1.2rem; } .hunter-side .social-badge--online, .hunter-side .social-badge--online.is-online { top: 1rem; right: 0.9rem; padding: 0.25rem 0.7rem; font-size: 0.8rem; } }
+/* The number again, huge and outlined behind it all, cropped by the banner's corner, like on a jersey's back
+   (over the banner's shade, ::after, under the rest). */
+.hunter-watermark { position: absolute; right: -0.04em; bottom: -0.26em; z-index: -1; font-size: min(var(--mark), 62vw); font-weight: 900;
+  line-height: 1; letter-spacing: -0.06em; white-space: nowrap; pointer-events: none; user-select: none;
+  color: transparent; -webkit-text-stroke: 2px color-mix(in srgb, var(--number-b) 16%, transparent); }
+.hunter-watermark--one { right: 0.12em; }
+@media (forced-colors: active) { .hunter-watermark { display: none; } }
+/* The first hunters to join (Founding 100, First 1,000): a foil chip under the number, gold or silver, a sheen going over it. */
+.hunter-cohort { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.24rem 0.7rem; border: 1px solid rgba(245, 197, 66, 0.6);
+  border-radius: 999px; color: #ffe08a; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; cursor: default;
+  background: linear-gradient(110deg, #2a2412 0%, #3b3216 42%, #6b5720 50%, #3b3216 58%, #2a2412 100%) 0 0 / 240% 100%;
+  animation: hunter-foil 4.5s linear infinite; }
+.hunter-cohort svg { width: 0.75rem; height: 0.75rem; }
+.hunter-cohort--silver { border-color: rgba(214, 222, 230, 0.5); color: #e8edf2;
+  background-image: linear-gradient(110deg, #1b1d21 0%, #2a2e34 42%, #555c66 50%, #2a2e34 58%, #1b1d21 100%); }
+@keyframes hunter-foil { from { background-position: 130% 0; } to { background-position: -110% 0; } }
+@media (prefers-reduced-motion: reduce) { .hunter-cohort { animation: none; } }
+/* Their badges in one row: champion, medals, Grand Collector, Friend of Cheevio, Developer. */
+.hunter-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin: 0.15rem 0; }
+.hunter-badges .medals { padding: 0.12rem 0.65rem; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px; background: rgba(0, 0, 0, 0.35); }
+/* Now hunting (the game with their latest unlock): a strip along the banner's foot, on to the game. */
+.hunter-hunting { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin: -0.6rem 1rem 1rem; padding: 0.6rem 0.9rem;
+  border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; background: rgba(0, 0, 0, 0.45); color: var(--text); text-decoration: none;
+  transition: border-color 0.2s, background 0.2s; }
+.hunter-hunting:hover, .hunter-hunting:focus-visible { border-color: rgba(255, 255, 255, 0.28); background: rgba(0, 0, 0, 0.6); outline: none; }
+.hunter-hunting:hover .hunter-hunting-name, .hunter-hunting:focus-visible .hunter-hunting-name { text-decoration: underline; }
+.hunter-hunting-label { color: #3ddcb0; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
+.hunter-hunting-art { flex: none; width: 5.75rem; aspect-ratio: 460 / 215; border-radius: 6px; overflow: hidden; background: var(--panel-hover); }
+.hunter-hunting-header { display: block; width: 100%; height: 100%; object-fit: cover; }
+.hunter-hunting-body { flex: 1 1 14rem; min-width: 0; display: grid; gap: 0.4rem; }
+.hunter-hunting-top { display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem; min-width: 0; font-size: 0.9rem; }
+.hunter-hunting-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hunter-hunting-count { flex: none; color: var(--text-soft); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.hunter-hunting-bar { display: block; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.hunter-hunting-fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--progress), #6ee0c0); }
+.hunter-hunting-when { color: var(--text-soft); font-size: 0.78rem; }
+@media (max-width: 900px) { .hunter-hunting { margin: -0.4rem 0.8rem 0.8rem; } }
+@media (max-width: 560px) {
+  .hunter-hunting-label { flex-basis: 100%; }
+  .hunter-hunting-body { flex-basis: 9rem; }
+  .hunter-hunting-art { width: 4.6rem; }
+}
 
 /* Yours, behind Edit (makeEditPanel). */
 .hunter-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem 2rem; margin: 0.8rem 0 0; padding: 1.4rem 2rem; }
@@ -3207,6 +3249,7 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
   text-decoration: none; transition: transform 0.15s, border-color 0.15s; }
 .social-face b { color: var(--perfect); }
 .social-face:hover, .social-face:focus-visible { transform: translateY(-2px); border-color: var(--line-hover); outline: none; }
+.social-face--more, .social-face--more:hover { transform: none; border-style: dashed; border-color: var(--line); cursor: default; }
 
 @media (max-width: 900px) {
   .social-overview { grid-template-columns: minmax(0, 1fr); }
@@ -3271,6 +3314,28 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
   background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 14%, var(--panel)), var(--panel) 65%);
   box-shadow: 0 0 26px -10px color-mix(in srgb, var(--accent) 55%, transparent); }
 .social-card--favorites > .social-card-title, .social-card--help > .social-card-title { color: var(--text); }
+/* Perfect games (makePerfectWall): the latest as a wall of tiles in gold frames; "+N more" on to their stats. */
+.social-card--perfects { --accent: var(--perfect); }
+.social-card-count { padding: 0.05rem 0.5rem; border-radius: 999px; background: color-mix(in srgb, var(--perfect) 14%, transparent); color: #ff8aa8;
+  font-size: 0.7rem; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.perfect-wall .game-tile-art { outline: 1px solid color-mix(in srgb, var(--legendary) 45%, transparent); outline-offset: -1px; }   /* (an outline: over the picture) */
+.perfect-wall-more { display: grid; place-items: center; aspect-ratio: 460 / 215; border: 1px dashed var(--line-hover); border-radius: 7px;
+  color: var(--text-soft); font-size: 0.82rem; font-weight: 600; text-decoration: none; transition: color 0.2s, border-color 0.2s; }
+.perfect-wall-more:hover, .perfect-wall-more:focus-visible { color: var(--text); border-color: var(--text-soft); outline: none; }
+/* Hunter type (makeHunterType): the type and its picture, and the three numbers it goes by, as bars. */
+.hunter-type { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.9rem; }
+.hunter-type-icon { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid color-mix(in srgb, var(--perfect) 50%, transparent);
+  border-radius: 50%; background: color-mix(in srgb, var(--perfect) 8%, transparent); color: var(--perfect); }
+.hunter-type-icon svg { width: 1.5rem; height: 1.5rem; }
+.hunter-type-words { display: grid; gap: 0.1rem; min-width: 0; }
+.hunter-type-name { font-size: 1.05rem; }
+.hunter-type-about { color: var(--text-soft); font-size: 0.82rem; }
+.hunter-type-bars { display: grid; gap: 0.65rem; margin: 0; padding: 0; list-style: none; }
+.hunter-type-bar { display: grid; gap: 0.3rem; cursor: default; }
+.hunter-type-bar-top { display: flex; justify-content: space-between; gap: 0.6rem; color: var(--text-soft); font-size: 0.8rem; }
+.hunter-type-bar-top strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.hunter-type-track { display: block; height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.hunter-type-fill { display: block; height: 100%; border-radius: inherit; background: var(--perfect); }
 /* Favorite games and Hunting buddies. */
 .game-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.7rem; }
 .game-tile-cell { display: grid; gap: 0.25rem; align-content: start; min-width: 0; }

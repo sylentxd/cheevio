@@ -65,7 +65,10 @@ const LOCK_MAX = 15 * 60;
  *   badge                    "owner" or "vip" when the request came with the owner's or a VIP's link (else "")
  *   ownerSteamid             the owner's Steam profile (its account shows the owner's badge)
  *   steamGames(id)           { totals: { owned, started, perfect, achievements, completion, playtime },
- *                              games: [{ appid, got, total, last, playtime }] } (or null)
+ *                              games: [{ appid, got, total, last, playtime }], hunting: { appid, got, total, last, week },
+ *                              perfects: [{ appid, at }], rarity: { got, rare }, unrated } (or null; hunting may be null)
+ *   rate(id)                 rates that player's kept games that aren't yet, after the answer (for rarity)
+ *   honours(id)              { champion, championFor, medals: [gold, silver, bronze] }: whichever they have
  *   games(appids)            { <appid>: { name, header } }
  *   achievements(appid)      [{ id, name, description, icon, percent }]: a game's achievements (throws when Steam won't say)
  *   library(id)              [{ appid, name }]: every game on that Steam account (null: private, or Steam didn't answer)
@@ -218,20 +221,36 @@ async function withSteam(action, body, helpers) {
     return;
   }
   if (!helpers.steamFacts) return;
-  const named = async (perfects) => {
-    const info = await helpers.games?.(perfects.map((item) => item.appid)) ?? {};
-    return perfects.map((item) => ({ ...item, name: info[item.appid]?.name ?? "", header: info[item.appid]?.header ?? "" }));
-  };
   // (The owner's own Steam profile linked: the owner's badge, however the account was made.)
   if (action === "profile" && helpers.ownerSteamid && body.profile?.steam?.steamid === helpers.ownerSteamid) body.profile.badge = "owner";
   if (action === "profile" && body.profile?.steam) {
-    const facts = (await helpers.steamFacts([body.profile.steam.steamid], true))?.[body.profile.steam.steamid];
+    const steamid = body.profile.steam.steamid;
+    const facts = (await helpers.steamFacts([steamid], true))?.[steamid];
     if (facts) {
-      body.profile.steam = { ...body.profile.steam, ...facts, perfects: await named(facts.perfects.slice(0, 12)),
+      // Their library, as Cheevio last loaded it (see steamGames), and their weekly challenge honours.
+      const [found, honours] = await Promise.all([
+        Promise.resolve(helpers.steamGames?.(steamid)).catch(() => null),
+        Promise.resolve(helpers.honours?.(steamid)).catch(() => null),
+      ]);
+      const library = found?.totals?.started ? found : null;
+      const perfects = facts.perfects.slice(0, 12);
+      // Every game named at once.
+      const appids = [...new Set([...perfects, ...(library?.games ?? []), ...(library?.perfects ?? []),
+        ...(library?.hunting ? [library.hunting] : [])].map((item) => item.appid))];
+      const info = appids.length ? await Promise.resolve(helpers.games?.(appids)).catch(() => null) : null;
+      const named = (list) => list.map((item) => ({ ...item, name: info?.[item.appid]?.name ?? "", header: info?.[item.appid]?.header ?? "" }));
+      body.profile.steam = { ...body.profile.steam, ...facts, ...(honours ?? {}), perfects: named(perfects),
         name: body.profile.steam.name || facts.name, avatar: facts.avatar || body.profile.steam.avatar };
-      // Their library, as Cheevio last loaded it: totals, and the games they hunted most recently (named).
-      const library = await helpers.steamGames?.(body.profile.steam.steamid)?.catch?.(() => null);
-      if (library?.totals?.started) body.profile.steam.library = { totals: library.totals, games: await named(library.games) };
+      // Their library: totals, the games they hunted most recently, the latest perfect ones, the one they're
+      // hunting now (named), and how many of their unlocks are rare.
+      if (library) {
+        body.profile.steam.library = {
+          totals: library.totals, games: named(library.games), perfects: named(library.perfects ?? []),
+          hunting: library.hunting ? named([library.hunting])[0] : null, rarity: library.rarity ?? null,
+        };
+        // Games kept before rarity was (or whose percentages Steam didn't give): rated after this answer.
+        if (library.unrated > 0) helpers.rate?.(steamid);
+      }
     }
   }
   if (action === "feed" && body.people?.length) {

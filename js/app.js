@@ -3627,7 +3627,22 @@
     favorites: '<path d="M12 20.5 4.2 12.800a4.900 4.900 0 0 1 0-7 4.900 4.900 0 0 1 7 0l.8.8.8-.8a4.900 4.900 0 0 1 7 7Z"/>',
     showcase: '<path d="M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M7 5.500H4V7a3 3 0 0 0 3 3M17 5.500h3V7a3 3 0 0 1-3 3M12 14v3.500M8.500 20.500h7M10 17.500h4v3h-4Z"/>',
     help: '<path d="M7.600 13.200V6.300a1.550 1.550 0 0 1 3.100 0v4.900M10.700 10.800V4a1.550 1.550 0 0 1 3.100 0v6.800M13.800 11V5.400a1.550 1.550 0 0 1 3.100 0V12"/><path d="M16.900 9a1.550 1.550 0 0 1 3.100 0v6a6.500 6.500 0 0 1-6.500 6.500c-2.500 0-4.200-.9-5.500-2.800l-3.700-5.200a1.600 1.600 0 0 1 2.500-2l1.800 2.100"/>',
+    perfects: '<circle cx="12" cy="9" r="6"/><path d="m12 6 .95 1.950 2.150.3-1.550 1.500.37 2.150L12 10.900l-1.920 1 .37-2.150L8.900 8.250l2.150-.3z"/><path d="M8.600 13.900 7 21.500l5-2.600 5 2.600-1.600-7.600"/>',
   };
+  // What kind of hunter a profile's Steam numbers say they are (showSocialProfile: makeHunterType): the first that
+  // fits. `rare`: their unlocks under 10% of players, of those rated (`rated`); `perfected`: perfect games, of those started.
+  const HUNTER_TYPES = [
+    { name: "The Completionist", about: "Finishes what they start", fits: (n) => n.perfect >= 10 && n.perfected >= 0.5,
+      icon: '<path d="M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M7 5.500H4V7a3 3 0 0 0 3 3M17 5.500h3V7a3 3 0 0 1-3 3M12 14v3.500M8.500 20.500h7M10 17.500h4v3h-4Z"/>' },
+    { name: "The Sniper", about: "Goes after the rare ones", fits: (n) => n.rated >= 50 && n.rare >= 0.35,
+      icon: '<circle cx="12" cy="12" r="7.500"/><circle cx="12" cy="12" r="2"/><path d="M12 1.500v5M12 17.500v5M1.500 12h5M17.500 12h5"/>' },
+    { name: "The Collector", about: "A library to get lost in", fits: (n) => n.owned >= 1000,
+      icon: '<rect x="3" y="4" width="4" height="16" rx="1"/><rect x="9" y="4" width="4" height="16" rx="1"/><path d="m15.300 5.300 3.900-1 4 15.400-3.900 1z"/>' },
+    { name: "The Explorer", about: "Always onto the next game", fits: (n) => n.started >= 100 && n.completion < 35,
+      icon: '<circle cx="12" cy="12" r="9"/><path d="m15.500 8.500-2 5-5 2 2-5z"/>' },
+    { name: "The All-Rounder", about: "Steady across the board", fits: () => true,
+      icon: '<path d="M5 21V4M5 4h12l-2.500 4L17 12H5"/>' },
+  ];
   // The ones on a profile's tabs.
   const TAB_ICONS = {
     overview: '<rect x="4" y="4" width="7" height="9" rx="1.500"/><rect x="14" y="4" width="6" height="5" rx="1.500"/><rect x="14" y="12" width="6" height="8" rx="1.500"/><rect x="4" y="16" width="7" height="4" rx="1.500"/>',
@@ -3798,20 +3813,51 @@
       return box;
     };
 
-    // --- The banner: the hunter's number, their title, bio and a line of facts, and what you can do.
+    // --- The banner: the hunter's number (and again behind it all, huge and outlined, like on a jersey's back),
+    // how early they joined, their title, bio, badges and a line of facts, what you can do, and what they're hunting now.
     const banner = make("header", "social-banner");
     paintBanner(banner, profile.banner);
+    const digits = String(profile.number).length;
+    const watermark = make("span", `hunter-watermark${digits === 1 ? " hunter-watermark--one" : ""}`, String(profile.number));
+    watermark.setAttribute("aria-hidden", "true");
+    // (A lone digit smaller and off the edge, so all of it shows: cropped, a 1 is just two lines.)
+    watermark.style.setProperty("--mark", `${[15, 26, 20.5, 16, 13][digits - 1] ?? 11}rem`);
     const inner = make("div", "hunter-head");
+    const idBox = make("div", "hunter-id");
     const heading = make("h1", "hunter-number");
     const number = make("b", "hunter-number-big", `#${profile.number}`);
     // (The box stays the same: a longer number gets smaller.)
-    number.style.setProperty("--size", `${[6.6, 6.6, 5.8, 4.8, 4][String(profile.number).length - 1] ?? 3.4}rem`);
+    number.style.setProperty("--size", `${[6.6, 6.6, 5.8, 4.8, 4][digits - 1] ?? 3.4}rem`);
     heading.append(make("span", "hunter-number-label", "Hunter"), number);
+    idBox.appendChild(heading);
+    // The first hunters to join: a foil chip, for good.
+    const cohort = profile.number <= 100 ? { label: "Founding 100", metal: "gold", of: 100 }
+      : profile.number <= 1000 ? { label: `First ${format.number(1000)}`, metal: "silver", of: 1000 } : null;
+    if (cohort) {
+      const chip = make("span", `hunter-cohort hunter-cohort--${cohort.metal}`);
+      chip.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.5l2.7 6.1 6.6.6-5 4.4 1.5 6.5L12 16.7l-5.8 3.4 1.5-6.5-5-4.4 6.6-.6z"/></svg>';   // our own SVG
+      chip.append(cohort.label);
+      chip.title = `One of the first ${format.number(cohort.of)} hunters on Cheevio`;
+      idBox.appendChild(chip);
+    }
     const about = make("div", "hunter-about");
     const drawAbout = () => {
       about.replaceChildren();
       if (TITLES[profile.title]) about.appendChild(makeTitleName(profile.title, "p", "hunter-title"));
       if (profile.bio) about.appendChild(makeEmojiText("p", "hunter-bio", profile.bio));
+      // Their badges, in one row: the weekly challenge's champion and medals, Grand Collector, Friend of Cheevio, Developer.
+      const badges = make("div", "hunter-badges");
+      if (steam?.champion) badges.appendChild(makeChampionFlair(steam.championFor));
+      const medals = makeMedals(steam?.medals);
+      if (medals) badges.appendChild(medals);
+      if (totals?.owned >= EXPEDITION_LIBRARY) badges.appendChild(makeHoardFlair());
+      const flairs = steam ? [...flairsFor(steam.steamid)] : [];
+      if (profile.badge === "vip" && !flairs.some((flair) => flair.kind === "friend")) {
+        flairs.push({ ...FRIEND_FLAIR, about: "A VIP: made with a personal Friend of Cheevio link" });
+      }
+      if (profile.badge === "owner" && !flairs.some((flair) => flair.kind === "developer")) flairs.push({ label: "Developer", kind: "developer", about: "Made Cheevio" });
+      for (const flair of flairs) badges.appendChild(makeFlair(flair));
+      if (badges.childElementCount) about.appendChild(badges);
       const facts = make("ul", "hunter-facts");
       const fact = (content, title = "", className = "") => {
         const item = make("li", className);
@@ -3833,7 +3879,6 @@
       fact(profile.badge === "owner" ? "since the beginning"
         : `since ${new Date(profile.created * 1000).toLocaleDateString(undefined, { month: "short", year: "numeric" })}`, `On Cheevio since ${format.date(profile.created)}`);
       if (viewer?.followsYou && !self) fact("follows you");
-      if (profile.badge === "vip") fact("★ Friend of Cheevio", "A VIP: made with a personal Friend of Cheevio link", "hunter-vip");
       if (profile.badge === "owner") fact(makeLink("hunter-site", "https://sylent.eu", "sylent.eu ↗"), "Sylent's site");
       about.appendChild(facts);
     };
@@ -3926,8 +3971,30 @@
     }
     side.appendChild(actions);
     if (profile.online) side.appendChild(makeOnlineBadge(profile.online, self));
-    inner.append(heading, about, side);
-    banner.appendChild(inner);
+    inner.append(idBox, about, side);
+    banner.append(watermark, inner);
+    // What they're hunting now: the game not perfect yet with their latest unlock, if that came lately (worker/cheevio.js:
+    // HUNTING_DAYS). On to it on their Steam stats.
+    const hunt = library?.hunting;
+    if (hunt) {
+      const strip = makeNavLink("hunter-hunting", { u: steam.steamid, app: hunt.appid });
+      const share = hunt.total ? hunt.got / hunt.total : 0;
+      const art = make("span", "hunter-hunting-art");
+      if (hunt.header) art.appendChild(makeImage("hunter-hunting-header", hunt.header));
+      const body = make("span", "hunter-hunting-body");
+      const top = make("span", "hunter-hunting-top");
+      top.append(make("strong", "hunter-hunting-name", hunt.name || `App ${hunt.appid}`),
+        make("span", "hunter-hunting-count", `${format.number(hunt.got)} / ${format.number(hunt.total)} · ${Math.floor(share * 100)}%`));
+      const bar = make("span", "hunter-hunting-bar");
+      const fill = make("span", "hunter-hunting-fill");
+      fill.style.width = `${(share * 100).toFixed(1)}%`;
+      bar.appendChild(fill);
+      body.append(top, bar);
+      const when = make("span", "hunter-hunting-when", `last unlock ${format.ago(hunt.last)}${hunt.week ? ` · ${format.number(hunt.week)} this week` : ""}`);
+      when.title = new Date(hunt.last * 1000).toLocaleString();
+      strip.append(make("span", "hunter-hunting-label", "Now hunting"), art, body, when);
+      banner.appendChild(strip);
+    }
 
     /** Yours, behind Edit: title, bio, banner colour, who sees your full stats, and on to your account. Each kept as you change it. */
     function makeEditPanel() {
@@ -4037,7 +4104,7 @@
       makeScore(format.number(owned.length), "Cheevos", `of ${format.number(SITE_ACHIEVEMENTS.length)} · ${Math.floor(owned.length / SITE_ACHIEVEMENTS.length * 100)}%`, "brand"),
       makeScore(format.number(rares), "Rare cheevos", `of ${format.number(SITE_ACHIEVEMENTS.filter((item) => item[4]).length)}`, "gold"),
       makeScore(format.number(ggs), "GGs received", self ? "on your unlocks" : "on their unlocks"));
-    if (steam?.score != null) scores.appendChild(makeScore(format.number(steam.score), "Hunt Score", steam.rank ? `#${format.number(steam.rank)} on the scoreboard` : ""));
+    if (steam?.score != null) scores.appendChild(makeScore(format.number(steam.score), "Hunt Score", steam.rank ? `${ordinal(steam.rank)} on the scoreboard` : ""));
 
     // --- The tabs.
     const tabs = make("div", "social-tabs");
@@ -4095,7 +4162,9 @@
     function drawOverview() {
       const parts = { main: new Map(), side: new Map() };   // each card by its name (worker/social.js: LAYOUT), as far as there is one
 
-      // Main: their favorite games, the showcase, the cheevos they unlocked lately, and the guestbook's latest.
+      // Main: their latest perfect games (Steam), their favorite games, the showcase, the cheevos they unlocked
+      // lately, and the guestbook's latest.
+      if (library?.perfects?.length) parts.main.set("perfects", makePerfectWall(library.perfects));
       if (self || profile.favorites?.length) parts.main.set("favorites", makeFavorites());
       if (self || picked.length) parts.main.set("showcase", makeShowcase(true));
       const latest = owned.map((id) => ({ item: `feat:${id}`, at: Number(profile.unlocked[id]) || 0 }))
@@ -4108,7 +4177,18 @@
       parts.main.set("guestbook", card("Guestbook", profile.comments.length ? messages : make("p", "social-empty", "No messages yet."),
         makeMore(canReact && !viewer.blocked ? "Write something →" : "Open the guestbook →", "guestbook")));
 
-      // Side: how far they are in each group of cheevos, friends, and Steam in short.
+      // Side: what kind of hunter they are (Steam), who joined the same week, the friends you have in common, how
+      // far they are in each group of cheevos, friends, and Steam in short.
+      if (totals) parts.side.set("type", makeHunterType());
+      if (profile.neighbours?.count) parts.side.set("neighbours", makeFaces("Joined the same week", profile.neighbours,
+        `Class of ${new Date(profile.created * 1000).toLocaleDateString(undefined, { month: "short", year: "numeric" })}`));
+      if (profile.mutual?.count) parts.side.set("mutual", makeFaces(`${format.number(profile.mutual.count)} ${profile.mutual.count === 1 ? "friend" : "friends"} in common`, profile.mutual));
+      else if (self) {
+        // (Yours only while customizing: visitors see it, you never do, and you can still move or hide it.)
+        const mutual = card("Friends in common", make("p", "social-empty", "Signed-in visitors see the friends they have in common with you here."));
+        mutual.dataset.editOnly = "true";
+        parts.side.set("mutual", mutual);
+      }
       const groups = make("ul", "social-groups");
       const has = new Set(owned);
       for (const [name, ids] of FEAT_GROUPS) {
@@ -4127,13 +4207,7 @@
         const box = card(`Friends · ${format.number(profile.counts.friends)}`, faces);
         parts.side.set("friends", box);
         api.account("people", { name: profile.name, kind: "friends" }).then(({ people: list }) => {
-          faces.replaceChildren(...list.slice(0, 12).map((person) => {
-            const link = makeNavLink("social-face", hunterTo(person.name));
-            link.title = person.real ? `${person.name} (${person.real})` : person.name;
-            link.appendChild(make("b", "", `#${person.number}`));
-            if (person.real) link.append(` ${person.real}`);
-            return link;
-          }));
+          faces.replaceChildren(...list.slice(0, 12).map(makeFace));
         }).catch(() => box.remove());
       }
       if (steam) {
@@ -4155,8 +4229,10 @@
      * every card then has buttons to move it up or down its column, or hide it. Kept as you go.
      */
     function arrangeOverview(parts) {
-      const usual = { main: ["favorites", "showcase", "latest", "guestbook"], side: ["help", "progress", "friends", "steam"], off: [] };
-      const names = { favorites: "Favorite games", showcase: "Cheevo showcase", latest: "Latest cheevos", guestbook: "Guestbook",
+      const usual = { main: ["perfects", "favorites", "showcase", "latest", "guestbook"],
+        side: ["type", "neighbours", "mutual", "help", "progress", "friends", "steam"], off: [] };
+      const names = { perfects: "Perfect games", favorites: "Favorite games", showcase: "Cheevo showcase",
+        latest: "Latest cheevos", guestbook: "Guestbook", type: "Hunter type", neighbours: "Joined the same week", mutual: "Friends in common",
         help: "Needs help with", progress: "Cheevo progress", friends: "Friends", steam: "Steam" };
       const copy = (from) => ({ main: [...from.main], side: [...from.side], off: [...from.off] });
       let layout = copy(profile.layout ?? usual);
@@ -4183,7 +4259,7 @@
       };
       const draw = () => {
         for (const column of ["main", "side"]) {
-          const there = layout[column].filter((id) => parts[column].has(id) && (editing || !layout.off.includes(id)));
+          const there = layout[column].filter((id) => parts[column].has(id) && (editing || (!layout.off.includes(id) && !parts[column].get(id).dataset.editOnly)));
           columns[column].replaceChildren(...there.map((id, i) => {
             const box = parts[column].get(id);
             box.inert = editing;
@@ -4426,6 +4502,77 @@
       });
       return button;
     };
+
+    /** A hunter as a small chip: their number, and their name when you're friends. */
+    function makeFace(person) {
+      const link = makeNavLink("social-face", hunterTo(person.name));
+      link.title = person.real ? `${person.name} (${person.real})` : person.name;
+      link.appendChild(make("b", "", `#${person.number}`));
+      if (person.real) link.append(` ${person.real}`);
+      return link;
+    }
+    /** A card of hunters' chips ({ count, list }), "+N" for the ones not shown, and a note under them. */
+    function makeFaces(title, { count, list }, note = "") {
+      const faces = make("div", "social-faces");
+      faces.append(...list.map(makeFace));
+      if (count > list.length) faces.appendChild(make("span", "social-face social-face--more", `+${format.number(count - list.length)}`));
+      return card(title, faces, ...(note ? [make("p", "social-note", note)] : []));
+    }
+
+    /** Their latest perfect games, as a wall of tiles; past the wall, the rest on their Steam stats. */
+    function makePerfectWall(games) {
+      const all = Math.max(totals.perfect, games.length);
+      const shown = all > games.length ? games.slice(0, -1) : games;   // (the last place for "+N more")
+      const grid = make("div", "game-tiles perfect-wall");
+      for (const game of shown) {
+        const tile = makeGameTile(game, steam.steamid);
+        if (game.at) tile.title = `Perfect since ${format.date(game.at)}`;
+        grid.appendChild(tile);
+      }
+      if (all > shown.length) {
+        const more = makeNavLink("perfect-wall-more", { u: steam.steamid });
+        more.textContent = `+${format.number(all - shown.length)} more`;
+        more.title = `All ${self ? "your" : "their"} games, on ${self ? "your" : "their"} Steam stats`;
+        grid.appendChild(more);
+      }
+      const title = makeCardTitle("perfects", "Perfect games");
+      title.appendChild(make("span", "social-card-count", format.number(all)));
+      const box = card("");
+      box.classList.add("social-card--perfects");
+      box.append(title, grid);
+      return box;
+    }
+
+    /** What kind of hunter their Steam numbers say they are (HUNTER_TYPES), and the three numbers it goes by. */
+    function makeHunterType() {
+      const rated = library.rarity?.got ?? 0;
+      const numbers = { ...totals, completion: totals.completion ?? 0, rated, perfected: totals.started ? totals.perfect / totals.started : 0,
+        rare: rated ? (library.rarity.rare ?? 0) / rated : 0 };
+      const type = HUNTER_TYPES.find((each) => each.fits(numbers));
+      const head = make("div", "hunter-type");
+      const icon = make("span", "hunter-type-icon");
+      icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${type.icon}</svg>`;   // our own SVG
+      const words = make("div", "hunter-type-words");
+      words.append(make("strong", "hunter-type-name", type.name), make("span", "hunter-type-about", type.about));
+      head.append(icon, words);
+      const bars = make("ul", "hunter-type-bars");
+      const bar = (label, share, about) => {
+        const item = make("li", "hunter-type-bar");
+        item.title = about;
+        const top = make("span", "hunter-type-bar-top");
+        top.append(make("span", "", label), make("strong", "", `${Math.round(share * 100)}%`));
+        const track = make("span", "hunter-type-track");
+        const fill = make("span", "hunter-type-fill");
+        fill.style.width = `${Math.min(100, share * 100).toFixed(1)}%`;
+        track.appendChild(fill);
+        item.append(top, track);
+        bars.appendChild(item);
+      };
+      if (rated) bar("Unlocks under 10%", numbers.rare, `${format.number(library.rarity.rare)} of ${format.number(rated)} unlocks are had by under 10% of players`);
+      bar("Games perfected", numbers.perfected, `${format.number(totals.perfect)} of ${format.number(totals.started)} games started`);
+      if (totals.completion != null) bar("Average completion", totals.completion / 100, "Over the games started");
+      return card("Hunter type", head, bars);
+    }
 
     // Favorite games: up to FAVORITES, yours with a way to change them.
     function makeFavorites() {

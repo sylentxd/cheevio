@@ -467,6 +467,13 @@ export default {
         steamFacts: (steamids, withRank) => board(env, (it) => it.socialFacts(steamids, withRank)),
         // (Their games as Cheevio last loaded them: only once their profile was opened on Cheevio.)
         steamGames: (steamid) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).summary(40) : null),
+        // Rate their kept games that aren't yet (see rateKept), after the answer.
+        rate: (steamid) => ctx.waitUntil(rateKept(steamid, env, ctx).catch((error) => console.error("rating:", error))),
+        // Their weekly challenge honours: { champion, championFor, medals } (whichever they have).
+        honours: async (steamid) => {
+          const { champion, championFor, medals } = withHonours({ steamid }, await honoursMap(env, ctx));
+          return { ...(champion ? { champion, championFor } : {}), ...(medals ? { medals } : {}) };
+        },
         owns: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).owns(appids) : null),
         library: (steamid) => wholeLibrary(steamid, env, ctx),
         perfected: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).perfected(appids) : {}),
@@ -846,6 +853,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     let stretches = { days: 0, today: false };   // the days that had a stretch (from the store)
     let charted = 0;            // games charted overnight today (see nightExpeditions)
     let size = 0;               // games in the player's library (for the loading queue's order)
+    let rated = {};             // the games' kept rarity (see rarityOf): written again only when it changed
     if (store) {
       try {
         let kept = await store.get(appids);
@@ -867,6 +875,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
         callsBefore = kept.callsToday;
         stretches = kept.stretches ?? stretches;
         charted = kept.night ?? 0;
+        rated = kept.rated ?? {};
       } catch (error) {
         if (error.outage || error.keyDown || error.busy) throw error;   // Steam paused: the page is told to wait
         console.error("achievement store:", error);
@@ -878,6 +887,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     }
     const toStore = [];
     const failedNow = [];   // [appid, stamp]: games Steam failed for just now (see FAILED_SECONDS)
+    const toRate = [];      // [appid, rarity]: games whose rarity changed (see rarityOf)
     // Each key call for this player's achievements goes through here (counted; for a big library, limited).
     let callsNow = 0;
     const slots = limiter(big ? BIG_PARALLEL : BATCH);
@@ -985,6 +995,11 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
         }
       }
       if (store && keepable && (asked || moved)) toStore.push([appid, String(stamp(appid)), mine, missing]);
+      // The game's rarity, for the Cheevio profile (from what's here anyway: no calls).
+      if (store && keepable) {
+        const rarity = rarityOf(mine, percents);
+        if (rarity && (rarity.got > 0 || rated[appid]) && !sameRarity(rated[appid], rarity)) toRate.push([appid, rarity]);
+      }
       return {
         appid,
         achievements: mine.map((item) => ({
@@ -995,8 +1010,8 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
         })),
       };
     }));
-    if (store && (toStore.length || failedNow.length || callsNow)) {
-      ctx.waitUntil(store.put(toStore, failedNow, callsNow).catch((error) => console.error("achievement store:", error)));
+    if (store && (toStore.length || failedNow.length || callsNow || toRate.length)) {
+      ctx.waitUntil(store.put(toStore, failedNow, callsNow, toRate).catch((error) => console.error("achievement store:", error)));
     }
     const games = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
     const failed = appids.filter((_, i) => settled[i].status === "rejected");
@@ -2534,6 +2549,61 @@ const FAILED_SECONDS = [3600, DAY];
 /** The player's AchievementStore. */
 const achievementStore = (env, steamid) => env.ACHIEVEMENTS.get(env.ACHIEVEMENTS.idFromName(steamid));
 
+// The Cheevio profile's extras, from the store (see summary): an unlock had by fewer than RARE_UNDER % of
+// a game's players counts as rare (the page's rare, epic and legendary); "Now hunting" is the game not perfect
+// yet with their latest unlock, if that came in the last HUNTING_DAYS days; the wall shows the PERFECT_WALL
+// latest perfect games. RATE_BATCH: kept games rated at most at once (see rateKept).
+const RARE_UNDER = 10;
+const HUNTING_DAYS = 30;
+const PERFECT_WALL = 8;
+const RATE_BATCH = 60;
+const rating = new Set();   // the players rateKept is busy with, in this copy of the Worker
+
+/**
+ * What a player's unlocks in one game say about rarity, by the game's global percentages: how many
+ * unlocks have a known percentage (`got`) and how many of those are rare (`rare`, see RARE_UNDER).
+ * null with no percentages to go by.
+ */
+function rarityOf(achievements, percents) {
+  if (!percents || !Object.keys(percents).length) return null;
+  let got = 0;
+  let rare = 0;
+  for (const item of achievements) {
+    const percent = percents[item.id];
+    if (!item.achieved || !Number.isFinite(percent)) continue;
+    got++;
+    if (percent < RARE_UNDER) rare++;
+  }
+  return { got, rare };
+}
+
+/** Whether a kept rarity still holds (then nothing to write). */
+const sameRarity = (kept, now) => Boolean(kept) && kept.got === now.got && kept.rare === now.rare;
+
+/**
+ * Rate the player's kept games that have no rarity yet (kept before rarity was, or when the game's
+ * percentages couldn't be had), RATE_BATCH at a time, from the games' global percentages (no key):
+ * for their Cheevio profile (accounts.js), whose hunter type goes by it. A game whose
+ * percentages Steam won't give now is rated another time.
+ */
+async function rateKept(steamid, env, ctx) {
+  if (!env.ACHIEVEMENTS || rating.has(steamid)) return;
+  rating.add(steamid);
+  try {
+    const store = achievementStore(env, steamid);
+    const games = await store.unrated(RATE_BATCH);
+    const slots = limiter(6);
+    const rows = (await Promise.all(games.map(({ appid, data }) => slots(async () => {
+      const percents = await globalPercents(appid, ctx).catch(() => null);
+      if (!percents) return null;
+      return [appid, rarityOf(data, percents) ?? { got: 0, rare: 0 }];
+    })))).filter(Boolean);
+    if (rows.length) await store.rate(rows);
+  } finally {
+    rating.delete(steamid);
+  }
+}
+
 /**
  * What a game's kept achievements are filed under: its last-played time, or (when Steam hides that:
  * 0) its playtime, "0-<minutes>"; 0 when neither is known. A known time keeps its old name, so
@@ -2565,6 +2635,9 @@ export class AchievementStore extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS stretches (day TEXT PRIMARY KEY)");
     // Games charted overnight, per UTC day (see nightExpeditions): the page says so.
     this.sql.exec("CREATE TABLE IF NOT EXISTS nights (day TEXT PRIMARY KEY, games INTEGER)");
+    // Each kept game's rarity, for the Cheevio profile (see rarityOf): the unlocks with a known
+    // percentage (got), and the rare ones among them (rare).
+    this.sql.exec("CREATE TABLE IF NOT EXISTS rarity (appid INTEGER PRIMARY KEY, got INTEGER, rare INTEGER)");
   }
 
   /**
@@ -2603,6 +2676,7 @@ export class AchievementStore extends DurableObject {
    * as the last /profile listed them (a game it didn't list is left out); and `found`, the kept achievements whose stamp still matches
    * that: { appid: { data, skip } }, or { appid: { failed: true } } for a game held after failing
    * (see FAILED_SECONDS). A game never played has nothing kept (nothing to unlock: no key needed).
+   * `rated`: the games' kept rarity, { appid: { got, rare } } (see rarityOf).
    */
   async get(appids) {
     await this.keep();
@@ -2616,13 +2690,18 @@ export class AchievementStore extends DurableObject {
       today: this.sql.exec("SELECT 1 FROM stretches WHERE day = ?", utcToday()).toArray().length > 0,
     };
     const night = this.sql.exec("SELECT games FROM nights WHERE day = ?", utcToday()).toArray()[0]?.games ?? 0;
+    const rated = {};
+    for (const row of this.sql.exec("SELECT appid, got, rare FROM rarity WHERE appid IN (SELECT value FROM json_each(?))",
+      JSON.stringify(appids))) {
+      rated[row.appid] = { got: row.got, rare: row.rare };
+    }
     const owned = {};
     for (const appid of appids) if (all[appid]) owned[appid] = all[appid];
     const stamps = new Map(Object.entries(owned)
       .filter(([, [played, playtime]]) => played || playtime)
       .map(([appid, [played, playtime]]) => [Number(appid), String(stampOf(played, playtime))]));
     const found = {};
-    if (!stamps.size) return { listed, size, callsToday, stretches, night, owned, found };
+    if (!stamps.size) return { listed, size, callsToday, stretches, night, owned, found, rated };
     for (const row of this.sql.exec("SELECT appid, stamp, data, skip FROM games WHERE appid IN (SELECT value FROM json_each(?))",
       JSON.stringify([...stamps.keys()]))) {
       if (stamps.get(row.appid) === row.stamp) {
@@ -2640,15 +2719,17 @@ export class AchievementStore extends DurableObject {
       Date.now(), JSON.stringify([...stamps.keys()]))) {
       if (stamps.get(row.appid) === row.stamp && !found[row.appid]) found[row.appid] = { failed: true };
     }
-    return { listed, size, callsToday, stretches, night, owned, found };
+    return { listed, size, callsToday, stretches, night, owned, found, rated };
   }
 
   /**
    * Keep these games' achievements ([[appid, stamp, achievements, skip], …]), replacing older ones,
-   * note the games Steam just failed for ([[appid, stamp], …]), and count `calls` key calls today.
+   * note the games Steam just failed for ([[appid, stamp], …]), count `calls` key calls today, and
+   * keep the games' changed rarity (`rated`: see rate).
    */
-  async put(entries, failed = [], calls = 0) {
+  async put(entries, failed = [], calls = 0, rated = []) {
     await this.keep();
+    await this.rate(rated);
     if (calls > 0) {
       const day = utcToday();
       this.sql.exec("DELETE FROM calls WHERE day <> ?", day);
@@ -2691,10 +2772,30 @@ export class AchievementStore extends DurableObject {
     return out;
   }
 
+  /** Kept games with something unlocked and no rarity yet, the latest hunted first: [{ appid, data }], at most `limit` (see rateKept). */
+  async unrated(limit) {
+    return this.sql.exec(`SELECT appid, data FROM games WHERE appid NOT IN (SELECT appid FROM rarity)
+        AND EXISTS (SELECT 1 FROM json_each(games.data) WHERE json_extract(value, '$.achieved'))
+      ORDER BY (SELECT MAX(json_extract(value, '$.time')) FROM json_each(games.data)) DESC LIMIT ?`, limit).toArray()
+      .map((row) => ({ appid: row.appid, data: JSON.parse(row.data).map(({ id, achieved, time }) => ({ id, achieved, time })) }));
+  }
+
+  /** Keep these games' rarity ([[appid, { got, rare }], …]: see rarityOf), replacing older. */
+  async rate(rows) {
+    for (const [appid, { got, rare }] of rows) {
+      this.sql.exec(`INSERT INTO rarity (appid, got, rare) VALUES (?, ?, ?)
+        ON CONFLICT (appid) DO UPDATE SET got = excluded.got, rare = excluded.rare`, Number(appid), Number(got) || 0, Number(rare) || 0);
+    }
+  }
+
   /**
    * For the player's Cheevio profile (accounts.js): the kept games they've unlocked something in, the most
    * recently hunted first ({ appid, got, total, last, playtime } each, at most `limit`), and totals over all
    * of them. Counted by SQLite itself (no JSON read here), and reading doesn't keep the store any longer.
+   * Also: `hunting`, the game they're hunting now (see HUNTING_DAYS), with `week`, its unlocks this week (the
+   * weekly challenge's, from Monday); `perfects`, the latest perfect games ({ appid, at }, PERFECT_WALL at most);
+   * `rarity`, the unlocks with a known percentage (`got`) and the rare ones (`rare`); and `unrated`, the games
+   * not rated yet (rateKept).
    */
   async summary(limit = 40) {
     const owned = JSON.parse(this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games ?? "{}");
@@ -2713,7 +2814,28 @@ export class AchievementStore extends DurableObject {
     };
     const games = rows.slice(0, limit).map((row) => ({
       appid: row.appid, got: row.got, total: row.total, last: row.last || 0, playtime: Number(owned[row.appid]?.[1]) || 0 }));
-    return { totals, games };
+
+    const now = Math.floor(Date.now() / 1000);
+    const latest = rows.find((row) => row.got < row.total);
+    let hunting = null;
+    if (latest && latest.last >= now - HUNTING_DAYS * DAY) {
+      const week = this.sql.exec(`SELECT COUNT(*) AS n FROM games, json_each(games.data) WHERE games.appid = ?
+        AND json_extract(value, '$.achieved') AND json_extract(value, '$.time') >= ?`, latest.appid, challengeWeek(now).start).toArray()[0]?.n ?? 0;
+      hunting = { appid: latest.appid, got: latest.got, total: latest.total, last: latest.last, week };
+    }
+    const perfects = rows.filter((row) => row.got >= row.total).slice(0, PERFECT_WALL).map((row) => ({ appid: row.appid, at: row.last || 0 }));
+
+    const rated = this.sql.exec("SELECT appid, got, rare FROM rarity").toArray();
+    const ratedIds = new Set(rated.map((row) => row.appid));
+    const started = new Set(rows.map((row) => row.appid));
+    const rarity = { got: 0, rare: 0 };
+    for (const row of rated) {
+      if (!started.has(row.appid)) continue;
+      rarity.got += row.got || 0;
+      rarity.rare += row.rare || 0;
+    }
+    const unrated = rows.filter((row) => !ratedIds.has(row.appid)).length;
+    return { totals, games, hunting, perfects, rarity, unrated };
   }
 
   /** Used now: delete it all STORE_DAYS from now (moved on by each use, at most once a day). */

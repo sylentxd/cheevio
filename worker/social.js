@@ -93,7 +93,12 @@ const BIO_MAX = 120;                  // characters
 const FAVORITES = 12;                 // (js/app.js: FAVORITES is the same)
 const REPLIES_MAX = 50;               // under one guestbook entry
 // The cards on a profile's Overview, by column, in their usual order (js/app.js: drawOverview makes them).
-const LAYOUT = { main: ["favorites", "showcase", "latest", "guestbook"], side: ["help", "progress", "friends", "steam"] };
+const LAYOUT = {
+  main: ["perfects", "favorites", "showcase", "latest", "guestbook"],
+  side: ["type", "neighbours", "mutual", "help", "progress", "friends", "steam"],
+};
+const NEIGHBOURS = 8;                 // hunters shown who joined the same week as a profile's (neighboursOf)
+const MUTUAL_SHOWN = 12;              // friends in common shown (mutualOf)
 const HELP_MAX = 5;                   // games an account can ask help with at once
 const HELP_NOTE_MAX = 140;
 export const HELP_WANTS = 3;          // achievements picked in one of those games (js/app.js: HELP_WANTS is the same)
@@ -153,6 +158,7 @@ export function socialTables(sql) {
   }
   sql.exec("CREATE INDEX IF NOT EXISTS accounts_steamid ON accounts (steamid)");
   sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS accounts_number ON accounts (number)");
+  sql.exec("CREATE INDEX IF NOT EXISTS accounts_created ON accounts (created)");   // (Joined the same week: neighboursOf)
   sql.exec("CREATE TABLE IF NOT EXISTS hunter_numbers (last INTEGER)");
   giveNumbers(sql);
   sql.exec("CREATE TABLE IF NOT EXISTS follows (follower TEXT, followee TEXT, created INTEGER, PRIMARY KEY (follower, followee))");
@@ -449,6 +455,30 @@ export const socialMethods = {
   },
   /** An account as `me` sees it in lists: "Hunter #42", and its own name for its friends. (row: id, name and number) */
   card(row, me) { return { name: hunterName(row.number), number: row.number, ...(this.friendIds(me).has(row.id) ? { real: row.name } : {}) }; },
+  /**
+   * The hunters who joined the same week as this account (Monday to Monday, UTC): { week (its start, Unix
+   * seconds), count (all of them), list (the NEIGHBOURS nearest numbers, in order) }. null: not known when it joined.
+   */
+  neighboursOf(row, me) {
+    if (!(row.created > 0)) return null;
+    const day = Math.floor(row.created / 86400);
+    const week = (day - (day + 3) % 7) * 86400;   // (1 January 1970 was a Thursday)
+    const range = [week, week + 7 * 86400, row.id];
+    const count = this.count("SELECT COUNT(*) AS n FROM accounts WHERE created >= ? AND created < ? AND id <> ? AND number IS NOT NULL", ...range);
+    const list = count ? this.sql.exec(`SELECT id, name, number FROM accounts WHERE created >= ? AND created < ? AND id <> ? AND number IS NOT NULL
+      ORDER BY ABS(number - ?), number LIMIT ?`, ...range, row.number ?? 0, NEIGHBOURS).toArray() : [];
+    return { week, count, list: list.sort((a, b) => a.number - b.number).map((other) => this.card(other, me)) };
+  },
+  /** The friends `me` has in common with this account: { count, list (MUTUAL_SHOWN at most, the lowest numbers first) }; null for itself or signed out. */
+  mutualOf(row, me) {
+    if (!me || me.id === row.id) return null;
+    const mine = this.friendIds(me);
+    const shared = mine.size ? this.sql.exec("SELECT CASE WHEN a = ?1 THEN b ELSE a END AS id FROM friends WHERE (a = ?1 OR b = ?1) AND status = 'friends'", row.id)
+      .toArray().map((other) => other.id).filter((id) => mine.has(id)) : [];
+    const list = shared.length ? this.sql.exec("SELECT id, name, number FROM accounts WHERE id IN (SELECT value FROM json_each(?)) ORDER BY number LIMIT ?",
+      JSON.stringify(shared), MUTUAL_SHOWN).toArray() : [];
+    return { count: shared.length, list: list.map((other) => this.card(other, me)) };
+  },
   /** Whether `me` (or null: signed out) may see an account's Steam side: its profile there, Hunt Score and games. */
   seesSteam(row, me) {
     if (me?.id === row.id || row.steam_show === "everyone") return true;
@@ -627,6 +657,8 @@ export const socialMethods = {
         bio: row.bio || "", title: this.hasTitle(row, row.title) ? row.title : "", favorites: hidden("favorites") ? [] : this.favoritesOf(row),
         // (Hunting buddies: for themselves and their friends.)
         help: me && !hidden("help") && (me.id === row.id || this.areFriends(me.id, row.id)) ? this.helpOf(row, me) : null,
+        neighbours: hidden("neighbours") ? null : this.neighboursOf(row, me),
+        mutual: hidden("mutual") ? null : this.mutualOf(row, me),
         counts, comments, reactions },
       viewer: this.viewerOf(row, me),
       ...(me?.id === row.id ? { earned: this.earnedBy(me), ...(unlocked["better-together"] ? {} : { helped: this.helpedPairs(me) }) } : {}),   // (helped: for accounts.js, which takes it out)
