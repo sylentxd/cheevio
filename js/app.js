@@ -3813,8 +3813,9 @@
       return box;
     };
 
-    // --- The banner: the hunter's number (and again behind it all, huge and outlined, like on a jersey's back),
-    // how early they joined, their title, bio, badges and a line of facts, what you can do, and what they're hunting now.
+    // --- The banner: the hunter's number with (for their friends) their name above it, and the number again behind it
+    // all, huge and outlined, like on a jersey's back; how early they joined, their title, bio, badges and a line of facts,
+    // what you can do, and what they're hunting now.
     const banner = make("header", "social-banner");
     paintBanner(banner, profile.banner);
     const digits = String(profile.number).length;
@@ -3828,7 +3829,24 @@
     const number = make("b", "hunter-number-big", `#${profile.number}`);
     // (The box stays the same: a longer number gets smaller.)
     number.style.setProperty("--size", `${[6.6, 6.6, 5.8, 4.8, 4][digits - 1] ?? 3.4}rem`);
-    heading.append(make("span", "hunter-number-label", "Hunter"), number);
+    // Above it, big like the name on a jersey: their own name, for themselves and their friends (worker/social.js: card);
+    // for anyone else just "Hunter".
+    const plate = make("span", "hunter-number-label", profile.real || "Hunter");
+    if (profile.real) {
+      plate.classList.add("hunter-name");
+      plate.title = self ? "Only you and your friends see your name" : "You see the name because you're friends";
+      // As big as fits the box (13.8rem, css/styles.css: .hunter-id), 0.8 to 1.6rem: measured as it's drawn, in capitals
+      // at weight 800, 0.08em apart; again once the font is in. (Too long even at 0.8rem: it wraps.)
+      const ink = document.createElement("canvas").getContext("2d");
+      const fit = () => {
+        ink.font = "800 100px Geom, system-ui, sans-serif";
+        const em = ink.measureText(profile.real.toUpperCase()).width / 100 + profile.real.length * 0.08;
+        plate.style.setProperty("--name-size", `${Math.max(0.8, Math.min(1.6, 13.4 / em)).toFixed(2)}rem`);
+      };
+      fit();
+      document.fonts?.ready.then(fit);
+    }
+    heading.append(plate, number);
     idBox.appendChild(heading);
     // The first hunters to join: a foil chip, for good.
     const cohort = profile.number <= 100 ? { label: "Founding 100", metal: "gold", of: 100 }
@@ -3859,8 +3877,8 @@
       for (const flair of flairs) badges.appendChild(makeFlair(flair));
       if (badges.childElementCount) about.appendChild(badges);
       const facts = make("ul", "hunter-facts");
-      const fact = (content, title = "", className = "") => {
-        const item = make("li", className);
+      const fact = (content, title = "") => {
+        const item = make("li");
         item.append(content);
         if (title) item.title = title;
         facts.appendChild(item);
@@ -3871,8 +3889,6 @@
         button.addEventListener("click", () => openTab("people", kind));
         return button;
       };
-      if (profile.real) fact(profile.real, self ? "Only you and your friends see your name" : "You see the name because you're friends", "hunter-own-name");
-      else fact("Name not known", "Only friends see a hunter's name");
       fact(peopleLink(profile.counts.friends, "friend", "friends", "friends"));
       fact(peopleLink(profile.counts.followers, "follower", "followers", "followers"));
       // (The owner's: since the beginning, Cheevio being theirs.)

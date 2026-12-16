@@ -3064,13 +3064,15 @@ html.hunted { overflow-x: clip; }
 button.social-badge { font-family: inherit; cursor: pointer; }
 button.social-badge:hover, button.social-badge:focus-visible { border-color: var(--line-hover); outline: none; }
 
-/* The profile's header (showSocialProfile): the number in the banner's colours, the hunter's title, bio and facts, and what you can do. */
+/* The profile's header (showSocialProfile): the number in the banner's colours (for friends, the name above it), the hunter's title, bio and facts, and what you can do. */
 .hunter-head { display: flex; align-items: center; gap: 1.5rem; padding: 1.8rem 2rem; }
 .social-banner--colour { border-color: color-mix(in srgb, var(--number-b) 22%, #151515); }
 /* (Always the same size, so the box is too: a longer number is drawn smaller, --size.) */
 .hunter-id { flex: none; display: grid; gap: 0.6rem; justify-items: start; width: 13.8rem; }
 .hunter-number { display: grid; margin: 0; line-height: 1; }
 .hunter-number-label { color: var(--number-b); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.34em; text-transform: uppercase; }
+/* Their own name instead (for themselves and their friends): big, like on a jersey. --name-size: smaller when it's long. */
+.hunter-name { max-width: 100%; font-size: var(--name-size, 1.6rem); font-weight: 800; letter-spacing: 0.08em; line-height: 1.1; overflow-wrap: anywhere; }
 .hunter-number-big { display: flex; align-items: center; justify-self: start; height: 6.6rem; padding-right: 0.05em; color: var(--number-b);
   font-size: var(--size); font-weight: 800; letter-spacing: -0.045em; white-space: nowrap; }
 .hunter-hash { color: var(--perfect); font-weight: 700; }
@@ -3083,7 +3085,6 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 .hunter-bio { margin: 0; color: var(--text); font-size: 0.98rem; line-height: 1.45; overflow-wrap: anywhere; }
 .hunter-facts { display: flex; flex-wrap: wrap; gap: 0.15rem 0; margin: 0; padding: 0; list-style: none; color: var(--text-soft); font-size: 0.86rem; }
 .hunter-facts li:not(:last-child)::after { content: "·"; margin: 0 0.5rem; opacity: 0.6; }
-.hunter-own-name { color: var(--text); font-weight: 600; }
 .hunter-site { color: var(--text); }
 .hunter-side { flex: none; align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; gap: 1rem; max-width: 27rem; }
 .hunter-side .social-actions { justify-content: flex-end; }
