@@ -1159,6 +1159,45 @@
       + "keyboard-warrior flowers psychosis amaze"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking"],
   ].map(([name, ids]) => [name, ids.split(" ")]);
+  // Titles: these cheevos come with one, to wear under your name on your Cheevio profile.
+  // (worker/social.js: TITLES has the same ids.)
+  const TITLES = {
+    "perfectionist-3": "The Completionist",
+    "one-who-knocks": "The One Who Knocks",
+    "coin": "Witcher",
+    "five-nights": "Night Guard",
+    "meow": "Cat Person",
+    "cookie-clicker": "Professional Clicker",
+    "doomscroller": "Certified Lurker",
+    "bundle-victim": "Bundle Survivor",
+    "early-adopter": "Here Before It Was Cool",
+    "best-user": "The Hero We Deserve",
+    "detective": "Private Eye",
+    "precious": "Ring Bearer",
+    "collector-3": "Gotta Catch 'Em All",
+    "nemesis": "Arch Nemesis",
+    "underdog": "Underdog",
+  };
+  // A title's colour: its cheevo's group's (FEAT_GROUPS).
+  const TITLE_COLOURS = {
+    "Getting around": "#5cd6ff", "Profiles and pins": "#ff9f4a", "Comparing": "#ff5a5a", "Cheevio profiles": "#ff8ad8",
+    "Friends and scoreboards": "#6c9dff", "Your Steam profile": "#ffcf5c", "Visits and time": "#a98bff", "Secrets": "#3ddc97",
+    "Sylent's other sites": "#c9d4e3",
+  };
+  /** A title in its group's colour. */
+  function makeTitleName(id, tag = "span", className = "") {
+    const element = make(tag, `title-name ${className}`.trim(), TITLES[id]);
+    element.style.setProperty("--title", TITLE_COLOURS[featGroupOf(id)] ?? "#ffffff");   // (one of our own colours)
+    return element;
+  }
+  /** Wear a title ("": none): the one now worn. One just unlocked may not be with the account yet: synced first, then asked again. */
+  async function wearTitle(id) {
+    try { return (await api.account("title", { id })).title; } catch (error) {
+      if (error.status !== 403) throw error;
+      await syncAccount();
+      return (await api.account("title", { id })).title;
+    }
+  }
   const featGroupOf = (id) => FEAT_GROUPS.find(([, ids]) => ids.includes(id))?.[0] ?? "Other";
   // Added in the last batch: "New" on the cheevos page even for a browser that never had a list of the known ones.
   const FEATS_RECENT = ["companionship", "dear-hunter", "pen-pals", "good-sport", "first-gg", "thx-u2", "doomscroller",
@@ -3104,6 +3143,58 @@
     const canReact = Boolean(viewer && !self && !viewer.blockedBy);
     const redraw = () => showSocialProfile(rawName);
 
+    /** The title under the name; yours with a button to pick another. */
+    function makeTitleLine() {
+      const box = make("div", "social-title");
+      const draw = () => {
+        box.replaceChildren();
+        if (TITLES[profile.title]) box.appendChild(makeTitleName(profile.title));
+        if (!self) return;
+        const change = make("button", "social-link-button", TITLES[profile.title] ? "Change" : "Choose a title");
+        change.type = "button";
+        if (TITLES[profile.title]) change.setAttribute("aria-label", "Change your title");
+        change.addEventListener("click", choose);
+        box.appendChild(change);
+      };
+      const choose = () => {
+        const list = make("div", "title-picker");
+        const error = make("span", "social-error");
+        const option = (id, label) => {
+          const button = make("button", "social-pick-chip");
+          button.type = "button";
+          button.append(label);
+          button.setAttribute("aria-pressed", String((profile.title || "") === id));
+          button.addEventListener("click", async () => {
+            for (const other of list.querySelectorAll("button")) other.disabled = true;
+            error.textContent = "";
+            try { profile.title = await wearTitle(id); draw(); } catch (problem) {
+              error.textContent = problem.message;
+              for (const other of list.querySelectorAll("button")) other.disabled = other.classList.contains("is-locked");
+            }
+          });
+          return button;
+        };
+        const ids = Object.keys(TITLES);
+        list.append(option("", "No title"), ...ids.filter((id) => siteUnlocked(id)).map((id) => option(id, makeTitleName(id))),
+          // The rest, with the cheevo each takes (a hidden one's: not told).
+          ...ids.filter((id) => !siteUnlocked(id)).map((id) => {
+            const feat = featShown(id);
+            const button = option(id, feat.secret ? "???" : TITLES[id]);
+            button.classList.add("is-locked");
+            button.disabled = true;
+            button.title = feat.secret ? "Comes with a hidden cheevo" : `Comes with the cheevo ${feat.name}: ${feat.text}`;
+            return button;
+          }));
+        const cancel = make("button", "social-link-button", "Cancel");
+        cancel.type = "button";
+        cancel.addEventListener("click", draw);
+        list.append(cancel, error);
+        box.replaceChildren(list);
+      };
+      draw();
+      return box;
+    }
+
     /** The line under the name; yours with a button to write it. */
     function makeBio() {
       const box = make("div", "social-bio");
@@ -3174,6 +3265,7 @@
       nameRow.appendChild(site);
     }
     who.appendChild(nameRow);
+    if (self || TITLES[profile.title]) who.appendChild(makeTitleLine());
     const badges = make("div", "social-badges");
     if (profile.online) badges.appendChild(makeOnlineBadge(profile.online, self));
     if (steam) {
@@ -4155,6 +4247,12 @@
       const title = make("strong", "feat-name", secret ? "???" : name);
       if (fresh) title.appendChild(make("span", "feat-new", "New"));
       words.append(title, make("span", "feat-text", secret ? "Hidden cheevo. Keep exploring…" : text));
+      // The title it comes with (a hidden one's, still locked: only that there is one).
+      if (TITLES[id]) {
+        const line = make("span", "feat-title", at ? "Title unlocked: " : "Unlocks a title: ");
+        line.append(secret ? "???" : makeTitleName(id));
+        words.appendChild(line);
+      }
       // The note folds away behind "Read the note", so its card stays the size of the others in its row.
       if (at && SITE_NOTES[id]) {
         const note = make("details", "feat-note-box");
@@ -4340,6 +4438,31 @@
     if (!toastShowing) nextUnlockToast();
   }
 
+  /** The bottom of a cheevo's toast, when it comes with a title: its name, and a button to wear it. */
+  function makeTitleUnlock(id) {
+    const row = make("div", "unlock-toast-title");
+    const words = make("span", "unlock-toast-text", "New title: ");
+    words.appendChild(makeTitleName(id));
+    row.appendChild(words);
+    if (!api.signedIn()) return row;
+    const wear = make("button", "button button--small", "Use it");
+    wear.type = "button";
+    wear.addEventListener("click", async (event) => {
+      event.stopPropagation();   // (not a click on the toast itself: Quick Draw)
+      wear.disabled = true;
+      try {
+        await wearTitle(id);
+        wear.textContent = "In use ✓";
+      } catch (error) {
+        wear.textContent = "Try again";
+        wear.title = error.message;
+        wear.disabled = false;
+      }
+    });
+    row.appendChild(wear);
+    return row;
+  }
+
   /** An "Achievement unlocked" toast that slides in at the bottom right, and leaves after a few seconds. */
   function nextUnlockToast() {
     const next = toastQueue.shift();
@@ -4355,11 +4478,17 @@
     words.append(make("span", "unlock-toast-kicker", rare ? "Rare cheevo unlocked" : "Cheevo unlocked"),
       make("strong", "unlock-toast-name", name), make("span", "unlock-toast-text", text));
     toast.append(icon, words);
+    if (TITLES[id]) toast.appendChild(makeTitleUnlock(id));
     const shownAt = performance.now();
     toast.addEventListener("click", () => { if (performance.now() - shownAt <= 1000) unlockSite("quick-draw"); });
     document.body.appendChild(toast);
-    setTimeout(() => toast.classList.add("unlock-toast--out"), 4200);
-    setTimeout(() => { toast.remove(); nextUnlockToast(); }, 4800);
+    // (With a title: a little longer, and not while the pointer or the keyboard is on it.)
+    const leave = () => {
+      if (TITLES[id] && toast.matches(":hover, :focus-within")) return setTimeout(leave, 1000);
+      toast.classList.add("unlock-toast--out");
+      setTimeout(() => { toast.remove(); nextUnlockToast(); }, 600);
+    };
+    setTimeout(leave, TITLES[id] ? 7000 : 4200);
   }
 
   function makeTagline() {

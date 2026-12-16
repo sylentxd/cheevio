@@ -28,6 +28,7 @@
      react    { name, item, on }    → { count, mine }
      showcase { ids }               → { showcase }
      bio      { text }              → { bio }        one line under the name, at most BIO_MAX characters
+     title    { id }                → { title }      the title under the name: the cheevo it comes with (one of TITLES, unlocked; "": none)
      favorite-add { appid } / favorite-remove { appid } → { favorites: [{ appid, name, header }] }   at most FAVORITES
      help-add { appid, note } / help-remove { appid }   → { help }   at most HELP_MAX games
                                        (name and header: looked up by accounts.js as a game is added, and kept)
@@ -66,6 +67,9 @@ const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy"
   "own-lol", "own-love", "own-cool", "own-shock", "own-cry", "own-rage", "own-devil", "own-champ",
   "own-sad", "own-think", "own-nerd", "own-sick", "own-dead", "own-party", "own-gamer",
   "own-trophy", "own-diamond", "own-again", "own-broken", "own-perfect", "own-sleepy", "own-tongue"];
+// The cheevos that come with a title (js/app.js: TITLES has the titles and their colours).
+const TITLES = ["perfectionist-3", "one-who-knocks", "coin", "five-nights", "meow", "cookie-clicker", "doomscroller", "bundle-victim",
+  "early-adopter", "best-user", "detective", "precious", "collector-3", "nemesis", "underdog"];
 const BIO_MAX = 120;                  // characters
 const FAVORITES = 5;
 const HELP_MAX = 5;                   // games an account can ask help with at once
@@ -73,7 +77,7 @@ const HELP_NOTE_MAX = 140;
 const ALERT_DAYS = 30;                // how far back notifications go (friend requests waiting: however old)
 const ALERTS_SHOWN = 60;
 // Actions that can't change anyone's notifications: the counts kept in memory stay (alertCount).
-const ALERT_READS = ["profile", "people", "by-steam", "friends", "feed", "here", "online", "banner", "showcase", "bio",
+const ALERT_READS = ["profile", "people", "by-steam", "friends", "feed", "here", "online", "banner", "showcase", "bio", "title",
   "favorite-add", "favorite-remove", "buddies", "steam-code", "steam-verify", "steam-unlink"];
 const ONLINE_SECONDS = 180;           // the page says "here" every minute: three missed and they're offline
 const LAST_SEEN_EVERY = 600;          // seconds between writes of when an account was last here (in between: in memory)
@@ -88,7 +92,7 @@ export function socialTables(sql) {
   for (const [column, type] of [["steamid", "TEXT"], ["steam_name", "TEXT"], ["steam_avatar", "TEXT"],
     ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"], ["banner", "TEXT"],
     ["last_seen", "INTEGER"], ["hide_online", "INTEGER DEFAULT 0"],
-    ["bio", "TEXT"], ["favorites", "TEXT"], ["alerts_seen", "INTEGER"]]) {
+    ["bio", "TEXT"], ["title", "TEXT"], ["favorites", "TEXT"], ["alerts_seen", "INTEGER"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
       sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
     }
@@ -127,7 +131,7 @@ export function dropSocial(sql, id) {
 const PUBLIC_ACTIONS = ["profile", "people", "by-steam"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
   "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online",
-  "bio", "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "alerts"];
+  "bio", "title", "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "alerts"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -166,6 +170,12 @@ export const socialMethods = {
         const bio = cleanText(String(body.text ?? "").replace(/\s+/g, " "), BIO_MAX);
         this.sql.exec("UPDATE accounts SET bio = ? WHERE id = ?", bio, me.id);
         return { body: { bio } };
+      }
+      case "title": {
+        const id = String(body.id ?? "");
+        if (id && !this.hasTitle(me, id)) return { status: 403, body: { error: "You haven't unlocked that title yet." } };
+        this.sql.exec("UPDATE accounts SET title = ? WHERE id = ?", id, me.id);
+        return { body: { title: id } };
       }
       case "favorite-add": return this.setFavorite(me, body, true);
       case "favorite-remove": return this.setFavorite(me, body, false);
@@ -270,6 +280,12 @@ export const socialMethods = {
   nameOf(id) { return this.sql.exec("SELECT name FROM accounts WHERE id = ?", id).toArray()[0]?.name ?? null; },
   /** An account as others see it in lists: its name, (with a proven Steam profile) that avatar, and whether it's the owner's. */
   card(row) { return { name: row.name, avatar: row.steamid ? row.steam_avatar ?? "" : "", ...(row.badge === "owner" || (row.steamid && row.steamid === OWNER_STEAMID) ? { owner: true } : {}) }; },
+
+  /** Whether an account has unlocked the cheevo a title comes with. */
+  hasTitle(row, id) {
+    if (!TITLES.includes(id)) return false;
+    try { return Number(JSON.parse(row.data || "{}")?.feats?.unlocked?.[id]) > 0; } catch { return false; }
+  },
 
   areFriends(one, two) {
     const [a, b] = [one, two].sort();
@@ -419,7 +435,7 @@ export const socialMethods = {
       profile: { name: row.name, created: row.created, unlocked, showcase: JSON.parse(row.showcase || "[]"),
         badge: row.badge || "", banner: row.banner || "", online: this.onlineOf(row, me, now),
         steam: row.steamid ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
-        bio: row.bio || "", favorites: this.favoritesOf(row),
+        bio: row.bio || "", title: this.hasTitle(row, row.title) ? row.title : "", favorites: this.favoritesOf(row),
         // (Hunting buddies: for themselves and their friends.)
         help: me && (me.id === row.id || this.areFriends(me.id, row.id)) ? this.helpOf(row, me) : null,
         counts, comments, reactions },
