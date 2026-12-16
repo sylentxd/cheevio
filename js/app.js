@@ -923,7 +923,10 @@
 
   // --- Site achievements: Cheevio's own, kept in this browser (shown at ?achievements) ---------------------
   // [id, name, what it says, hidden ("???" until unlocked), rare (gold), progress goal]. The ids are kept
-  // in the browser: never rename one (that would lose it), only add.
+  // in the browser: never rename one (that would lose it), only add. A new one goes in worker/feat-ids.js too
+  // (the helper keeps no id it doesn't know); its ids, one per line, from here:
+  //   node -e "const s=require('fs').readFileSync('js/app.js','utf8');const a=s.indexOf('const SITE_ACHIEVEMENTS = [');
+  //     console.log([...s.slice(a,s.indexOf('\n  ];',a)).matchAll(/^\s*\[\"([a-z0-9-]+)\", \"/gm)].map(m=>m[1]).join(' '))"
   const SITE_ACHIEVEMENTS = [
     ["first-hunt", "First Hunt", "Opened your first profile.", false, false],
     ["know-thyself", "Know Thyself", "Marked your own profile with the ♡.", false, false],
@@ -6226,9 +6229,11 @@ Type the name to confirm:`) !== row.name) return;
       "Steam's answers, so Steam isn't asked again: a profile for a few minutes to a day, each player's achievements for up to 30 days.",
       "The scoreboard: every public profile looked up on Cheevio gets a place, with its Steam ID, name, avatar, level, the country shown on Steam, and its Hunt Score over time.",
       "Your connection's IP address (on IPv6, its /64 network), to count requests and new profiles for the daily limits. Forgotten at midnight UTC.",
+      "Wrong passwords or recovery codes tried for an account, counted by that same address, so a guesser elsewhere can't lock you out. Forgotten after a day.",
+      "Which cheevos you have, for how rare each one is: under a random id your browser makes (or your account's, signed in), with no Steam ID. Dropped after 120 days without a visit.",
       "How many people have Cheevio open right now: counted in memory only, never stored.");
     section("With an account",
-      "Its name, which is public: it's your hunter page's address (?p=name).",
+      "Its name, which is public: it's your hunter page's address (?p=name). A name you give up stays held for 30 days, so old links still lead to you.",
       "A hash of your password (salted, 100,000 rounds of PBKDF2), never the password itself; your passkeys' public keys; a hash of your recovery code.",
       "The devices you're signed in on: the browser and system (\"Chrome on Windows\") and when each was last used.",
       `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, so they follow you to every device.`,

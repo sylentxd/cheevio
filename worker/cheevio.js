@@ -247,6 +247,7 @@ import { DurableObject } from "cloudflare:workers";
 // Cheevio accounts (passkeys, and what each account syncs): accounts.js.
 import { accountRequest, ACCOUNT_STRICT } from "./accounts.js";
 import { OWNER_STEAMID } from "./social.js";
+import { FEAT_IDS } from "./feat-ids.js";
 export { Accounts } from "./accounts.js";
 
 const STEAM_API = "https://api.steampowered.com";
@@ -454,7 +455,7 @@ export default {
     // minute above still holds.
     if (url.pathname === "/pulse") return pulse(env, ctx, cors, visitor);
     // The cheevos' rarity: asked once a visit and by the cheevos page, so not counted either.
-    if (url.pathname === "/feats") return feats(url, env, ctx, cors);
+    if (url.pathname === "/feats") return feats(request, url, env, ctx, cors, visitor);
     // Cheevio accounts (accounts.js): not counted towards the daily requests; signing in has the stricter limit above.
     // A deleted account's cheevos come out of the rarity counts too.
     if (url.pathname.startsWith("/account/")) {
@@ -462,6 +463,8 @@ export default {
         // Made (or signed in) from the owner's link or address, or a VIP's link: the profile's badge.
         badge: list(env.EXEMPT_IPS).includes(address) || (code !== "" && list(env.OWNER_CODES).includes(code)) ? "owner" : vip ? "vip" : "",
         ownerSteamid: OWNER_STEAMID,
+        // Where the request comes from (an address, an IPv6 /64): wrong passwords are counted per network.
+        network: visitor,
         memberHere: (account) => board(env, (it) => it.presence(visitor, Date.now(), account)),
         dropHunter: (hunter) => board(env, (it) => it.dropHunter(hunter)),
         resolve: (input) => (input ? resolveSteamId(input, env, ctx) : null),
@@ -672,20 +675,35 @@ async function pulse(env, ctx, cors, visitor) {
 // GET /feats?hunter=<random id>&have=a,b,c      notes that this browser has these, then the same answer
 //
 // A browser is known only by a random id it made itself (js/app.js, reportFeats): no Steam ID, no address
-// is kept. "hunters": the browsers that ever said what they have. The counts are kept for FEATS_SECONDS.
+// is kept with it. "hunters": the browsers that said what they have within FEAT_HUNTER_DAYS. The counts
+// are kept for FEATS_SECONDS.
+// Signed in (X-Cheevio-Session), the account's own hunter id and the cheevos it keeps count, not what the
+// page says. A guest's browser: only Cheevio's own ids, and at most FEAT_NEW_HUNTERS new ids a day from one
+// network (DailyCounter.newHunter), so made-up ids can't push the counts.
 const FEATS_SECONDS = 600;
-const FEAT_ID = /^[a-z0-9-]{1,40}$/;
 const FEATS_PER_REPORT = 400;
+const FEAT_NEW_HUNTERS = 3;
+const FEAT_HUNTER_DAYS = 120;
 
-async function feats(url, env, ctx, cors) {
-  const hunter = url.searchParams.get("hunter") ?? "";
+async function feats(request, url, env, ctx, cors, visitor) {
+  let hunter = url.searchParams.get("hunter") ?? "";
   if (hunter) {
     if (!/^[a-z0-9]{16,40}$/.test(hunter)) return reply({ error: "Not a hunter id." }, 400, cors);
-    const have = [...new Set(String(url.searchParams.get("have") ?? "").split(","))].filter((id) => FEAT_ID.test(id)).slice(0, FEATS_PER_REPORT);
+    let have = [...new Set(String(url.searchParams.get("have") ?? "").split(","))].filter((id) => FEAT_IDS.has(id)).slice(0, FEATS_PER_REPORT);
+    const token = (request.headers.get("X-Cheevio-Session") ?? "").slice(0, 100);
+    const mine = token && env.ACCOUNTS
+      ? await env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts")).featsFor(token).catch(() => null) : null;
+    if (mine) {
+      hunter = mine.hunter;
+      have = mine.ids.slice(0, FEATS_PER_REPORT);
+      // &was=: the browser's own id from before it signed in: its cheevos count under the account now.
+      const was = url.searchParams.get("was") ?? "";
+      if (was && was !== hunter && /^[a-z0-9]{16,40}$/.test(was)) ctx.waitUntil(board(env, (it) => it.dropHunter(was)));
+    } else if (have.length && env.DAILY_LIMIT) {
+      const known = await board(env, (it) => it.knownHunter(hunter)).catch(() => false);
+      if (!known && !(await dailyCounter(env.DAILY_LIMIT, visitor).newHunter(hunter, FEAT_NEW_HUNTERS).catch(() => false))) have = [];
+    }
     if (have.length) ctx.waitUntil(board(env, (it) => it.noteFeats(hunter, have)));
-    // &was=: the browser's own id from before it signed in: its cheevos count under the account (`hunter`) now.
-    const was = url.searchParams.get("was") ?? "";
-    if (was && was !== hunter && /^[a-z0-9]{16,40}$/.test(was)) ctx.waitUntil(board(env, (it) => it.dropHunter(was)));
   }
   const counts = await cached(ctx, "feats/counts", () => board(env, (it) => it.featCounts()), FEATS_SECONDS);
   return reply(counts ?? { hunters: 0, counts: {} }, 200, { ...cors, "Cache-Control": "no-store" });
@@ -1927,8 +1945,13 @@ export class Scoreboard extends DurableObject {
 
   /** A browser's cheevos (/feats): kept once each, never taken back. */
   noteFeats(hunter, ids) {
+    const now = Math.floor(Date.now() / 1000);
+    // Browsers not heard from in FEAT_HUNTER_DAYS: out of the counts.
+    const stale = now - FEAT_HUNTER_DAYS * 86400;
+    this.sql.exec("DELETE FROM feat_holders WHERE hunter IN (SELECT hunter FROM feat_hunters WHERE seen < ?)", stale);
+    this.sql.exec("DELETE FROM feat_hunters WHERE seen < ?", stale);
     this.sql.exec(`INSERT INTO feat_hunters (hunter, seen) VALUES (?, ?)
-      ON CONFLICT (hunter) DO UPDATE SET seen = excluded.seen`, hunter, Math.floor(Date.now() / 1000));
+      ON CONFLICT (hunter) DO UPDATE SET seen = excluded.seen`, hunter, now);
     for (const id of ids) this.sql.exec("INSERT OR IGNORE INTO feat_holders (hunter, feat) VALUES (?, ?)", hunter, id);
   }
 
@@ -1958,11 +1981,18 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("DELETE FROM feat_hunters WHERE hunter = ?", hunter);
   }
 
-  /** How many browsers have each cheevo, and how many said at all: { hunters, counts: { id: n } }. */
+  /** Whether this browser's id said what it has before (a known one isn't a new one: DailyCounter.newHunter). */
+  knownHunter(hunter) {
+    return this.sql.exec("SELECT 1 FROM feat_hunters WHERE hunter = ?", hunter).toArray().length > 0;
+  }
+
+  /** How many browsers have each cheevo, and how many said at all (within FEAT_HUNTER_DAYS): { hunters, counts: { id: n } }. */
   featCounts() {
-    const hunters = this.sql.exec("SELECT COUNT(*) AS n FROM feat_hunters").toArray()[0]?.n ?? 0;
-    const counts = Object.fromEntries(this.sql.exec("SELECT feat, COUNT(*) AS n FROM feat_holders GROUP BY feat").toArray()
-      .map((row) => [row.feat, row.n]));
+    const since = Math.floor(Date.now() / 1000) - FEAT_HUNTER_DAYS * 86400;
+    const hunters = this.sql.exec("SELECT COUNT(*) AS n FROM feat_hunters WHERE seen >= ?", since).toArray()[0]?.n ?? 0;
+    const counts = Object.fromEntries(this.sql.exec(`SELECT feat, COUNT(*) AS n FROM feat_holders
+      WHERE hunter IN (SELECT hunter FROM feat_hunters WHERE seen >= ?) GROUP BY feat`, since).toArray()
+      .map((row) => [row.feat, FEAT_IDS.has(row.feat) ? row.n : 0]).filter(([, n]) => n > 0));
     return { hunters, counts };
   }
 
@@ -3018,6 +3048,17 @@ export class DailyCounter extends DurableObject {
     await this.ctx.storage.put("today", today);
     // Allowed; the key calls used today (see VISITOR_DAILY_KEY_CALLS).
     return { keys: today.keys ?? 0, grace: today.grace ?? "" };
+  }
+
+  /** A browser's id new to the cheevos' counts: allowed for `cap` different ones a day from this network. */
+  async newHunter(hunter, cap) {
+    const today = await this.today();
+    const hunters = today.hunters ?? [];
+    if (hunters.includes(hunter)) return true;
+    if (hunters.length >= cap) return false;
+    today.hunters = [...hunters, hunter];
+    await this.ctx.storage.put("today", today);
+    return true;
   }
 
   /** Counts `n` key calls this visitor's requests just made. */

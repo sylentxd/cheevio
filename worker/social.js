@@ -419,7 +419,15 @@ export const socialMethods = {
 
   byName(name) {
     const key = String(name ?? "").trim().toLowerCase();
-    return NAME.test(key) ? this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", key).toArray()[0] ?? null : null;
+    if (!NAME.test(key)) return null;
+    // (A name given up lately still leads to the account that had it: old ?p= links. See accounts.js holdName.)
+    return this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", key).toArray()[0]
+      ?? this.sql.exec(`SELECT accounts.* FROM old_names JOIN accounts ON accounts.id = old_names.account
+        WHERE old_names.name_key = ? AND old_names.until > ?`, key, Math.floor(Date.now() / 1000)).toArray()[0] ?? null;
+  },
+  /** The cheevos an account keeps: { id: time }. */
+  keptFeats(account) {
+    try { return JSON.parse(account?.data || "{}")?.feats?.unlocked ?? {}; } catch { return {}; }
   },
   count(query, ...args) { return this.sql.exec(query, ...args).toArray()[0]?.n ?? 0; },
   blocks(owner, blocked) { return this.sql.exec("SELECT 1 FROM blocks WHERE owner = ? AND blocked = ?", owner, blocked).toArray().length > 0; },
@@ -760,6 +768,11 @@ export const socialMethods = {
     const item = String(body.item ?? "");
     if (!ITEM.test(item)) return { status: 400, body: { error: "Nothing to react to." } };
     if (blockedBy) return { status: 403, body: { error: "You can't react here." } };
+    // Only on what's really theirs: a cheevo their account keeps, a perfect game their linked Steam profile has
+    // (body.perfectOk: checked by accounts.js accountRequest, never the page's word).
+    if (body.on && (item.startsWith("feat:") ? !(item.slice(5) in this.keptFeats(other)) : body.perfectOk !== true)) {
+      return { status: 404, body: { error: "That isn't on their profile." } };
+    }
     if (body.on) this.sql.exec("INSERT OR IGNORE INTO reactions (target, item, author, created) VALUES (?, ?, ?, ?)", other.id, item, me.id, now);
     else this.sql.exec("DELETE FROM reactions WHERE target = ? AND item = ? AND author = ?", other.id, item, me.id);
     const count = this.count("SELECT COUNT(*) AS n FROM reactions WHERE target = ? AND item = ?", other.id, item);
@@ -775,7 +788,9 @@ export const socialMethods = {
   },
 
   setShowcase(me, body) {
-    const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String).filter((id) => /^[a-z0-9-]{1,40}$/.test(id)))].slice(0, SHOWCASE);
+    // Only cheevos the account keeps (so only real ones, and only earned ones).
+    const kept = this.keptFeats(me);
+    const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String).filter((id) => /^[a-z0-9-]{1,40}$/.test(id) && id in kept))].slice(0, SHOWCASE);
     this.sql.exec("UPDATE accounts SET showcase = ? WHERE id = ?", JSON.stringify(ids), me.id);
     return { body: { showcase: ids } };
   },

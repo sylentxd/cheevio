@@ -210,7 +210,10 @@
    */
   // (`was`: this browser's id from before it signed in, so its cheevos count under the account's from now on.)
   const feats = async (hunter = "", have = [], was = "") => {
-    const body = await request("/feats", hunter ? { hunter, have: have.join(","), ...(was ? { was } : {}) } : {});
+    // (Signed in: the account's token, so the helper counts what the account keeps.)
+    const token = hunter ? sessionToken() : "";
+    const body = await request("/feats", hunter ? { hunter, have: have.join(","), ...(was ? { was } : {}) } : {}, undefined,
+      token ? { "X-Cheevio-Session": token } : {});
     return { hunters: Number(body.hunters) || 0, counts: body.counts ?? {} };
   };
 
