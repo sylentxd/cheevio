@@ -30,6 +30,8 @@
      recovery-new     {}                     → { recovery }                    a new code (the old one stops working)
      password-set     { password, current }  → { account }   a new password (with the current one; a first one: within
                                                               FRESH_SECONDS of signing in). Other sign-ins end.
+     rename           { name }               → { account }   a new name (what it signs in with, and what friends see):
+                                                              once every RENAME_SECONDS (account.renameAfter: when again)
      logout           {}                     → {}
      delete           {}                     → { hunter }                      everything about the account, gone */
 
@@ -52,8 +54,9 @@ const DATA_MAX = 64 * 1024;            // what an account keeps in sync, at most
 const BODY_MAX = 96 * 1024;
 // Signing in and making accounts: the actions that get the stricter limit per minute (see cheevio.js).
 export const ACCOUNT_STRICT = ["register-options", "register-verify", "login-options", "login-verify", "recover",
-  "passkey-options", "passkey-verify", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set"];
-const FRESH_SECONDS = 15 * 60;   // a first password, added to a passkey account: only this soon after signing in
+  "passkey-options", "passkey-verify", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set", "rename"];
+const FRESH_SECONDS = 15 * 60;
+const RENAME_SECONDS = 7 * 86400;   // a new name: once a week at most (no churning through names, or holding many)   // a first password, added to a passkey account: only this soon after signing in
 const LOCK_AFTER = 5;            // wrong passwords in a row before the account waits (30 s, doubling, at most LOCK_MAX)
 const LOCK_MAX = 15 * 60;
 
@@ -299,7 +302,8 @@ export class Accounts extends DurableObject {
       id TEXT PRIMARY KEY, challenge TEXT, kind TEXT, account TEXT, name TEXT, user_id TEXT, expires INTEGER)`);
     socialTables(this.sql);
     // Passwords (added later): the stored hash (passwords.js), and wrong tries in a row / when it may try again.
-    for (const [column, type] of [["password", "TEXT"], ["failed", "INTEGER DEFAULT 0"], ["locked_until", "INTEGER DEFAULT 0"]]) {
+    // (And, later still, when it last took a new name: see rename.)
+    for (const [column, type] of [["password", "TEXT"], ["failed", "INTEGER DEFAULT 0"], ["locked_until", "INTEGER DEFAULT 0"], ["renamed", "INTEGER DEFAULT 0"]]) {
       if (!this.sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
         this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
       }
@@ -333,6 +337,7 @@ export class Accounts extends DurableObject {
       case "passkey-options": return this.passkeyOptions(account, rpID, now);
       case "passkey-verify": return this.passkeyVerify(account, body, origin, rpID, now);
       case "password-set": return this.passwordSet(account, body, token, now);
+      case "rename": return this.rename(account, body, now);
       case "recovery-new": {
         const recovery = newRecoveryCode();
         this.sql.exec("UPDATE accounts SET recovery = ? WHERE id = ?", await sha256(plainCode(recovery)), account.id);
@@ -384,6 +389,22 @@ export class Accounts extends DurableObject {
     return { body: { renamed: { from: account.name, to: wanted } } };
   }
 
+  /**
+   * A new name, the account's own choice: the same rules as a new account's, not someone else's, and once every
+   * RENAME_SECONDS (only the letters' case changed: no need to be free). Its sign-ins, passkeys, password, recovery
+   * code, number and friends all stay: only the name it signs in with (and friends see) changes.
+   */
+  rename(account, body, now) {
+    const wanted = String(body.name ?? "").trim();
+    if (!NAME.test(wanted)) return { status: 400, body: { error: "A name is 3 to 20 letters, numbers, - or _." } };
+    if (wanted === account.name) return { body: { account: this.summary(account) } };
+    const after = (account.renamed ?? 0) + RENAME_SECONDS;
+    if (after > now) return { status: 429, body: { error: `You can change your name again on ${new Date(after * 1000).toUTCString().slice(5, 16)}.` } };
+    if (wanted.toLowerCase() !== account.name_key && this.nameTaken(wanted)) return { status: 409, body: { error: "That name is taken. Try another." } };
+    this.sql.exec("UPDATE accounts SET name = ?, name_key = ?, renamed = ? WHERE id = ?", wanted, wanted.toLowerCase(), now, account.id);
+    return { body: { account: this.summary(this.sql.exec("SELECT * FROM accounts WHERE id = ?", account.id).toArray()[0]) } };
+  }
+
   /** The owner deletes an account: as its own Delete does (the hunter goes back, for the rarity counts). */
   adminDelete(name) {
     const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
@@ -414,7 +435,7 @@ export class Accounts extends DurableObject {
   summary(account) {
     const passkeys = this.sql.exec("SELECT COUNT(*) AS n FROM passkeys WHERE account = ?", account.id).toArray()[0]?.n ?? 0;
     return { name: account.name, number: account.number, created: account.created, hunter: account.hunter, passkeys, synced: account.synced ?? 0,
-      password: Boolean(account.password),
+      password: Boolean(account.password), renameAfter: account.renamed ? account.renamed + RENAME_SECONDS : 0,
       steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
       steamPending: account.steam_pending ? { steamid: account.steam_pending, code: account.steam_code } : null,
       showcase: JSON.parse(account.showcase || "[]"), badge: account.badge || "" };

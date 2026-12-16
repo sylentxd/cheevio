@@ -3164,7 +3164,7 @@
       }
       buttons.push(action("Back", false, async () => showSignedOut()));
       show(title("Create an account"),
-        words("Everyone sees you as a hunter number, like Hunter #42. Your name is for signing in, and only friends you add see it. Pick a password, or use a passkey instead: your device's fingerprint, face or PIN, no password to remember."),
+        words("Everyone sees you as a hunter number, like Hunter #42. You sign in with your name, and only friends you add see it, on your profile. You can change it later. Pick a password, or use a passkey instead: your device's fingerprint, face or PIN, no password to remember."),
         form(create, nameField, passwordBox, againBox, row(...buttons)));
       name.addEventListener("input", () => onName(name.value.trim()));   // (the popup's card shows it as it's typed)
       name.focus();
@@ -3220,6 +3220,23 @@
       (current ?? password).focus();
     }
 
+    // A new name (signed in): what you sign in with, and what your friends see on your profile. Once a week.
+    function showRename() {
+      const [nameField, name] = field("New name", "3–20 letters, numbers, - or _", { maxLength: 20, autocomplete: "username", value: accountInfo?.name ?? "" });
+      const save = action("Save name", true, async () => {
+        const wanted = name.value.trim();
+        if (!/^[A-Za-z0-9_-]{3,20}$/.test(wanted)) throw new Error("A name is 3 to 20 letters, numbers, - or _.");
+        noteAccount({ ...accountInfo, ...(await api.account("rename", { name: wanted })).account });
+        showSignedIn();
+        status.textContent = `You're ${wanted} now. Sign in with it from here on (a password manager may need it too).`;
+      });
+      show(title("Change your name"),
+        words("Your friends see it big on your profile, and you sign in with it. Your number, friends, password, passkeys and recovery code all stay. You can change it once a week."),
+        form(save, nameField, row(save, action("Back", false, async () => showSignedIn()))));
+      name.focus();
+      name.select();
+    }
+
     function showRecover() {
       const [nameField, name] = field("Account name", "Your account name", { maxLength: 20 });
       const [codeField, code] = field("Recovery code", "XXXX-XXXX-XXXX-XXXX-XXXX", { maxLength: 40 });
@@ -3258,6 +3275,7 @@
       view.textContent = "View my profile";
       show(title("Your Cheevio account"), line,
         row(view, action("Sync now", false, async () => { await syncAccount(); redraw(); }),
+          action("Change name", false, async () => showRename()),
           action(info?.password ? "Change password" : "Add a password", false, async () => showPassword()),
           ...(api.passkeysSupported() ? [action("Add a passkey here", false, async () => {
             const { challengeId, options } = await api.account("passkey-options");
