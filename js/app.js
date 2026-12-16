@@ -1170,6 +1170,13 @@
     ["left-on-read", "Left on Read", "Answered a friend request that had been waiting for 30 days or more.", true, false],
     ["emoji-movie", "Emoji Movie", "Wrote a guestbook message with nothing but emojis.", true, false],
     ["full-set", "Full Set", "Used every Cheevoticon on your profile, in guestbooks or as a reaction.", false, false],
+    // (Fan Mail and Trophy Cabinet: worker/social.js, earnedBy. The others here: syncAccount, noteAccount, the Overview's layout, unlockSite.)
+    ["new-phone", "New Phone, Who Dis?", "Signed in on another device, and your cheevos were there waiting.", false, false],
+    ["its-really-me", "It's Really Me", "Linked and verified your Steam profile.", false, false],
+    ["fan-mail", "Fan Mail", "Messages in your guestbook from 5 different hunters.", false, false, 5],
+    ["trophy-cabinet", "Trophy Cabinet", "Filled every spot in your cheevo showcase.", false, false],
+    ["just-right", "Just Right", "Rearranged the cards on your profile's Overview. Everything in its place.", false, false],
+    ["set-complete", "Set Complete", "Unlocked every cheevo in one group.", false, false],
     ["alt-f4", "Alt+F4", "Typed alt f4. It did exactly what it says.", true, false],
     // Playing and hours (checkOwnProfile, checkStoreCheevos); Snake and the coin flip (openArcade).
     ["snake", "Snake? Snaaake!", "Typed snake, and ate 20 trophies without biting yourself.", true, false],
@@ -1210,12 +1217,14 @@
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
   const FEAT_GROUPS = [
     ["Getting around", "first-hunt know-thyself lurker look-back explorer scholar fine-print detective credits better-call-saul lost redacted "
-      + "show-off business-card those-who-come-after desire spoiler dark-passenger time-traveller patience speedy-delivery videotapes thank-you mentalist"],
+      + "show-off business-card those-who-come-after desire spoiler dark-passenger time-traveller patience speedy-delivery videotapes thank-you mentalist "
+      + "set-complete"],
     ["Profiles and pins", "collector collector-2 collector-3 blood-slides globetrotter north-remembers speedrunner eeny-meeny picking-favorites "
       + "shelby full-house precious mayhem-vote the-purge surprise imposter second-opinion press-f echo"],
     ["Comparing", "rival self-love matchmaker underdog one-batch fist-my-bump preem-choom nemesis far-lands kindred-spirits great-minds generation-gap"],
     ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 conversation-starter ghost-mode caught-you doomscroller "
-      + "i-got-you player-2 better-together identity-crisis top-5 left-on-read emoji-movie full-set"],
+      + "i-got-you player-2 better-together identity-crisis top-5 left-on-read emoji-movie full-set new-phone its-really-me fan-mail "
+      + "trophy-cabinet just-right"],
     ["Friends and scoreboards", "among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us "
       + "squad-goals among-the-best very-best prime-asset champion podium group-effort not-entertained ghost-town tourist aura-farming paul-allen"],
     ["Your Steam profile", "perfectionist perfectionist-2 full-stack perfectionist-3 needle addict fresh-unlock weekend-warrior on-fire grand-collector "
@@ -1370,6 +1379,9 @@
     // (Only the cheevos there still are: a removed one may still be in a browser's list.)
     if (SITE_ACHIEVEMENTS.filter(([key]) => state.unlocked[key]).length === 50) state.fiftyDay = new Date().toDateString();   // Thank You for Hunting
     memory.set(SITE_KEY, state);
+    // Set Complete: this one finished its group (after the rest, so it's counted as it's shown).
+    const group = FEAT_GROUPS.find(([, ids]) => ids.includes(id));
+    if (group && group[1].every((key) => state.unlocked[key])) setTimeout(() => unlockSite("set-complete"));
     showUnlockToast(item[1], item[2], item[4], id);
     recentUnlocks.push(Date.now());
     while (recentUnlocks.length && Date.now() - recentUnlocks[0] > 60000) recentUnlocks.shift();
@@ -1554,6 +1566,7 @@
     if (info?.name) {
       memory.set(ACCOUNT_NAME_KEY, info.name);
       memory.set(ACCOUNT_STEAM_KEY, info.steam?.steamid ?? "");
+      if (info.steam?.steamid) unlockSite("its-really-me");   // (a verified link only: a pending one is steamPending)
     } else if (!info && !api.signedIn()) {
       memory.remove(ACCOUNT_NAME_KEY);
       memory.remove(ACCOUNT_STEAM_KEY);
@@ -1922,8 +1935,12 @@
         const kept = await api.account("me");
         noteAccount(kept.account);
         useAccountHunter(kept.account?.hunter);
+        // New Phone, Who Dis?: the account brought cheevos this device didn't have (earned on another one).
+        const mineHere = siteState().unlocked;
+        const fromAccount = Object.keys(kept.data?.feats?.unlocked ?? {}).filter((key) => featById.has(key) && !mineHere[key]);
         const merged = mergeSync(localSync(), kept.data);
         applySync(merged);
+        if (fromAccount.length) unlockSite("new-phone");
         if (sameJson(merged, kept.data)) break;
         try {
           await api.account("save", { data: merged, version: kept.version });
@@ -2956,27 +2973,45 @@
         if (event.key === "Tab" && ++tabs >= 25) unlockSite("keyboard-warrior");
       });
     }
+    // What was typed, the last 20 characters, for the words below. In a box: what's in it up to the cursor, on every
+    // change (so Backspace, autocorrect and phone keyboards count: those send keydowns without the letter, key
+    // "Unidentified"). Anywhere else: the keys pressed.
     let arcade = 0;
+    const EDITABLE = "input, textarea, select, [contenteditable]";
     document.addEventListener("keydown", (event) => {
-      clearTimeout(arcade);
+      if (event.target.closest?.(EDITABLE)) return;   // (the box's own input event counts it)
+      if (event.key === "Backspace") { typed = typed.slice(0, -1); return; }
       if (event.key.length !== 1) return;
+      clearTimeout(arcade);
       // Press F to Pay Respects: F on a private profile's page (not while typing in a box).
       if (event.key.toLowerCase() === "f" && !event.ctrlKey && !event.metaKey && !event.altKey
-        && !event.target.closest?.("input, textarea, select, [contenteditable]") && document.querySelector(".message--private")) payRespects();
+        && document.querySelector(".message--private")) payRespects();
       typed = (typed + event.key.toLowerCase()).slice(-20);
+      checkTyped(event.target);
+    });
+    document.addEventListener("input", (event) => {
+      const box = event.target;
+      if (!box.closest?.("input, textarea, [contenteditable]") || box.type === "password") return;
+      const text = box.isContentEditable ? box.textContent : String(box.value ?? "");
+      const caret = Number.isInteger(box.selectionStart) ? box.selectionStart : text.length;
+      typed = text.slice(0, caret).toLowerCase().slice(-20);
+      clearTimeout(arcade);
+      checkTyped(box);
+    }, true);
+    function checkTyped(target) {
       if (CHEATS.some((cheat) => typed.endsWith(cheat))) unlockSite("gta");
       if (typed.endsWith("coral")) unlockSite("coral");
       if (typed.endsWith("rock and stone")) unlockSite("rock-and-stone");
       if (typed.endsWith("hello there")) unlockSite("hello-there");
       if (/(^|[^a-z])gg$/.test(typed)) unlockSite("great-sportsmanship");
       if (typed.endsWith("rm -rf")) niceTry();
-      // (Not while writing something: the tab closes, and it would be lost.)
-      const writing = event.target.closest?.("textarea, [contenteditable], .social input, .account-box input, .account-dialog input");
-      if (/alt ?\+? ?f4$/.test(typed) && !writing) altF4();
-      if (typed.endsWith("sylent") && !writing) beHunted();
+      // While writing something: the cheevo, without the show (Alt+F4 would close the tab, and the text with it).
+      const writing = target.closest?.("textarea, [contenteditable], .social input, .account-box input, .account-dialog input");
+      if (/alt ?\+? ?f4$/.test(typed)) { if (writing) unlockSite("alt-f4"); else altF4(); }
+      if (typed.endsWith("sylent")) { if (writing) unlockSite("hunted"); else beHunted(); }
       // "snake", "flip": a moment later, if that was the whole word. Anywhere but in a box that isn't the profile search.
       const game = typed.match(/(?:^|[^a-z])(snake|flip)$/)?.[1];
-      if (game && (event.target.closest?.(".search") || !event.target.closest?.("input, textarea, select, [contenteditable]"))) {
+      if (game && (target.closest?.(".search") || !target.closest?.(EDITABLE))) {
         arcade = setTimeout(() => openArcade(game), 600);
       }
       if (typed.endsWith("ping")) pong();
@@ -2984,7 +3019,7 @@
       if (typed.endsWith("night")) nightVision();
       if (typed.endsWith("murkoff")) psychosis();
       if (typed.endsWith("hello") && online === 1) unlockSite("is-anyone-there");
-    });
+    }
     // Back from another sylent.eu site's tab: what was done there unlocks at once.
     document.addEventListener("visibilitychange", () => { if (!document.hidden) readSiteCookie(); });
     document.querySelector(".footer-credit")?.addEventListener("click", () => unlockSite("credits"));
@@ -4356,7 +4391,7 @@
         clearTimeout(timer);
         timer = setTimeout(() => {
           const now = copy(layout);
-          saving = saving.then(() => api.account("layout", now)).then(() => { hint.textContent = "Saved. Visitors see it like this."; },
+          saving = saving.then(() => api.account("layout", now)).then(() => { hint.textContent = "Saved. Visitors see it like this."; unlockSite("just-right"); },
             (error) => { hint.textContent = `Couldn't save it: ${error.message}`; });
         }, 500);
       };
@@ -4549,7 +4584,8 @@
           save.disabled = true;
           buttons.querySelector(".social-error")?.remove();
           try {
-            await api.account("showcase", { ids: [...chosen].filter((id) => mineIds.includes(id)) });   // (a Set keeps the order picked)
+            const { showcase: saved } = await api.account("showcase", { ids: [...chosen].filter((id) => mineIds.includes(id)) });   // (a Set keeps the order picked)
+            if ((saved?.length ?? 0) >= SHOWCASE_MAX) unlockSite("trophy-cabinet");
           } catch (error) {
             save.disabled = false;
             buttons.appendChild(make("span", "social-error", error.message || "Couldn't save it. Try again."));

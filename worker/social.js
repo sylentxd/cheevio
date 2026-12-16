@@ -392,6 +392,8 @@ export const socialMethods = {
       has("SELECT 1 FROM helped WHERE author = ?1 LIMIT 1") && "i-got-you",
       has("SELECT 1 FROM helped WHERE account = ?1 LIMIT 1") && "player-2",
       this.usedEveryEmoji(me) && "full-set",
+      has(`SELECT 1 FROM comments WHERE profile = ?1 AND author != ?1 GROUP BY profile HAVING COUNT(DISTINCT author) >= 5`) && "fan-mail",
+      has(`SELECT 1 FROM accounts WHERE id = ?1 AND json_valid(showcase) AND json_array_length(showcase) >= ${SHOWCASE}`) && "trophy-cabinet",
     ].filter(Boolean);
   },
 

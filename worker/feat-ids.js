@@ -36,5 +36,6 @@ export const FEAT_IDS = new Set([
   "conversation-starter", "ghost-mode", "caught-you", "doomscroller", "i-got-you", "player-2", "better-together",
   "identity-crisis", "top-5", "left-on-read", "emoji-movie", "full-set", "alt-f4", "snake", "tails", "peaceful-life",
   "five-more-minutes", "half-a-day", "nice-run", "welcome-back", "one-more-turn", "triple-digits", "honest-work",
-  "year-of-my-life", "wrong-button", "no-thoughts", "hunted"
+  "year-of-my-life", "wrong-button", "no-thoughts", "hunted",
+  "new-phone", "its-really-me", "fan-mail", "trophy-cabinet", "just-right", "set-complete",
 ]);

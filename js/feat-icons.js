@@ -6,6 +6,12 @@
    Hidden achievements show the "question" icon until they are unlocked (js/app.js, featIcon). */
 (() => {
   const LINE = {
+    "new-phone": "<rect x=\"7.5\" y=\"2.5\" width=\"9\" height=\"19\" rx=\"2\"/><path d=\"M11 18.5h2\"/><path d=\"M3 10.5a4.5 4.5 0 0 1 3-4.2M2.8 6.3l3.2 0 0 3.2\"/><path d=\"M21 13.5a4.5 4.5 0 0 1-3 4.2M21.2 17.7l-3.2 0 0-3.2\"/>",
+    "its-really-me": "<path d=\"M12 2.5l2.4 1.7 2.9-.1.9 2.8 2.3 1.8-.9 2.8.9 2.8-2.3 1.8-.9 2.8-2.9-.1L12 21.5l-2.4-1.7-2.9.1-.9-2.8-2.3-1.8.9-2.8-.9-2.8 2.3-1.8.9-2.8 2.9.1z\"/><path d=\"M8.5 12l2.5 2.5 4.5-5\"/>",
+    "fan-mail": "<rect x=\"2.5\" y=\"7\" width=\"15\" height=\"11\" rx=\"1.5\"/><path d=\"M3 8l7 5.5L17 8\"/><path d=\"M19.5 7.2s-2.5-1.4-2.5-3.1a1.2 1.2 0 0 1 2.5-.6 1.2 1.2 0 0 1 2.5.6c0 1.7-2.5 3.1-2.5 3.1z\" fill=\"currentColor\" stroke=\"none\"/>",
+    "trophy-cabinet": "<rect x=\"3\" y=\"2.5\" width=\"18\" height=\"19\" rx=\"1.5\"/><path d=\"M3 12h18\"/><path d=\"M6 5.5h3v1.5a1.5 1.5 0 0 1-3 0zM7.5 8.5V10M6.5 10h2\"/><path d=\"M15 5.5h3v1.5a1.5 1.5 0 0 1-3 0zM16.5 8.5V10M15.5 10h2\"/><path d=\"M10.5 14.5h3v1.5a1.5 1.5 0 0 1-3 0zM12 17.5V19M11 19h2\"/>",
+    "just-right": "<rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"3.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"13.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke-dasharray=\"2 2\"/><path d=\"M8.5 17h6.5M13 15l2 2-2 2\"/>",
+    "set-complete": "<rect x=\"4\" y=\"3.5\" width=\"16\" height=\"17\" rx=\"2\"/><path d=\"M7.5 8.5l1.5 1.5 3-3M7.5 15l1.5 1.5 3-3M14.5 9h2.5M14.5 15.5h2.5\"/>",
     "time-traveller": "<rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15\" rx=\"2\"/><path d=\"M3.5 10h17M8 3v4M16 3v4\"/><path d=\"M16 15H9M11.5 12.5L9 15l2.5 2.5\"/>",
     "day-one": "<path d=\"M3 18h18M6 21h12\"/><path d=\"M7 18a5 5 0 0 1 10 0\"/><path d=\"M12 6.5v3M5.5 10l2 2M18.5 10l-2 2M2.5 14.5h2M19.5 14.5h2\"/>",
     "necromancer": "<path d=\"M7 20V9a5 5 0 0 1 10 0v11\"/><path d=\"M4 20h16\"/><path d=\"M12 9v5M10 11h4\"/><path d=\"M19 2.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z\"/>",
@@ -209,6 +215,12 @@
     "ghost-mode": "ghost-mode",
     "caught-you": "caught-you",
     "doomscroller": "doomscroller",
+    "new-phone": "new-phone",
+    "its-really-me": "its-really-me",
+    "fan-mail": "fan-mail",
+    "trophy-cabinet": "trophy-cabinet",
+    "just-right": "just-right",
+    "set-complete": "set-complete",
     "franchise-fan": "franchise-fan",
     "moving-target": "moving-target",
     "time-traveller": "time-traveller",

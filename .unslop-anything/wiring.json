@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "targets": [
+    "css/styles.css",
+    "index.html"
+  ],
+  "items": [
+    {
+      "kind": "file",
+      "value": "css/styles.css",
+      "file": "css/styles.css",
+      "line": 1
+    },
+    {
+      "kind": "link",
+      "value": "?features",
+      "line": 2047,
+      "file": "css/styles.css"
+    },
+    {
+      "kind": "file",
+      "value": "index.html",
+      "file": "index.html",
+      "line": 1
+    },
+    {
+      "kind": "link",
+      "value": "assets/favicon.svg?v=2",
+      "line": 17,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "https://fonts.googleapis.com",
+      "line": 31,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "https://fonts.gstatic.com",
+      "line": 32,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "https://fonts.googleapis.com/css2?family=Geom:ital,wght@0,300..900;1,300..900&display=swap",
+      "line": 33,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "css/styles.css",
+      "line": 34,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "css/christmas.css",
+      "line": 35,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "./",
+      "line": 41,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "?board",
+      "line": 48,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "?hunt-score",
+      "line": 49,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "?features",
+      "line": 50,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "?expedition",
+      "line": 51,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "?achievements",
+      "line": 66,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "?account",
+      "line": 73,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "https://www.sylent.eu/",
+      "line": 85,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "https://www.sylent.eu/?site=Cheevio#contact",
+      "line": 86,
+      "file": "index.html"
+    },
+    {
+      "kind": "link",
+      "value": "?privacy",
+      "line": 87,
+      "file": "index.html"
+    },
+    {
+      "kind": "field",
+      "value": "profile",
+      "line": 55,
+      "file": "index.html"
+    },
+    {
+      "kind": "id",
+      "value": "top-search",
+      "line": 53,
+      "file": "index.html"
+    },
+    {
+      "kind": "id",
+      "value": "top-profile",
+      "line": 55,
+      "file": "index.html"
+    },
+    {
+      "kind": "id",
+      "value": "app",
+      "line": 79,
+      "file": "index.html"
+    }
+  ]
+}
