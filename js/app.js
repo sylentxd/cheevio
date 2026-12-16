@@ -3075,6 +3075,8 @@
       const vip = make("span", "social-badge social-badge--vip", "★ Friend of Cheevio");
       vip.title = "A VIP: made with a personal Friend of Cheevio link";
       badges.appendChild(vip);
+    }
+    if (steam) {
       if (steam.country) {
         const where = make("span", "social-badge");
         where.append(makeFlag(steam.country), steam.country);
@@ -3422,7 +3424,7 @@
       };
       function editShowcase() {
         const chosen = new Set(picked);
-        box.replaceChildren(make("h2", "social-card-title", `Showcase: pick up to ${SHOWCASE_MAX}`));
+        box.replaceChildren(make("h2", "social-card-title", `Showcase: pick up to ${SHOWCASE_MAX}, in the order to show them`));
         const grid = make("div", "social-pick");
         const mineIds = SITE_ACHIEVEMENTS.map(([id]) => id).filter((id) => siteUnlocked(id));
         if (!mineIds.length) grid.appendChild(make("p", "social-empty", "Unlock some cheevos first."));
@@ -3440,7 +3442,14 @@
         save.type = "button";
         save.addEventListener("click", async () => {
           save.disabled = true;
-          await api.account("showcase", { ids: mineIds.filter((id) => chosen.has(id)) }).catch(() => {});
+          buttons.querySelector(".social-error")?.remove();
+          try {
+            await api.account("showcase", { ids: [...chosen].filter((id) => mineIds.includes(id)) });   // (a Set keeps the order picked)
+          } catch (error) {
+            save.disabled = false;
+            buttons.appendChild(make("span", "social-error", error.message || "Couldn't save it. Try again."));
+            return;
+          }
           syncSoon();
           redraw();
         });
@@ -3541,9 +3550,21 @@
           const remove = make("button", "social-link-button", "Delete");
           remove.type = "button";
           remove.addEventListener("click", async () => {
-            await api.account("comment-delete", { id: comment.id }).catch(() => {});
+            remove.disabled = true;
+            top.querySelector(".social-error")?.remove();
+            try {
+              await api.account("comment-delete", { id: comment.id });
+            } catch (error) {
+              if (error.status !== 404) {   // (404: already gone)
+                remove.disabled = false;
+                top.appendChild(make("span", "social-error", error.message || "Couldn't delete it. Try again."));
+                return;
+              }
+            }
             profile.comments = profile.comments.filter((other) => other.id !== comment.id);
-            drawGuestbook();
+            // Only its row: what you're writing above stays.
+            item.remove();
+            if (!profile.comments.length) list.replaceWith(make("p", "social-empty", "No messages yet."));
           });
           top.appendChild(remove);
         }
@@ -3579,8 +3600,16 @@
               const button = make("button", `button button--small${primary ? " button--primary" : ""}`, label);
               button.type = "button";
               button.addEventListener("click", async () => {
-                button.disabled = true;
-                await api.account(action, { name: person.name }).catch(() => {});
+                const all = row.querySelectorAll("button");
+                for (const other of all) other.disabled = true;
+                row.querySelector(".social-error")?.remove();
+                try {
+                  await api.account(action, { name: person.name });
+                } catch (error) {
+                  for (const other of all) other.disabled = false;
+                  row.appendChild(make("span", "social-error", error.message || "That didn't work. Try again."));
+                  return;
+                }
                 drawPeople("friends");
               });
               row.appendChild(button);
