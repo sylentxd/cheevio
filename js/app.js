@@ -1568,7 +1568,9 @@
     document.body.appendChild(box);
     // Its right edge under the button's, or further right when that puts its left edge off a narrow screen.
     const at = button.getBoundingClientRect(), wide = document.documentElement.clientWidth;
-    box.style.top = `${at.bottom + 8}px`;
+    // (Over the button instead, with little room under it.)
+    const under = innerHeight - at.bottom;
+    if (under < 260 && at.top > under) box.style.bottom = `${innerHeight - at.top + 8}px`; else box.style.top = `${at.bottom + 8}px`;
     box.style.right = `${Math.max(8, Math.min(wide - at.right, wide - box.offsetWidth - 8))}px`;
     return close;
   }
@@ -1620,6 +1622,7 @@
       else if (alert.kind === "request") what.append("wants to be friends");
       else if (alert.kind === "friend") what.append("accepted your friend request");
       else if (alert.kind === "comment") what.append("wrote in ", toBook(me, "your guestbook"));
+      else if (alert.kind === "reply") what.append("replied ", ...(alert.item === "mine" ? ["to ", toBook(alert.place || me, "your message")] : ["in ", toBook(me, "your guestbook")]));
       else if (alert.kind === "offer") what.append("can help you with ", make("strong", "", alert.text));
       else if (alert.kind === "emoji") {
         const glyph = COMMENT_EMOJIS.find(([id]) => id === alert.item)?.[1];
@@ -1631,7 +1634,7 @@
         what.append("gave you a GG for ", make("strong", "", name));
       } else continue;
       words.append(makePersonLink(alert.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(alert.at)));
-      if (["comment", "emoji"].includes(alert.kind)) words.appendChild(makeEmojiText("p", "alert-quote", alert.text));
+      if (["comment", "reply", "emoji"].includes(alert.kind)) words.appendChild(makeEmojiText("p", "alert-quote", alert.text));
       row.appendChild(words);
       if (alert.kind === "request") {
         const buttons = make("div", "account-actions");
@@ -3255,14 +3258,23 @@
    */
   function makeGg(target, item, reactions, key, canReact) {
     const guest = !api.signedIn();
-    const gg = make("button", "social-gg");
+    const wrap = make("span", "gg-split");
+    const gg = make("button", "social-gg", "GG");
     gg.type = "button";
+    // How many, on its own: opens who they were.
+    const who = make("button", "social-gg gg-count");
+    who.type = "button";
+    who.title = "See who";
+    who.setAttribute("aria-haspopup", "dialog");
+    who.setAttribute("aria-expanded", "false");
     let { count = 0, mine = false } = reactions[key] ?? {};
     const draw = () => {
-      gg.textContent = count ? `GG ${format.number(count)}` : "GG";
       gg.setAttribute("aria-pressed", String(mine));
-      gg.title = guest ? "Sign in to say GG" : canReact ? (mine ? "Take back your GG" : "Say GG") : count ? `${count} GG` : "";
-      gg.hidden = !canReact && !guest && !count;
+      gg.title = guest ? "Sign in to say GG" : canReact ? (mine ? "Take back your GG" : "Say GG") : "";
+      who.textContent = format.number(count);
+      who.hidden = !count;
+      who.setAttribute("aria-label", `${format.number(count)} GG: see who`);
+      wrap.hidden = !canReact && !guest && !count;
     };
     gg.disabled = !canReact && !guest;
     gg.addEventListener("click", async () => {
@@ -3272,8 +3284,30 @@
       gg.disabled = false;
       draw();
     });
+    let close = null;
+    who.addEventListener("click", async () => {
+      if (close) return close();
+      const box = make("div", "gg-pop");
+      box.setAttribute("role", "dialog");
+      box.setAttribute("aria-label", "Who gave a GG");
+      box.tabIndex = -1;
+      const list = make("ul", "gg-pop-list");
+      list.appendChild(make("li", "gg-pop-note", "Loading…"));
+      box.append(make("h3", "social-card-title", `${format.number(count)} GG`), list);
+      close = dropUnder(who, box, () => { close = null; });
+      box.focus({ preventScroll: true });
+      try {
+        const { people } = await api.account("gg-list", { name: target, item });
+        list.replaceChildren(...people.map((person) => {
+          const row = make("li", "gg-pop-row");
+          row.append(makePersonLink(person), make("span", "social-event-when", format.ago(person.at)));
+          return row;
+        }));
+      } catch (error) { list.replaceChildren(make("li", "gg-pop-note", error.message)); }
+    });
     draw();
-    return gg;
+    wrap.append(gg, who);
+    return wrap;
   }
 
   /** One line of activity: a cheevo unlocked or a game perfected, when, and its GGs. */
@@ -3798,26 +3832,19 @@
 
     // Overview: Cheevio's own side of them. (Steam: one small card at the end, the rest on its tab.)
     function drawOverview() {
-      const main = make("div", "social-main");
-      const side = make("aside", "social-side");
+      const parts = { main: new Map(), side: new Map() };   // each card by its name (worker/social.js: LAYOUT), as far as there is one
 
       // Main: their favorite games, the showcase, the cheevos they unlocked lately, and the guestbook's latest.
-      if (self || profile.favorites?.length) main.appendChild(makeFavorites());
-      if (self || picked.length) main.appendChild(makeShowcase(true));
+      if (self || profile.favorites?.length) parts.main.set("favorites", makeFavorites());
+      if (self || picked.length) parts.main.set("showcase", makeShowcase(true));
       const latest = owned.map((id) => ({ item: `feat:${id}`, at: Number(profile.unlocked[id]) || 0 }))
         .filter((entry) => entry.at > 0).sort((a, b) => b.at - a.at).slice(0, 10);
       const unlocks = card("Latest cheevos", latest.length ? makeEvents(latest) : make("p", "social-empty", "Nothing yet."));
       if (owned.length > latest.length) unlocks.appendChild(makeMore(`All ${format.number(owned.length)} cheevos →`, "cheevos"));
-      main.appendChild(unlocks);
+      parts.main.set("latest", unlocks);
       const messages = make("ul", "social-comments");
-      for (const comment of profile.comments.slice(0, 3)) {
-        const item = make("li", "social-comment");
-        const top = make("div", "social-comment-top");
-        top.append(makePersonLink(comment.author), make("span", "social-event-when", format.ago(comment.created)));
-        item.append(top, makeEmojiText("p", "social-comment-text", comment.text), makeCommentReactions(comment, Boolean(viewer && !viewer.blockedBy)));
-        messages.appendChild(item);
-      }
-      main.appendChild(card("Guestbook", profile.comments.length ? messages : make("p", "social-empty", "No messages yet."),
+      for (const comment of sortedComments().slice(0, 3)) messages.appendChild(makeComment(comment));
+      parts.main.set("guestbook", card("Guestbook", profile.comments.length ? messages : make("p", "social-empty", "No messages yet."),
         makeMore(canReact && !viewer.blocked ? "Write something →" : "Open the guestbook →", "guestbook")));
 
       // Side: how far they are in each group of cheevos, friends, and Steam in short.
@@ -3831,13 +3858,13 @@
           makeProgressBar(done / all.length * 100, "social-group-bar", done === all.length));
         groups.appendChild(row);
       }
-      if (profile.help && (self || profile.help.length)) side.appendChild(makeHelp());
-      side.appendChild(card("Cheevo progress", groups));
+      if (profile.help && (self || profile.help.length)) parts.side.set("help", makeHelp());
+      parts.side.set("progress", card("Cheevo progress", groups));
       if (profile.counts.friends) {
         const faces = make("div", "social-faces");
         faces.appendChild(makeLoading());
         const box = card(`Friends · ${format.number(profile.counts.friends)}`, faces);
-        side.appendChild(box);
+        parts.side.set("friends", box);
         api.account("people", { name: profile.name, kind: "friends" }).then(({ people: list }) => {
           faces.replaceChildren(...list.slice(0, 12).map((person) => {
             const link = makeNavLink("social-face", { p: person.name });
@@ -3854,13 +3881,93 @@
           item.append(make("span", "", label), make("strong", "", format.number(value)));
           facts.appendChild(item);
         }
-        side.appendChild(card("Steam", ...(totals ? [facts] : []), makeMore("Games and library →", "steam")));
+        parts.side.set("steam", card("Steam", ...(totals ? [facts] : []), makeMore("Games and library →", "steam")));
       } else if (self) {
-        side.appendChild(card("Steam", make("p", "social-empty", "Link your Steam profile to show your Hunt Score and games too."), makeMore("Link Steam →", "steam")));
+        parts.side.set("steam", card("Steam", make("p", "social-empty", "Link your Steam profile to show your Hunt Score and games too."), makeMore("Link Steam →", "steam")));
       }
+      panel.replaceChildren(...arrangeOverview(parts));
+    }
+
+    /**
+     * The Overview's cards as their owner arranged them (profile.layout: { main, side, off }); yours with Customize:
+     * every card then has buttons to move it up or down its column, or hide it. Kept as you go.
+     */
+    function arrangeOverview(parts) {
+      const usual = { main: ["favorites", "showcase", "latest", "guestbook"], side: ["help", "progress", "friends", "steam"], off: [] };
+      const names = { favorites: "Favorite games", showcase: "Cheevo showcase", latest: "Latest cheevos", guestbook: "Guestbook",
+        help: "Needs help with", progress: "Cheevo progress", friends: "Friends", steam: "Steam" };
+      const copy = (from) => ({ main: [...from.main], side: [...from.side], off: [...from.off] });
+      let layout = copy(profile.layout ?? usual);
+      let editing = false;
       const grid = make("div", "social-overview");
-      grid.append(main, side);
-      panel.replaceChildren(grid);
+      const columns = { main: make("div", "social-main"), side: make("aside", "social-side") };
+      grid.append(columns.main, columns.side);
+      const bar = make("div", "overview-bar");
+      const hint = make("p", "overview-hint");
+      hint.setAttribute("role", "status");
+      const reset = make("button", "button button--small", "Reset");
+      const edit = make("button", "button button--small", "Customize");
+      reset.type = edit.type = "button";
+      // Sent one after the other, so the last one stays.
+      let saving = Promise.resolve(), timer = 0;
+      const save = () => {
+        profile.layout = copy(layout);
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const now = copy(layout);
+          saving = saving.then(() => api.account("layout", now)).then(() => { hint.textContent = "Saved. Visitors see it like this."; },
+            (error) => { hint.textContent = `Couldn't save it: ${error.message}`; });
+        }, 500);
+      };
+      const draw = () => {
+        for (const column of ["main", "side"]) {
+          const there = layout[column].filter((id) => parts[column].has(id) && (editing || !layout.off.includes(id)));
+          columns[column].replaceChildren(...there.map((id, i) => {
+            const box = parts[column].get(id);
+            box.inert = editing;
+            if (!editing) return box;
+            const off = layout.off.includes(id);
+            const part = make("div", `overview-part${off ? " is-off" : ""}`);
+            const tools = make("div", "overview-tools");
+            const tool = (what, label, path, run, disabled) => {
+              const button = make("button", "overview-tool");
+              button.type = "button";
+              button.disabled = disabled;
+              button.dataset.tool = `${id} ${what}`;
+              button.title = label;
+              button.setAttribute("aria-label", `${label}: ${names[id]}`);
+              button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;   // our own SVG
+              button.addEventListener("click", () => {
+                run();
+                save();
+                draw();
+                const again = grid.querySelector(`[data-tool="${id} ${what}"]`);   // (the keyboard stays where it was)
+                (again?.disabled ? again.parentElement.querySelector("button:not(:disabled)") : again)?.focus();
+              });
+              tools.appendChild(button);
+            };
+            const swap = (other) => () => {
+              const list = layout[column], x = list.indexOf(id), y = list.indexOf(other);
+              [list[x], list[y]] = [list[y], list[x]];
+            };
+            tool("up", "Move up", '<path d="M12 19V5M6 11l6-6 6 6"/>', swap(there[i - 1]), i === 0);
+            tool("down", "Move down", '<path d="M12 5v14M6 13l6 6 6-6"/>', swap(there[i + 1]), i === there.length - 1);
+            tool("eye", off ? "Show" : "Hide", `<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>${off ? '<path d="M4 4l16 16"/>' : ""}`,
+              () => { layout.off = off ? layout.off.filter((other) => other !== id) : [...layout.off, id]; }, false);
+            part.append(box, tools);
+            return part;
+          }));
+        }
+        edit.textContent = editing ? "Done" : "Customize";
+        edit.classList.toggle("button--primary", editing);
+        reset.hidden = hint.hidden = !editing;
+      };
+      edit.addEventListener("click", () => { editing = !editing; hint.textContent = "Arrows move a card, the eye hides it from your Overview."; draw(); });
+      reset.addEventListener("click", () => { layout = copy(usual); save(); draw(); });
+      draw();
+      if (!self) return [grid];
+      bar.append(hint, reset, edit);
+      return [bar, grid];
     }
 
     /** A card's last line: on to another tab. */
@@ -4199,6 +4306,117 @@
       }
     }
 
+    /** The guestbook's entries, the pinned one first. */
+    const sortedComments = () => [...profile.comments].sort((x, y) => Number(y.pinned ?? false) - Number(x.pinned ?? false));
+
+    /**
+     * A guestbook entry with its emojis and replies. With `redraw` (on the Guestbook tab: it draws the list again) also
+     * what can be done with it: reply, pin (on your own guestbook) and delete.
+     */
+    function makeComment(comment, redraw = null) {
+      const item = make("li", `social-comment${comment.pinned ? " is-pinned" : ""}`);
+      const replies = comment.replies ??= [];
+      if (comment.pinned) {
+        const mark = make("p", "pin-mark");
+        mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/></svg>';   // our own SVG
+        mark.append("Pinned");
+        item.appendChild(mark);
+      }
+      const makeTop = (entry) => {
+        const top = make("div", "social-comment-top");
+        top.append(makePersonLink(entry.author), make("span", "social-event-when", format.ago(entry.created)));
+        return top;
+      };
+      item.append(makeTop(comment), makeEmojiText("p", "social-comment-text", comment.text), makeCommentReactions(comment, Boolean(viewer && !viewer.blockedBy)));
+      if (!redraw) {
+        if (replies.length) {
+          const more = makeMore(`${format.number(replies.length)} ${replies.length === 1 ? "reply" : "replies"}`, "guestbook");
+          more.classList.add("comment-more");
+          item.appendChild(more);
+        }
+        return item;
+      }
+      const actions = make("div", "comment-actions");
+      const error = make("p", "social-error comment-error");
+      const act = (parent, label, run) => {
+        const button = make("button", "social-link-button", label);
+        button.type = "button";
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          error.textContent = "";
+          try { await run(); } catch (problem) { error.textContent = problem.message || "That didn't work. Try again."; }
+          button.disabled = false;
+        });
+        parent.appendChild(button);
+      };
+      const remove = async (id) => {
+        try { await api.account("comment-delete", { id }); } catch (problem) { if (problem.status !== 404) throw problem; }   // (404: already gone)
+      };
+      const list = make("ul", "comment-replies");
+      const drawReplies = () => list.replaceChildren(...replies.map((reply) => {
+        const row = make("li", "comment-reply");
+        const top = makeTop(reply);
+        if (reply.canDelete) {
+          act(top, "Delete", async () => {
+            await remove(reply.id);
+            replies.splice(replies.indexOf(reply), 1);
+            drawReplies();
+          });
+        }
+        row.append(top, makeEmojiText("p", "social-comment-text", reply.text));
+        return row;
+      }));
+      drawReplies();
+      let form = null;
+      if (viewer && !viewer.blockedBy && !viewer.blocked) {
+        act(actions, "Reply", () => {
+          if (form) { form.remove(); form = null; return; }
+          form = make("form", "comment-reply-form");
+          const box = make("input", "account-input");
+          Object.assign(box, { type: "text", maxLength: 280, autocomplete: "off", placeholder: `Reply to ${comment.author.name}…` });
+          box.setAttribute("aria-label", `Reply to ${comment.author.name}`);
+          const send = make("button", "button button--small button--primary", "Reply");
+          send.type = "submit";
+          const problem = make("span", "social-error");
+          form.append(box, makeEmojiInsert(box), send, problem);
+          form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            send.disabled = true;
+            problem.textContent = "";
+            try {
+              const { comment: reply } = noteEarned(await api.account("comment", { name: profile.name, text: box.value, reply: comment.id }));
+              if (onlyEmojis(reply.text)) unlockSite("emoji-movie");
+              replies.push(reply);
+              form?.remove();
+              form = null;
+              drawReplies();
+            } catch (failed) {
+              problem.textContent = failed.message;
+              send.disabled = false;
+            }
+          });
+          item.appendChild(form);
+          box.focus();
+        });
+      }
+      if (self) {
+        act(actions, comment.pinned ? "Unpin" : "Pin", async () => {
+          const { pinned } = await api.account("comment-pin", { id: comment.id, on: !comment.pinned });
+          for (const other of profile.comments) other.pinned = other.id === pinned;
+          redraw();
+        });
+      }
+      if (comment.canDelete) {
+        act(actions, "Delete", async () => {
+          await remove(comment.id);
+          profile.comments = profile.comments.filter((other) => other.id !== comment.id);
+          redraw(item);
+        });
+      }
+      item.append(actions, error, list);
+      return item;
+    }
+
     function drawGuestbook() {
       const parts = [];
       if (viewer && !viewer.blockedBy && !viewer.blocked) {
@@ -4234,37 +4452,14 @@
         parts.push(note);
       }
       const list = make("ul", "social-comments");
-      for (const comment of profile.comments) {
-        const item = make("li", "social-comment");
-        const top = make("div", "social-comment-top");
-        top.append(makePersonLink(comment.author), make("span", "social-event-when", format.ago(comment.created)));
-        if (comment.canDelete) {
-          const remove = make("button", "social-link-button", "Delete");
-          remove.type = "button";
-          remove.addEventListener("click", async () => {
-            remove.disabled = true;
-            top.querySelector(".social-error")?.remove();
-            try {
-              await api.account("comment-delete", { id: comment.id });
-            } catch (error) {
-              if (error.status !== 404) {   // (404: already gone)
-                remove.disabled = false;
-                top.appendChild(make("span", "social-error", error.message || "Couldn't delete it. Try again."));
-                return;
-              }
-            }
-            profile.comments = profile.comments.filter((other) => other.id !== comment.id);
-            // Only its row: what you're writing above stays.
-            item.remove();
-            if (!profile.comments.length) list.replaceWith(make("p", "social-empty", "No messages yet."));
-          });
-          top.appendChild(remove);
-        }
-        item.append(top, makeEmojiText("p", "social-comment-text", comment.text),
-          makeCommentReactions(comment, Boolean(viewer && !viewer.blockedBy)));
-        list.appendChild(item);
-      }
-      parts.push(profile.comments.length ? list : make("p", "social-empty", "No messages yet."));
+      const empty = make("p", "social-empty", "No messages yet.");
+      // (`gone`: only that one taken out, so a reply being written under another stays.)
+      const drawList = (gone = null) => {
+        if (gone) gone.remove(); else list.replaceChildren(...sortedComments().map((comment) => makeComment(comment, drawList)));
+        empty.hidden = profile.comments.length > 0;
+      };
+      drawList();
+      parts.push(list, empty);
       panel.replaceChildren(card("Guestbook", ...parts));
     }
 
