@@ -29,7 +29,7 @@
   /** "1 game", "3 games": a count and its noun, singular or plural. */
   const counted = (count, one, many = `${one}s`) => `${format.number(count)} ${Number(count) === 1 ? one : many}`;
 
-  const CONCURRENT = 4;          // /progress requests running at once
+  const CONCURRENT = 6;          // /progress requests running at once (4 until 2026-12-16: raised for speed; lower it if /guard shows Steam refusing)
   const LIST_KEY = "cheevio.list";
   const LAST_KEY = "cheevio.last";        // the last profile (older pages); RECENT_KEY replaces it
   const RECENT_KEY = "cheevio.recent";    // the last RECENT_MAX profiles looked up: [{ input, steamid, name, avatar }]

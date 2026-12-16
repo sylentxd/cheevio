@@ -339,7 +339,7 @@ const bigAllowance = (games) => Math.ceil(Math.ceil(games / BATCH) * 1.2) + 30;
 // Games held back come back as "busy" (the page: "Cheevio's busy today"), and load on a later day.
 const BIG_GUARD = 70000;
 const BIG_PLAYER_DAILY_CALLS = 3000;
-const BIG_PARALLEL = 5;
+const BIG_PARALLEL = 8;   // (5 until 2026-12-16: raised for faster big first loads; lower it again if Steam starts refusing, KEY_ERRORS)
 
 // Spam: strikes per visitor per day, for requests Cheevio's own page doesn't make: asking on past the
 // per-minute limit, malformed requests, an address the helper doesn't have. (Not a request from
@@ -413,6 +413,7 @@ export default {
     // Limits count per visitor: an IPv4 address, or an IPv6 /64 (one connection gets a whole /64, so
     // counting single IPv6 addresses would let it hop past every limit).
     const visitor = network(address);
+    steamHealth.colo ||= String(request.cf?.colo ?? "");   // (which data centre this copy runs in: for /guard's pauses)
     // The code a VIP's or the owner's link left in the page (see "Anti-abuse" above), if any.
     const code = (request.headers.get("X-Cheevio-Vip") ?? "").trim().slice(0, 100);
     // No limits for these addresses: the owner's (EXEMPT_IPS), and the owner's test machines (TEST_IPS);
@@ -1589,6 +1590,10 @@ export class Scoreboard extends DurableObject {
     // The same calls by Steam method, and by the player they were about (for /guard; STEAM_REPORT_DAYS kept).
     this.sql.exec("CREATE TABLE IF NOT EXISTS steam_kinds (day TEXT, kind TEXT, calls INTEGER, PRIMARY KEY (day, kind))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS steam_players (day TEXT, steamid TEXT, calls INTEGER, PRIMARY KEY (day, steamid))");
+    // Steam's health for /guard: calls it refused the key on (429 and the like), and the pauses that caused
+    // (`kind`: "key", 10 minutes, or "outage", a minute of server errors), each copy's, as they happened.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS steam_refused (day TEXT PRIMARY KEY, n INTEGER)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS steam_pauses (at INTEGER, kind TEXT, colo TEXT)");
     // The spending guard: the billing cycle in which it switched the Worker off ("" when it didn't).
     this.sql.exec("CREATE TABLE IF NOT EXISTS guard (key TEXT PRIMARY KEY, value TEXT)");
     // The Hunt Score history: everyone's score and place at the start of each UTC day.
@@ -1854,7 +1859,13 @@ export class Scoreboard extends DurableObject {
    * Adds `calls` to `day`'s Steam calls, with how many of them each method (`kinds`, { method: n }) and
    * each player (`players`, { steamid: n }) took; the day's total so far.
    */
-  addSteamCalls(day, calls, kinds = {}, players = {}) {
+  addSteamCalls(day, calls, kinds = {}, players = {}, health = null) {
+    if (health?.refused) {
+      this.sql.exec(`INSERT INTO steam_refused (day, n) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET n = n + excluded.n`, day, health.refused);
+    }
+    for (const pause of health?.pauses ?? []) {
+      this.sql.exec("INSERT INTO steam_pauses (at, kind, colo) VALUES (?, ?, ?)", pause.at, pause.kind, pause.colo ?? "");
+    }
     this.sql.exec(`INSERT INTO steam_calls (day, calls) VALUES (?, ?)
       ON CONFLICT (day) DO UPDATE SET calls = calls + excluded.calls`, day, calls);
     for (const [kind, n] of Object.entries(kinds)) {
@@ -1867,7 +1878,8 @@ export class Scoreboard extends DurableObject {
     }
     // Older days: only the last STEAM_REPORT_DAYS are kept (for /guard).
     const oldest = new Date(Date.parse(day) - (STEAM_REPORT_DAYS - 1) * DAY * 1000).toISOString().slice(0, 10);
-    for (const table of ["steam_calls", "steam_kinds", "steam_players"]) this.sql.exec(`DELETE FROM ${table} WHERE day < ?`, oldest);
+    for (const table of ["steam_calls", "steam_kinds", "steam_players", "steam_refused"]) this.sql.exec(`DELETE FROM ${table} WHERE day < ?`, oldest);
+    this.sql.exec("DELETE FROM steam_pauses WHERE at < ?", Date.parse(oldest));
     return this.sql.exec("SELECT calls FROM steam_calls WHERE day = ?", day).toArray()[0]?.calls ?? calls;
   }
 
@@ -1879,7 +1891,11 @@ export class Scoreboard extends DurableObject {
     const topPlayers = this.sql.exec(`SELECT s.steamid, p.name, p.games, s.calls FROM steam_players s
       LEFT JOIN players p ON p.steamid = s.steamid WHERE s.day = ? ORDER BY s.calls DESC LIMIT ?`, day, STEAM_REPORT_TOP).toArray()
       .map((row) => ({ steamid: row.steamid, name: row.name ?? "", games: row.games ?? null, calls: row.calls }));
-    return { calls, byMethod, topPlayers };
+    const refused = this.sql.exec("SELECT n FROM steam_refused WHERE day = ?", day).toArray()[0]?.n ?? 0;
+    const start = Date.parse(day);
+    const pauses = this.sql.exec("SELECT at, kind, colo FROM steam_pauses WHERE at >= ? AND at < ? ORDER BY at DESC LIMIT 50",
+      start, start + DAY * 1000).toArray().map((row) => ({ at: new Date(row.at).toISOString(), kind: row.kind, ...(row.colo ? { colo: row.colo } : {}) }));
+    return { calls, byMethod, topPlayers, refused, pauses };
   }
 
   /** `day`'s Steam calls so far (0 when none), without counting any. */
@@ -3409,11 +3425,15 @@ async function steamFuel(env, ctx) {
 
 /** Adds this copy's counted calls to the site's total when due (in the background, after answering). */
 function flushSteamCalls(env, ctx) {
-  if (!env.SCOREBOARD || !steamCalls.pending) return;
-  if (steamCalls.pending < FLUSH_CALLS && Date.now() - steamCalls.flushedAt < FLUSH_MS) return;
-  const { day, pending, kinds, players } = steamCalls;
+  const health = steamHealth.report;
+  if (!env.SCOREBOARD || (!steamCalls.pending && !health.refused && !health.pauses.length)) return;
+  // (A pause goes out at once; the rest now and then.)
+  if (!health.pauses.length && steamCalls.pending < FLUSH_CALLS && Date.now() - steamCalls.flushedAt < FLUSH_MS) return;
+  const { pending, kinds, players } = steamCalls;
+  const day = steamCalls.day || utcToday();
   Object.assign(steamCalls, { pending: 0, flushedAt: Date.now(), kinds: {}, players: {} });
-  ctx.waitUntil(board(env, (it) => it.addSteamCalls(day, pending, kinds, players)).then((total) => {
+  steamHealth.report = { refused: 0, pauses: [] };
+  ctx.waitUntil(board(env, (it) => it.addSteamCalls(day, pending, kinds, players, health)).then((total) => {
     if (Number.isFinite(total) && steamCalls.day === day) steamCalls.total = total;
   }));
 }
@@ -3431,7 +3451,8 @@ const OUTAGE_PAUSE_MS = 60 * 1000;
 const KEY_ERRORS = 3;
 const KEY_WINDOW_MS = 5 * 60 * 1000;
 const KEY_PAUSE_MS = 10 * 60 * 1000;
-const steamHealth = { errors: [], keyErrors: [], outageUntil: 0, keyDownUntil: 0 };
+// (report: what /guard is told next, see flushSteamCalls: key refusals counted, and the pauses started.)
+const steamHealth = { errors: [], keyErrors: [], outageUntil: 0, keyDownUntil: 0, report: { refused: 0, pauses: [] } };
 
 /** While Steam is paused: an error saying why (`outage` or `keyDown`); else null. */
 function steamPaused() {
@@ -3456,8 +3477,10 @@ function noteSteam(status, keyRefusal = false) {
   const recent = (list, window) => list.filter((at) => now - at < window);
   if (status === 429 || status === 401 || (keyRefusal && status === 403)) {
     steamHealth.keyErrors = [...recent(steamHealth.keyErrors, KEY_WINDOW_MS), now];
+    steamHealth.report.refused++;
     if (steamHealth.keyErrors.length >= KEY_ERRORS && steamHealth.keyDownUntil <= now) {
       steamHealth.keyDownUntil = now + KEY_PAUSE_MS;
+      steamHealth.report.pauses.push({ at: now, kind: "key", colo: steamHealth.colo ?? "" });
       steamHealth.keyErrors = [];
       console.error("Steam refuses the key: pausing Steam calls for", KEY_PAUSE_MS / 60000, "minutes");
     }
@@ -3465,6 +3488,7 @@ function noteSteam(status, keyRefusal = false) {
     steamHealth.errors = [...recent(steamHealth.errors, OUTAGE_WINDOW_MS), now];
     if (steamHealth.errors.length >= OUTAGE_ERRORS && steamHealth.outageUntil <= now) {
       steamHealth.outageUntil = now + OUTAGE_PAUSE_MS;
+      steamHealth.report.pauses.push({ at: now, kind: "outage", colo: steamHealth.colo ?? "" });
       steamHealth.errors = [];
       console.error("Steam keeps failing: pausing Steam calls for", OUTAGE_PAUSE_MS / 1000, "seconds");
     }
@@ -3714,6 +3738,10 @@ async function guardReport(env, cors, owner) {
     // By Steam method and by player (counted from now on; this copy's last few calls not added yet).
     byMethod: today?.byMethod ?? {},
     topPlayers: today?.topPlayers ?? [],
+    // Steam refusing: calls refused (429 and the like), and the pauses that caused ("key": 10 minutes for
+    // that copy, "outage": a minute). Pauses after big loads: lower BIG_PARALLEL (or the page's CONCURRENT).
+    health: { refused: (today?.refused ?? 0) + steamHealth.report.refused, pauses: [...steamHealth.report.pauses.map((pause) =>
+      ({ ...pause, at: new Date(pause.at).toISOString() })), ...(today?.pauses ?? [])], pauseMinutes: { key: KEY_PAUSE_MS / 60000, outage: OUTAGE_PAUSE_MS / 60000 } },
     yesterday: before ? { day: yesterday, ...before } : null,
   };
   // The end-of-day preload: on only when the day had used under PRELOAD_BELOW of Steam's allowance by its hour.
