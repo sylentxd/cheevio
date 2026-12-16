@@ -2792,12 +2792,16 @@
   }
 
   // Our own emojis (assets/emojis/<name>.svg), written as ":name:".
-  const OWN_EMOJIS = ["smile", "lol", "wink", "tongue", "cool", "love", "cry", "rage", "shock", "sleepy", "devil", "champ"];
+  const OWN_EMOJIS = ["smile", "lol", "wink", "tongue", "cool", "love", "cry", "rage", "shock", "sleepy", "devil", "champ",
+    "sad", "blush", "nerd", "think", "sick", "dead", "party", "gamer", "zip", "trophy",
+    "diamond", "again", "broken", "perfect"];
   // Emojis on guestbook entries (worker/social.js: COMMENT_EMOJIS), each once per person.
   const COMMENT_EMOJIS = [["gg", "GG"], ["heart", "❤️"], ["fire", "🔥"], ["laugh", "😂"], ["party", "🎉"], ["wow", "😮"],
     ["trophy", "🏆"], ["clap", "👏"], ["thumbsup", "👍"], ["hundred", "💯"], ["skull", "💀"], ["eyes", "👀"], ["sob", "😭"],
     ["sunglasses", "😎"], ["salute", "🫡"], ["rocket", "🚀"],
-    ...["lol", "love", "cool", "shock", "cry", "rage", "devil", "champ"].map((name) => [`own-${name}`, `:${name}:`])];
+    ...["lol", "love", "cool", "shock", "cry", "rage", "devil", "champ",
+      "sad", "think", "nerd", "sick", "dead", "party", "gamer",
+      "trophy", "diamond", "again", "broken", "perfect", "sleepy", "tongue"].map((name) => [`own-${name}`, `:${name}:`])];
   // Emojis to put in what you write.
   const WRITE_EMOJIS = [...OWN_EMOJIS.map((name) => `:${name}:`),
     "😀", "😂", "🤣", "😊", "😍", "😎", "🤔", "😮", "😢", "😭", "😡", "💀", "👀", "👍", "👏", "🙌",
@@ -2817,6 +2821,14 @@
       element.append(image);
     });
     return element;
+  }
+
+  /** Fills a picker in two named parts: our own (and "GG"), then the standard ones. makePick draws one item of the list. */
+  function fillEmojiPop(pop, list, glyphOf, makePick) {
+    const isOwn = (item) => glyphOf(item) === "GG" || OWN_EMOJIS.includes(glyphOf(item).slice(1, -1));
+    for (const [title, items] of [["Cheevoticons", list.filter(isOwn)], ["Emojis", list.filter((item) => !isOwn(item))]]) {
+      if (items.length) pop.append(make("div", "emoji-pop-title", title), ...items.map(makePick));
+    }
   }
 
   /** A guestbook entry's emojis: one chip per emoji it has (yours lit), and "+" for the rest (signed in). */
@@ -2843,12 +2855,12 @@
       open.setAttribute("aria-label", "React with an emoji");
       open.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="12" r="8"/><path d="M8 14.5c1.6 1.6 4.4 1.6 6 0"/><path d="M8.5 9.5h.01M13.5 9.5h.01"/><path d="M20 3v5M17.5 5.5h5"/></svg>';   // our own SVG
       const pop = make("div", "emoji-pop");
-      for (const [id, glyph] of COMMENT_EMOJIS) {
+      fillEmojiPop(pop, COMMENT_EMOJIS, ([, glyph]) => glyph, ([id, glyph]) => {
         const pick = makeEmojiText("button", `emoji-pick${id === "gg" ? " emoji-pick--gg" : ""}`, glyph);
         pick.type = "button";
         pick.addEventListener("click", () => { add.classList.remove("is-open"); toggle(id, !comment.reactions?.[id]?.mine); });
-        pop.appendChild(pick);
-      }
+        return pick;
+      });
       open.addEventListener("click", () => add.classList.toggle("is-open"));
       add.addEventListener("mouseleave", () => add.classList.remove("is-open"));
       add.append(open, pop);
@@ -2880,7 +2892,7 @@
     open.setAttribute("aria-label", "Add an emoji");
     open.textContent = "😊";
     const pop = make("div", "emoji-pop emoji-pop--write");
-    for (const glyph of WRITE_EMOJIS) {
+    fillEmojiPop(pop, WRITE_EMOJIS, (glyph) => glyph, (glyph) => {
       const pick = makeEmojiText("button", "emoji-pick", glyph);
       pick.type = "button";
       pick.addEventListener("click", () => {
@@ -2889,8 +2901,8 @@
         box.setRangeText(glyph, start, end, "end");
         box.focus();
       });
-      pop.appendChild(pick);
-    }
+      return pick;
+    });
     open.addEventListener("click", () => wrap.classList.toggle("is-open"));
     wrap.addEventListener("mouseleave", () => wrap.classList.remove("is-open"));
     wrap.append(open, pop);

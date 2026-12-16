@@ -53,7 +53,9 @@ const FEED_ITEMS = 80;
 // The emojis a guestbook entry can get (js/app.js: COMMENT_EMOJIS draws them), each once per person.
 const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy", "clap",
   "thumbsup", "hundred", "skull", "eyes", "sob", "sunglasses", "salute", "rocket",
-  "own-lol", "own-love", "own-cool", "own-shock", "own-cry", "own-rage", "own-devil", "own-champ"];
+  "own-lol", "own-love", "own-cool", "own-shock", "own-cry", "own-rage", "own-devil", "own-champ",
+  "own-sad", "own-think", "own-nerd", "own-sick", "own-dead", "own-party", "own-gamer",
+  "own-trophy", "own-diamond", "own-again", "own-broken", "own-perfect", "own-sleepy", "own-tongue"];
 const ONLINE_SECONDS = 180;           // the page says "here" every minute: three missed and they're offline
 const LAST_SEEN_EVERY = 600;          // seconds between writes of when an account was last here (in between: in memory)
 const ITEM = /^(feat:[a-z0-9-]{1,40}|perfect:\d{1,10})$/;

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <g stroke-linejoin="round"><path d="M8 4.500h16l6.500 8.500L16 30.500 1.500 13z" fill="#39b8ff"/>
+  <path d="M8 4.500L1.500 13H11z" fill="#8fe6ff"/><path d="M8 4.500h8L11 13z" fill="#d8f9ff"/><path d="M16 4.500L11 13h10z" fill="#a5ecff"/><path d="M16 4.500h8L21 13z" fill="#6fd6ff"/><path d="M24 4.500l6.500 8.500H21z" fill="#3aa6f5"/>
+  <path d="M1.500 13H11l5 17.500z" fill="#4cc6ff"/><path d="M11 13h10l-5 17.500z" fill="#8ae2ff"/><path d="M21 13h9.500L16 30.500z" fill="#1f6fe0"/>
+  <path d="M1.500 13h29M8 4.500l3 8.500 5-8.500 5 8.500 3-8.500M11 13l5 17.500L21 13" fill="none" stroke="#1d5fc4" stroke-width=".7"/>
+  <path d="M8 4.500h16l6.500 8.500L16 30.500 1.500 13z" fill="none" stroke="#123a94" stroke-width="1.500"/></g>
+  <path d="M27.5 0.7999999999999998Q27.5 5 31.7 5Q27.5 5 27.5 9.2Q27.5 5 23.3 5Q27.5 5 27.5 0.7999999999999998z" fill="#fff"/><path d="M4.2 21Q4.2 24 7.2 24Q4.2 24 4.2 27Q4.2 24 1.2000000000000002 24Q4.2 24 4.2 21z" fill="#fff"/><path d="M27.5 22.8Q27.5 25 29.7 25Q27.5 25 27.5 27.2Q27.5 25 25.3 25Q27.5 25 27.5 22.8z" fill="#fff"/>
+</svg>
