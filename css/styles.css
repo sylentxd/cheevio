@@ -2492,6 +2492,7 @@ a.challenge-name:hover { color: var(--perfect); }
 }
 .feats-sort-button:hover, .feats-sort-button:focus-visible { color: var(--text); outline: none; }
 .feats-sort-button[aria-pressed="true"] { color: #ff5c86; border-bottom-color: #ff5c86; }
+.feats-sort-button .social-tab-count { margin-left: 0.4rem; }   /* (the People tab: how many of each) */
 /* A group: a heading with a rule running out from it (and how many are unlocked), then its cards. */
 .feats-group + .feats-group { margin-top: 2.2rem; }
 .feats-group[hidden] { display: none; }
@@ -2789,8 +2790,6 @@ html.hunted { overflow-x: clip; }
 /* Cheevio profiles (?p=<name>, showSocialProfile in app.js). */
 .social { max-width: 52rem; margin: 0 auto; padding-bottom: 3rem; }
 .social-missing-title { text-align: center; margin-top: 3rem; }
-.social-number { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.social-number:hover, .social-number:focus-visible { color: var(--text); text-decoration: underline; }
 .social-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .social-error { color: var(--perfect); font-size: 0.8rem; }
 .social-card { margin: 0 0 1.2rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
@@ -2943,11 +2942,10 @@ html.hunted { overflow-x: clip; }
   background: conic-gradient(from 0deg, transparent, rgba(255, 92, 134, 0.22), transparent 30%, rgba(170, 0, 48, 0.25), transparent 60%);
   animation: account-spin 14s linear infinite; filter: blur(30px); }
 @keyframes account-spin { to { transform: rotate(1turn); } }
-.account-hero-card { position: relative; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 0.75rem 0.9rem; align-items: center;
+.account-hero-card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; gap: 0.75rem 0.9rem; align-items: center;
   width: min(100%, 22rem); padding: 1rem 1.1rem; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 14px;
   background: rgba(10, 10, 10, 0.72); backdrop-filter: blur(6px); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 92, 134, 0.08) inset;
   transform: rotate(-1.2deg); }
-.account-hero-number { padding-right: 0.05em; color: var(--perfect); font-size: 2.5rem; font-weight: 800; letter-spacing: -0.045em; line-height: 1; }
 .account-hero-who { display: flex; flex-direction: column; min-width: 0; }
 .account-hero-name { font-size: 1.15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-hero-count { color: var(--text-muted); font-size: 0.75rem; }
@@ -3064,93 +3062,53 @@ html.hunted { overflow-x: clip; }
 button.social-badge { font-family: inherit; cursor: pointer; }
 button.social-badge:hover, button.social-badge:focus-visible { border-color: var(--line-hover); outline: none; }
 
-/* The profile's header (showSocialProfile): the number in the banner's colours (for friends, the name above it), the hunter's title, bio and facts, and what you can do. */
-.hunter-head { display: flex; align-items: center; gap: 1.5rem; padding: 1.8rem 2rem; }
+/* The profile's header (showSocialProfile): their name, one line under it, their badges, and what you can do on the right. */
+.hunter-head { display: flex; align-items: flex-start; gap: 1rem 1.5rem; padding: 1.6rem 2rem; }
 .social-banner--colour { border-color: color-mix(in srgb, var(--number-b) 22%, #151515); }
-/* (Always the same size, so the box is too: a longer number is drawn smaller, --size.) */
-.hunter-id { flex: none; display: grid; gap: 0.6rem; justify-items: start; width: 13.8rem; }
-.hunter-number { display: grid; margin: 0; line-height: 1; }
-.hunter-number-label { color: var(--number-b); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.34em; text-transform: uppercase; }
-/* Their own name instead (for themselves and their friends): big, like on a jersey. --name-size: smaller when it's long. */
-.hunter-name { max-width: 100%; font-size: var(--name-size, 1.6rem); font-weight: 800; letter-spacing: 0.08em; line-height: 1.1; overflow-wrap: anywhere; }
-.hunter-number-big { display: flex; align-items: center; justify-self: start; height: 6.6rem; padding-right: 0.05em; color: var(--number-b);
-  font-size: var(--size); font-weight: 800; letter-spacing: -0.045em; white-space: nowrap; }
-.hunter-hash { color: var(--perfect); font-weight: 700; }
-@supports (background-clip: text) {
-  .hunter-number-big { color: transparent; background: linear-gradient(90deg, var(--number-a), var(--number-b)); background-clip: text; -webkit-background-clip: text; }
-}
-@media (forced-colors: active) { .hunter-number-big { color: CanvasText; background: none; } }
-.hunter-about { flex: 1; min-width: 0; display: grid; gap: 0.4rem; justify-items: start; }
-.hunter-title { margin: 0; font-size: 1.25rem; }
-.hunter-bio { margin: 0; color: var(--text); font-size: 0.98rem; line-height: 1.45; overflow-wrap: anywhere; }
-.hunter-facts { display: flex; flex-wrap: wrap; gap: 0.15rem 0; margin: 0; padding: 0; list-style: none; color: var(--text-soft); font-size: 0.86rem; }
-.hunter-facts li:not(:last-child)::after { content: "·"; margin: 0 0.5rem; opacity: 0.6; }
-.hunter-site { color: var(--text); }
-.hunter-side { flex: none; align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; gap: 1rem; max-width: 27rem; }
+.hunter-about { flex: 1; min-width: 0; }
+.social-name-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; }
+.social-name { margin: 0; font-size: clamp(1.8rem, 4.4vw, 2.6rem); line-height: 1.1; letter-spacing: -0.01em; word-break: break-word;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6); }
+.social-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.75rem; }
+.social-badge .flag { width: 1rem; height: 0.7rem; }
+.social-badge--steam { color: var(--progress); border-color: color-mix(in srgb, var(--progress) 45%, transparent); }
+.social-badge--steam strong { color: var(--text); font-weight: 600; }
+a.social-badge--steam:hover strong { text-decoration: underline; }
+.social-badge--soft { color: var(--text-muted); }
+.social-badge--vip { color: var(--legendary); border-color: color-mix(in srgb, var(--legendary) 45%, transparent);
+  background: color-mix(in srgb, var(--legendary) 10%, transparent); font-weight: 600; }
+/* Under the name: when they joined, then their friends, followers and following (each on to its list). */
+.social-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.5rem; margin: 0.35rem 0 0; color: var(--text-muted); font-size: 0.88rem; }
+.social-meta-number { color: var(--text-soft); }
+.social-meta-number strong { color: var(--number-b, var(--perfect)); font-weight: 800; }
+.social-number { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.social-number strong { color: var(--text-soft); font-weight: 600; }
+.social-number:hover, .social-number:focus-visible { color: var(--text); text-decoration: underline; outline: none; }
+.social-dot { color: var(--line-hover); }
+.hunter-side { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; max-width: 32rem; }
 .hunter-side .social-actions { justify-content: flex-end; }
-.hunter-side .social-badge--online { padding: 0.4rem 1rem; font-size: 0.9rem; font-weight: 600; }
-.hunter-side .social-badge--online.is-online { color: #6ff0a0; background: #0b2415; font-size: 0.98rem; }
-.hunter-side .online-dot { width: 0.6rem; height: 0.6rem; margin-right: 0.15rem; box-shadow: 0 0 10px 2px rgba(74, 222, 128, 0.6); }
 .hunter-menu { width: auto; min-width: 0; }
-@media (max-width: 900px) {
-  .hunter-head { position: relative; flex-wrap: wrap; gap: 1.2rem; padding: 1.5rem 1.2rem; }
-  .hunter-about { flex-basis: 100%; }
-  .hunter-side { width: 100%; max-width: none; align-items: flex-start; }
-  .hunter-side .social-actions { justify-content: flex-start; }
-  .hunter-side .social-badge--online { position: absolute; top: 1.4rem; right: 1.2rem; }
+/* Narrower: the buttons under the name. */
+@media (max-width: 760px) {
+  .hunter-head { flex-direction: column; align-items: stretch; padding: 1.3rem 1.2rem; }
+  .hunter-side { max-width: none; }
+  .hunter-side, .hunter-side .social-actions { justify-content: flex-start; }
 }
-/* (Narrow phones: the pill over the number's end otherwise.) */
-@media (max-width: 420px) { .hunter-head { padding-top: 1.2rem; } .hunter-side .social-badge--online, .hunter-side .social-badge--online.is-online { top: 1rem; right: 0.9rem; padding: 0.25rem 0.7rem; font-size: 0.8rem; } }
-/* The number again, huge and outlined behind it all, cropped by the banner's corner, like on a jersey's back
+
+/* The number, huge and outlined behind it all, cropped by the banner's corner, like on a jersey's back
    (over the banner's shade, ::after, under the rest). */
-.hunter-watermark { position: absolute; right: -0.04em; bottom: -0.26em; z-index: -1; font-size: min(var(--mark), 62vw); font-weight: 900;
+.hunter-watermark { position: absolute; right: -0.04em; bottom: -0.26em; z-index: -1; font-size: min(var(--mark), 50vw); font-weight: 900;
   line-height: 1; letter-spacing: -0.06em; white-space: nowrap; pointer-events: none; user-select: none;
   color: transparent; -webkit-text-stroke: 2px color-mix(in srgb, var(--number-b) 16%, transparent); }
 .hunter-watermark--one { right: 0.12em; }
 @media (forced-colors: active) { .hunter-watermark { display: none; } }
-/* The first hunters to join (Founding 100, First 1,000): a foil chip under the number, gold or silver, a sheen going over it. */
-.hunter-cohort { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.24rem 0.7rem; border: 1px solid rgba(245, 197, 66, 0.6);
-  border-radius: 999px; color: #ffe08a; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; cursor: default;
-  background: linear-gradient(110deg, #2a2412 0%, #3b3216 42%, #6b5720 50%, #3b3216 58%, #2a2412 100%) 0 0 / 240% 100%;
-  animation: hunter-foil 4.5s linear infinite; }
-.hunter-cohort svg { width: 0.75rem; height: 0.75rem; }
-.hunter-cohort--silver { border-color: rgba(214, 222, 230, 0.5); color: #e8edf2;
-  background-image: linear-gradient(110deg, #1b1d21 0%, #2a2e34 42%, #555c66 50%, #2a2e34 58%, #1b1d21 100%); }
-@keyframes hunter-foil { from { background-position: 130% 0; } to { background-position: -110% 0; } }
-@media (prefers-reduced-motion: reduce) { .hunter-cohort { animation: none; } }
-/* Their badges in one row: champion, medals, Grand Collector, Friend of Cheevio, Developer. */
-.hunter-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin: 0.15rem 0; }
-.hunter-badges .medals { padding: 0.12rem 0.65rem; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px; background: rgba(0, 0, 0, 0.35); }
-/* Now hunting (the game with their latest unlock): a strip along the banner's foot, on to the game. */
-.hunter-hunting { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin: -0.6rem 1rem 1rem; padding: 0.6rem 0.9rem;
-  border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; background: rgba(0, 0, 0, 0.45); color: var(--text); text-decoration: none;
-  transition: border-color 0.2s, background 0.2s; }
-.hunter-hunting:hover, .hunter-hunting:focus-visible { border-color: rgba(255, 255, 255, 0.28); background: rgba(0, 0, 0, 0.6); outline: none; }
-.hunter-hunting:hover .hunter-hunting-name, .hunter-hunting:focus-visible .hunter-hunting-name { text-decoration: underline; }
-.hunter-hunting-label { color: #3ddcb0; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
-.hunter-hunting-art { flex: none; width: 5.75rem; aspect-ratio: 460 / 215; border-radius: 6px; overflow: hidden; background: var(--panel-hover); }
-.hunter-hunting-header { display: block; width: 100%; height: 100%; object-fit: cover; }
-.hunter-hunting-body { flex: 1 1 14rem; min-width: 0; display: grid; gap: 0.4rem; }
-.hunter-hunting-top { display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem; min-width: 0; font-size: 0.9rem; }
-.hunter-hunting-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hunter-hunting-count { flex: none; color: var(--text-soft); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
-.hunter-hunting-bar { display: block; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
-.hunter-hunting-fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--progress), #6ee0c0); }
-.hunter-hunting-when { color: var(--text-soft); font-size: 0.78rem; }
-@media (max-width: 900px) { .hunter-hunting { margin: -0.4rem 0.8rem 0.8rem; } }
-@media (max-width: 560px) {
-  .hunter-hunting-label { flex-basis: 100%; }
-  .hunter-hunting-body { flex-basis: 9rem; }
-  .hunter-hunting-art { width: 4.6rem; }
-}
 
 /* Yours, behind Edit (makeEditPanel). */
 .hunter-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem 2rem; margin: 0.8rem 0 0; padding: 1.4rem 2rem; }
 .hunter-edit-part { display: grid; gap: 0.5rem; align-content: start; justify-items: start; min-width: 0; }
-.hunter-edit-part > .account-input, .hunter-edit-bio { width: 100%; box-sizing: border-box; }
-.hunter-edit-bio { display: flex; align-items: center; gap: 0.4rem; }
-.hunter-edit-bio > .account-input { flex: 1; min-width: 0; }
-.hunter-edit-bio .emoji-pop { bottom: auto; top: calc(100% + 0.35rem); }
+.hunter-edit-part > .account-input, .hunter-edit-name { width: 100%; box-sizing: border-box; }
+.hunter-edit-name { display: flex; align-items: center; gap: 0.4rem; }
+.hunter-edit-name > .account-input { flex: 1; min-width: 0; }
 .hunter-edit-choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .hunter-edit-choices .social-pick-chip { padding: 0.4rem 0.95rem; font-size: 0.82rem; }
 .hunter-edit-status { color: var(--text-muted); font-size: 0.8rem; }
@@ -3159,7 +3117,6 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 @media (max-width: 760px) { .hunter-edit { grid-template-columns: minmax(0, 1fr); padding: 1.2rem; } }
 
 /* Who someone is, anywhere else (makeHunter): "Hunter #42", and a friend's own name. */
-.hunter-real { margin-left: 0.15rem; color: var(--text-muted); font-weight: 400; }
 
 .social-scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.6rem; margin: 0.8rem 0 0; }
 .social-score { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.95rem 1.1rem; border: 1px solid var(--line); border-radius: 14px;
@@ -3248,7 +3205,6 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 .social-faces .loading { margin: 0; }
 .social-face { padding: 0.35rem 0.65rem; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-hover); color: var(--text-muted); font-size: 0.82rem;
   text-decoration: none; transition: transform 0.15s, border-color 0.15s; }
-.social-face b { color: var(--perfect); }
 .social-face:hover, .social-face:focus-visible { transform: translateY(-2px); border-color: var(--line-hover); outline: none; }
 .social-face--more, .social-face--more:hover { transform: none; border-style: dashed; border-color: var(--line); cursor: default; }
 
@@ -3272,7 +3228,6 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
   background: linear-gradient(100deg, color-mix(in srgb, var(--brand) 16%, transparent), transparent 65%); }
 .cheevio-owner-who { display: flex; align-items: center; gap: 0.7rem; min-width: 0; color: var(--text); text-decoration: none; }
 .cheevio-owner-who:hover strong { text-decoration: underline; }
-.cheevio-owner-number { color: var(--perfect); font-size: 1.6rem; font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
 .cheevio-owner-words { display: grid; min-width: 0; }
 .cheevio-owner-words strong { font-size: 0.92rem; }
 .cheevio-owner-facts { color: var(--text-muted); font-size: 0.75rem; }
@@ -3284,28 +3239,9 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 
 /* A Cheevio account's picture: its first three letters on its name's gradient (drawInitials in app.js). */
 
-/* Titles (js/app.js: TITLES), each in its cheevo's group's colour (--title): under the name, on its cheevo, and at the bottom of its popup. */
-.title-name { color: var(--title, var(--text)); font-weight: 700; }
-/* Its own colour, lighter and darker, drifting across the letters (it starts and ends the same: no jump). */
-@supports (background-clip: text) and (color: color-mix(in srgb, red, blue)) {
-  .title-name {
-    color: transparent; background-clip: text; background-size: 200% 100%;
-    background-image: linear-gradient(90deg, var(--title) 0%, color-mix(in srgb, var(--title) 35%, #fff) 25%, var(--title) 50%,
-      color-mix(in srgb, var(--title) 62%, #000) 75%, var(--title) 100%);
-    animation: title-drift 5s linear infinite;
-  }
-}
-@keyframes title-drift { from { background-position: 200% 0; } to { background-position: 0% 0; } }
-@media (prefers-reduced-motion: reduce) { .title-name { animation: none; } }
-@media (forced-colors: active) { .title-name { color: CanvasText; background: none; } }
 .feat--secret:has(.feat-clue) { opacity: 1; }
 .feat--secret:has(.feat-clue) .feat-text { color: var(--text-soft); }
 .feat-clue { margin-right: 0.45rem; padding: 0.05rem 0.4rem; border: 1px solid color-mix(in srgb, var(--legendary) 45%, transparent); border-radius: 999px; color: var(--legendary); font-size: 0.66rem; font-weight: 600; }
-.feat-title { margin-top: 0.15rem; color: var(--text-muted); font-size: 0.78rem; }
-.unlock-toast:has(.unlock-toast-title) { flex-wrap: wrap; }
-.unlock-toast:has(.unlock-toast-title) .unlock-toast-words { flex: 1; }
-.unlock-toast-title { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--line); text-align: left; }
-.unlock-toast-title .button { flex: none; }
 /* Card titles with a picture (makeCardTitle), and the two highlighted cards (--accent). */
 .social-card-title--icon { display: flex; align-items: center; gap: 0.5rem; }
 .social-card-title--icon svg { flex: none; width: 1.15rem; height: 1.15rem; color: var(--accent, var(--legendary)); }

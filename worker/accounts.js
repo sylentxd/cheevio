@@ -55,8 +55,8 @@ const BODY_MAX = 96 * 1024;
 // Signing in and making accounts: the actions that get the stricter limit per minute (see cheevio.js).
 export const ACCOUNT_STRICT = ["register-options", "register-verify", "login-options", "login-verify", "recover",
   "passkey-options", "passkey-verify", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set", "rename"];
-const FRESH_SECONDS = 15 * 60;
-const RENAME_SECONDS = 7 * 86400;   // a new name: once a week at most (no churning through names, or holding many)   // a first password, added to a passkey account: only this soon after signing in
+const FRESH_SECONDS = 15 * 60;   // a first password, added to a passkey account: only this soon after signing in
+const RENAME_SECONDS = 7 * 86400;   // a new name: once a week at most (no churning through names, or holding many)
 const LOCK_AFTER = 5;            // wrong passwords in a row before the account waits (30 s, doubling, at most LOCK_MAX)
 const LOCK_MAX = 15 * 60;
 
@@ -513,7 +513,7 @@ export class Accounts extends DurableObject {
     this.sql.exec(`INSERT INTO accounts (id, name, name_key, hunter, created, data, version, synced, recovery, password)
       VALUES (?, ?, ?, ?, ?, NULL, 0, 0, ?, ?)`,
       id, name, name.toLowerCase(), hex(randomBytes(12)), now, await sha256(plainCode(recovery)), password);
-    giveNumbers(this.sql);   // ("Hunter #42", what others see: social.js)
+    giveNumbers(this.sql);   // (the order they joined in: social.js)
     if (passkey) this.keepPasskey(passkey, id, now);
     const session = await this.newSession(id, now);
     const account = this.sql.exec("SELECT * FROM accounts WHERE id = ?", id).toArray()[0];
