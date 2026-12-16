@@ -1024,7 +1024,6 @@
     ["one-batch", "One Batch, Two Batch", "Opened two profiles, then compared them.", false, false],
     ["frank-castle", "Frank Castle", "Perfected a shooter.", false, false],
     ["patient-zero", "Patient Zero", "The only one on Cheevio just after midnight.", true, false],
-    ["fsociety", "fsociety", "Typed fsociety. Hello, friend.", true, false],
     // The Walking Dead.
     ["flowers", "Look at the Flowers", "Stayed on this page for a whole minute, without touching a thing.", true, false],
     ["coral", "Coral", "Typed coral. CORAL!", true, false],
@@ -1142,8 +1141,42 @@
     ["emoji-movie", "Emoji Movie", "Wrote a guestbook message with nothing but emojis.", true, false],
     ["full-set", "Full Set", "Used every Cheevoticon on your profile, in guestbooks or as a reaction.", false, false],
     ["alt-f4", "Alt+F4", "Typed alt f4. It did exactly what it says.", true, false],
+    // Playing and hours (checkOwnProfile, checkStoreCheevos); Snake and the coin flip (openArcade).
+    ["snake", "Snake? Snaaake!", "Typed snake, and ate 20 trophies without biting yourself.", true, false],
+    ["tails", "Tails Never Fails", "Typed flip, and got tails 3 times in a row.", true, false],
+    ["peaceful-life", "It's a Peaceful Life", "Played a cozy game, like Stardew Valley.", false, false],
+    ["five-more-minutes", "Just Five More Minutes", "10 hours in one game within two weeks.", false, false],
+    ["half-a-day", "Half a Day Gone", "12 hours in a single game. Where did the time go?", false, false],
+    ["nice-run", "Nice Run", "A game with exactly 69 hours on it.", true, false],
+    ["welcome-back", "Welcome Back", "Played a game again after a year or more without it.", false, false],
+    ["one-more-turn", "Just One More Turn", "50 hours in a turn-based game.", false, false],
+    ["triple-digits", "Triple Digits", "100 hours in a single game.", false, false],
+    ["honest-work", "Honest Work", "40 hours played within two weeks. It ain't much.", false, false],
+    ["year-of-my-life", "A Year of My Life", "8,760 hours across your whole library. That's a full year.", false, false],
+    ["wrong-button", "Wrong Button", "A game with less than 5 minutes on it.", true, false],
+    ["no-thoughts", "No Thoughts, Just Vibes", "10 hours in a game without unlocking a single one of its achievements.", true, false],
     ["hunted", "The HUNTED", "Typed sylent, and something started looking for you. You are now being hunted.", true, true],
   ];
+  // Hidden ones with a word to type: a clue on their "???" card.
+  const CLUES = {
+    "hunted": "Meet your maker.",
+    "snake": "Sssssssay my name.",
+    "night-vision": "A knight who lost his K.",
+    "coral": "Say it like Rick does.",
+    "tails": "Heads, you lose.",
+    "pong": "It takes two to play. You start.",
+    "gravity": "What goes up…",
+    "rock-and-stone": "Every dwarf knows the answer.",
+    "hello-there": "How a Jedi says hi.",
+    "is-anyone-there": "Nobody's here. Say hi anyway.",
+    "thats-what-she-said": "Nice number. Search it.",
+    "alt-f4": "Oldest trick on the internet.",
+    "great-sportsmanship": "Be a good sport. Two letters.",
+    "nice-try": "Clean up everything. Everything.",
+    "psychosis": "They're hiring test subjects.",
+    "say-my-name": "You're goddamn right.",
+    "gta": "San Andreas. You still know it by heart.",
+  };
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
   const FEAT_GROUPS = [
     ["Getting around", "first-hunt know-thyself lurker look-back explorer scholar fine-print detective credits better-call-saul lost redacted "
@@ -1162,13 +1195,15 @@
       + "achievement-diet snowball speedrun balanced-diet night-shift insomniac jack-of-all-trades jack-of-all-trades-2 jack-of-all-trades-3 "
       + "commitment-issues tutorial-expert alpha-omega sequel-hunter mastered-remaster deja-vu all-year-round combo-breaker library-card "
       + "main-character two-weeks-notice free-trial trusted-dealer patient-gamer short-king simulation-theory big-spender biome-hopper "
-      + "old-faithful second-chance for-the-plot franchise-fan moving-target"],
+      + "old-faithful second-chance for-the-plot franchise-fan moving-target "
+      + "peaceful-life five-more-minutes half-a-day nice-run welcome-back one-more-turn "
+      + "triple-digits honest-work year-of-my-life wrong-button no-thoughts"],
     ["Visits and time", "regular loyal carry-on this-is-the-way sixty-six-days ithaca touch-grass weekend-off morning-coffee night-owl devils-hour "
       + "samurai high-noon patient-zero five-nights friday-13 ho-ho-ho new-year summer-sale early-adopter anniversary home-alone group-activity "
       + "blake tread-lightly offline-mode shift-tab"],
     ["Secrets", "curious grinder nice cookie-clicker meow gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
-      + "gravity quick-draw hello-there is-anyone-there fsociety coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
-      + "keyboard-warrior flowers psychosis amaze"],
+      + "gravity quick-draw hello-there is-anyone-there coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
+      + "keyboard-warrior flowers psychosis amaze snake tails"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking"],
   ].map(([name, ids]) => [name, ids.split(" ")]);
   // Titles: these cheevos come with one, to wear under your name on your Cheevio profile.
@@ -1237,8 +1272,8 @@
     .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200d\ufe0f]/gu, "").trim();
   const featGroupOf = (id) => FEAT_GROUPS.find(([, ids]) => ids.includes(id))?.[0] ?? "Other";
   // Added in the last batch: "New" on the cheevos page even for a browser that never had a list of the known ones.
-  const FEATS_RECENT = ["i-got-you", "player-2", "better-together", "identity-crisis", "top-5", "left-on-read", "emoji-movie",
-    "full-set", "alt-f4", "hunted"];
+  const FEATS_RECENT = ["snake", "tails", "peaceful-life", "five-more-minutes", "half-a-day", "nice-run", "welcome-back",
+    "one-more-turn", "triple-digits", "honest-work", "year-of-my-life", "wrong-button", "no-thoughts"];
   const DRG_APPID = 548430;   // Deep Rock Galactic (Found Carl!)
   const OWNER_STEAMID = "76561198236452270";   // Sylent ([REDACTED])
   const recentOpens = [];   // [steamid, when] of the profiles opened in the last minute (Speedrunner)
@@ -1278,6 +1313,7 @@
   // Far Lands: each country's continent (ISO codes, as Steam gives them).
   const CONTINENT = new Map(Object.entries({"EU":"AD AL AT AX BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS RU SE SI SJ SK SM UA VA XK","AS":"AE AF AM AZ BD BH BN BT CN GE HK ID IL IN IQ IR JO JP KG KH KP KR KW KZ LA LB LK MM MN MO MV MY NP OM PH PK PS QA SA SG SY TH TJ TL TM TR TW UZ VN YE","AF":"AO BF BI BJ BW CD CF CG CI CM CV DJ DZ EG EH ER ET GA GH GM GN GQ GW KE KM LR LS LY MA MG ML MR MU MW MZ NA NE NG RE RW SC SD SL SN SO SS ST SZ TD TG TN TZ UG YT ZA ZM ZW","NA":"AG AI AW BB BL BM BQ BS BZ CA CR CU CW DM DO GD GL GP GT HN HT JM KN KY LC MF MQ MS MX NI PA PM PR SV SX TC TT US VC VG VI","SA":"AR BO BR CL CO EC FK GF GY PE PY SR UY VE","OC":"AS AU CK FJ FM GU KI MH MP NC NF NR NU NZ PF PG PN PW SB TK TO TV VU WF WS"})
     .flatMap(([continent, codes]) => codes.split(" ").map((code) => [code, continent])));
+  const DORMANT_KEY = "cheevio.dormant";   // { steamid, games: [appid] }: your games not played for a year or more (Welcome Back)
   const ZEROES_KEY = "cheevio.zeroes";   // [appid]: your games once played but at 0% (Second Chance)
   const recentUnlocks = [];   // when Cheevio achievements were unlocked this visit (Amaze! Amaze! Amaze!)
   let ownerFriends = null;    // Sylent's friends on Cheevio (a Set, once asked): A Friend of a Friend
@@ -1427,6 +1463,12 @@
       case "pile-of-shame": return mine("neverLaunched", 100);
       case "bundle-victim": return mine("neverLaunched", 500);
       case "main-character": return mine("hundredHours", 5);
+      case "half-a-day": return mine("maxHours", 12);
+      case "triple-digits": return mine("maxHours", 100);
+      case "year-of-my-life": return mine("allHours", 8760);
+      case "five-more-minutes": return mine("recentMax", 10);
+      case "honest-work": return mine("recentAll", 40);
+      case "one-more-turn": return mine("turnHours", 50);
       case "two-weeks-notice": return mine("maxHours", 336);
       case "addict": return mine("maxHours", 1000);
       case "free-trial": return mine("underHour", 50);
@@ -1953,6 +1995,30 @@
     if (all.some((item) => /new\s*game\s*(\+|plus)|\bng\s*\+/i.test(`${item.name ?? ""} ${item.description ?? ""}`))) unlockSite("new-game-plus");
     if (hours.filter((h) => h >= 100).length >= 5) unlockSite("main-character");
     if (hours.some((h) => h >= 336)) unlockSite("two-weeks-notice");
+    if (hours.some((h) => h >= 12)) unlockSite("half-a-day");
+    if (hours.some((h) => h >= 100)) unlockSite("triple-digits");
+    if (hours.some((h) => Math.round(h) === 69)) unlockSite("nice-run");   // (rounded, as the hours are shown)
+    if (hours.some((h) => h > 0 && h < 5 / 60)) unlockSite("wrong-button");
+    const allHours = hours.reduce((sum, h) => sum + h, 0);
+    if (allHours >= 8760) unlockSite("year-of-my-life");
+    // The last two weeks: the most in one game, and in all of them.
+    const recentHours = profile.games.map((game) => (Number(game.recent) || 0) / 60);
+    const recentMax = Math.max(0, ...recentHours), recentAll = recentHours.reduce((sum, h) => sum + h, 0);
+    if (recentMax >= 10) unlockSite("five-more-minutes");
+    if (recentAll >= 40) unlockSite("honest-work");
+    // Welcome Back: a game this browser remembers as not played for a year or more, played since. (Steam only says when last.)
+    if (!siteUnlocked("welcome-back")) {
+      const yearAgo = Date.now() / 1000 - 365 * 86400;
+      const kept = memory.get(DORMANT_KEY, null);
+      const was = new Set(kept?.steamid === profile.steamid ? kept.games : []);
+      if (profile.games.some((game) => was.has(game.appid) && game.lastPlayed > yearAgo)) {
+        unlockSite("welcome-back");
+        memory.set(DORMANT_KEY, null);
+      } else {
+        const games = profile.games.filter((game) => game.lastPlayed > 0 && game.lastPlayed <= yearAgo).map((game) => game.appid).slice(0, 5000);
+        if (games.length !== was.size || games.some((appid) => !was.has(appid))) memory.set(DORMANT_KEY, { steamid: profile.steamid, games });
+      }
+    }
     if (hours.filter((h) => h > 0 && h < 1).length >= 50) unlockSite("free-trial");
     // How far each started game got.
     if (summaries.filter((game) => game.unlocked > 0 && game.completion < 10).length >= 50) unlockSite("commitment-issues");
@@ -2054,6 +2120,8 @@
       const played = new Map(profile.games.map((game) => [game.appid, Number(game.playtime) || 0]));
       const atZero = summaries.filter((game) => game.loaded && game.total > 0 && game.unlocked === 0 && played.get(game.appid) > 0)
         .map((game) => game.appid);
+      // No Thoughts, Just Vibes: 10 hours in a game, and none of its achievements.
+      if (atZero.some((appid) => played.get(appid) >= 600)) unlockSite("no-thoughts");
       const nextZeroes = [...new Set([...zeroes, ...atZero])].filter((appid) => !perfectIds.has(appid)).slice(-3000);
       if (nextZeroes.length !== zeroes.length || nextZeroes.some((appid, i) => appid !== zeroes[i])) memory.set(ZEROES_KEY, nextZeroes);
       // Old Faithful: the game with the most playtime in the last two weeks, the same on 30 days.
@@ -2067,7 +2135,7 @@
         if (faithful.days.length !== was.days.length || faithful.appid !== was.appid) memory.set(SITE_KEY, { ...siteState(), faithful });
         if (faithful.days.length >= 30) unlockSite("old-faithful");
       }
-      checkStoreCheevos(profile.steamid, [...perfectIds]);
+      checkStoreCheevos(profile.steamid, [...perfectIds], profile.games);
     }
     // Your Hunt Score, once every game is in: for Let's See Paul Allen's Card.
     if (player.checked >= profile.games.length) {
@@ -2103,6 +2171,7 @@
       yearMonths: Math.max(0, ...monthsOf.values()),
       library: profile.games.length, neverLaunched,
       hundredHours: hours.filter((h) => h >= 100).length, maxHours: Math.floor(Math.max(0, ...hours)),
+      allHours: Math.floor(allHours), recentMax: Math.floor(recentMax), recentAll: Math.floor(recentAll),
       underHour: hours.filter((h) => h > 0 && h < 1).length,
       letters: new Set(summaries.filter((game) => game.perfect).map((game) => (nameOf.get(game.appid) ?? "").toUpperCase()
         .replace(/^THE\s+/, "").match(/[A-Z]/)?.[0]).filter(Boolean)).size,
@@ -2318,7 +2387,7 @@
    * Your library, once the store's facts are in: Big Spender, Patient Gamer (a perfect game 10+ years old), Biome Hopper
    * (perfect games in 10 genres: each game's genres are the GENRES among its top store tags), Trusted Dealer (3 perfect by one developer).
    */
-  function checkStoreCheevos(steamid, perfect) {
+  function checkStoreCheevos(steamid, perfect, games) {
     const value = libraryValues.get(steamid);
     if (typeof value !== "number" || value < 0) return;
     if (value >= BIG_SPENDER_CENTS) unlockSite("big-spender");
@@ -2332,6 +2401,17 @@
     if (tagged(1662) >= 5) unlockSite("castaway");
     if (tagged(6426) >= 5) unlockSite("butterfly-effect");
     if (perfect.some((appid) => storeFacts.get(appid)?.early)) unlockSite("early-bird");
+    // It's a Peaceful Life: a game played that's Cozy (97376), Wholesome (552282), a Farming Sim (87918: Stardew Valley's
+    // top tags don't have Cozy), or both Relaxing (1654) and Cute (4726).
+    const tagsOf = (game) => storeFacts.get(game.appid)?.tags ?? [];
+    if (games.some((game) => {
+      const tags = game.playtime > 0 ? tagsOf(game) : [];
+      return [97376, 552282, 87918].some((tag) => tags.includes(tag)) || (tags.includes(1654) && tags.includes(4726));
+    })) unlockSite("peaceful-life");
+    // Just One More Turn: Turn-Based (1677), its Strategy (1741), Tactics (14139) or Combat (4325).
+    const turnHours = Math.max(0, ...games.filter((game) => [1677, 1741, 14139, 4325].some((tag) => tagsOf(game).includes(tag)))
+      .map((game) => (Number(game.playtime) || 0) / 60));
+    if (turnHours >= 50) unlockSite("one-more-turn");
     // Instant Classic: the last achievement within a week of the game coming out.
     const lastUnlock = (appid) => Math.max(0, ...(player.progress.get(appid) ?? []).map((item) => Number(item.time) || 0));
     if (perfect.some((appid) => {
@@ -2359,7 +2439,7 @@
     const most = (map) => Math.max(0, ...map.values());
     if (most(series) >= 3) unlockSite("franchise-fan");
     // For the cheevos page's progress bars.
-    noteOwnStats(steamid, { valueEuros: Math.floor(value / 100), biomes: biomes.size, pixel: tagged(3964), survival: tagged(1662),
+    noteOwnStats(steamid, { turnHours: Math.floor(turnHours), valueEuros: Math.floor(value / 100), biomes: biomes.size, pixel: tagged(3964), survival: tagged(1662),
       choices: tagged(6426), freePerfect: perfect.filter((appid) => storeFacts.get(appid)?.free).length,
       byDeveloper: most(count), bySeries: most(series) });
   }
@@ -2422,6 +2502,200 @@
         }, 400);
       }, 600);
     }, fresh ? 2600 : 100);
+  }
+
+  /** A small game in a popup: "snake" or "flip", typed. */
+  function openArcade(game) {
+    if (document.querySelector("dialog[open]")) return;
+    const dialog = make("dialog", `arcade arcade--${game}`);
+    dialog.setAttribute("aria-label", game === "snake" ? "Snake" : "Coin flip");
+    const shut = make("button", "arcade-close", "×");
+    shut.type = "button";
+    shut.setAttribute("aria-label", "Close");
+    shut.addEventListener("click", () => dialog.close());
+    const top = make("div", "arcade-top");
+    const { title, note, body, first, stop } = game === "snake" ? makeSnake() : makeCoinFlip();
+    top.append(make("strong", "", title), note, shut);
+    dialog.append(top, ...body);
+    let downOutside = false;
+    dialog.addEventListener("pointerdown", (event) => { downOutside = event.target === dialog; });
+    dialog.addEventListener("click", (event) => { if (event.target === dialog && downOutside) dialog.close(); });
+    dialog.addEventListener("close", () => {
+      stop?.();
+      const toast = dialog.querySelector(".unlock-toast");
+      if (toast) document.body.appendChild(toast);   // (it stays its time)
+      dialog.remove();
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    first.focus();
+  }
+
+  /** Snake: trophies to eat on a board of 17 by 17, 20 of them for the cheevo (and on from there). */
+  function makeSnake() {
+    const SIZE = 17, GOAL = 20;
+    const note = make("span", "arcade-score");
+    const count = make("b", "", "0");
+    note.append("Score ", count, ` / ${GOAL}`);
+    const box = make("div", "snake-board");
+    const board = make("canvas");
+    board.tabIndex = 0;
+    board.setAttribute("aria-label", "Snake. Steer with the arrow keys.");
+    const over = make("div", "snake-over");
+    const says = make("strong", "", "Ready?");
+    const how = make("p", "", `Eat ${GOAL} trophies.`);
+    const start = make("button", "button button--primary", "Play");
+    start.type = "button";
+    over.append(says, how, start);
+    box.append(board, over);
+    const cup = new Path2D("M7 4h10v5a5 5 0 0 1-10 0z");
+    const stand = new Path2D("M7 5.5H4v1a3.5 3.5 0 0 0 3.5 3.5M17 5.5h3v1a3.5 3.5 0 0 1-3.5 3.5M12 14v5M8 20h8");
+    let snake, heading, turns, food, score = 0, live = false, timer = 0;
+    const on = (cell, x, y) => cell[0] === x && cell[1] === y;
+    const reset = () => {
+      snake = [[8, 8], [7, 8], [6, 8]];
+      heading = [1, 0];
+      turns = [];
+      food = [12, 8];
+      score = 0;
+      count.textContent = "0";
+    };
+    const draw = () => {
+      const width = Math.round(board.clientWidth * (devicePixelRatio || 1));
+      if (!width) return;
+      if (board.width !== width) board.width = board.height = width;
+      const ink = board.getContext("2d"), cell = width / SIZE;
+      const dot = (x, y, r, colour) => { ink.fillStyle = colour; ink.beginPath(); ink.arc(x * cell, y * cell, r * cell, 0, 7); ink.fill(); };
+      ink.fillStyle = "#050505";
+      ink.fillRect(0, 0, width, width);
+      for (let x = 1; x < SIZE; x++) for (let y = 1; y < SIZE; y++) dot(x, y, 0.04, "#262626");
+      ink.save();
+      ink.translate(food[0] * cell, food[1] * cell);
+      ink.scale(cell / 24, cell / 24);
+      ink.strokeStyle = ink.fillStyle = "#ffcf5c";
+      ink.lineWidth = 2;
+      ink.fill(cup);
+      ink.stroke(stand);
+      ink.restore();
+      ink.lineCap = ink.lineJoin = "round";
+      ink.strokeStyle = "#e0284f";
+      ink.lineWidth = cell * 0.72;
+      ink.beginPath();
+      snake.forEach(([x, y], i) => ink[i ? "lineTo" : "moveTo"]((x + 0.5) * cell, (y + 0.5) * cell));
+      ink.stroke();
+      const x = snake[0][0] + 0.5, y = snake[0][1] + 0.5;
+      dot(x, y, 0.42, "#ff5c86");
+      for (const side of [-0.18, 0.18]) dot(x + heading[0] * 0.12 + heading[1] * side, y + heading[1] * 0.12 + heading[0] * side, 0.085, "#fff");
+    };
+    const end = () => {
+      live = false;
+      says.textContent = score >= GOAL ? "Well hunted" : "Snake? Snaaaake!";
+      how.textContent = `${score} ${score === 1 ? "trophy" : "trophies"}${score >= GOAL ? "." : `, ${GOAL - score} short.`}`;
+      start.textContent = "Play again";
+      over.hidden = false;
+      start.focus();
+    };
+    const step = () => {
+      if (document.hidden) { timer = setTimeout(step, 500); return; }   // (another tab: it waits)
+      if (turns.length) heading = turns.shift();
+      const x = snake[0][0] + heading[0], y = snake[0][1] + heading[1];
+      const eats = on(food, x, y);
+      const rest = eats ? snake : snake.slice(0, -1);   // (the tail's end moves out of the way)
+      if (x < 0 || y < 0 || x >= SIZE || y >= SIZE || rest.some((cell) => on(cell, x, y))) return end();
+      snake = [[x, y], ...rest];
+      if (eats) {
+        count.textContent = String(++score);
+        if (score === GOAL) unlockSite("snake");
+        const free = [];
+        for (let i = 0; i < SIZE * SIZE; i++) if (!snake.some((cell) => on(cell, i % SIZE, Math.floor(i / SIZE)))) free.push([i % SIZE, Math.floor(i / SIZE)]);
+        if (!free.length) return end();
+        food = free[Math.floor(Math.random() * free.length)];
+      }
+      draw();
+      timer = setTimeout(step, Math.max(75, 140 - score * 3));
+    };
+    const turn = (next) => {
+      const last = turns.at(-1) ?? heading;
+      if (live && turns.length < 2 && (next[0] === 0) !== (last[0] === 0)) turns.push(next);   // (only to a side)
+    };
+    start.addEventListener("click", () => {
+      reset();
+      over.hidden = true;
+      live = true;
+      board.focus({ preventScroll: true });
+      draw();
+      clearTimeout(timer);
+      timer = setTimeout(step, 300);
+    });
+    const WAYS = { arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1], arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0] };
+    const key = (event) => {
+      const way = live && !event.ctrlKey && !event.metaKey && !event.altKey && WAYS[event.key.toLowerCase()];
+      if (!way) return;
+      event.preventDefault();
+      turn(way);
+    };
+    document.addEventListener("keydown", key);
+    // Or a finger: each swipe, also without letting go.
+    let from = null;
+    board.addEventListener("pointerdown", (event) => { from = [event.clientX, event.clientY]; board.setPointerCapture(event.pointerId); });
+    board.addEventListener("pointermove", (event) => {
+      if (!from) return;
+      const x = event.clientX - from[0], y = event.clientY - from[1];
+      if (Math.max(Math.abs(x), Math.abs(y)) < 24) return;
+      turn(Math.abs(x) > Math.abs(y) ? [Math.sign(x), 0] : [0, Math.sign(y)]);
+      from = [event.clientX, event.clientY];
+    });
+    for (const done of ["pointerup", "pointercancel"]) board.addEventListener(done, () => { from = null; });
+    reset();
+    const sized = new ResizeObserver(draw);
+    sized.observe(board);
+    return { title: "Snake", note, first: start,
+      body: [box, make("p", "arcade-note", "Arrow keys, WASD or swipe. Walls and your own tail end it.")],
+      stop: () => { live = false; clearTimeout(timer); sized.disconnect(); document.removeEventListener("keydown", key); } };
+  }
+
+  /** A fair coin: heads is a trophy, tails a cat's tail. Tails 3 times in a row for the cheevo. */
+  function makeCoinFlip() {
+    const space = make("div", "coin-space");
+    const coin = make("div", "coin");
+    const face = (picture, className = "") => {
+      const side = make("div", `coin-face ${className}`.trim());
+      side.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${picture}</svg>`;   // our own SVG
+      coin.appendChild(side);
+    };
+    face('<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5.500H4v1a3.500 3.500 0 0 0 3.500 3.500M17 5.500h3v1a3.500 3.500 0 0 1-3.500 3.500M12 14v4M8.500 20h7M10 18h4"/>');
+    face('<path d="M6 21c7 0 10.500-2.500 10.500-7.500 0-3-1.800-4.200-1.800-6.500A3 3 0 0 1 20 5.500"/><path d="M6 21c-1.500 0-2.500-.8-2.500-2s1-2 2.500-2c4.500 0 6.500-1.200 6.500-4 0-2-1.500-3.400-1.500-6A6 6 0 0 1 20 2.700v2.800"/>', "coin-face--tails");
+    space.appendChild(coin);
+    const pips = make("div", "coin-pips");
+    pips.setAttribute("aria-hidden", "true");
+    pips.append(make("i"), make("i"), make("i"));
+    const result = make("p", "coin-result", "Tails never fails.");
+    result.setAttribute("role", "status");
+    const flip = make("button", "button button--primary", "Flip");
+    flip.type = "button";
+    let angle = 0, run = 0;
+    flip.addEventListener("click", async () => {
+      if (flip.getAttribute("aria-disabled")) return;
+      flip.setAttribute("aria-disabled", "true");   // (not disabled: the keyboard stays on it)
+      const tails = Math.random() < 0.5;
+      const to = Math.ceil(angle / 360) * 360 + 1440 + (tails ? 180 : 0);
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      result.textContent = "…";
+      try {
+        await coin.animate([{ transform: `translateY(0) rotateX(${angle}deg)` },
+          { transform: `translateY(-3.2rem) rotateX(${(angle + to) / 2}deg)`, offset: 0.5, easing: "ease-in" },
+          { transform: `translateY(0) rotateX(${to}deg)` }], { duration: still ? 1 : 900, easing: "ease-out" }).finished;
+      } catch { return; }   // (closed meanwhile)
+      if (!coin.isConnected) return;
+      angle = to;
+      coin.style.transform = `rotateX(${to}deg)`;
+      run = tails ? run + 1 : 0;
+      [...pips.children].forEach((pip, i) => pip.classList.toggle("is-on", i < run));
+      result.textContent = !tails ? "Heads." : run >= 3 ? `Tails, ${run} in a row!` : "Tails!";
+      if (run === 3) unlockSite("tails");
+      flip.removeAttribute("aria-disabled");
+    });
+    return { title: "Coin flip", note: make("span", "arcade-score", "Tails in a row"), body: [space, pips, result, flip], first: flip };
   }
 
   /** Press F to Pay Respects: an F rises over the page, which goes grey for a moment. Every press, another F. */
@@ -2607,14 +2881,15 @@
         if (event.key === "Tab" && ++tabs >= 25) unlockSite("keyboard-warrior");
       });
     }
+    let arcade = 0;
     document.addEventListener("keydown", (event) => {
+      clearTimeout(arcade);
       if (event.key.length !== 1) return;
       // Press F to Pay Respects: F on a private profile's page (not while typing in a box).
       if (event.key.toLowerCase() === "f" && !event.ctrlKey && !event.metaKey && !event.altKey
         && !event.target.closest?.("input, textarea, select, [contenteditable]") && document.querySelector(".message--private")) payRespects();
       typed = (typed + event.key.toLowerCase()).slice(-20);
       if (CHEATS.some((cheat) => typed.endsWith(cheat))) unlockSite("gta");
-      if (typed.endsWith("fsociety")) unlockSite("fsociety");
       if (typed.endsWith("coral")) unlockSite("coral");
       if (typed.endsWith("rock and stone")) unlockSite("rock-and-stone");
       if (typed.endsWith("hello there")) unlockSite("hello-there");
@@ -2624,6 +2899,11 @@
       const writing = event.target.closest?.("textarea, [contenteditable], .social input, .account-box input, .account-dialog input");
       if (/alt ?\+? ?f4$/.test(typed) && !writing) altF4();
       if (typed.endsWith("sylent") && !writing) beHunted();
+      // "snake", "flip": a moment later, if that was the whole word. Anywhere but in a box that isn't the profile search.
+      const game = typed.match(/(?:^|[^a-z])(snake|flip)$/)?.[1];
+      if (game && (event.target.closest?.(".search") || !event.target.closest?.("input, textarea, select, [contenteditable]"))) {
+        arcade = setTimeout(() => openArcade(game), 600);
+      }
       if (typed.endsWith("ping")) pong();
       if (typed.endsWith("gravity")) gravity();
       if (typed.endsWith("night")) nightVision();
@@ -4734,7 +5014,9 @@
       const words = make("div", "feat-words");
       const title = makeGlitchText("strong", "feat-name", secret ? "???" : name);
       if (fresh) title.appendChild(make("span", "feat-new", "New"));
-      words.append(title, make("span", "feat-text", secret ? "Hidden cheevo. Keep exploring…" : text));
+      const says = make("span", "feat-text", secret ? CLUES[id] ?? "Hidden cheevo. Keep exploring…" : text);
+      if (secret && CLUES[id]) says.prepend(make("span", "feat-clue", "Clue"));
+      words.append(title, says);
       // The title it comes with (a hidden one's, still locked: only that there is one).
       if (TITLES[id]) {
         const line = make("span", "feat-title", at ? "Title unlocked: " : "Unlocks a title: ");
@@ -4969,7 +5251,7 @@
     if (TITLES[id]) toast.appendChild(makeTitleUnlock(id));
     const shownAt = performance.now();
     toast.addEventListener("click", () => { if (performance.now() - shownAt <= 1000) unlockSite("quick-draw"); });
-    document.body.appendChild(toast);
+    (document.querySelector(".arcade[open]") ?? document.body).appendChild(toast);   // (over an open Snake, not behind it)
     // (With a title: a little longer, and not while the pointer or the keyboard is on it.)
     const leave = () => {
       if (TITLES[id] && toast.matches(":hover, :focus-within")) return setTimeout(leave, 1000);

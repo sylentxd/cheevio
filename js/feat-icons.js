@@ -161,7 +161,34 @@
   LINE["alt-f4"] = "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 8.500h18M6 6.300h.01M8.500 6.300h.01\"/><path d=\"M9 11.500l6 5.500M15 11.500L9 17\"/>";
   // Someone in the crosshair.
   LINE["hunted"] = "<circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M12 1.500v5M12 17.500v5M1.500 12h5M17.500 12h5\"/><circle cx=\"12\" cy=\"10.300\" r=\"1.500\"/><path d=\"M9.300 15.200a2.700 2.700 0 0 1 5.400 0\"/>";
+  // Playing and hours, Snake and the coin flip.
+  LINE["snake"] = "<path d=\"M3 20.300h11.300a3.800 3.800 0 0 0 0-7.600H8.500a3.800 3.800 0 0 1 0-7.600H13\" stroke-width=\"2.300\"/><ellipse cx=\"15\" cy=\"5.100\" rx=\"3\" ry=\"2.500\" fill=\"currentColor\"/><path d=\"M18.200 5.100h1.700l1.600-1.300M19.900 5.100l1.600 1.300\" stroke-width=\"1.300\"/>";
+  LINE["tails"] = "<ellipse cx=\"12\" cy=\"18\" rx=\"7\" ry=\"2.800\"/><path d=\"M5 14.500c0 1.500 3.100 2.800 7 2.800s7-1.300 7-2.800\"/><circle cx=\"12\" cy=\"7\" r=\"4.500\"/><path d=\"M10.300 5.600h3.400M12 5.600v3.300\"/>";
+  LINE["peaceful-life"] = "<path d=\"M3.500 11.500L12 4l8.500 7.500M6 9.800V20h12V9.800\"/><path d=\"M12 20v-5M12 15c0-2 1.300-3 3.200-3 0 2-1.200 3-3.200 3zM12 16.500c0-1.600-1-2.500-2.700-2.500 0 1.600 1 2.500 2.700 2.500z\"/>";
+  LINE["five-more-minutes"] = "<circle cx=\"12\" cy=\"13\" r=\"7.500\"/><path d=\"M12 8.800V13M4 5.500L6.800 3M20 5.500L17.200 3M12 13l2.700 1.700\"/>";
+  LINE["half-a-day"] = "<path d=\"M20.800 10A9 9 0 1 1 16.500 4.200\"/><path d=\"M16.800 1.500v3.200h-3.200\" /><text x=\"12\" y=\"15.500\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"9.500\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">12</text>";
+  LINE["nice-run"] = "<circle cx=\"12\" cy=\"13.500\" r=\"8\"/><path d=\"M12 5.500V2.500M9.500 2.500h5M18.500 7l1.500-1.500\"/><text x=\"12\" y=\"16.800\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"8.500\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">69</text>";
+  LINE["welcome-back"] = "<path d=\"M13 3.500h6v17h-6\"/><path d=\"M4 12h10.500M10.500 8l4 4-4 4\"/>";
+  LINE["one-more-turn"] = "<path d=\"M12 2.500l8.200 4.750v9.500L12 21.500l-8.200-4.750v-9.500z\"/><path d=\"M15.700 12a3.700 3.700 0 1 1-1.200-2.700M15.500 7v2.700h-2.700\"/>";
+  LINE["triple-digits"] = "<rect x=\"2.500\" y=\"6\" width=\"19\" height=\"12\" rx=\"2.500\"/><text x=\"12\" y=\"15.300\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"8.800\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">100</text>";
+  LINE["honest-work"] = "<path d=\"M8 21.500V3M3.800 3v4.800A2.400 2.400 0 0 0 6.200 10.200h3.600a2.400 2.400 0 0 0 2.400-2.400V3\"/><path d=\"M17.500 21.500V7.500\"/><path d=\"M17.500 7.300c-1.500-1.200-1.500-3.300 0-4.800 1.500 1.500 1.500 3.600 0 4.800zM17.500 12c-2 0-3.200-1.200-3.200-3.200 2 0 3.200 1.200 3.200 3.200zM17.500 12c2 0 3.200-1.200 3.200-3.200-2 0-3.200 1.200-3.200 3.200zM17.500 16.500c-2 0-3.200-1.200-3.200-3.200 2 0 3.200 1.200 3.200 3.200zM17.500 16.500c2 0 3.200-1.200 3.200-3.200-2 0-3.200 1.200-3.200 3.200z\" fill=\"currentColor\" fill-opacity=\".3\"/>";
+  LINE["year-of-my-life"] = "<rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 9.500h18M8 2.500V6M16 2.500V6\"/><path d=\"M12 18.500l-3-2.900a1.900 1.900 0 0 1 2.700-2.700l.3.300.3-.3a1.900 1.900 0 0 1 2.700 2.700z\" fill=\"currentColor\" fill-opacity=\".35\"/>";
+  LINE["wrong-button"] = "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 6.500V12\"/><path d=\"M8 7.700a5.700 5.700 0 1 0 8 0\"/>";
+  LINE["no-thoughts"] = "<path d=\"M4 14v-2a8 8 0 0 1 16 0v2\"/><rect x=\"2.500\" y=\"13.500\" width=\"4\" height=\"6.500\" rx=\"1.500\"/><rect x=\"17.500\" y=\"13.500\" width=\"4\" height=\"6.500\" rx=\"1.500\"/><path d=\"M9.500 13.500c.6.700 1.400.7 2 0M13 13.500c.6.700 1.400.7 2 0M10.500 17c1 .8 2 .8 3 0\"/>";
   const FEAT_LINE = {
+    "snake": "snake",
+    "tails": "tails",
+    "peaceful-life": "peaceful-life",
+    "five-more-minutes": "five-more-minutes",
+    "half-a-day": "half-a-day",
+    "nice-run": "nice-run",
+    "welcome-back": "welcome-back",
+    "one-more-turn": "one-more-turn",
+    "triple-digits": "triple-digits",
+    "honest-work": "honest-work",
+    "year-of-my-life": "year-of-my-life",
+    "wrong-button": "wrong-button",
+    "no-thoughts": "no-thoughts",
     "hunted": "hunted",
     "i-got-you": "i-got-you",
     "player-2": "player-2",
@@ -377,7 +404,6 @@
     "one-batch": ["Breaking Bad", "<circle class=\"a\" cx=\"11\" cy=\"12\" r=\"8.5\"/><circle cx=\"11\" cy=\"12\" r=\"6.5\" stroke-dasharray=\"1 1.6\" stroke-width=\"1\"/><path d=\"M9.5 17v-2c-1-.5-1.6-1.6-1.6-3 0-2.3 1.6-4 3.6-4s3.2 1.3 3.2 3.2l1 1.4-1 .4v1c0 .8-.6 1.2-1.4 1l-.5 2\"/><circle class=\"a\" cx=\"22\" cy=\"20.5\" r=\"8\"/><path d=\"M18 24.5h8M18.7 23v-4.5M22 23v-4.5M25.3 23v-4.5M17.8 17.8h8.4L22 15.2z\"/>"],
     "frank-castle": ["The Punisher", "<rect class=\"a\" x=\"4\" y=\"9\" width=\"24\" height=\"5\" rx=\"1\"/><path d=\"M7.5 10.5v2M9.5 10.5v2M11.5 10.5v2M26.5 9V7.5\"/><path class=\"a\" d=\"M5.5 14h14v2.5H11.5L10 27H4.5L6 16.5z\"/><path d=\"M12 16.5c0 3 1.5 4 4.5 4v-4M14.3 16.5v2.2\"/><path d=\"M5.8 20h4.6M5.3 23.3h4.6\" stroke-width=\"1\"/>"],
     "patient-zero": ["Pluribus", "<circle class=\"a\" cx=\"16\" cy=\"16\" r=\"7\"/><path d=\"M16 9V4.5M16 23v4.5M9 16H4.5M23 16h4.5M11 11L7.8 7.8M21 21l3.2 3.2M21 11l3.2-3.2M11 21l-3.2 3.2\"/><circle cx=\"16\" cy=\"4\" r=\"1.3\"/><circle cx=\"16\" cy=\"28\" r=\"1.3\"/><circle cx=\"4\" cy=\"16\" r=\"1.3\"/><circle cx=\"28\" cy=\"16\" r=\"1.3\"/><circle cx=\"7.3\" cy=\"7.3\" r=\"1.3\"/><circle cx=\"24.7\" cy=\"24.7\" r=\"1.3\"/><circle cx=\"24.7\" cy=\"7.3\" r=\"1.3\"/><circle cx=\"7.3\" cy=\"24.7\" r=\"1.3\"/><circle class=\"s\" cx=\"14\" cy=\"14.5\" r=\"1\"/><circle class=\"s\" cx=\"18\" cy=\"18\" r=\"1.3\"/>"],
-    "fsociety": ["Mr. Robot", "<path class=\"a\" d=\"M5.5 29c0-6 2-10 4.5-12-1.3-3-1.3-7 .8-10 2.5-3.2 7.9-3.2 10.4 0 2.1 3 2.1 7 .8 10 2.5 2 4.5 6 4.5 12z\"/><ellipse class=\"s\" cx=\"16\" cy=\"12.5\" rx=\"4\" ry=\"5\"/><circle cx=\"14.5\" cy=\"12.5\" r=\".7\" fill=\"#160910\" stroke=\"none\"/><circle cx=\"17.5\" cy=\"12.5\" r=\".7\" fill=\"#160910\" stroke=\"none\"/><path d=\"M14 19.5v4M18 19.5v4\"/>"],
     "flowers": ["The Walking Dead", "<circle class=\"s\" cx=\"10\" cy=\"9\" r=\"2\"/><path class=\"a\" d=\"M10 4a2.5 2.5 0 0 1 2.5 2.5A2.5 2.5 0 0 1 15 9a2.5 2.5 0 0 1-2.5 2.5A2.5 2.5 0 0 1 10 14a2.5 2.5 0 0 1-2.5-2.5A2.5 2.5 0 0 1 5 9a2.5 2.5 0 0 1 2.5-2.5A2.5 2.5 0 0 1 10 4z\"/><circle class=\"s\" cx=\"22\" cy=\"13\" r=\"1.7\"/><path class=\"a\" d=\"M22 9a2 2 0 0 1 2 2 2 2 0 0 1 2 2 2 2 0 0 1-2 2 2 2 0 0 1-2 2 2 2 0 0 1-2-2 2 2 0 0 1-2-2 2 2 0 0 1 2-2 2 2 0 0 1 2-2z\"/><path d=\"M10 14v14M22 17v11M10 22c-2-2-4-2-6-1.5M22 23c1.5-1.5 3.5-1.5 5-1M4 28h24\"/>"],
     "coral": ["The Walking Dead", "<path class=\"a\" d=\"M10 17c0-6 1.5-11 6-11s6 5 6 11z\"/><path d=\"M13 7c1.5 1.5 4.5 1.5 6 0\"/><path d=\"M2.5 17c3 4 24 4 27 0-2-1-4-1-7.5 0-4 1-10 1-12 0-3.5-1-5.5-1-7.5 0z\"/><path class=\"s\" d=\"M16 10.5l.8 1.7 1.8.2-1.4 1.2.4 1.8-1.6-.9-1.6.9.4-1.8-1.4-1.2 1.8-.2z\"/>"],
     "eeny-meeny": ["The Walking Dead", "<g transform=\"rotate(-45 16 16)\"><circle cx=\"2.8\" cy=\"16\" r=\"1.8\"/><path class=\"a\" d=\"M4.6 15.1L12 14.6C16 13.6 22 12.6 26.3 12.6a3.4 3.4 0 0 1 0 6.8c-4.3 0-10.3-1-14.3-2l-7.4-.5z\"/><path d=\"M14 12.4l1.6 7.4 1.6-7.6 1.6 7.8 1.6-8 1.6 8.1 1.6-8.2 1.6 8.2 1.6-8.2\" stroke-width=\"1.1\"/><path d=\"M15.2 10.8l.8 1.8M18.4 10.4l.8 1.9M21.6 10.3l.8 1.9M17 21.3l.8-1.8M20.2 21.6l.8-1.9M23.4 21.7l.8-1.9\" stroke-width=\"1\"/></g>"],
