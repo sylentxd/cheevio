@@ -3069,6 +3069,20 @@
     return row;
   }
 
+  // The pictures beside some of a profile's card titles: our own SVG.
+  const CARD_ICONS = {
+    favorites: '<path d="M12 20.5 4.2 12.800a4.900 4.900 0 0 1 0-7 4.900 4.900 0 0 1 7 0l.8.8.8-.8a4.900 4.900 0 0 1 7 7Z"/>',
+    showcase: '<path d="M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M7 5.500H4V7a3 3 0 0 0 3 3M17 5.500h3V7a3 3 0 0 1-3 3M12 14v3.500M8.500 20.500h7M10 17.500h4v3h-4Z"/>',
+    help: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.500"/><path d="m5.600 5.600 3.900 3.900M14.500 14.500l3.900 3.900M18.400 5.600l-3.900 3.900M9.500 14.500l-3.900 3.900"/>',
+  };
+  /** A card's title with its picture (one of CARD_ICONS). */
+  function makeCardTitle(icon, text) {
+    const title = make("h2", "social-card-title social-card-title--icon");
+    title.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${CARD_ICONS[icon]}</svg>`;
+    title.append(text);
+    return title;
+  }
+
   /** A game's picture and name, as a link: its page on their Steam stats (`steamid`, when it's a game loaded there), or the Steam store. */
   function makeGameTile(game, steamid = "") {
     const tile = steamid ? makeNavLink("game-tile", { u: steamid, app: game.appid }) : makeLink("game-tile", `https://store.steampowered.com/app/${game.appid}/`, "");
@@ -3454,9 +3468,9 @@
       const main = make("div", "social-main");
       const side = make("aside", "social-side");
 
-      // Main: the showcase, the cheevos they unlocked lately, and the guestbook's latest.
-      if (self || picked.length) main.appendChild(makeShowcase(true));
+      // Main: their favorite games, the showcase, the cheevos they unlocked lately, and the guestbook's latest.
       if (self || profile.favorites?.length) main.appendChild(makeFavorites());
+      if (self || picked.length) main.appendChild(makeShowcase(true));
       const latest = owned.map((id) => ({ item: `feat:${id}`, at: Number(profile.unlocked[id]) || 0 }))
         .filter((entry) => entry.at > 0).sort((a, b) => b.at - a.at).slice(0, 10);
       const unlocks = card("Latest cheevos", latest.length ? makeEvents(latest) : make("p", "social-empty", "Nothing yet."));
@@ -3608,10 +3622,10 @@
     // The showcase (picked cheevos), yours with Edit: on the overview and the Cheevos tab.
     const picked = profile.showcase.filter((id) => profile.unlocked[id] && featById.has(id));
     function makeShowcase(editable) {
-      const box = card("Showcase");
+      const box = card("");
       box.classList.add("social-showcase");
       const draw = () => {
-        box.replaceChildren(make("h2", "social-card-title", "Showcase"));
+        box.replaceChildren(makeCardTitle("showcase", "Cheevo showcase"));
         if (!picked.length) box.appendChild(make("p", "social-empty", self ? `Pick up to ${SHOWCASE_MAX} cheevos to show off.` : "Nothing picked yet."));
         else {
           const grid = make("ul", "social-showcase-grid");
@@ -3634,7 +3648,7 @@
       };
       function editShowcase() {
         const chosen = new Set(picked);
-        box.replaceChildren(make("h2", "social-card-title", `Showcase: pick up to ${SHOWCASE_MAX}, in the order to show them`));
+        box.replaceChildren(makeCardTitle("showcase", `Cheevo showcase: pick up to ${SHOWCASE_MAX}, in the order to show them`));
         const grid = make("div", "social-pick");
         const mineIds = SITE_ACHIEVEMENTS.map(([id]) => id).filter((id) => siteUnlocked(id));
         if (!mineIds.length) grid.appendChild(make("p", "social-empty", "Unlock some cheevos first."));
@@ -3714,6 +3728,7 @@
     // Favorite games: up to 5, yours with a way to change them.
     function makeFavorites() {
       const box = card("");
+      box.classList.add("social-card--favorites");
       let editing = false;
       const draw = () => {
         const games = profile.favorites ?? [];
@@ -3724,7 +3739,7 @@
           if (editing) cell.appendChild(makeTakeOut(game, "favorite-remove", (answer) => { profile.favorites = answer.favorites; draw(); }));
           grid.appendChild(cell);
         }
-        box.replaceChildren(make("h2", "social-card-title", "Favorite games"), games.length ? grid : make("p", "social-empty", "Pick up to 5 games you love."));
+        box.replaceChildren(makeCardTitle("favorites", "Favorite games"), games.length ? grid : make("p", "social-empty", "Pick up to 5 games you love."));
         if (!self) return;
         if (editing && games.length < 5) {
           box.appendChild(makeGamePicker((library?.games ?? []).filter((game) => !games.some((other) => other.appid === game.appid)), async (appid) => {
@@ -3762,6 +3777,7 @@
     // Hunting buddies: the games they want help with. Only friends see them.
     function makeHelp() {
       const box = card("");
+      box.classList.add("social-card--help");
       let adding = false;
       const draw = () => {
         const list = make("ul", "help-list");
@@ -3776,7 +3792,7 @@
           } else item.appendChild(makeOffer(profile.name, game));
           list.appendChild(item);
         }
-        box.replaceChildren(make("h2", "social-card-title", "Needs help with"));
+        box.replaceChildren(makeCardTitle("help", "Needs help with"));
         if (profile.help.length) box.appendChild(list);
         if (!self) return;
         if (!profile.help.length && !adding) box.appendChild(make("p", "social-empty", "Stuck on a co-op cheevo? Ask here: your friends who own the game see it."));

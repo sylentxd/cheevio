@@ -79,6 +79,21 @@ const ALERTS_SHOWN = 60;
 // Actions that can't change anyone's notifications: the counts kept in memory stay (alertCount).
 const ALERT_READS = ["profile", "people", "by-steam", "friends", "feed", "here", "online", "banner", "showcase", "bio", "title",
   "favorite-add", "favorite-remove", "buddies", "steam-code", "steam-verify", "steam-unlink"];
+// The notifications, a query each (one UNION of them all is too much for Cloudflare's SQLite: at most 5 parts).
+// ?1: the account, ?2: only after this.
+const ALERTS = {
+  follow: "SELECT follower AS who, created AS at, '' AS item, '' AS text, '' AS place FROM follows WHERE followee = ?1 AND created > ?2",
+  request: `SELECT asker AS who, created AS at, '' AS item, '' AS text, '' AS place FROM friends
+    WHERE (a = ?1 OR b = ?1) AND status = 'pending' AND asker != ?1 AND created > ?2`,
+  friend: `SELECT CASE WHEN a = ?1 THEN b ELSE a END AS who, created AS at, '' AS item, '' AS text, '' AS place FROM friends
+    WHERE (a = ?1 OR b = ?1) AND status = 'friends' AND asker = ?1 AND created > ?2`,
+  comment: "SELECT author AS who, created AS at, '' AS item, text, '' AS place FROM comments WHERE profile = ?1 AND author != ?1 AND created > ?2",
+  gg: "SELECT author AS who, created AS at, item, '' AS text, '' AS place FROM reactions WHERE target = ?1 AND created > ?2",
+  emoji: `SELECT r.author AS who, r.created AS at, r.emoji AS item, c.text, (SELECT name FROM accounts WHERE id = c.profile) AS place
+    FROM comments c JOIN comment_reactions r ON r.comment = c.id WHERE c.author = ?1 AND r.author != ?1 AND r.created > ?2`,
+  offer: `SELECT o.author AS who, o.created AS at, CAST(o.appid AS TEXT) AS item, h.name AS text, '' AS place FROM help_offers o
+    JOIN help h ON h.account = o.account AND h.appid = o.appid WHERE o.account = ?1 AND o.created > ?2`,
+};
 const ONLINE_SECONDS = 180;           // the page says "here" every minute: three missed and they're offline
 const LAST_SEEN_EVERY = 600;          // seconds between writes of when an account was last here (in between: in memory)
 const ITEM = /^(feat:[a-z0-9-]{1,40}|perfect:\d{1,10})$/;
@@ -342,21 +357,14 @@ export const socialMethods = {
 
   // --- Notifications --------------------------------------------------------------------------------------
 
-  /** What others did about `me` after `since` (friend requests waiting: after `pendingSince`), newest first; nobody they blocked. */
+  /**
+   * What others did about `me` after `since` (friend requests waiting: after `pendingSince`), nobody they blocked:
+   * one answer per kind of notification (ALERTS), each `what` of its rows.
+   */
   alertRows(me, since, pendingSince, what, tail = "") {
-    return this.sql.exec(`SELECT ${what} FROM (
-        SELECT 'follow' AS kind, follower AS who, created AS at, '' AS item, '' AS text, '' AS place FROM follows WHERE followee = ?1 AND created > ?2
-        UNION ALL SELECT 'request', asker, created, '', '', '' FROM friends WHERE (a = ?1 OR b = ?1) AND status = 'pending' AND asker != ?1 AND created > ?3
-        UNION ALL SELECT 'friend', CASE WHEN a = ?1 THEN b ELSE a END, created, '', '', '' FROM friends
-          WHERE (a = ?1 OR b = ?1) AND status = 'friends' AND asker = ?1 AND created > ?2
-        UNION ALL SELECT 'comment', author, created, '', text, '' FROM comments WHERE profile = ?1 AND author != ?1 AND created > ?2
-        UNION ALL SELECT 'gg', author, created, item, '', '' FROM reactions WHERE target = ?1 AND created > ?2
-        UNION ALL SELECT 'emoji', r.author, r.created, r.emoji, c.text, (SELECT name FROM accounts WHERE id = c.profile)
-          FROM comments c JOIN comment_reactions r ON r.comment = c.id WHERE c.author = ?1 AND r.author != ?1 AND r.created > ?2
-        UNION ALL SELECT 'offer', o.author, o.created, CAST(o.appid AS TEXT), h.name, '' FROM help_offers o
-          JOIN help h ON h.account = o.account AND h.appid = o.appid WHERE o.account = ?1 AND o.created > ?2
-      ) x JOIN accounts p ON p.id = x.who WHERE x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1) ${tail}`,
-      me.id, since, pendingSince).toArray();
+    return Object.entries(ALERTS).flatMap(([kind, query]) => this.sql.exec(`SELECT ${what} FROM (${query}) x JOIN accounts p ON p.id = x.who
+      WHERE x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1) ${tail}`, me.id, kind === "request" ? pendingSince : since)
+      .toArray().map((row) => ({ ...row, kind })));
   },
 
   /** How many are new. Asked every minute by each open page: kept in memory until something changes (social). */
@@ -364,13 +372,14 @@ export const socialMethods = {
     const counts = this.alertCounts ??= new Map();
     if (!counts.has(me.id)) {
       const since = Math.max(me.alerts_seen ?? 0, now - ALERT_DAYS * 86400);
-      counts.set(me.id, this.alertRows(me, since, me.alerts_seen ?? 0, "COUNT(*) AS n")[0]?.n ?? 0);
+      counts.set(me.id, this.alertRows(me, since, me.alerts_seen ?? 0, "COUNT(*) AS n").reduce((sum, { n }) => sum + n, 0));
     }
     return counts.get(me.id);
   },
 
   alertsOf(me, now) {
     const items = this.alertRows(me, now - ALERT_DAYS * 86400, 0, "x.*, p.name, p.steamid, p.badge", `ORDER BY x.at DESC LIMIT ${ALERTS_SHOWN}`)
+      .sort((a, b) => b.at - a.at).slice(0, ALERTS_SHOWN)
       .map((row) => ({ kind: row.kind, who: this.card(row), at: row.at, item: row.item, text: row.text, place: row.place }));
     this.sql.exec("UPDATE accounts SET alerts_seen = ? WHERE id = ?", now, me.id);
     return { body: { items, seen: me.alerts_seen ?? 0 } };
@@ -395,7 +404,9 @@ export const socialMethods = {
   /** `me` has Cheevio open, on any page: kept in memory, and every LAST_SEEN_EVERY in the database. Hidden: not kept at all. */
   noteHere(me, now) {
     // (`account`: for the top bar's count of members, in accounts.js; not in the answer. A hidden one counts too, unnamed.)
-    const body = { alerts: this.alertCount(me, now) };
+    const body = {};
+    // (Never in the way of being online: a count that fails is only left out.)
+    try { body.alerts = this.alertCount(me, now); } catch (error) { console.error("alerts:", error); }
     if (me.hide_online) return { body, account: me.id };
     (this.hereAt ??= new Map()).set(me.id, now);
     if (now - (me.last_seen ?? 0) >= LAST_SEEN_EVERY) this.sql.exec("UPDATE accounts SET last_seen = ? WHERE id = ?", now, me.id);

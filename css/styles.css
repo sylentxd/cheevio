@@ -3167,6 +3167,15 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 .social-banner:has(.social-bio-form) { overflow: visible; z-index: 6; }
 .social-banner:has(.social-bio-form)::after { border-radius: inherit; }
 @media (max-width: 640px) { .social-bio { justify-content: center; } }
+/* Card titles with a picture (makeCardTitle), and the two highlighted cards (--accent). */
+.social-card-title--icon { display: flex; align-items: center; gap: 0.5rem; }
+.social-card-title--icon svg { flex: none; width: 1.15rem; height: 1.15rem; color: var(--accent, var(--legendary)); }
+.social-card--favorites { --accent: #ff5c86; }
+.social-card--help { --accent: #5cd6ff; }
+.social-card--favorites, .social-card--help { border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 14%, var(--panel)), var(--panel) 65%);
+  box-shadow: 0 0 26px -10px color-mix(in srgb, var(--accent) 55%, transparent); }
+.social-card--favorites > .social-card-title, .social-card--help > .social-card-title { color: var(--text); }
 /* Favorite games and Hunting buddies. */
 .game-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.7rem; }
 .game-tile-cell { display: grid; gap: 0.25rem; align-content: start; min-width: 0; }
