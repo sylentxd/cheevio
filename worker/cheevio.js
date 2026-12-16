@@ -467,6 +467,7 @@ export default {
         steamFacts: (steamids, withRank) => board(env, (it) => it.socialFacts(steamids, withRank)),
         // (Their games as Cheevio last loaded them: only once their profile was opened on Cheevio.)
         steamGames: (steamid) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).summary(40) : null),
+        owns: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).owns(appids) : null),
         games: async (appids) => Object.fromEntries(await Promise.all(appids.map(async (appid) => [appid, await storeInfo(appid, ctx)]))),
       });
     }
@@ -2642,6 +2643,13 @@ export class AchievementStore extends DurableObject {
         ON CONFLICT (appid) DO UPDATE SET stamp = excluded.stamp, count = excluded.count, until = excluded.until`,
         Number(appid), String(stamp), count, until);
     }
+  }
+
+  /** Which of these games are in the player's library, as last listed (accounts.js: Hunting buddies); `listed`: whether it ever was. */
+  async owns(appids) {
+    const list = this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games;
+    const all = JSON.parse(list ?? "{}");
+    return { listed: list != null, owned: appids.filter((appid) => appid in all) };
   }
 
   /**

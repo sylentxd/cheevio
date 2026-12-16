@@ -1421,10 +1421,24 @@
     }
     renderProfileNav();
   }
+  let alertCount = 0;   // new notifications, as the helper last counted them (sayHere, once a minute)
+
+  /** The dot on the profile pill: something new in your notifications. */
+  function renderAlertDot() {
+    const pill = document.querySelector("[data-profile-pill]");
+    if (!pill || !api.signedIn()) return pill?.classList.remove("has-alerts");
+    pill.classList.toggle("has-alerts", alertCount > 0);
+    pill.title = alertCount ? `${format.number(alertCount)} new ${alertCount === 1 ? "notification" : "notifications"}` : "Your profile and stats";
+    // (And the tab, with your own profile open.)
+    const tab = document.querySelector('.social-tabs [data-tab="alerts"]');
+    if (tab) tab.textContent = `Notifications ${alertCount ? format.number(alertCount) : ""}`.trim();
+  }
+
   /** The top bar's profile pill: your avatar and name (your profile, ?p=<name>), or Sign in (?account). */
   function renderProfileNav() {
     const pill = document.querySelector("[data-profile-pill]");
     if (!pill) return;
+    if (!api.signedIn()) { alertCount = 0; renderAlertDot(); }
     pill.hidden = !api.enabled;
     const name = api.signedIn() ? memory.get(ACCOUNT_NAME_KEY) : null;
     // (The owner's: by the badge, or by their own Steam profile linked, even before the badge is known.)
@@ -1439,6 +1453,7 @@
       pill.setAttribute("aria-expanded", "false");
       pill.replaceChildren(makeAccountAvatar({ name, badge }, "social-avatar profile-pill-avatar"),
         make("span", "profile-pill-name", name));
+      renderAlertDot();
     } else {
       pill.href = "?account";
       pill.title = "Make a Cheevio profile, or sign in";
@@ -1459,6 +1474,7 @@
     const menu = make("div", "profile-menu");
     menu.setAttribute("role", "menu");
     for (const [label, note, to] of [["Cheevio profile", "Cheevos, guestbook, friends", { p: name }],
+      ["Notifications", alertCount ? `${format.number(alertCount)} new` : "Nothing new", { p: name, tab: "alerts" }],
       ...(steam ? [["Stats", "Your Steam games and achievements", { u: steam }]] : []), ["Account", "Sign-in and sync", { account: "" }]]) {
       const item = makeNavLink("profile-menu-item", to);
       item.setAttribute("role", "menuitem");
@@ -3014,6 +3030,57 @@
     return row;
   }
 
+  /** A game's picture and name, as a link: its page on their Steam stats (`steamid`, when it's a game loaded there), or the Steam store. */
+  function makeGameTile(game, steamid = "") {
+    const tile = steamid ? makeNavLink("game-tile", { u: steamid, app: game.appid }) : makeLink("game-tile", `https://store.steampowered.com/app/${game.appid}/`, "");
+    const art = make("span", "game-tile-art");
+    if (game.header) art.appendChild(makeImage("game-tile-header", game.header));
+    tile.replaceChildren(art, make("span", "game-tile-name", game.name || `App ${game.appid}`));
+    return tile;
+  }
+
+  /** A box to pick a game: one of `games` by name, or any by its Steam store link or app ID. onPick(appid) may throw: shown under it. */
+  function makeGamePicker(games, onPick) {
+    const box = make("div", "game-picker");
+    const input = make("input", "account-input");
+    Object.assign(input, { type: "text", maxLength: 200, spellcheck: false, autocomplete: "off",
+      placeholder: games.length ? "Game name, or Steam store link" : "Steam store link or app ID" });
+    input.setAttribute("aria-label", input.placeholder);
+    const list = make("div", "game-picker-list");
+    const error = make("p", "social-error game-picker-error");
+    const pick = async (appid) => {
+      error.textContent = "";
+      for (const button of list.children) button.disabled = true;
+      try { await onPick(appid); } catch (problem) {
+        error.textContent = problem.message;
+        for (const button of list.children) button.disabled = false;
+      }
+    };
+    const draw = () => {
+      const text = input.value.trim();
+      const appid = Number(/\/app\/(\d{1,9})/.exec(text)?.[1] ?? (/^\d{1,9}$/.test(text) ? text : 0));
+      const found = games.filter((game) => game.name && game.name.toLowerCase().includes(text.toLowerCase())).slice(0, 6)
+        .map((game) => [game.appid, game.name]);
+      if (appid && !found.some(([id]) => id === appid)) found.unshift([appid, games.find((game) => game.appid === appid)?.name ?? `Steam app ${appid}`]);
+      list.replaceChildren(...found.map(([id, name]) => {
+        const button = make("button", "social-pick-chip", name);
+        button.type = "button";
+        button.addEventListener("click", () => pick(id));
+        return button;
+      }));
+      if (!found.length && text) list.appendChild(make("p", "social-empty", "Not one of the games hunted lately. Paste its Steam store link instead."));
+    };
+    input.addEventListener("input", draw);
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      list.querySelector("button:not(:disabled)")?.click();
+    });
+    draw();
+    box.append(input, list, error);
+    return box;
+  }
+
   async function showSocialProfile(rawName) {
     const name = String(rawName ?? "").trim();
     setTitle(name || "Profile");
@@ -3036,6 +3103,50 @@
     if (viewer?.friend === "friends" && profile.online?.now) unlockSite("caught-you");
     const canReact = Boolean(viewer && !self && !viewer.blockedBy);
     const redraw = () => showSocialProfile(rawName);
+
+    /** The line under the name; yours with a button to write it. */
+    function makeBio() {
+      const box = make("div", "social-bio");
+      const draw = () => {
+        box.replaceChildren();
+        if (profile.bio) box.appendChild(makeEmojiText("p", "social-bio-text", profile.bio));
+        if (!self) return;
+        const edit = make("button", "social-link-button", profile.bio ? "Edit" : "Add a bio");
+        edit.type = "button";
+        if (profile.bio) edit.setAttribute("aria-label", "Edit your bio");
+        edit.addEventListener("click", write);
+        box.appendChild(edit);
+      };
+      const write = () => {
+        const form = make("form", "social-bio-form");
+        const input = make("input", "account-input");
+        Object.assign(input, { type: "text", maxLength: 120, value: profile.bio ?? "", placeholder: "One line about you", autocomplete: "off" });
+        input.setAttribute("aria-label", "Your bio");
+        const save = make("button", "button button--small button--primary", "Save");
+        save.type = "submit";
+        const cancel = make("button", "button button--small", "Cancel");
+        cancel.type = "button";
+        cancel.addEventListener("click", draw);
+        const error = make("span", "social-error");
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          save.disabled = true;
+          error.textContent = "";
+          try {
+            profile.bio = (await api.account("bio", { text: input.value })).bio;
+            draw();
+          } catch (problem) {
+            error.textContent = problem.message;
+            save.disabled = false;
+          }
+        });
+        form.append(input, makeEmojiInsert(input), save, cancel, error);
+        box.replaceChildren(form);
+        input.focus();
+      };
+      draw();
+      return box;
+    }
     const steam = profile.steam ?? null;
     const library = steam?.library ?? null;
     const totals = library?.totals ?? null;
@@ -3086,6 +3197,7 @@
     }
     if (viewer?.followsYou && !self) badges.appendChild(make("span", "social-badge social-badge--soft", "Follows you"));
     who.appendChild(badges);
+    if (self || profile.bio) who.appendChild(makeBio());
     const people = make("p", "social-since");
     const peopleLink = (value, one, many, kind) => {
       const button = make("button", "social-number");
@@ -3200,12 +3312,16 @@
     tabs.setAttribute("role", "tablist");
     const panel = make("div", "social-panel");
     const TABS = [["overview", "Overview"], ["cheevos", "Cheevos"],
-      ...(self ? [["feed", "Following"]] : []),
+      ...(self ? [["alerts", `Notifications ${alertCount ? format.number(alertCount) : ""}`.trim()], ["feed", "Following"]] : []),
       ["guestbook", `Guestbook ${profile.comments.length ? format.number(profile.comments.length) : ""}`.trim()], ["people", "People"],
       ...(steam || self ? [["steam", "Steam"]] : [])];
     function openTab(key, sub) {
       for (const button of tabs.children) button.setAttribute("aria-pressed", String(button.dataset.tab === key));
-      ({ overview: drawOverview, steam: drawSteam, cheevos: drawCheevos, feed: drawFeed, guestbook: drawGuestbook,
+      // In the address too: a link to this tab, and the same tab after a change or a reload.
+      const params = new URLSearchParams(location.search);
+      if (key === "overview") params.delete("tab"); else params.set("tab", key);
+      history.replaceState(history.state, "", `?${params}`);
+      ({ overview: drawOverview, steam: drawSteam, cheevos: drawCheevos, feed: drawFeed, guestbook: drawGuestbook, alerts: drawAlerts,
         people: () => drawPeople(sub) })[key]();
       if (sub) tabs.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -3248,6 +3364,7 @@
 
       // Main: the showcase, the cheevos they unlocked lately, and the guestbook's latest.
       if (self || picked.length) main.appendChild(makeShowcase(true));
+      if (self || profile.favorites?.length) main.appendChild(makeFavorites());
       const latest = owned.map((id) => ({ item: `feat:${id}`, at: Number(profile.unlocked[id]) || 0 }))
         .filter((entry) => entry.at > 0).sort((a, b) => b.at - a.at).slice(0, 10);
       const unlocks = card("Latest cheevos", latest.length ? makeEvents(latest) : make("p", "social-empty", "Nothing yet."));
@@ -3275,6 +3392,7 @@
           makeProgressBar(done / all.length * 100, "social-group-bar"));
         groups.appendChild(row);
       }
+      if (profile.help && (self || profile.help.length)) side.appendChild(makeHelp());
       side.appendChild(card("Cheevo progress", groups));
       if (profile.counts.friends) {
         const faces = make("div", "social-faces");
@@ -3483,6 +3601,193 @@
           owned.length ? grid : make("p", "social-empty", "None yet.")));
     }
 
+    // Their games: a link to Cheevio's own page for the ones loaded there, to the Steam store for the rest.
+    const tileFor = (game) => makeGameTile(game, library?.games?.some((other) => other.appid === game.appid) ? steam.steamid : "");
+    /** A small "take out" button on a game of yours. */
+    const makeTakeOut = (game, action, done) => {
+      const button = make("button", "social-link-button", "Remove");
+      button.type = "button";
+      button.setAttribute("aria-label", `Remove ${game.name}`);
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try { done(await api.account(action, { appid: game.appid })); } catch (error) {
+          button.disabled = false;
+          button.textContent = "Try again";
+          button.title = error.message;
+        }
+      });
+      return button;
+    };
+
+    // Favorite games: up to 5, yours with a way to change them.
+    function makeFavorites() {
+      const box = card("");
+      let editing = false;
+      const draw = () => {
+        const games = profile.favorites ?? [];
+        const grid = make("div", "game-tiles");
+        for (const game of games) {
+          const cell = make("div", "game-tile-cell");
+          cell.appendChild(tileFor(game));
+          if (editing) cell.appendChild(makeTakeOut(game, "favorite-remove", (answer) => { profile.favorites = answer.favorites; draw(); }));
+          grid.appendChild(cell);
+        }
+        box.replaceChildren(make("h2", "social-card-title", "Favorite games"), games.length ? grid : make("p", "social-empty", "Pick up to 5 games you love."));
+        if (!self) return;
+        if (editing && games.length < 5) {
+          box.appendChild(makeGamePicker((library?.games ?? []).filter((game) => !games.some((other) => other.appid === game.appid)), async (appid) => {
+            profile.favorites = (await api.account("favorite-add", { appid })).favorites;
+            draw();
+          }));
+        }
+        const edit = make("button", "button button--small", editing ? "Done" : games.length ? "Edit favorites" : "Add favorites");
+        edit.type = "button";
+        edit.addEventListener("click", () => { editing = !editing; draw(); });
+        box.appendChild(edit);
+      };
+      draw();
+      return box;
+    }
+
+    /** "I can help", on a friend's game: on, or taken back. */
+    function makeOffer(name, game) {
+      const button = make("button", "button button--small");
+      button.type = "button";
+      const draw = () => {
+        button.textContent = game.mine ? "Offered ✓" : "I can help";
+        button.setAttribute("aria-pressed", String(Boolean(game.mine)));
+        button.title = game.mine ? "Take it back" : `Let ${name} know`;
+      };
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try { game.mine = (await api.account("help-offer", { name, appid: game.appid, on: !game.mine })).mine; draw(); } catch (error) { button.title = button.textContent = error.message; }
+        button.disabled = false;
+      });
+      draw();
+      return button;
+    }
+
+    // Hunting buddies: the games they want help with. Only friends see them.
+    function makeHelp() {
+      const box = card("");
+      let adding = false;
+      const draw = () => {
+        const list = make("ul", "help-list");
+        for (const game of profile.help) {
+          const item = make("li", "help-item");
+          item.appendChild(tileFor(game));
+          if (game.note) item.appendChild(makeEmojiText("p", "help-note", game.note));
+          if (self) {
+            const offers = make("p", "help-offers", game.offers.length ? "Can help: " : "No offers yet.");
+            game.offers.forEach((person, i) => { if (i) offers.append(", "); const link = makeNavLink("", { p: person.name }); link.textContent = person.name; offers.appendChild(link); });
+            item.append(offers, makeTakeOut(game, "help-remove", (answer) => { profile.help = answer.help; draw(); }));
+          } else item.appendChild(makeOffer(profile.name, game));
+          list.appendChild(item);
+        }
+        box.replaceChildren(make("h2", "social-card-title", "Needs help with"));
+        if (profile.help.length) box.appendChild(list);
+        if (!self) return;
+        if (!profile.help.length && !adding) box.appendChild(make("p", "social-empty", "Stuck on a co-op cheevo? Ask here: your friends who own the game see it."));
+        if (adding) {
+          const note = make("input", "account-input");
+          Object.assign(note, { type: "text", maxLength: 140, placeholder: "What for? (optional)", autocomplete: "off" });
+          note.setAttribute("aria-label", "What you need help with");
+          box.append(note, makeGamePicker(library?.games ?? [], async (appid) => {
+            profile.help = (await api.account("help-add", { appid, note: note.value })).help;
+            adding = false;
+            draw();
+          }));
+        }
+        if (adding || profile.help.length < 5) {
+          const add = make("button", "button button--small", adding ? "Cancel" : "Ask for help");
+          add.type = "button";
+          add.addEventListener("click", () => { adding = !adding; draw(); });
+          box.appendChild(add);
+        }
+      };
+      draw();
+      return box;
+    }
+
+    /** On your Following tab: friends' games that need help, and that you own. */
+    async function makeBuddies() {
+      const { items, linked, listed } = await api.account("buddies");
+      const list = make("ul", "help-list help-list--wide");
+      for (const game of items) {
+        const item = make("li", "help-item");
+        const top = make("div", "social-comment-top");
+        top.append(makePersonLink(game.who), make("span", "social-event-when", format.ago(game.at)));
+        item.append(top, tileFor(game));
+        if (game.note) item.appendChild(makeEmojiText("p", "help-note", game.note));
+        item.appendChild(makeOffer(game.who.name, game));
+        list.appendChild(item);
+      }
+      return card("Friends looking for help", items.length ? list : make("p", "social-empty",
+        !linked ? "Link your Steam profile to see friends who need help with games you own."
+          : !listed ? "Open your Steam stats once, so Cheevio knows which games you own."
+            : "No friend needs help with a game you own right now."));
+    }
+
+    // Notifications: what others did about you, the new ones marked.
+    async function drawAlerts() {
+      panel.replaceChildren(makeLoading());
+      let answer;
+      try { answer = await api.account("alerts"); } catch (error) {
+        if (tabs.querySelector('[aria-pressed="true"]')?.dataset.tab === "alerts") panel.replaceChildren(make("p", "social-empty", error.message));
+        return;
+      }
+      alertCount = 0;
+      renderAlertDot();
+      if (tabs.querySelector('[data-tab="alerts"]').getAttribute("aria-pressed") !== "true") return;   // another tab meanwhile
+      const list = make("ul", "social-events");
+      for (const alert of answer.items) {
+        const row = make("li", `social-event alert${alert.at > answer.seen ? " is-new" : ""}`);
+        const words = make("div", "social-event-words");
+        const what = make("span", "social-event-text");
+        const toBook = (name, label) => { const link = makeNavLink("alert-link", { p: name, tab: "guestbook" }); link.textContent = label; return link; };
+        if (alert.kind === "follow") what.append("followed you");
+        else if (alert.kind === "request") what.append("wants to be friends");
+        else if (alert.kind === "friend") what.append("accepted your friend request");
+        else if (alert.kind === "comment") what.append("wrote in ", toBook(profile.name, "your guestbook"));
+        else if (alert.kind === "offer") what.append("can help you with ", make("strong", "", alert.text));
+        else if (alert.kind === "emoji") {
+          const glyph = COMMENT_EMOJIS.find(([id]) => id === alert.item)?.[1];
+          if (!glyph) continue;
+          what.append("reacted ", makeEmojiText("span", "", glyph), " to ", toBook(alert.place || profile.name, "your message"));
+        } else if (alert.kind === "gg") {
+          const name = alert.item.startsWith("feat:") ? featShown(alert.item.slice(5))?.name : alert.text || "a perfect game";
+          if (!name) continue;
+          what.append("gave you a GG for ", make("strong", "", name));
+        } else continue;
+        words.append(makePersonLink(alert.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(alert.at)));
+        if (["comment", "emoji"].includes(alert.kind)) words.appendChild(makeEmojiText("p", "alert-quote", alert.text));
+        row.appendChild(words);
+        if (alert.kind === "request") {
+          const buttons = make("div", "account-actions");
+          for (const [label, action, primary] of [["Accept", "friend-add", true], ["Decline", "friend-remove", false]]) {
+            const button = make("button", `button button--small${primary ? " button--primary" : ""}`, label);
+            button.type = "button";
+            button.addEventListener("click", async () => {
+              for (const other of buttons.querySelectorAll("button")) other.disabled = true;
+              buttons.querySelector(".social-error")?.remove();
+              try {
+                noteEarned(await api.account(action, { name: alert.who.name }));
+                buttons.replaceChildren(make("span", "social-event-when", primary ? "Friends ✓" : "Declined"));
+              } catch (error) {
+                for (const other of buttons.querySelectorAll("button")) other.disabled = false;
+                buttons.appendChild(make("span", "social-error", error.message));
+              }
+            });
+            buttons.appendChild(button);
+          }
+          row.appendChild(buttons);
+        }
+        list.appendChild(row);
+      }
+      panel.replaceChildren(card("Notifications", list.children.length ? list
+        : make("p", "social-empty", "Nothing yet. Follows, friend requests, GGs, guestbook messages and offers to help show up here.")));
+    }
+
     async function drawFeed() {
       panel.replaceChildren(makeLoading());
       try {
@@ -3494,6 +3799,9 @@
         }
         panel.replaceChildren(card("What the people you follow did", feed.items.length ? list : make("p", "social-empty",
           feed.people.length ? "Nothing new from the people you follow in the last 30 days." : "Follow hunters (or add friends) to see what they unlock here.")));
+        // (On its own: the feed doesn't wait for it, or go without it when it fails.)
+        const feedCard = panel.firstChild;
+        makeBuddies().then((box) => { if (feedCard.isConnected) feedCard.before(box); }).catch(() => {});
         // Doomscroller: the last of 15 or more, out of sight at first, then scrolled to.
         if (list.children.length >= 15 && !siteUnlocked("doomscroller")) {
           let below = false;
@@ -3644,7 +3952,8 @@
 
     page.append(banner, scores, tabs, panel);
     app.replaceChildren(page);
-    openTab("overview");
+    const asked = new URLSearchParams(location.search).get("tab");
+    openTab(TABS.some(([key]) => key === asked) ? asked : "overview");
   }
 
   /** Your own profile, no Steam profile proven yet: link one (a code put in its Steam profile summary). */
@@ -4901,7 +5210,9 @@ Type the name to confirm:`) !== row.name) return;
 
   /** Signed in with Cheevio open, on any page: online on your Cheevio profile (worker/social.js: noteHere). */
   async function sayHere() {
-    if (api.enabled && api.signedIn()) await api.account("here").catch(() => {});
+    if (!api.enabled || !api.signedIn()) return;
+    const answer = await api.account("here").catch(() => null);
+    if (Number.isFinite(answer?.alerts)) { alertCount = answer.alerts; renderAlertDot(); }
   }
 
   async function takePulse() {

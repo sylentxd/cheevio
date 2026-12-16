@@ -9,6 +9,9 @@
      comments   guestbook entries on a profile
      reactions  a GG on one of a profile's unlocks (item: "feat:<id>" or "perfect:<appid>"), one per person
      blocks     who blocked whom: a blocked account can't follow, befriend, write or react to the blocker
+     help       games an account wants help with (Hunting buddies: its friends see them)
+     help_offers  a friend's "I can help" on one of those
+   Notifications aren't kept on their own: they're read out of these tables (alertsOf), newer than alerts_seen.
 
    POST /account/<action> (see accounts.js); without signing in (a sign-in, when there is one, adds how the
    viewer stands with the profile):
@@ -24,7 +27,14 @@
      comment-react { id, emoji, on } → { reactions }   an emoji (one of COMMENT_EMOJIS) on a guestbook entry
      react    { name, item, on }    → { count, mine }
      showcase { ids }               → { showcase }
-     here     {}                    → {}   they have Cheevio open, on any page (asked once a minute): their online status
+     bio      { text }              → { bio }        one line under the name, at most BIO_MAX characters
+     favorite-add { appid } / favorite-remove { appid } → { favorites: [{ appid, name, header }] }   at most FAVORITES
+     help-add { appid, note } / help-remove { appid }   → { help }   at most HELP_MAX games
+                                       (name and header: looked up by accounts.js as a game is added, and kept)
+     help-offer { name, appid, on } → { mine }       "I can help", on a friend's game
+     buddies  {}                    → { items, linked, listed }   friends' games that need help, and that you own (accounts.js)
+     alerts   {}                    → { items, seen }  your notifications (ALERT_DAYS back), and all seen from now on
+     here     {}                    → { alerts }   how many new notifications; they have Cheevio open, on any page (asked once a minute): their online status
      online   { show }              → { online }   show their online status on their profile, or not (nothing is kept then)
      banner   { id }                → { banner }   the profile banner's colours (one of BANNERS; "": black)
      steam-code { steamid }         → { code, steamid }   (cheevio.js turns the profile link into the steamid)
@@ -56,6 +66,15 @@ const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy"
   "own-lol", "own-love", "own-cool", "own-shock", "own-cry", "own-rage", "own-devil", "own-champ",
   "own-sad", "own-think", "own-nerd", "own-sick", "own-dead", "own-party", "own-gamer",
   "own-trophy", "own-diamond", "own-again", "own-broken", "own-perfect", "own-sleepy", "own-tongue"];
+const BIO_MAX = 120;                  // characters
+const FAVORITES = 5;
+const HELP_MAX = 5;                   // games an account can ask help with at once
+const HELP_NOTE_MAX = 140;
+const ALERT_DAYS = 30;                // how far back notifications go (friend requests waiting: however old)
+const ALERTS_SHOWN = 60;
+// Actions that can't change anyone's notifications: the counts kept in memory stay (alertCount).
+const ALERT_READS = ["profile", "people", "by-steam", "friends", "feed", "here", "online", "banner", "showcase", "bio",
+  "favorite-add", "favorite-remove", "buddies", "steam-code", "steam-verify", "steam-unlink"];
 const ONLINE_SECONDS = 180;           // the page says "here" every minute: three missed and they're offline
 const LAST_SEEN_EVERY = 600;          // seconds between writes of when an account was last here (in between: in memory)
 const ITEM = /^(feat:[a-z0-9-]{1,40}|perfect:\d{1,10})$/;
@@ -68,7 +87,8 @@ const cleanText = (text, max) => String(text ?? "").replace(/[\u0000-\u0009\u000
 export function socialTables(sql) {
   for (const [column, type] of [["steamid", "TEXT"], ["steam_name", "TEXT"], ["steam_avatar", "TEXT"],
     ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"], ["banner", "TEXT"],
-    ["last_seen", "INTEGER"], ["hide_online", "INTEGER DEFAULT 0"]]) {
+    ["last_seen", "INTEGER"], ["hide_online", "INTEGER DEFAULT 0"],
+    ["bio", "TEXT"], ["favorites", "TEXT"], ["alerts_seen", "INTEGER"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
       sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
     }
@@ -87,6 +107,9 @@ export function socialTables(sql) {
   sql.exec("CREATE INDEX IF NOT EXISTS comment_reactions_author ON comment_reactions (author)");
   sql.exec("CREATE TABLE IF NOT EXISTS blocks (owner TEXT, blocked TEXT, created INTEGER, PRIMARY KEY (owner, blocked))");
   sql.exec("CREATE INDEX IF NOT EXISTS blocks_blocked ON blocks (blocked)");
+  sql.exec("CREATE TABLE IF NOT EXISTS help (account TEXT, appid INTEGER, name TEXT, header TEXT, note TEXT, created INTEGER, PRIMARY KEY (account, appid))");
+  sql.exec("CREATE TABLE IF NOT EXISTS help_offers (account TEXT, appid INTEGER, author TEXT, created INTEGER, PRIMARY KEY (account, appid, author))");
+  sql.exec("CREATE INDEX IF NOT EXISTS help_offers_author ON help_offers (author)");
 }
 
 /** Everything social about an account, gone (its deletion). */
@@ -97,11 +120,14 @@ export function dropSocial(sql, id) {
   sql.exec("DELETE FROM comments WHERE profile = ? OR author = ?", id, id);
   sql.exec("DELETE FROM reactions WHERE target = ? OR author = ?", id, id);
   sql.exec("DELETE FROM blocks WHERE owner = ? OR blocked = ?", id, id);
+  sql.exec("DELETE FROM help WHERE account = ?", id);
+  sql.exec("DELETE FROM help_offers WHERE account = ? OR author = ?", id, id);
 }
 
 const PUBLIC_ACTIONS = ["profile", "people", "by-steam"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
-  "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online"];
+  "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online",
+  "bio", "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "alerts"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -109,6 +135,7 @@ export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 export const socialMethods = {
   /** A social action; `me`: the signed-in account (or null, for the public ones). */
   social(action, body, me, now) {
+    if (!ALERT_READS.includes(action)) this.alertCounts?.clear();
     switch (action) {
       case "profile": return this.profileOf(body, me, now);
       case "people": return this.peopleOf(body);
@@ -135,6 +162,22 @@ export const socialMethods = {
         this.sql.exec("UPDATE accounts SET steamid = NULL, steam_name = NULL, steam_avatar = NULL, steam_pending = NULL, steam_code = NULL WHERE id = ?", me.id);
         return { body: {} };
       case "feed": return this.feed(me, now);
+      case "bio": {
+        const bio = cleanText(String(body.text ?? "").replace(/\s+/g, " "), BIO_MAX);
+        this.sql.exec("UPDATE accounts SET bio = ? WHERE id = ?", bio, me.id);
+        return { body: { bio } };
+      }
+      case "favorite-add": return this.setFavorite(me, body, true);
+      case "favorite-remove": return this.setFavorite(me, body, false);
+      case "help-add": return this.askHelp(me, body, now);
+      case "help-remove": {
+        const appid = Number(body.appid) || 0;
+        this.sql.exec("DELETE FROM help WHERE account = ? AND appid = ?", me.id, appid);
+        this.sql.exec("DELETE FROM help_offers WHERE account = ? AND appid = ?", me.id, appid);
+        return { body: { help: this.helpOf(me, me) } };
+      }
+      case "buddies": return this.buddies(me);
+      case "alerts": return this.alertsOf(me, now);
     }
     // The rest are about another account.
     const other = this.byName(body.name);
@@ -180,12 +223,23 @@ export const socialMethods = {
         this.sql.exec("DELETE FROM friends WHERE a = ? AND b = ?", a, b);
         this.sql.exec("DELETE FROM comments WHERE profile = ? AND author = ?", me.id, other.id);
         this.sql.exec("DELETE FROM reactions WHERE target = ? AND author = ?", me.id, other.id);
+        this.sql.exec("DELETE FROM help_offers WHERE (account = ? AND author = ?) OR (account = ? AND author = ?)", me.id, other.id, other.id, me.id);
         break;
       }
       case "unblock":
         this.sql.exec("DELETE FROM blocks WHERE owner = ? AND blocked = ?", me.id, other.id);
         break;
       case "react": return this.react(me, other, body, blockedBy, now);
+      case "help-offer": {
+        const appid = Number(body.appid) || 0;
+        if (!this.areFriends(me.id, other.id)) return { status: 403, body: { error: "Only friends can offer help." } };
+        if (!this.count("SELECT COUNT(*) AS n FROM help WHERE account = ? AND appid = ?", other.id, appid)) {
+          return { status: 404, body: { error: "They don't need help with this one anymore." } };
+        }
+        if (body.on) this.sql.exec("INSERT OR IGNORE INTO help_offers (account, appid, author, created) VALUES (?, ?, ?, ?)", other.id, appid, me.id, now);
+        else this.sql.exec("DELETE FROM help_offers WHERE account = ? AND appid = ? AND author = ?", other.id, appid, me.id);
+        return { body: { mine: Boolean(body.on) } };
+      }
       default: return { status: 404, body: { error: "No such thing." } };
     }
     return { body: { viewer: this.viewerOf(other, me), earned: this.earnedBy(me) } };
@@ -217,6 +271,95 @@ export const socialMethods = {
   /** An account as others see it in lists: its name, (with a proven Steam profile) that avatar, and whether it's the owner's. */
   card(row) { return { name: row.name, avatar: row.steamid ? row.steam_avatar ?? "" : "", ...(row.badge === "owner" || (row.steamid && row.steamid === OWNER_STEAMID) ? { owner: true } : {}) }; },
 
+  areFriends(one, two) {
+    const [a, b] = [one, two].sort();
+    return this.sql.exec("SELECT 1 FROM friends WHERE a = ? AND b = ? AND status = 'friends'", a, b).toArray().length > 0;
+  },
+
+  // --- Favorite games and Hunting buddies (body.game: { appid, name, header }, looked up by accounts.js) ---
+
+  favoritesOf(row) { try { return JSON.parse(row.favorites || "[]"); } catch { return []; } },
+
+  setFavorite(me, body, on) {
+    const appid = Number(on ? body.game?.appid : body.appid) || 0;
+    const list = this.favoritesOf(me).filter((game) => game.appid !== appid);
+    if (on) {
+      if (!appid) return { status: 400, body: { error: "Pick a game." } };
+      if (list.length >= FAVORITES) return { status: 400, body: { error: `You have ${FAVORITES} favorites already. Take one out first.` } };
+      list.push(body.game);
+    }
+    this.sql.exec("UPDATE accounts SET favorites = ? WHERE id = ?", JSON.stringify(list), me.id);
+    return { body: { favorites: list } };
+  },
+
+  askHelp(me, body, now) {
+    const game = body.game;
+    if (!game?.appid) return { status: 400, body: { error: "Pick a game." } };
+    const note = cleanText(String(body.note ?? "").replace(/\s+/g, " "), HELP_NOTE_MAX);
+    if (this.count("SELECT COUNT(*) AS n FROM help WHERE account = ? AND appid != ?", me.id, game.appid) >= HELP_MAX) {
+      return { status: 400, body: { error: `You're asking for help with ${HELP_MAX} games already. Take one out first.` } };
+    }
+    this.sql.exec(`INSERT INTO help (account, appid, name, header, note, created) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (account, appid) DO UPDATE SET note = excluded.note`, me.id, game.appid, game.name, game.header, note, now);
+    return { body: { help: this.helpOf(me, me) } };
+  },
+
+  /** The games an account wants help with, for itself (and who offered) or a friend (and whether they offered). */
+  helpOf(row, me) {
+    return this.sql.exec("SELECT * FROM help WHERE account = ? ORDER BY created DESC", row.id).toArray().map((game) => {
+      const offers = this.sql.exec(`SELECT o.author, a.name, a.steamid, a.badge FROM help_offers o JOIN accounts a ON a.id = o.author
+        WHERE o.account = ? AND o.appid = ? ORDER BY o.created`, row.id, game.appid).toArray();
+      return { appid: game.appid, name: game.name, header: game.header, note: game.note, at: game.created,
+        ...(row.id === me.id ? { offers: offers.map((offer) => this.card(offer)) } : { mine: offers.some((offer) => offer.author === me.id) }) };
+    });
+  },
+
+  /** Your friends' games that need help. (accounts.js keeps the ones you own, and takes `steamid` out of the answer.) */
+  buddies(me) {
+    const items = this.sql.exec(`SELECT h.appid, h.name AS game, h.header, h.note, h.created, a.name, a.steamid, a.badge,
+        EXISTS (SELECT 1 FROM help_offers o WHERE o.account = h.account AND o.appid = h.appid AND o.author = ?1) AS mine
+      FROM friends f JOIN accounts a ON a.id = (CASE WHEN f.a = ?1 THEN f.b ELSE f.a END) JOIN help h ON h.account = a.id
+      WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 'friends' ORDER BY h.created DESC LIMIT 200`, me.id).toArray()
+      .map((row) => ({ who: this.card(row), appid: row.appid, name: row.game, header: row.header, note: row.note, at: row.created, mine: Boolean(row.mine) }));
+    return { body: { items, steamid: me.steamid || "" } };
+  },
+
+  // --- Notifications --------------------------------------------------------------------------------------
+
+  /** What others did about `me` after `since` (friend requests waiting: after `pendingSince`), newest first; nobody they blocked. */
+  alertRows(me, since, pendingSince, what, tail = "") {
+    return this.sql.exec(`SELECT ${what} FROM (
+        SELECT 'follow' AS kind, follower AS who, created AS at, '' AS item, '' AS text, '' AS place FROM follows WHERE followee = ?1 AND created > ?2
+        UNION ALL SELECT 'request', asker, created, '', '', '' FROM friends WHERE (a = ?1 OR b = ?1) AND status = 'pending' AND asker != ?1 AND created > ?3
+        UNION ALL SELECT 'friend', CASE WHEN a = ?1 THEN b ELSE a END, created, '', '', '' FROM friends
+          WHERE (a = ?1 OR b = ?1) AND status = 'friends' AND asker = ?1 AND created > ?2
+        UNION ALL SELECT 'comment', author, created, '', text, '' FROM comments WHERE profile = ?1 AND author != ?1 AND created > ?2
+        UNION ALL SELECT 'gg', author, created, item, '', '' FROM reactions WHERE target = ?1 AND created > ?2
+        UNION ALL SELECT 'emoji', r.author, r.created, r.emoji, c.text, (SELECT name FROM accounts WHERE id = c.profile)
+          FROM comments c JOIN comment_reactions r ON r.comment = c.id WHERE c.author = ?1 AND r.author != ?1 AND r.created > ?2
+        UNION ALL SELECT 'offer', o.author, o.created, CAST(o.appid AS TEXT), h.name, '' FROM help_offers o
+          JOIN help h ON h.account = o.account AND h.appid = o.appid WHERE o.account = ?1 AND o.created > ?2
+      ) x JOIN accounts p ON p.id = x.who WHERE x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1) ${tail}`,
+      me.id, since, pendingSince).toArray();
+  },
+
+  /** How many are new. Asked every minute by each open page: kept in memory until something changes (social). */
+  alertCount(me, now) {
+    const counts = this.alertCounts ??= new Map();
+    if (!counts.has(me.id)) {
+      const since = Math.max(me.alerts_seen ?? 0, now - ALERT_DAYS * 86400);
+      counts.set(me.id, this.alertRows(me, since, me.alerts_seen ?? 0, "COUNT(*) AS n")[0]?.n ?? 0);
+    }
+    return counts.get(me.id);
+  },
+
+  alertsOf(me, now) {
+    const items = this.alertRows(me, now - ALERT_DAYS * 86400, 0, "x.*, p.name, p.steamid, p.badge", `ORDER BY x.at DESC LIMIT ${ALERTS_SHOWN}`)
+      .map((row) => ({ kind: row.kind, who: this.card(row), at: row.at, item: row.item, text: row.text, place: row.place }));
+    this.sql.exec("UPDATE accounts SET alerts_seen = ? WHERE id = ?", now, me.id);
+    return { body: { items, seen: me.alerts_seen ?? 0 } };
+  },
+
   /** How the viewer stands with an account. */
   viewerOf(other, me) {
     if (!me) return null;
@@ -236,10 +379,11 @@ export const socialMethods = {
   /** `me` has Cheevio open, on any page: kept in memory, and every LAST_SEEN_EVERY in the database. Hidden: not kept at all. */
   noteHere(me, now) {
     // (`account`: for the top bar's count of members, in accounts.js; not in the answer. A hidden one counts too, unnamed.)
-    if (me.hide_online) return { body: {}, account: me.id };
+    const body = { alerts: this.alertCount(me, now) };
+    if (me.hide_online) return { body, account: me.id };
     (this.hereAt ??= new Map()).set(me.id, now);
     if (now - (me.last_seen ?? 0) >= LAST_SEEN_EVERY) this.sql.exec("UPDATE accounts SET last_seen = ? WHERE id = ?", now, me.id);
-    return { body: {}, account: me.id };
+    return { body, account: me.id };
   },
 
   /** An account's online status: { now, last (Unix seconds, or null) }; hidden: null, or { hidden } to themselves. */
@@ -275,6 +419,9 @@ export const socialMethods = {
       profile: { name: row.name, created: row.created, unlocked, showcase: JSON.parse(row.showcase || "[]"),
         badge: row.badge || "", banner: row.banner || "", online: this.onlineOf(row, me, now),
         steam: row.steamid ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
+        bio: row.bio || "", favorites: this.favoritesOf(row),
+        // (Hunting buddies: for themselves and their friends.)
+        help: me && (me.id === row.id || this.areFriends(me.id, row.id)) ? this.helpOf(row, me) : null,
         counts, comments, reactions },
       viewer: this.viewerOf(row, me),
       ...(me?.id === row.id ? { earned: this.earnedBy(me) } : {}),

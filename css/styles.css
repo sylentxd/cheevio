@@ -3130,6 +3130,49 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 /* The owner's picture: the Sylent mark (assets/sylent-avatar.svg), and their site after their name. */
 .social-avatar--owner { display: inline-block; overflow: hidden; background: #000; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
 .social-avatar-mark { display: block; width: 100%; height: 100%; }
+/* The bio under the name (makeBio). */
+.social-bio { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.4rem; margin-top: 0.6rem; }
+.social-bio-text { margin: 0; color: var(--text-soft); font-size: 0.92rem; line-height: 1.5; overflow-wrap: anywhere; }
+.social-bio > .social-link-button:only-child { margin-left: 0; }
+.social-bio-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; width: 100%; }
+.social-bio-form > .account-input { flex: 1 1 14rem; min-width: 0; }
+.social-bio-form .social-error { flex-basis: 100%; }
+/* (Its emoji picker opens below: above, the banner's edge is too close.) */
+.social-bio-form .emoji-pop { bottom: auto; top: calc(100% + 0.35rem); }
+.social-banner:has(.social-bio-form) { overflow: visible; z-index: 6; }
+.social-banner:has(.social-bio-form)::after { border-radius: inherit; }
+@media (max-width: 640px) { .social-bio { justify-content: center; } }
+/* Favorite games and Hunting buddies. */
+.game-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.7rem; }
+.game-tile-cell { display: grid; gap: 0.25rem; align-content: start; min-width: 0; }
+.game-tile-cell .social-link-button { justify-self: start; margin-left: 0; }
+.game-tile { display: grid; gap: 0.35rem; min-width: 0; color: var(--text); font-size: 0.8rem; text-decoration: none; }
+.game-tile-art { display: block; aspect-ratio: 460 / 215; border-radius: 7px; overflow: hidden; background: var(--panel-hover); }
+.game-tile-header { display: block; width: 100%; height: 100%; object-fit: cover; }
+.game-tile-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-tile:hover .game-tile-name, .game-tile:focus-visible .game-tile-name { text-decoration: underline; }
+.game-tiles + .button, .game-picker + .button, .help-list + .button, .social-empty + .button { margin-top: 0.9rem; }
+.game-picker { display: grid; gap: 0.5rem; margin-top: 0.9rem; }
+.game-picker-list { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.game-picker-error { margin: 0; }
+.game-picker-error:empty { display: none; }
+.social-card > .account-input { width: 100%; box-sizing: border-box; margin-top: 0.9rem; }
+.help-list { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
+.help-list--wide { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
+.help-item { display: grid; gap: 0.45rem; align-content: start; justify-items: start; min-width: 0; }
+.help-item > .game-tile { width: 100%; }
+.help-item .social-link-button { margin-left: 0; }
+.help-note, .help-offers { margin: 0; color: var(--text-soft); font-size: 0.82rem; line-height: 1.45; overflow-wrap: anywhere; }
+.help-offers { color: var(--text-muted); }
+.help-offers a { color: var(--text); }
+/* Notifications: the dot on the profile pill, and the list (drawAlerts). */
+.profile-pill { position: relative; }
+.profile-pill.has-alerts::after { content: ""; position: absolute; top: -0.15rem; right: 0.1rem; width: 0.6rem; height: 0.6rem; border: 2px solid var(--bg); border-radius: 50%; background: var(--perfect); }
+.alert { padding-left: 0.8rem; }
+.alert .social-event-words { align-items: center; }
+.alert.is-new { background: color-mix(in srgb, var(--brand) 12%, transparent); }
+.alert-link { color: var(--text); }
+.alert-quote { flex-basis: 100%; margin: 0.15rem 0 0; color: var(--text-muted); font-size: 0.82rem; overflow-wrap: anywhere; }
 .social-name-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; }
 .social-site { padding: 0.2rem 0.65rem; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 999px; color: var(--text-soft);
   font-size: 0.85rem; font-weight: 600; text-decoration: none; transition: color 0.2s, border-color 0.2s; align-self: center; }

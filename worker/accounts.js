@@ -67,6 +67,7 @@ const LOCK_MAX = 15 * 60;
  *   steamGames(id)           { totals: { owned, started, perfect, achievements, completion, playtime },
  *                              games: [{ appid, got, total, last, playtime }] } (or null)
  *   games(appids)            { <appid>: { name, header } }
+ *   owns(id, appids)         { listed, owned: [appid] }: which of these are in that Steam library, as Cheevio last saw it
  */
 export async function accountRequest(request, url, env, cors, helpers = {}) {
   const headers = { ...cors, "Cache-Control": "no-store" };
@@ -84,6 +85,13 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
   try {
     const store = env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts"));
     if (action === "steam-code") body.steamid = await helpers.resolve?.(String(body.profile ?? "").slice(0, 200)) ?? "";
+    // A favorite, or a game to get help with: its name and picture, from Steam (never the page's word for it).
+    if (action === "favorite-add" || action === "help-add") {
+      const appid = Number(body.appid);
+      const game = Number.isInteger(appid) && appid > 0 && appid < 1e10 ? (await helpers.games?.([appid]))?.[appid] : null;
+      if (!game?.name) return json({ error: "Couldn't find that game on Steam. Check the link, or try again in a minute." }, 400, headers);
+      body.game = { appid, name: String(game.name).slice(0, 200), header: game.header || "" };
+    }
     // Passwords: hashed here, so the store only ever gets (and keeps) the hash. See passwords.js.
     if (["register-password", "login-password", "password-set"].includes(action)) {
       const ready = await withPasswordHashes(action, body, store, token, env);
@@ -143,6 +151,25 @@ async function withSteam(action, body, helpers) {
     const facts = await Promise.resolve(helpers.steamFacts(steamids, false)).catch(() => null);
     const [mine, theirs] = steamids.map((steamid) => facts?.[steamid]?.score);
     if (mine != null && theirs > mine) body.earned.push("good-sport");
+    return;
+  }
+  // Hunting buddies: only the games in your own library.
+  if (action === "buddies") {
+    const { steamid } = body;
+    delete body.steamid;
+    body.linked = Boolean(steamid);
+    const mine = steamid && body.items.length
+      ? await Promise.resolve(helpers.owns?.(steamid, [...new Set(body.items.map((item) => item.appid))])).catch(() => null) : null;
+    body.listed = !body.items.length || Boolean(mine?.listed);
+    const owned = new Set(mine?.owned ?? []);
+    body.items = body.items.filter((item) => owned.has(item.appid));
+    return;
+  }
+  // Notifications: the names of the perfected games that got a GG.
+  if (action === "alerts") {
+    const appids = [...new Set(body.items.filter((item) => item.kind === "gg" && item.item.startsWith("perfect:")).map((item) => Number(item.item.slice(8))))].slice(0, 20);
+    const info = appids.length ? await Promise.resolve(helpers.games?.(appids)).catch(() => null) ?? {} : {};
+    for (const item of body.items) if (item.item.startsWith("perfect:")) item.text = info[item.item.slice(8)]?.name ?? "";
     return;
   }
   if (!helpers.steamFacts) return;
