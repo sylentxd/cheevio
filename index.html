@@ -64,6 +64,11 @@
     <p class="online" data-online hidden></p>
     <!-- Cheevio's own achievements unlocked in this browser: opens ?achievements (filled by js/app.js, renderSiteCount). -->
     <a class="feats-pill" href="?achievements" data-nav data-feats hidden></a>
+    <!-- Notifications (signed in): the bell, its count and the panel under it are js/app.js's (renderAlertDot). -->
+    <button class="bell" type="button" data-bell aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V10.500a6 6 0 0 1 12 0V16l1.500 2h-15Z"/><path d="M10 21h4M12 4.500V3"/></svg>
+      <span class="bell-count" data-bell-count hidden></span>
+    </button>
     <!-- Your Cheevio profile (signed in), or Sign in (filled by js/app.js, renderProfileNav). -->
     <a class="profile-pill" href="?account" data-nav data-profile-pill hidden></a>
     <!-- The line under the page you're on (?board, ?features): js/app.js moves it. -->

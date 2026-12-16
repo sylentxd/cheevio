@@ -67,6 +67,7 @@ const LOCK_MAX = 15 * 60;
  *   steamGames(id)           { totals: { owned, started, perfect, achievements, completion, playtime },
  *                              games: [{ appid, got, total, last, playtime }] } (or null)
  *   games(appids)            { <appid>: { name, header } }
+ *   library(id)              [{ appid, name }]: every game on that Steam account (null: private, or Steam didn't answer)
  *   owns(id, appids)         { listed, owned: [appid] }: which of these are in that Steam library, as Cheevio last saw it
  */
 export async function accountRequest(request, url, env, cors, helpers = {}) {
@@ -88,7 +89,13 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     // A favorite, or a game to get help with: its name and picture, from Steam (never the page's word for it).
     if (action === "favorite-add" || action === "help-add") {
       const appid = Number(body.appid);
-      const game = Number.isInteger(appid) && appid > 0 && appid < 1e10 ? (await helpers.games?.([appid]))?.[appid] : null;
+      let game = Number.isInteger(appid) && appid > 0 && appid < 1e10 ? (await helpers.games?.([appid]))?.[appid] : null;
+      // (Not in the store any more: its name from their own Steam library.)
+      if (!game?.name && appid > 0) {
+        const { steamid } = (await store.act("my-games", {}, { origin, rpID, token, badge: "" })).body ?? {};
+        const mine = steamid ? await Promise.resolve(helpers.library?.(steamid)).catch(() => null) : null;
+        game = mine?.find((item) => item.appid === appid) ?? null;
+      }
       if (!game?.name) return json({ error: "Couldn't find that game on Steam. Check the link, or try again in a minute." }, 400, headers);
       body.game = { appid, name: String(game.name).slice(0, 200), header: game.header || "" };
     }
@@ -163,6 +170,14 @@ async function withSteam(action, body, helpers) {
     body.listed = !body.items.length || Boolean(mine?.listed);
     const owned = new Set(mine?.owned ?? []);
     body.items = body.items.filter((item) => owned.has(item.appid));
+    return;
+  }
+  // The game pickers: every game on your own Steam account.
+  if (action === "my-games") {
+    const { steamid } = body;
+    delete body.steamid;
+    body.linked = Boolean(steamid);
+    body.games = steamid ? await Promise.resolve(helpers.library?.(steamid)).catch(() => null) ?? null : null;
     return;
   }
   // Notifications: the names of the perfected games that got a GG.

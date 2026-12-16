@@ -468,6 +468,7 @@ export default {
         // (Their games as Cheevio last loaded them: only once their profile was opened on Cheevio.)
         steamGames: (steamid) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).summary(40) : null),
         owns: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).owns(appids) : null),
+        library: (steamid) => wholeLibrary(steamid, env, ctx),
         games: async (appids) => Object.fromEntries(await Promise.all(appids.map(async (appid) => [appid, await storeInfo(appid, ctx)]))),
       });
     }
@@ -774,6 +775,19 @@ async function ownedGames(steamid, env) {
       recent: Number(item.playtime_2weeks) || 0,          // minutes, in the last two weeks (Most played right now)
       lastPlayed: Number(item.rtime_last_played) || 0,    // Unix seconds
     }));
+}
+
+/** Every game on this account, with Steam stats or without, by name: [{ appid, name }], kept for an hour. null: private, or none. */
+function wholeLibrary(steamid, env, ctx) {
+  return cached(ctx, `library/${steamid}`, async () => {
+    const data = await steam("IPlayerService/GetOwnedGames/v1", {
+      key: env.STEAM_API_KEY, steamid, include_appinfo: 1, include_played_free_games: 1, skip_unvetted_apps: 0,
+    });
+    const games = (data?.response?.games ?? []).filter((item) => item.name)
+      .map((item) => ({ appid: Number(item.appid), name: String(item.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return games.length ? games : null;
+  }, 3600);
 }
 
 // --- /progress ------------------------------------------------------------------------------------

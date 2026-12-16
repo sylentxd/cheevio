@@ -1131,7 +1131,7 @@
     ["conversation-starter", "Conversation Starter", "3 other hunters reacted to one of your guestbook messages.", false, false],
     ["ghost-mode", "Ghost Mode", "Hid your online status. You were never here.", true, false],
     ["caught-you", "Caught You", "Opened a friend's profile while they were online.", true, false],
-    ["doomscroller", "Doomscroller", "Scrolled to the very end of your Following feed. Nothing left to see here.", true, false],
+    ["doomscroller", "Doomscroller", "Scrolled to the very end of your Activity feed. Nothing left to see here.", true, false],
   ];
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
   const FEAT_GROUPS = [
@@ -1174,7 +1174,7 @@
     "best-user": "The Hero We Deserve",
     "detective": "Private Eye",
     "precious": "Ring Bearer",
-    "collector-3": "Gotta Catch 'Em All",
+    "collector-3": "The Collector",
     "nemesis": "Arch Nemesis",
     "underdog": "Underdog",
   };
@@ -1462,22 +1462,25 @@
   }
   let alertCount = 0;   // new notifications, as the helper last counted them (sayHere, once a minute)
 
-  /** The dot on the profile pill: something new in your notifications. */
+  /** The bell beside the profile pill (signed in only), and how many new notifications on it. */
   function renderAlertDot() {
-    const pill = document.querySelector("[data-profile-pill]");
-    if (!pill || !api.signedIn()) return pill?.classList.remove("has-alerts");
-    pill.classList.toggle("has-alerts", alertCount > 0);
-    pill.title = alertCount ? `${format.number(alertCount)} new ${alertCount === 1 ? "notification" : "notifications"}` : "Your profile and stats";
-    // (And the tab, with your own profile open.)
-    const tab = document.querySelector('.social-tabs [data-tab="alerts"]');
-    if (tab) tab.textContent = `Notifications ${alertCount ? format.number(alertCount) : ""}`.trim();
+    const bell = document.querySelector("[data-bell]");
+    if (!bell) return;
+    bell.hidden = !api.enabled || !api.signedIn() || !memory.get(ACCOUNT_NAME_KEY);
+    const label = alertCount ? `Notifications: ${format.number(alertCount)} new` : "Notifications";
+    bell.title = label;
+    bell.setAttribute("aria-label", label);
+    const count = bell.querySelector("[data-bell-count]");
+    count.hidden = !alertCount;
+    count.textContent = alertCount > 99 ? "99+" : String(alertCount);
   }
 
   /** The top bar's profile pill: your avatar and name (your profile, ?p=<name>), or Sign in (?account). */
   function renderProfileNav() {
     const pill = document.querySelector("[data-profile-pill]");
     if (!pill) return;
-    if (!api.signedIn()) { alertCount = 0; renderAlertDot(); }
+    if (!api.signedIn()) alertCount = 0;
+    renderAlertDot();
     pill.hidden = !api.enabled;
     const name = api.signedIn() ? memory.get(ACCOUNT_NAME_KEY) : null;
     // (The owner's: by the badge, or by their own Steam profile linked, even before the badge is known.)
@@ -1492,7 +1495,6 @@
       pill.setAttribute("aria-expanded", "false");
       pill.replaceChildren(makeAccountAvatar({ name, badge }, "social-avatar profile-pill-avatar"),
         make("span", "profile-pill-name", name));
-      renderAlertDot();
     } else {
       pill.href = "?account";
       pill.title = "Make a Cheevio profile, or sign in";
@@ -1504,6 +1506,36 @@
     }
   }
 
+  /**
+   * `box`, opened under a button of the top bar: closed by a click outside it, Escape, scrolling or resizing
+   * the page, or following a link in it. Returns what closes it; `closed` is called then.
+   */
+  function dropUnder(button, box, closed) {
+    const outside = (event) => { if (!box.contains(event.target) && !button.contains(event.target)) close(); };
+    const key = (event) => { if (event.key === "Escape") { close(); button.focus(); } };
+    const close = () => {
+      box.remove();
+      button.setAttribute("aria-expanded", "false");
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", key);
+      removeEventListener("scroll", close);
+      removeEventListener("resize", close);
+      closed();
+    };
+    box.addEventListener("click", (event) => { if (event.target.closest("a")) setTimeout(close, 0); });   // (after the link has done its work)
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", key);
+    addEventListener("scroll", close, { passive: true });
+    addEventListener("resize", close);
+    button.setAttribute("aria-expanded", "true");
+    document.body.appendChild(box);
+    // Its right edge under the button's, or further right when that puts its left edge off a narrow screen.
+    const at = button.getBoundingClientRect(), wide = document.documentElement.clientWidth;
+    box.style.top = `${at.bottom + 8}px`;
+    box.style.right = `${Math.max(8, Math.min(wide - at.right, wide - box.offsetWidth - 8))}px`;
+    return close;
+  }
+
   /** The menu under the pill (signed in): your Cheevio profile, your Steam stats, your account. A second click closes it. */
   let closeProfileMenu = null;
   function openProfileMenu(pill) {
@@ -1513,45 +1545,93 @@
     const menu = make("div", "profile-menu");
     menu.setAttribute("role", "menu");
     for (const [label, note, to] of [["Cheevio profile", "Cheevos, guestbook, friends", { p: name }],
-      ["Notifications", alertCount ? `${format.number(alertCount)} new` : "Nothing new", { p: name, tab: "alerts" }],
       ...(steam ? [["Stats", "Your Steam games and achievements", { u: steam }]] : []), ["Account", "Sign-in and sync", { account: "" }]]) {
       const item = makeNavLink("profile-menu-item", to);
       item.setAttribute("role", "menuitem");
       item.append(make("strong", "", label), make("span", "", note));
       menu.appendChild(item);
     }
-    const place = () => {
-      const at = pill.getBoundingClientRect();
-      menu.style.top = `${at.bottom + 8}px`;
-      menu.style.right = `${Math.max(8, document.documentElement.clientWidth - at.right)}px`;
-    };
-    const outside = (event) => { if (!menu.contains(event.target) && !pill.contains(event.target)) close(); };
-    const key = (event) => {
-      if (event.key === "Escape") { close(); pill.focus(); }
+    const arrows = (event) => {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       event.preventDefault();
       const items = [...menu.children], i = items.indexOf(document.activeElement);
       items[(i + (event.key === "ArrowDown" ? 1 : i < 0 ? 0 : -1) + items.length) % items.length].focus();
     };
-    const close = () => {
-      menu.remove();
-      pill.setAttribute("aria-expanded", "false");
-      document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("keydown", key);
-      removeEventListener("scroll", close);
-      removeEventListener("resize", close);
-      closeProfileMenu = null;
-    };
-    menu.addEventListener("click", () => setTimeout(close, 0));   // (picked: after the link has done its work)
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("keydown", key);
-    addEventListener("scroll", close, { passive: true });
-    addEventListener("resize", close);
-    closeProfileMenu = close;
-    pill.setAttribute("aria-expanded", "true");
-    document.body.appendChild(menu);
-    place();
+    document.addEventListener("keydown", arrows);
+    closeProfileMenu = dropUnder(pill, menu, () => { document.removeEventListener("keydown", arrows); closeProfileMenu = null; });
   }
+  /** The bell's list: what others did about you, the new ones marked. (Asking for it marks them all seen.) */
+  async function makeAlerts() {
+    const answer = await api.account("alerts");
+    alertCount = 0;
+    renderAlertDot();
+    const me = memory.get(ACCOUNT_NAME_KEY) ?? "";
+    const list = make("ul", "social-events");
+    for (const alert of answer.items) {
+      const row = make("li", `social-event alert${alert.at > answer.seen ? " is-new" : ""}`);
+      const words = make("div", "social-event-words");
+      const what = make("span", "social-event-text");
+      const toBook = (name, label) => { const link = makeNavLink("alert-link", { p: name, tab: "guestbook" }); link.textContent = label; return link; };
+      if (alert.kind === "follow") what.append("followed you");
+      else if (alert.kind === "request") what.append("wants to be friends");
+      else if (alert.kind === "friend") what.append("accepted your friend request");
+      else if (alert.kind === "comment") what.append("wrote in ", toBook(me, "your guestbook"));
+      else if (alert.kind === "offer") what.append("can help you with ", make("strong", "", alert.text));
+      else if (alert.kind === "emoji") {
+        const glyph = COMMENT_EMOJIS.find(([id]) => id === alert.item)?.[1];
+        if (!glyph) continue;
+        what.append("reacted ", makeEmojiText("span", "", glyph), " to ", toBook(alert.place || me, "your message"));
+      } else if (alert.kind === "gg") {
+        const name = alert.item.startsWith("feat:") ? featShown(alert.item.slice(5))?.name : alert.text || "a perfect game";
+        if (!name) continue;
+        what.append("gave you a GG for ", make("strong", "", name));
+      } else continue;
+      words.append(makePersonLink(alert.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(alert.at)));
+      if (["comment", "emoji"].includes(alert.kind)) words.appendChild(makeEmojiText("p", "alert-quote", alert.text));
+      row.appendChild(words);
+      if (alert.kind === "request") {
+        const buttons = make("div", "account-actions");
+        for (const [label, action, primary] of [["Accept", "friend-add", true], ["Decline", "friend-remove", false]]) {
+          const button = make("button", `button button--small${primary ? " button--primary" : ""}`, label);
+          button.type = "button";
+          button.addEventListener("click", async () => {
+            for (const other of buttons.querySelectorAll("button")) other.disabled = true;
+            buttons.querySelector(".social-error")?.remove();
+            try {
+              noteEarned(await api.account(action, { name: alert.who.name }));
+              buttons.replaceChildren(make("span", "social-event-when", primary ? "Friends ✓" : "Declined"));
+            } catch (error) {
+              for (const other of buttons.querySelectorAll("button")) other.disabled = false;
+              buttons.appendChild(make("span", "social-error", error.message));
+            }
+          });
+          buttons.appendChild(button);
+        }
+        row.appendChild(buttons);
+      }
+      list.appendChild(row);
+    }
+    return list.children.length ? list
+      : make("p", "social-empty", "Nothing yet. Follows, friend requests, GGs, guestbook messages and offers to help show up here.");
+  }
+
+  // The bell: your notifications, in a panel under it. A second click closes it.
+  let closeAlerts = null;
+  document.addEventListener("click", async (event) => {
+    const bell = event.target.closest?.("[data-bell]");
+    if (!bell) return;
+    if (closeAlerts) return closeAlerts();
+    const box = make("div", "bell-panel");
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", "Notifications");
+    box.tabIndex = -1;
+    const body = make("div", "bell-panel-list");
+    body.appendChild(makeLoading());
+    box.append(make("h2", "social-card-title", "Notifications"), body);
+    closeAlerts = dropUnder(bell, box, () => { closeAlerts = null; });
+    box.focus({ preventScroll: true });
+    try { body.replaceChildren(await makeAlerts()); } catch (error) { body.replaceChildren(make("p", "social-empty", error.message)); }
+  });
   // A plain click on the pill opens the menu; with Ctrl, Shift or the middle button it's a link to your profile.
   document.addEventListener("click", (event) => {
     const pill = event.target.closest?.("[data-profile-pill]");
@@ -3073,8 +3153,33 @@
   const CARD_ICONS = {
     favorites: '<path d="M12 20.5 4.2 12.800a4.900 4.900 0 0 1 0-7 4.900 4.900 0 0 1 7 0l.8.8.8-.8a4.900 4.900 0 0 1 7 7Z"/>',
     showcase: '<path d="M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M7 5.500H4V7a3 3 0 0 0 3 3M17 5.500h3V7a3 3 0 0 1-3 3M12 14v3.500M8.500 20.500h7M10 17.500h4v3h-4Z"/>',
-    help: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.500"/><path d="m5.600 5.600 3.900 3.900M14.500 14.500l3.900 3.900M18.400 5.600l-3.900 3.900M9.500 14.500l-3.900 3.900"/>',
+    help: '<path d="M7.600 13.200V6.300a1.550 1.550 0 0 1 3.100 0v4.900M10.700 10.800V4a1.550 1.550 0 0 1 3.100 0v6.800M13.800 11V5.400a1.550 1.550 0 0 1 3.100 0V12"/><path d="M16.900 9a1.550 1.550 0 0 1 3.100 0v6a6.500 6.500 0 0 1-6.500 6.500c-2.500 0-4.200-.9-5.500-2.800l-3.700-5.200a1.600 1.600 0 0 1 2.500-2l1.800 2.100"/>',
   };
+  // The ones on a profile's tabs.
+  const TAB_ICONS = {
+    overview: '<rect x="4" y="4" width="7" height="9" rx="1.500"/><rect x="14" y="4" width="6" height="5" rx="1.500"/><rect x="14" y="12" width="6" height="8" rx="1.500"/><rect x="4" y="16" width="7" height="4" rx="1.500"/>',
+    activity: '<path d="M3 12h4l3-8 4.500 16 3-8H21"/>',
+    cheevos: CARD_ICONS.showcase,
+    steam: '<path d="M7.500 7h9a5 5 0 0 1 4.900 4l.7 4.200a2.600 2.600 0 0 1-4.600 2L15.500 15h-7l-2 2.200a2.600 2.600 0 0 1-4.600-2l.7-4.200a5 5 0 0 1 4.900-4Z"/><path d="M8 9.800v2.800M6.600 11.200h2.800M15.500 11.200h.01"/>',
+    guestbook: '<path d="M20 5H4v11h4v4l5-4h7Z"/><path d="M8 9h8M8 12h5"/>',
+    people: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.6-3.600 3.200-5.500 6.500-5.500s5.900 1.900 6.500 5.500M16 4.900a3.500 3.500 0 0 1 0 6.200M18.500 15.100c1.700.8 2.700 2.500 3 4.900"/>',
+  };
+  /** One line of activity between people: someone followed, befriended or wrote to someone else. */
+  function makeSocialRow(entry) {
+    const row = make("li", "social-event");
+    const icon = make("span", "social-event-icon social-event-icon--people");
+    icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round">${entry.kind === "comment" ? TAB_ICONS.guestbook : TAB_ICONS.people}</svg>`;
+    const whom = makeNavLink("alert-link", entry.kind === "comment" ? { p: entry.whom, tab: "guestbook" } : { p: entry.whom });
+    whom.textContent = entry.kind === "comment" ? `${entry.whom}'s guestbook` : entry.whom;
+    const what = make("span", "social-event-text");
+    what.append({ follow: "followed ", friend: "became friends with ", comment: "wrote in " }[entry.kind] ?? "", whom);
+    const words = make("div", "social-event-words");
+    words.append(makePersonLink(entry.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(entry.at)));
+    words.lastChild.title = new Date(entry.at * 1000).toLocaleString();
+    if (entry.text) words.appendChild(makeEmojiText("p", "alert-quote", entry.text));
+    row.append(icon, words);
+    return row;
+  }
   /** A card's title with its picture (one of CARD_ICONS). */
   function makeCardTitle(icon, text) {
     const title = make("h2", "social-card-title social-card-title--icon");
@@ -3092,28 +3197,56 @@
     return tile;
   }
 
-  /** A box to pick a game: one of `games` by name, or any by its Steam store link or app ID. onPick(appid) may throw: shown under it. */
-  function makeGamePicker(games, onPick) {
+  /** Every game on the Steam account linked to yours: { linked, games: [{ appid, name }] or null (private, or Steam didn't answer) }. Asked once. */
+  let myGames = { key: "", answer: null };
+  function loadMyGames() {
+    const key = `${memory.get(ACCOUNT_NAME_KEY)}|${memory.get(ACCOUNT_STEAM_KEY)}`;
+    if (myGames.key === key && myGames.answer) return myGames.answer;
+    const answer = api.account("my-games").then((it) => {
+      if (!it.games && myGames.answer === answer) myGames.answer = null;   // (asked again next time)
+      return it;
+    }, (error) => {
+      if (myGames.answer === answer) myGames.answer = null;
+      throw error;
+    });
+    myGames = { key, answer };
+    return answer;
+  }
+
+  /**
+   * A box to pick a game: any on your Steam account by name (`recent`, the ones hunted lately, first; not those
+   * in `taken`), or any at all by its Steam store link or app ID. onPick(appid) may throw: shown under it.
+   */
+  function makeGamePicker(recent, onPick, taken = []) {
+    const skip = new Set(taken.map((game) => game.appid));
+    let games = recent.filter((game) => game.name && !skip.has(game.appid));
+    let missing = "Looking through your Steam games…";   // said when nothing matches
+    let picking = false;
     const box = make("div", "game-picker");
     const input = make("input", "account-input");
     Object.assign(input, { type: "text", maxLength: 200, spellcheck: false, autocomplete: "off",
-      placeholder: games.length ? "Game name, or Steam store link" : "Steam store link or app ID" });
+      placeholder: "Game name, or Steam store link" });
     input.setAttribute("aria-label", input.placeholder);
     const list = make("div", "game-picker-list");
     const error = make("p", "social-error game-picker-error");
     const pick = async (appid) => {
+      picking = true;
       error.textContent = "";
       for (const button of list.children) button.disabled = true;
       try { await onPick(appid); } catch (problem) {
         error.textContent = problem.message;
         for (const button of list.children) button.disabled = false;
       }
+      picking = false;
     };
     const draw = () => {
       const text = input.value.trim();
       const appid = Number(/\/app\/(\d{1,9})/.exec(text)?.[1] ?? (/^\d{1,9}$/.test(text) ? text : 0));
-      const found = games.filter((game) => game.name && game.name.toLowerCase().includes(text.toLowerCase())).slice(0, 6)
-        .map((game) => [game.appid, game.name]);
+      const find = text.toLowerCase();
+      const matches = games.filter((game) => game.name.toLowerCase().includes(find));
+      // (Names that start with it first.)
+      const found = [...matches.filter((game) => game.name.toLowerCase().startsWith(find)), ...matches.filter((game) => !game.name.toLowerCase().startsWith(find))]
+        .slice(0, 40).map((game) => [game.appid, game.name]);
       if (appid && !found.some(([id]) => id === appid)) found.unshift([appid, games.find((game) => game.appid === appid)?.name ?? `Steam app ${appid}`]);
       list.replaceChildren(...found.map(([id, name]) => {
         const button = make("button", "social-pick-chip", name);
@@ -3121,7 +3254,7 @@
         button.addEventListener("click", () => pick(id));
         return button;
       }));
-      if (!found.length && text) list.appendChild(make("p", "social-empty", "Not one of the games hunted lately. Paste its Steam store link instead."));
+      if (!found.length) list.appendChild(make("p", "social-empty", missing));
     };
     input.addEventListener("input", draw);
     input.addEventListener("keydown", (event) => {
@@ -3130,6 +3263,16 @@
       list.querySelector("button:not(:disabled)")?.click();
     });
     draw();
+    loadMyGames().then(({ linked, games: all }) => {
+      if (all?.length) {
+        const first = new Set(games.map((game) => game.appid));
+        games = [...games, ...all.filter((game) => !first.has(game.appid) && !skip.has(game.appid))];
+        input.placeholder = `Search your ${format.number(all.length)} games, or paste a Steam store link`;
+        missing = "No game with that name on your Steam account. Any other: paste its Steam store link.";
+      } else missing = linked ? "Couldn't read your Steam games (are your game details private?). Paste the game's Steam store link instead."
+        : "Link your Steam profile to pick from your games, or paste a Steam store link.";
+    }, () => { missing = "Couldn't read your Steam games right now. Paste the game's Steam store link instead."; })
+      .finally(() => { if (!picking) draw(); });
     box.append(input, list, error);
     return box;
   }
@@ -3157,20 +3300,41 @@
     const canReact = Boolean(viewer && !self && !viewer.blockedBy);
     const redraw = () => showSocialProfile(rawName);
 
+    /** `pop`, opened over the page under its line in the banner (`box`), so that nothing moves. Returns what closes it. keep(): stays open on a click outside. */
+    function openLinePop(box, button, pop, keep = () => false) {
+      const outside = (event) => { if (!pop.isConnected || (!pop.contains(event.target) && !button.contains(event.target) && !keep())) close(); };
+      const key = (event) => { if (event.key === "Escape") { close(); button.focus(); } };
+      const close = () => {
+        pop.remove();
+        button.setAttribute("aria-expanded", "false");
+        document.removeEventListener("pointerdown", outside, true);
+        document.removeEventListener("keydown", key);
+      };
+      pop.classList.add("line-pop");
+      button.setAttribute("aria-expanded", "true");
+      document.addEventListener("pointerdown", outside, true);
+      document.addEventListener("keydown", key);
+      box.appendChild(pop);
+      return close;
+    }
+
     /** The title under the name; yours with a button to pick another. */
     function makeTitleLine() {
       const box = make("div", "social-title");
+      let close = () => {};
       const draw = () => {
+        close();
         box.replaceChildren();
         if (TITLES[profile.title]) box.appendChild(makeTitleName(profile.title));
         if (!self) return;
         const change = make("button", "social-link-button", TITLES[profile.title] ? "Change" : "Choose a title");
         change.type = "button";
         if (TITLES[profile.title]) change.setAttribute("aria-label", "Change your title");
-        change.addEventListener("click", choose);
+        change.setAttribute("aria-expanded", "false");
+        change.addEventListener("click", () => { if (change.getAttribute("aria-expanded") === "true") close(); else choose(change); });
         box.appendChild(change);
       };
-      const choose = () => {
+      const choose = (change) => {
         const list = make("div", "title-picker");
         const error = make("span", "social-error");
         const option = (id, label) => {
@@ -3181,7 +3345,7 @@
           button.addEventListener("click", async () => {
             for (const other of list.querySelectorAll("button")) other.disabled = true;
             error.textContent = "";
-            try { profile.title = await wearTitle(id); draw(); } catch (problem) {
+            try { profile.title = await wearTitle(id); draw(); box.querySelector(".social-link-button")?.focus(); } catch (problem) {
               error.textContent = problem.message;
               for (const other of list.querySelectorAll("button")) other.disabled = other.classList.contains("is-locked");
             }
@@ -3201,9 +3365,9 @@
           }));
         const cancel = make("button", "social-link-button", "Cancel");
         cancel.type = "button";
-        cancel.addEventListener("click", draw);
+        cancel.addEventListener("click", () => { close(); change.focus(); });
         list.append(cancel, error);
-        box.replaceChildren(list);
+        close = openLinePop(box, change, list);
       };
       draw();
       return box;
@@ -3212,17 +3376,20 @@
     /** The line under the name; yours with a button to write it. */
     function makeBio() {
       const box = make("div", "social-bio");
+      let close = () => {};
       const draw = () => {
+        close();
         box.replaceChildren();
         if (profile.bio) box.appendChild(makeEmojiText("p", "social-bio-text", profile.bio));
         if (!self) return;
         const edit = make("button", "social-link-button", profile.bio ? "Edit" : "Add a bio");
         edit.type = "button";
         if (profile.bio) edit.setAttribute("aria-label", "Edit your bio");
-        edit.addEventListener("click", write);
+        edit.setAttribute("aria-expanded", "false");
+        edit.addEventListener("click", () => { if (edit.getAttribute("aria-expanded") === "true") close(); else write(edit); });
         box.appendChild(edit);
       };
-      const write = () => {
+      const write = (edit) => {
         const form = make("form", "social-bio-form");
         const input = make("input", "account-input");
         Object.assign(input, { type: "text", maxLength: 120, value: profile.bio ?? "", placeholder: "One line about you", autocomplete: "off" });
@@ -3231,7 +3398,7 @@
         save.type = "submit";
         const cancel = make("button", "button button--small", "Cancel");
         cancel.type = "button";
-        cancel.addEventListener("click", draw);
+        cancel.addEventListener("click", () => { close(); edit.focus(); });
         const error = make("span", "social-error");
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
@@ -3240,13 +3407,15 @@
           try {
             profile.bio = (await api.account("bio", { text: input.value })).bio;
             draw();
+            box.querySelector(".social-link-button")?.focus();
           } catch (problem) {
             error.textContent = problem.message;
             save.disabled = false;
           }
         });
         form.append(input, makeEmojiInsert(input), save, cancel, error);
-        box.replaceChildren(form);
+        // (A click outside doesn't throw away what's written.)
+        close = openLinePop(box, edit, form, () => input.value !== (profile.bio ?? ""));
         input.focus();
       };
       draw();
@@ -3414,26 +3583,28 @@
     if (steam?.score != null) scores.appendChild(makeScore(format.number(steam.score), "Hunt Score", steam.rank ? `#${format.number(steam.rank)} on the scoreboard` : ""));
 
     // --- The tabs.
-    const tabs = make("div", "segmented social-tabs");
+    const tabs = make("div", "social-tabs");
     tabs.setAttribute("role", "tablist");
     const panel = make("div", "social-panel");
-    const TABS = [["overview", "Overview"], ["cheevos", "Cheevos"],
-      ...(self ? [["alerts", `Notifications ${alertCount ? format.number(alertCount) : ""}`.trim()], ["feed", "Following"]] : []),
-      ["guestbook", `Guestbook ${profile.comments.length ? format.number(profile.comments.length) : ""}`.trim()], ["people", "People"],
-      ...(steam || self ? [["steam", "Steam"]] : [])];
+    // [key, name, how many (when it says)]
+    const TABS = [["overview", "Overview"], ...(self ? [["activity", "Activity"]] : []), ["cheevos", "Cheevos"],
+      ...(steam || self ? [["steam", "Steam"]] : []), ["guestbook", "Guestbook", profile.comments.length], ["people", "People"]];
     function openTab(key, sub) {
       for (const button of tabs.children) button.setAttribute("aria-pressed", String(button.dataset.tab === key));
       // In the address too: a link to this tab, and the same tab after a change or a reload.
       const params = new URLSearchParams(location.search);
       if (key === "overview") params.delete("tab"); else params.set("tab", key);
       history.replaceState(history.state, "", `?${params}`);
-      ({ overview: drawOverview, steam: drawSteam, cheevos: drawCheevos, feed: drawFeed, guestbook: drawGuestbook, alerts: drawAlerts,
+      ({ overview: drawOverview, steam: drawSteam, cheevos: drawCheevos, activity: drawActivity, guestbook: drawGuestbook,
         people: () => drawPeople(sub) })[key]();
       if (sub) tabs.scrollIntoView({ behavior: "smooth", block: "start" });
     }
-    for (const [key, label] of TABS) {
-      const button = make("button", "segmented-button", label);
+    for (const [key, label, count] of TABS) {
+      const button = make("button", "social-tab");
       button.type = "button";
+      button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${TAB_ICONS[key]}</svg>`;
+      button.appendChild(make("span", "social-tab-name", label));
+      if (count) button.appendChild(make("span", "social-tab-count", format.number(count)));
       button.dataset.tab = key;
       button.addEventListener("click", () => openTab(key));
       tabs.appendChild(button);
@@ -3495,7 +3666,7 @@
         const done = all.filter((id) => has.has(id)).length;
         const row = make("li", `social-group${done === all.length ? " social-group--done" : ""}`);
         row.append(make("span", "social-group-name", name), make("span", "social-group-count", `${done} / ${all.length}`),
-          makeProgressBar(done / all.length * 100, "social-group-bar"));
+          makeProgressBar(done / all.length * 100, "social-group-bar", done === all.length));
         groups.appendChild(row);
       }
       if (profile.help && (self || profile.help.length)) side.appendChild(makeHelp());
@@ -3742,10 +3913,10 @@
         box.replaceChildren(makeCardTitle("favorites", "Favorite games"), games.length ? grid : make("p", "social-empty", "Pick up to 5 games you love."));
         if (!self) return;
         if (editing && games.length < 5) {
-          box.appendChild(makeGamePicker((library?.games ?? []).filter((game) => !games.some((other) => other.appid === game.appid)), async (appid) => {
+          box.appendChild(makeGamePicker(library?.games ?? [], async (appid) => {
             profile.favorites = (await api.account("favorite-add", { appid })).favorites;
             draw();
-          }));
+          }, games));
         }
         const edit = make("button", "button button--small", editing ? "Done" : games.length ? "Edit favorites" : "Add favorites");
         edit.type = "button";
@@ -3795,7 +3966,7 @@
         box.replaceChildren(makeCardTitle("help", "Needs help with"));
         if (profile.help.length) box.appendChild(list);
         if (!self) return;
-        if (!profile.help.length && !adding) box.appendChild(make("p", "social-empty", "Stuck on a co-op cheevo? Ask here: your friends who own the game see it."));
+        if (!profile.help.length && !adding) box.appendChild(make("p", "social-empty", "Stuck on a co-op achievement? Ask here: your friends who own the game see it."));
         if (adding) {
           const note = make("input", "account-input");
           Object.assign(note, { type: "text", maxLength: 140, placeholder: "What for? (optional)", autocomplete: "off" });
@@ -3804,7 +3975,7 @@
             profile.help = (await api.account("help-add", { appid, note: note.value })).help;
             adding = false;
             draw();
-          }));
+          }, profile.help));
         }
         if (adding || profile.help.length < 5) {
           const add = make("button", "button button--small", adding ? "Cancel" : "Ask for help");
@@ -3817,7 +3988,7 @@
       return box;
     }
 
-    /** On your Following tab: friends' games that need help, and that you own. */
+    /** On your Activity tab: friends' games that need help, and that you own. */
     async function makeBuddies() {
       const { items, linked, listed } = await api.account("buddies");
       const list = make("ul", "help-list help-list--wide");
@@ -3836,80 +4007,21 @@
             : "No friend needs help with a game you own right now."));
     }
 
-    // Notifications: what others did about you, the new ones marked.
-    async function drawAlerts() {
-      panel.replaceChildren(makeLoading());
-      let answer;
-      try { answer = await api.account("alerts"); } catch (error) {
-        if (tabs.querySelector('[aria-pressed="true"]')?.dataset.tab === "alerts") panel.replaceChildren(make("p", "social-empty", error.message));
-        return;
-      }
-      alertCount = 0;
-      renderAlertDot();
-      if (tabs.querySelector('[data-tab="alerts"]').getAttribute("aria-pressed") !== "true") return;   // another tab meanwhile
-      const list = make("ul", "social-events");
-      for (const alert of answer.items) {
-        const row = make("li", `social-event alert${alert.at > answer.seen ? " is-new" : ""}`);
-        const words = make("div", "social-event-words");
-        const what = make("span", "social-event-text");
-        const toBook = (name, label) => { const link = makeNavLink("alert-link", { p: name, tab: "guestbook" }); link.textContent = label; return link; };
-        if (alert.kind === "follow") what.append("followed you");
-        else if (alert.kind === "request") what.append("wants to be friends");
-        else if (alert.kind === "friend") what.append("accepted your friend request");
-        else if (alert.kind === "comment") what.append("wrote in ", toBook(profile.name, "your guestbook"));
-        else if (alert.kind === "offer") what.append("can help you with ", make("strong", "", alert.text));
-        else if (alert.kind === "emoji") {
-          const glyph = COMMENT_EMOJIS.find(([id]) => id === alert.item)?.[1];
-          if (!glyph) continue;
-          what.append("reacted ", makeEmojiText("span", "", glyph), " to ", toBook(alert.place || profile.name, "your message"));
-        } else if (alert.kind === "gg") {
-          const name = alert.item.startsWith("feat:") ? featShown(alert.item.slice(5))?.name : alert.text || "a perfect game";
-          if (!name) continue;
-          what.append("gave you a GG for ", make("strong", "", name));
-        } else continue;
-        words.append(makePersonLink(alert.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(alert.at)));
-        if (["comment", "emoji"].includes(alert.kind)) words.appendChild(makeEmojiText("p", "alert-quote", alert.text));
-        row.appendChild(words);
-        if (alert.kind === "request") {
-          const buttons = make("div", "account-actions");
-          for (const [label, action, primary] of [["Accept", "friend-add", true], ["Decline", "friend-remove", false]]) {
-            const button = make("button", `button button--small${primary ? " button--primary" : ""}`, label);
-            button.type = "button";
-            button.addEventListener("click", async () => {
-              for (const other of buttons.querySelectorAll("button")) other.disabled = true;
-              buttons.querySelector(".social-error")?.remove();
-              try {
-                noteEarned(await api.account(action, { name: alert.who.name }));
-                buttons.replaceChildren(make("span", "social-event-when", primary ? "Friends ✓" : "Declined"));
-              } catch (error) {
-                for (const other of buttons.querySelectorAll("button")) other.disabled = false;
-                buttons.appendChild(make("span", "social-error", error.message));
-              }
-            });
-            buttons.appendChild(button);
-          }
-          row.appendChild(buttons);
-        }
-        list.appendChild(row);
-      }
-      panel.replaceChildren(card("Notifications", list.children.length ? list
-        : make("p", "social-empty", "Nothing yet. Follows, friend requests, GGs, guestbook messages and offers to help show up here.")));
-    }
-
-    async function drawFeed() {
+    // Activity (yours): what your friends and the people you follow unlocked, perfected and did with others.
+    async function drawActivity() {
       panel.replaceChildren(makeLoading());
       try {
         const feed = await api.account("feed");
         const list = make("ul", "social-events");
-        for (const entry of feed.items) {
-          const row = makeActivityRow(entry, { reactions: feed.reactions, canReact: true });
+        for (const entry of [...feed.items, ...(feed.social ?? [])].sort((a, b) => b.at - a.at)) {
+          const row = entry.kind ? makeSocialRow(entry) : makeActivityRow(entry, { reactions: feed.reactions, canReact: true });
           if (row) list.appendChild(row);
         }
-        panel.replaceChildren(card("What the people you follow did", feed.items.length ? list : make("p", "social-empty",
-          feed.people.length ? "Nothing new from the people you follow in the last 30 days." : "Follow hunters (or add friends) to see what they unlock here.")));
+        panel.replaceChildren(card("Friends and people you follow", list.children.length ? list : make("p", "social-empty",
+          feed.people.length ? "Nothing new in the last 30 days." : "Add friends or follow hunters: what they unlock, perfect and write shows up here.")));
         // (On its own: the feed doesn't wait for it, or go without it when it fails.)
         const feedCard = panel.firstChild;
-        makeBuddies().then((box) => { if (feedCard.isConnected) feedCard.before(box); }).catch(() => {});
+        makeBuddies().then((box) => { if (feedCard.isConnected) feedCard[box.querySelector(".help-item") ? "before" : "after"](box); }).catch(() => {});
         // Doomscroller: the last of 15 or more, out of sight at first, then scrolled to.
         if (list.children.length >= 15 && !siteUnlocked("doomscroller")) {
           let below = false;
@@ -4060,7 +4172,8 @@
 
     page.append(banner, scores, tabs, panel);
     app.replaceChildren(page);
-    const asked = new URLSearchParams(location.search).get("tab");
+    const inAddress = new URLSearchParams(location.search).get("tab");
+    const asked = inAddress === "feed" ? "activity" : inAddress;   // (its old name)
     openTab(TABS.some(([key]) => key === asked) ? asked : "overview");
   }
 

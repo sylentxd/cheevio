@@ -34,6 +34,7 @@
                                        (name and header: looked up by accounts.js as a game is added, and kept)
      help-offer { name, appid, on } → { mine }       "I can help", on a friend's game
      buddies  {}                    → { items, linked, listed }   friends' games that need help, and that you own (accounts.js)
+     my-games {}                    → { linked, games }   every game on your Steam account: [{ appid, name }] (accounts.js; null: couldn't be read)
      alerts   {}                    → { items, seen }  your notifications (ALERT_DAYS back), and all seen from now on
      here     {}                    → { alerts }   how many new notifications; they have Cheevio open, on any page (asked once a minute): their online status
      online   { show }              → { online }   show their online status on their profile, or not (nothing is kept then)
@@ -41,7 +42,8 @@
      steam-code { steamid }         → { code, steamid }   (cheevio.js turns the profile link into the steamid)
      steam-verify {}                → { steam }           the code found in that profile's summary
      steam-unlink {}                → {}
-     feed     {}                    → { items, people }   the latest from the accounts you follow and your friends
+     feed     {}                    → { items, people, social }   the latest from the accounts you follow and your friends: their unlocks
+                                       (items), and whom they followed, befriended or wrote to (social: FEED_SOCIAL)
    The profile (your own), follow, friend-add, comment and react answers may carry `earned`: the ids of the cheevos
    about two accounts that you have earned (js/app.js unlocks them: noteEarned).
    Steam facts (Hunt Score, perfected games, game names) are added by cheevio.js, which has the Scoreboard. */
@@ -78,7 +80,7 @@ const ALERT_DAYS = 30;                // how far back notifications go (friend r
 const ALERTS_SHOWN = 60;
 // Actions that can't change anyone's notifications: the counts kept in memory stay (alertCount).
 const ALERT_READS = ["profile", "people", "by-steam", "friends", "feed", "here", "online", "banner", "showcase", "bio", "title",
-  "favorite-add", "favorite-remove", "buddies", "steam-code", "steam-verify", "steam-unlink"];
+  "favorite-add", "favorite-remove", "buddies", "my-games", "steam-code", "steam-verify", "steam-unlink"];
 // The notifications, a query each (one UNION of them all is too much for Cloudflare's SQLite: at most 5 parts).
 // ?1: the account, ?2: only after this.
 const ALERTS = {
@@ -93,6 +95,18 @@ const ALERTS = {
     FROM comments c JOIN comment_reactions r ON r.comment = c.id WHERE c.author = ?1 AND r.author != ?1 AND r.created > ?2`,
   offer: `SELECT o.author AS who, o.created AS at, CAST(o.appid AS TEXT) AS item, h.name AS text, '' AS place FROM help_offers o
     JOIN help h ON h.account = o.account AND h.appid = o.appid WHERE o.account = ?1 AND o.created > ?2`,
+};
+// What the accounts you follow and your friends (FEED_PEOPLE) did with others, for the feed: all of it public on
+// their profiles. Nothing done to you: that's a notification. ?1: your id, ?2: since when. (Cloudflare allows few
+// UNIONs in one query: one query each.)
+const FEED_PEOPLE = `SELECT followee FROM follows WHERE follower = ?1
+  UNION SELECT CASE WHEN a = ?1 THEN b ELSE a END FROM friends WHERE (a = ?1 OR b = ?1) AND status = 'friends'`;
+const FEED_SOCIAL = {
+  follow: "SELECT follower AS who, followee AS whom, created AS at, '' AS text FROM follows WHERE created > ?2",
+  // (Once, even with both of them yours.)
+  friend: `SELECT CASE WHEN a IN (${FEED_PEOPLE}) THEN a ELSE b END AS who, CASE WHEN a IN (${FEED_PEOPLE}) THEN b ELSE a END AS whom, created AS at, '' AS text
+    FROM friends WHERE status = 'friends' AND created > ?2`,
+  comment: "SELECT author AS who, profile AS whom, created AS at, text FROM comments WHERE author != profile AND created > ?2",
 };
 const ONLINE_SECONDS = 180;           // the page says "here" every minute: three missed and they're offline
 const LAST_SEEN_EVERY = 600;          // seconds between writes of when an account was last here (in between: in memory)
@@ -146,7 +160,7 @@ export function dropSocial(sql, id) {
 const PUBLIC_ACTIONS = ["profile", "people", "by-steam"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
   "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online",
-  "bio", "title", "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "alerts"];
+  "bio", "title", "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -202,6 +216,7 @@ export const socialMethods = {
         return { body: { help: this.helpOf(me, me) } };
       }
       case "buddies": return this.buddies(me);
+      case "my-games": return { body: { steamid: me.steamid || "" } };   // (the games: accounts.js)
       case "alerts": return this.alertsOf(me, now);
     }
     // The rest are about another account.
@@ -604,9 +619,7 @@ export const socialMethods = {
 
   /** The latest from the accounts you follow and your friends: cheevo unlocks here (perfected games: cheevio.js). */
   feed(me, now) {
-    const rows = this.sql.exec(`SELECT a.* FROM accounts a WHERE a.id IN (
-        SELECT followee FROM follows WHERE follower = ?1
-        UNION SELECT CASE WHEN a = ?1 THEN b ELSE a END FROM friends WHERE (a = ?1 OR b = ?1) AND status = 'friends')
+    const rows = this.sql.exec(`SELECT a.* FROM accounts a WHERE a.id IN (${FEED_PEOPLE})
       AND a.id NOT IN (SELECT blocked FROM blocks WHERE owner = ?1)`, me.id).toArray();
     const since = now - FEED_DAYS * 86400;
     const items = [];
@@ -620,7 +633,13 @@ export const socialMethods = {
     items.sort((a, b) => b.at - a.at);
     const kept = items.slice(0, FEED_ITEMS);
     const people = rows.map((row) => ({ ...this.card(row), steamid: row.steamid ?? "" }));
-    return { body: { items: kept, people, reactions: this.reactionsFor(me, rows.map((row) => row.id)) } };
+    const social = Object.entries(FEED_SOCIAL).flatMap(([kind, query]) => this.sql.exec(`SELECT x.at, x.text, p.name, p.steamid, p.steam_avatar, p.badge, o.name AS whom
+        FROM (${query}) x JOIN accounts p ON p.id = x.who JOIN accounts o ON o.id = x.whom
+      WHERE x.who IN (${FEED_PEOPLE}) AND x.whom != ?1 AND x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1)
+        AND x.whom NOT IN (SELECT blocked FROM blocks WHERE owner = ?1) AND x.whom NOT IN (SELECT owner FROM blocks WHERE blocked = ?1)
+      ORDER BY x.at DESC LIMIT 30`, me.id, since).toArray().map((row) => ({ kind, who: this.card(row), whom: row.whom, at: row.at, text: row.text })))
+      .sort((a, b) => b.at - a.at).slice(0, 40);
+    return { body: { items: kept, people, social, reactions: this.reactionsFor(me, rows.map((row) => row.id)) } };
   },
 
   /** The GGs on these accounts' unlocks: { "<name>|<item>": { count, mine } }. */
