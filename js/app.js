@@ -8209,7 +8209,8 @@ Type the name to confirm:`) !== row.name) return;
   }
 
   // Under the Library value: facts about the library (libraryFacts), then what it comes to in something else (coffees,
-  // pizzas…); a click shows the next, round and round, and which one stays for this visit. [cents each, one, many]
+  // pizzas…), in a new order each visit, so every one gets its turn; a click shows the next, round and round, and which
+  // one stays for this visit. [cents each, one, many], rough prices.
   const VALUE_AS = [
     [300, "coffee", "coffees"],
     [1000, "pizza", "pizzas"],
@@ -8238,7 +8239,31 @@ Type the name to confirm:`) !== row.name) return;
     [2995, "WinRAR license", "WinRAR licenses"],   // one user, before tax (December 2026)
     [1700000, "honey badger", "honey badgers"],   // a $20,000 listing (exoticanimalsforsale.net, November 2026)
     [600000, "otter", "otters"],   // a pet otter in Japan, about ¥1 million
+    // Games and gear
+    [235, "CS2 case key", "CS2 case keys"],
+    [25000, "gaming chair", "gaming chairs"],
+    [5999, "Nokia 3310", "Nokia 3310s"],
+    [170, "energy drink", "energy drinks"],
+    // Food
+    [35, "chicken nugget", "chicken nuggets"],
+    [80, "instant ramen", "instant ramens"],
+    [30, "egg", "eggs"],
+    [60000, "wheel of Parmesan", "wheels of Parmesan"],
+    // Animals
+    [15000, "goat", "goats"],
+    [100000, "llama", "llamas"],
+    [180000, "cow", "cows"],
+    [300, "goldfish", "goldfish"],
+    [200, "rubber duck", "rubber ducks"],
+    // The rest
+    [160, "litre of petrol", "litres of petrol"],
+    [51500000, "trip to space", "trips to space"],   // Virgin Galactic, about $600,000
+    [7000000000, "F-35 fighter jet", "F-35 fighter jets"],   // about $80 million
   ];
+  for (let i = VALUE_AS.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [VALUE_AS[i], VALUE_AS[j]] = [VALUE_AS[j], VALUE_AS[i]];
+  }
   let valueView = "";   // the line shown: a fact's name, or an item's ("": the first)
 
   /** Cents as euros: "€0.87", "€59.99", from €100 on whole ("€2,140"), under a cent "€0.008". */
@@ -8290,7 +8315,8 @@ Type the name to confirm:`) !== row.name) return;
     const euros = `€${format.number(Math.round(value / 100))}`;
     const item = make("button", "stat stat--value stat--link");
     item.type = "button";
-    const views = [...libraryFacts(value, summaries, perfect), ...VALUE_AS];
+    const views = [...libraryFacts(value, summaries, perfect),
+      ...VALUE_AS.filter(([cents]) => value / cents >= 0.0001)];   // (less would show as 0.0000: no jets for small libraries)
     const idOf = (view) => view.id ?? view[1];
     const at = () => Math.max(0, views.findIndex((view) => idOf(view) === valueView));
     const show = () => {
@@ -8299,7 +8325,7 @@ Type the name to confirm:`) !== row.name) return;
         const line = make("span", "stat-extra", view.name ? "" : view.text);
         if (view.name) {
           line.classList.add("stat-extra--game");
-          line.append(make("span", "stat-extra-name", view.name), make("span", "", view.text));
+          line.append(make("span", "stat-extra-name", view.name.trim()), make("span", "", view.text));
         }
         item.replaceChildren(make("span", "stat-value", euros), make("span", "stat-label", view.label ?? "Library value"), line);
         item.title = `${about}\n\n${view.title} Click for something else.`;
@@ -8312,7 +8338,7 @@ Type the name to confirm:`) !== row.name) return;
       const shown = exact >= 1 ? format.number(count) : exact.toFixed(exact < 0.01 ? 4 : 3);
       item.replaceChildren(make("span", "stat-value", euros), make("span", "stat-label", "Library value"),
         make("span", "stat-extra", `≈ ${shown} ${count === 1 ? one : many}`));
-      item.title = `${about}\n\n${many[0].toUpperCase()}${many.slice(1)}: at about €${cents >= 10000 ? format.number(cents / 100) : (cents / 100).toFixed(2)} each. Click for something else.`;
+      item.title = `${about}\n\n${many[0].toUpperCase()}${many.slice(1)}: at about ${euro(cents)} each. Click for something else.`;
     };
     // The tile keeps its size whatever it shows: text too wide for it is drawn smaller instead (not under
     // 60%; past that, cut with "…"). Again when the tile itself changes size.
