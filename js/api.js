@@ -114,14 +114,15 @@
    *   countries: [{ code, players }] on the scoreboard, total: everyone on it (null from an older helper) }. With `country` ("DE"): only that country's
    *   players, ranked among themselves. With `among` "friends" (`me`'s Steam friends and `me`) or
    *   "group" (the members of Cheevio's Steam group): only those, ranked among themselves; `private`
-   *   is true when `me`'s friends list isn't public.
+   *   is true when `me`'s friends list isn't public. A player's `moved`: places up (or down, under 0) since `since`
+   *   (a day, about a week ago; "" from an older helper), on this same board.
    */
   const scoreboard = async (limit = 100, me = "", country = "", among = "") => {
     const params = among ? { among, ...(among === "friends" ? { of: me } : {}) } : { limit };
     if (me && !among) params.me = me;
     if (country && !among) params.country = country;
     const data = await request("/scoreboard", params);
-    return { players: data.players ?? [], me: data.me ?? null, countries: data.countries ?? [], total: data.total ?? null, private: Boolean(data.private) };
+    return { players: data.players ?? [], me: data.me ?? null, countries: data.countries ?? [], total: data.total ?? null, private: Boolean(data.private), since: data.since ?? "" };
   };
 
   /**

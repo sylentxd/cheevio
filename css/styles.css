@@ -1322,6 +1322,8 @@ a.segmented-button { text-decoration: none; }
 .game-row-top { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; min-width: 0; }
 .game-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
 .game-row-playtime { flex: none; color: var(--text-muted); font-size: 0.72rem; }
+/* The Hunt Score still to gain: pushed to the right, beside the play time. */
+.game-row-points { flex: none; margin-left: auto; color: var(--text-soft); font-size: 0.72rem; font-weight: 600; font-variant-numeric: tabular-nums; cursor: help; }
 /* The last unlock's date, before the play time: a perfect game's in the perfect gradient,
    an in-progress game's in the progress gradient. */
 .game-row-last { background: var(--progress-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; cursor: help; }
@@ -1369,10 +1371,10 @@ a.segmented-button { text-decoration: none; }
 .achievement {
   position: relative;
   display: grid;
-  grid-template-columns: 3rem minmax(0, 1fr) auto;
+  grid-template-columns: 3rem minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 1rem;
-  padding: 0.6rem 1rem 0.6rem 0.6rem;
+  padding: 0.6rem 0.6rem 0.6rem 0.6rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   background: var(--panel);
@@ -1404,9 +1406,50 @@ a.segmented-button { text-decoration: none; }
 .achievement--unlocked .achievement-points { color: var(--text-soft); }
 .achievement-when { color: var(--text-muted); font-size: 0.72rem; white-space: nowrap; }
 
+/* The link to it, at the row's end: faint until the row is pointed at; "Copied!" shows beside it for a moment. */
+.achievement-link {
+  position: relative;
+  z-index: 1;   /* over a hidden one's "click to reveal" */
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  margin-left: -0.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.4rem;
+  background: none;
+  color: var(--text-muted);
+  font-family: inherit;
+  opacity: 0.45;
+  cursor: pointer;
+  transition: opacity 0.2s, color 0.2s, background 0.2s;
+}
+.achievement:hover .achievement-link, .achievement-link:focus-visible { opacity: 1; }
+.achievement-link:hover, .achievement-link:focus-visible { background: var(--panel-hover); color: var(--text); }
+.achievement-link-text {
+  position: absolute;
+  right: calc(100% + 0.25rem);
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--line-hover);
+  border-radius: 0.4rem;
+  background: #111;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  visibility: hidden;
+}
+.achievement-link.player-action--copied { opacity: 1; color: var(--text); }
+.achievement-link.player-action--copied .achievement-link-text { visibility: visible; }
+/* Opened from a link to it. */
+.achievement--linked { border-color: var(--brand); animation: achievement-linked 1.2s ease-in-out 2; }
+@keyframes achievement-linked { 50% { box-shadow: 0 0 22px -2px var(--brand); } }
+@media (prefers-reduced-motion: reduce) { .achievement--linked { animation: none; } }
+
 /* Hidden achievements not unlocked yet: blurred until clicked. */
 .achievement--secret { cursor: pointer; }
-.achievement--secret > * { filter: blur(6px); user-select: none; }
+.achievement--secret > :not(.achievement-link) { filter: blur(6px); user-select: none; }
 .achievement--secret::after {
   content: "Hidden achievement · click to reveal";
   position: absolute;
@@ -1803,6 +1846,13 @@ a.challenge-name:hover { color: var(--perfect); }
   transition: border-color 0.2s, background 0.2s;
 }
 .board-row:hover, .board-row:focus-visible { border-color: var(--line-hover); background: var(--panel-hover); }
+/* The place, and under it how far it moved in a week. */
+.board-place { display: grid; gap: 0.15rem; justify-items: center; }
+.board-row .board-place .board-pos { width: 100%; }
+.board-moved { font-size: 0.66rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; cursor: help; }
+.board-moved--up { color: #34d399; }
+.board-moved--down { color: #f87171; }
+.board-mine .board-moved { font-size: 0.8rem; }
 .board-pos { color: var(--text-muted); font-size: 0.95rem; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 /* The top 3: a trophy instead of the number, a row in the medal's colour; 1st is the biggest. */
 .board-row--1 { --medal: #f5c542; --medal-rgb: 245, 197, 66; }
@@ -2038,7 +2088,8 @@ a.challenge-name:hover { color: var(--perfect); }
   .player-name { font-size: 1.4rem; }
   .game-row { grid-template-columns: 2.25rem minmax(0, 1fr) 4.5rem; gap: 0.75rem; }
   .game-row-playtime { display: none; }
-  .achievement { grid-template-columns: 2.5rem minmax(0, 1fr) auto; gap: 0.75rem; }
+  .achievement { grid-template-columns: 2.5rem minmax(0, 1fr) auto auto; gap: 0.75rem; padding-right: 0.3rem; }
+  .achievement-link { width: 1.75rem; margin-left: -0.6rem; }
   .achievement-icon { width: 2.5rem; height: 2.5rem; }
 }
 

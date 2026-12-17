@@ -5748,7 +5748,7 @@
     ["hunt-score", "Hunt Score", "Every achievement is worth more the rarer it is, with a bonus for every perfect game. One number for your whole hunt."],
     ["share", "Share images", "Your profile or your Wrapped as a picture, in one click."],
     ["wishlist", "Wishlist deals", "Games on your wishlist that are on sale, and how hard they are to complete."],
-    ["country", "Scoreboards", "Rank against everyone, your country, your Steam friends or Cheevio's Steam group, all by Hunt Score."],
+    ["country", "Scoreboards", "Rank against everyone, your country, your Steam friends or Cheevio's Steam group, all by Hunt Score, and see who moved up or down this week."],
     ["challenge", "Weekly challenge", "A new goal every Monday, from perfect games to the rarest unlocks. Open to members of Cheevio's Steam group: play anything you like and climb the week's board."],
     ["social", "Your Cheevio profile", "A page at your own name with your cheevos, a showcase, your favorite and perfect games, laid out the way you like. "
       + "Link your Steam profile for the verified mark, and choose who sees your Steam stats: everyone, friends or nobody."],
@@ -5762,7 +5762,7 @@
   // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
   const WHY_SHOT_SIZES = {
     profile: [2112, 1432], closest: [1422, 546], hidden: [2112, 1412], wrapped: [2112, 1318],
-    "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1034, 156], country: [1984, 1378],
+    "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1034, 156], country: [1984, 1422],
     challenge: [1984, 1580], social: [1984, 1774], feed: [1984, 1210], cheevos: [1984, 1290], account: [1184, 1214],
   };
 
@@ -9416,6 +9416,7 @@ Type the name to confirm:`) !== row.name) return;
     ["playtime", "Play time"],
     ["efficiency", "Time per achievement"],
     ["achievements", "Most achievements"],
+    ["points", "Points left"],
     ["name", "Name"],
   ];
   const SORTERS = {
@@ -9425,8 +9426,22 @@ Type the name to confirm:`) !== row.name) return;
     playtime: (a, b) => b.playtime - a.playtime,
     efficiency: (a, b) => (a.minutesPer ?? Infinity) - (b.minutesPer ?? Infinity),   // quickest first, unplayed last
     achievements: (a, b) => b.total - a.total,
+    points: (a, b) => pointsLeft(b).left - pointsLeft(a).left,   // the most to gain first, finished ones last
     name: (a, b) => a.name.localeCompare(b.name),
   };
+
+  /** The Hunt Score still to gain in a game by finishing it: { left, bonus } (bonus: the perfect bonus in it). Kept per achievement list. */
+  const pointsLeftOf = new WeakMap();
+  function pointsLeft(game) {
+    const list = player.progress.get(game.appid);
+    if (!list?.length) return { left: 0, bonus: 0 };
+    if (!pointsLeftOf.has(list)) {
+      const { possible, total, perfect } = score.game(list);
+      const bonus = perfect ? 0 : Math.round(possible * score.SCORE.perfectBonus);
+      pointsLeftOf.set(list, { left: perfect ? 0 : possible + bonus - total, bonus });
+    }
+    return pointsLeftOf.get(list);
+  }
 
   const GAMES_PAGE = 100;   // games list rows shown at first, and added by "Show more"
 
@@ -9554,6 +9569,13 @@ Type the name to confirm:`) !== row.name) return;
     if (game.perfect) name.appendChild(makePerfectStar());
     name.append(game.name);
     top.append(name);
+    const { left, bonus } = pointsLeft(game);
+    if (left) {
+      const points = make("span", "game-row-points", `+${format.number(left)} pts`);
+      points.title = `${format.number(left)} more Hunt Score points if ${game.unlocked ? `the ${format.number(game.total - game.unlocked)} left are` : "everything's"} unlocked`
+        + `, the ${format.number(bonus)} perfect bonus included`;
+      top.append(points);
+    }
     // A perfect or in-progress game: the date of its last unlock (for a perfect one, when it was
     // completed), before the play time.
     const lastDate = game.unlocked && game.lastUnlock;
@@ -9644,6 +9666,28 @@ Type the name to confirm:`) !== row.name) return;
     const achievements = mine.map((item) => ({ ...item, ...pick(icons.get(item.id)) }));
     const summary = summarize(game);
     app.replaceChildren(makeBack(), makeGameHeader(profile, summary), makeAchievementsSection(achievements));
+    showLinkedAchievement();
+  }
+
+  /** Opened from a link to one achievement (&ach=<its id>, see makeAchievementLink): scrolled to it, and lit up for a moment. */
+  function showLinkedAchievement() {
+    const wanted = new URLSearchParams(location.search).get("ach");
+    const row = wanted && [...app.querySelectorAll(".achievement")].find((item) => item.dataset.id === wanted);
+    if (!row) return;
+    row.classList.add("achievement--linked");
+    row.scrollIntoView({ block: "center" });
+  }
+
+  /** The chain link at the end of an achievement's row: copies a link that opens this game at it. */
+  function makeAchievementLink(item) {
+    const button = makeCopyLink(() => `${location.origin}${location.pathname}?${new URLSearchParams({ u: player.input,
+      app: new URLSearchParams(location.search).get("app"), ach: item.id })}`, "Copy link", "Copy a link to this achievement");
+    button.className = "achievement-link";
+    button.querySelector("span").classList.add("achievement-link-text");
+    button.querySelector("span").setAttribute("role", "status");
+    // (Not a click on the row: that would reveal a hidden one.)
+    for (const type of ["click", "keydown"]) button.addEventListener(type, (event) => event.stopPropagation());
+    return button;
   }
 
   /**
@@ -9661,7 +9705,7 @@ Type the name to confirm:`) !== row.name) return;
     if (Number(new URLSearchParams(location.search).get("app")) !== appid) return;   // moved on meanwhile
     const name = info.name || `App ${appid}`;
     setTitle(`${name} · ${profile.name}`);
-    noteRecentGame(input, profile, appid, name);
+    noteRecentGame(player.input, profile, appid, name);
     const achievements = info.achievements.map((item) => ({
       ...item, achieved: false, time: 0, percent: item.percent ?? undefined,
     }));
@@ -9671,6 +9715,7 @@ Type the name to confirm:`) !== row.name) return;
         : `Not in ${profile.name || "this player"}'s Steam library · no achievements`,
     });
     app.replaceChildren(makeBack(), header, makeAchievementsSection(achievements));
+    showLinkedAchievement();
   }
 
   /** A game opened: first among the recent ones (on the home page, and on your other devices). */
@@ -9846,6 +9891,7 @@ Type the name to confirm:`) !== row.name) return;
 
   function makeAchievementRow(item) {
     const row = make("li", `achievement${item.achieved ? " achievement--unlocked" : ""}`);
+    row.dataset.id = item.id;
     // Framed in its rarity's colour (css: .achievement-icon--legendary …).
     const tier = rarity(item.percent);
     row.appendChild(makeImage(`achievement-icon${tier ? ` achievement-icon--${tier.id}` : ""}`,
@@ -9867,7 +9913,7 @@ Type the name to confirm:`) !== row.name) return;
       if (item.time) when.title = format.ago(item.time);
       side.appendChild(when);
     }
-    row.appendChild(side);
+    row.append(side, makeAchievementLink(item));
 
     // A hidden one not unlocked yet: blurred until clicked, so it isn't spoiled by accident.
     if (item.hidden && !item.achieved) {
@@ -9977,7 +10023,7 @@ Type the name to confirm:`) !== row.name) return;
     let total;
     let hidden;
     try {
-      ({ players, me, countries, total, private: hidden } = await api.scoreboard(BOARD_SIZE, mine?.steamid, country, among));
+      ({ players, me, countries, total, private: hidden, since: boardSince } = await api.scoreboard(BOARD_SIZE, mine?.steamid, country, among));
     } catch (error) {
       app.replaceChildren(makeMessage("The scoreboard didn't load", error.message));
       return;
@@ -10064,7 +10110,7 @@ Type the name to confirm:`) !== row.name) return;
         const friends = new Set(siteState().friends ?? []);
         if (players.filter((entry) => friends.has(entry.steamid)).length >= 3) unlockSite("squad-goals");
       }
-      if (index >= 0) intro.appendChild(makeMyPlace(mine, { rank: index + 1 }, true));
+      if (index >= 0) intro.appendChild(makeMyPlace(mine, { rank: index + 1, moved: players[index].moved }, true));
       else if (among === "group" && mine?.steamid) {
         const join = make("p", "board-mine-hint");
         join.append(`${mine.name || "Your profile"} isn't here yet: `, makeLink("", GROUP_URL, "join the group"), " to climb this board.");
@@ -10346,8 +10392,20 @@ Type the name to confirm:`) !== row.name) return;
       row?.focus({ preventScroll: true });
     });
     line.append("You're ", make("strong", "board-mine-rank", `#${format.number(me.rank)}`),
-      inTop ? "" : ` (outside the top ${BOARD_SIZE})`, " ", jump);
+      inTop ? "" : ` (outside the top ${BOARD_SIZE})`, " ", ...(me.moved ? [makeMoved(me.moved), " "] : []), jump);
     return line;
+  }
+
+  let boardSince = "";   // the day the board's moves are counted from ("2026-12-10")
+  /** How many places a player went up (▲, green) or down (▼) on this board in the last week. */
+  function makeMoved(moved) {
+    const up = moved > 0;
+    const places = counted(Math.abs(moved), "place");
+    const mark = make("span", `board-moved board-moved--${up ? "up" : "down"}`, `${up ? "▲" : "▼"}${format.number(Math.abs(moved))}`);
+    mark.title = `${up ? "Up" : "Down"} ${places}${boardSince ? ` since ${format.date(Date.parse(boardSince) / 1000)}` : ""}`;
+    mark.setAttribute("role", "img");
+    mark.setAttribute("aria-label", mark.title);
+    return mark;
   }
 
   const PODIUM = 3;   // the first places get a trophy and a row in their medal's colour
@@ -10378,7 +10436,10 @@ Type the name to confirm:`) !== row.name) return;
       pos.innerHTML = trophySvg(position);   // our own SVG, the number is an integer
       pos.setAttribute("aria-label", `Place ${position}`);
     }
-    link.append(pos, crownAvatar(makeImage("board-avatar", entry.avatar), entry.champion));
+    const place = make("span", "board-place");
+    place.appendChild(pos);
+    if (entry.moved) place.appendChild(makeMoved(entry.moved));
+    link.append(place, crownAvatar(makeImage("board-avatar", entry.avatar), entry.champion));
     const who = make("span", "board-who");
     // The name, then the country and level pills (as on a profile); the name gives way when space is short.
     const line = make("span", "board-line");

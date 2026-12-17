@@ -112,13 +112,16 @@
            Big Spender, Biome Hopper and a profile's library value.
 
      GET /scoreboard?limit=100[&country=DE][&me=7656…]
-       200 { "players": [{ "steamid", "name", "avatar", "level", "country", "score", "games", "counted" }, …],
+       200 { "players": [{ "steamid", "name", "avatar", "level", "country", "score", "games", "counted", "moved" }, …],
+             "since": the day "moved" counts from ("2026-12-10"; "" when there's none yet),
              "me": that player's place (with "rank", "above", "below") or null,
              "countries": [{ "code", "players" }, …], "total": players on the board, "latest": when the last was counted (sylent.eu shows both) }
            The Hunt Scores counted so far, highest first (at most 500; kept for a minute). Every
            public profile looked up on Cheevio is listed once all its games are counted, unless the
            owner hid it. With &country, only that country's players, ranked among themselves;
            "countries" lists every country on the scoreboard, most players first. See "Hunt Score" below.
+           "moved": how many places up (or down, under 0) on this same list since "since", from the daily
+           Hunt Score history; left out for a player who wasn't on the scoreboard then.
 
      GET /scoreboard?among=friends&of=7656…   /   GET /scoreboard?among=group
        200 { "players": [...as above, highest first], "me": null, "countries": [], "total": how many,
@@ -1473,6 +1476,15 @@ async function board(env, work) {
   }
 }
 
+/** A board's players (highest first) with `moved`: the places each went up since `before` ({ steamid: rank }); the same score, the same place. */
+function withMoves(players, before) {
+  let rank = 0;
+  return players.map((item, i) => {
+    if (!i || item.score !== players[i - 1].score) rank = i + 1;
+    return before.has(item.steamid) ? { ...item, moved: before.get(item.steamid) - rank } : item;
+  });
+}
+
 // The scoreboard lists it keeps: any &limit is answered from the smallest one that holds it, so
 // changing the number can't make every request a new database read.
 const BOARD_SIZES = [100, 500];
@@ -1505,7 +1517,7 @@ async function scoreboard(url, env, ctx, cors) {
       : null;
     const honours = await honoursMap(env, ctx);
     return reply({ players: withHonours(players, honours), me: withHonours(standing?.player ?? null, honours), countries,
-      total: total?.players ?? null, latest: total?.latest ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
+      total: total?.players ?? null, latest: total?.latest ?? null, since: total?.since ?? "" }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
     console.error("scoreboard:", error);
     return reply({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, cors);
@@ -1533,10 +1545,12 @@ async function circleBoard(url, among, env, ctx, cors) {
   }
   const ids = among === "friends" ? [of, ...circle.ids] : circle.ids;
   const key = among === "friends" ? `friends/${of}` : `group/${GROUP}`;
-  const players = ids.length
-    ? await cached(ctx, `among/${SCORE_RULES}/${key}`, () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).among(ids), 60)
-    : [];
-  return reply({ players: withHonours(players, await honoursMap(env, ctx)), me: null, countries: [], total: players.length,
+  const it = () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global"));
+  const [players, total] = await Promise.all([
+    ids.length ? cached(ctx, `among/${SCORE_RULES}/${key}`, () => it().among(ids), 60) : [],
+    cached(ctx, `total/${SCORE_RULES}`, () => it().total(), 60),
+  ]);
+  return reply({ players: withHonours(players, await honoursMap(env, ctx)), me: null, countries: [], total: players.length, since: total?.since ?? "",
     ...(circle.private ? { private: true } : {}) },
     200, { ...cors, "Cache-Control": "no-store" });
 }
@@ -1717,6 +1731,28 @@ export class Scoreboard extends DurableObject {
     const oldest = new Date(Date.parse(day) - HISTORY_DAYS * DAY * 1000).toISOString().slice(0, 10);
     this.sql.exec("DELETE FROM history WHERE day < ?", oldest);
     return true;
+  }
+
+  /** The day the boards' moves count from: the history's a week ago, or its first one after that ("" when there's none before today). */
+  weekAgo() {
+    const today = utcToday();
+    const from = new Date(Date.parse(today) - 7 * DAY * 1000).toISOString().slice(0, 10);
+    return this.sql.exec("SELECT MIN(day) AS day FROM history WHERE day >= ? AND day < ?", from, today).one().day ?? "";
+  }
+
+  /** Everyone's place on that day, among everyone or one country's players: { steamid: rank }. It can't change any more: kept in memory for the day. */
+  ranksBefore(country = "") {
+    const day = this.weekAgo();
+    if (this.before?.day !== day) this.before = { day, ranks: new Map() };
+    const { ranks } = this.before;
+    if (!ranks.has(country)) {
+      const rows = !day ? [] : country
+        ? this.sql.exec(`SELECT h.steamid, RANK() OVER (ORDER BY h.score DESC) AS rank FROM history h
+            JOIN players p ON p.steamid = h.steamid WHERE h.day = ? AND p.country = ?`, day, country).toArray()
+        : this.sql.exec("SELECT steamid, rank FROM history WHERE day = ?", day).toArray();
+      ranks.set(country, new Map(rows.map((row) => [row.steamid, row.rank])));
+    }
+    return ranks.get(country);
   }
 
   /** One player's history ([[day, score, rank], …], oldest first), with where they stand now. */
@@ -2180,25 +2216,30 @@ export class Scoreboard extends DurableObject {
     const below = this.sql.exec(`SELECT ${columns} FROM players WHERE ${where} AND score <= ? AND steamid != ?
       ORDER BY score DESC LIMIT ?`, ...args, row.score, steamid, NEIGHBOURS).toArray()
       .map((item, i) => ({ ...item, rank: rank + 1 + i }));
-    return { ...row, rank, above, below };
+    const before = this.ranksBefore(country);
+    const withMove = (item) => (before.has(item.steamid) ? { ...item, moved: before.get(item.steamid) - item.rank } : item);
+    return { ...withMove({ ...row, rank }), above: above.map(withMove), below: below.map(withMove) };
   }
 
   /** The highest scores (counted with the current rules; nobody at 0: nothing to show), highest first; only one country's with `country`. */
   top(limit, country = "") {
     const columns = "steamid, name, avatar, level, country, score, games, counted";
     if (country) {
-      return this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND country = ? AND score > 0
-        ORDER BY score DESC LIMIT ?`, SCORE_RULES, country, limit).toArray();
+      return withMoves(this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND country = ? AND score > 0
+        ORDER BY score DESC LIMIT ?`, SCORE_RULES, country, limit).toArray(), this.ranksBefore(country));
     }
-    return this.sql.exec(`SELECT ${columns} FROM players
-      WHERE rules = ? AND score > 0 ORDER BY score DESC LIMIT ?`, SCORE_RULES, limit).toArray();
+    return withMoves(this.sql.exec(`SELECT ${columns} FROM players
+      WHERE rules = ? AND score > 0 ORDER BY score DESC LIMIT ?`, SCORE_RULES, limit).toArray(), this.ranksBefore());
   }
 
   /** The players among `steamids` with a score, highest first (at most 500). */
   among(steamids) {
-    return this.sql.exec(`SELECT steamid, name, avatar, level, country, score, games, counted FROM players
+    const ids = JSON.stringify(steamids);
+    const before = this.sql.exec(`SELECT steamid, RANK() OVER (ORDER BY score DESC) AS rank FROM history
+      WHERE day = ? AND steamid IN (SELECT value FROM json_each(?))`, this.weekAgo(), ids).toArray();
+    return withMoves(this.sql.exec(`SELECT steamid, name, avatar, level, country, score, games, counted FROM players
       WHERE steamid IN (SELECT value FROM json_each(?)) AND rules = ? AND score > 0
-      ORDER BY score DESC LIMIT 500`, JSON.stringify(steamids), SCORE_RULES).toArray();
+      ORDER BY score DESC LIMIT 500`, ids, SCORE_RULES).toArray(), new Map(before.map((row) => [row.steamid, row.rank])));
   }
 
   /** How many players are on the scoreboard, and when the last was counted: { players, latest } (for sylent.eu). */
@@ -2216,8 +2257,8 @@ export class Scoreboard extends DurableObject {
   }
 
   total() {
-    return this.sql.exec("SELECT COUNT(*) AS players, MAX(counted) AS latest FROM players WHERE rules = ? AND score > 0",
-      SCORE_RULES).one();
+    return { ...this.sql.exec("SELECT COUNT(*) AS players, MAX(counted) AS latest FROM players WHERE rules = ? AND score > 0",
+      SCORE_RULES).one(), since: this.weekAgo() };
   }
 
   /** The countries on the scoreboard, most players first: [{ code, players }]. */
