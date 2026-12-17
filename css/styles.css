@@ -97,10 +97,9 @@ img.is-broken { visibility: hidden; }
   width: calc(100% + 2 * var(--page-pad));
   margin: 0 calc(-1 * var(--page-pad));
   display: flex;
-  flex-wrap: wrap;   /* when it doesn't fit on one line, the pills go to a second row instead of spilling out */
   row-gap: 0.6rem;
   align-items: center;
-  justify-content: flex-end;   /* (a second row's pills sit together on the right) */
+  justify-content: flex-end;
   column-gap: 1rem;
   min-height: 4.75rem;
   padding: 1.1rem clamp(1rem, 3vw, 2.75rem);
@@ -182,8 +181,8 @@ img.is-broken { visibility: hidden; }
 }
 .footer-credit:hover,
 .footer-credit:focus-visible { color: var(--text); text-decoration: underline; text-underline-offset: 0.2em; }
-/* The version (js/version.js): always in the bottom-left corner of the window, never in the way. */
-.site-version { position: fixed; left: 0.5rem; bottom: 0.5rem; z-index: 1000; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(4px); color: var(--text-muted); font-size: 0.6875rem; font-variant-numeric: tabular-nums; line-height: 1.4; pointer-events: none; user-select: none; }
+/* The version (js/version.js): the footer's last line. */
+.site-version { grid-row: 4; grid-column: 1 / -1; justify-self: center; margin-top: 0.7rem; color: var(--text-muted); font-size: 0.6875rem; font-variant-numeric: tabular-nums; line-height: 1.4; }
 /* "Report an issue": a pill centred under "Made by Sylent" (the same on every site). */
 .footer-credit { grid-row: 1; grid-column: 2; }   /* in the middle column, whatever else the footer has */
 .footer-report {
@@ -198,6 +197,7 @@ img.is-broken { visibility: hidden; }
 .footer-report-icon { flex: none; color: #ff4d6d; }
 .footer-privacy { grid-row: 3; grid-column: 1 / -1; justify-self: center; margin-top: 0.7rem; color: var(--footer-credit); font-size: 0.75rem; text-decoration: none; }
 .footer-privacy:hover, .footer-privacy:focus-visible { color: var(--text); text-decoration: underline; text-underline-offset: 0.2em; }
+.account-warning { margin: 0 0 0.9rem; padding: 0.55rem 0.75rem; border: 1px solid rgba(255, 159, 58, 0.35); border-radius: 9px; background: rgba(255, 159, 58, 0.07); color: #ffc48a; font-size: 0.8rem; line-height: 1.45; }
 .account-name-taken { margin: -0.3rem 0 0.6rem; color: #ff9f3a; font-size: 0.82rem; }
 .feats-group-note { margin: -0.3rem 0 0.9rem; color: var(--text-muted); font-size: 0.82rem; }
 /* ?privacy (js/app.js: showPrivacy). */
@@ -257,7 +257,16 @@ img.is-broken { visibility: hidden; }
 .button--primary { background: var(--text); border-color: var(--text); color: #000; font-weight: 500; }
 .button--primary:hover, .button--primary:focus-visible { background: #fff; color: #000; }
 
-.search { display: flex; gap: 0.5rem; }
+.search { position: relative; display: flex; gap: 0.5rem; }
+/* Sent empty: what goes in the box, in a bubble under it (js/app.js: wireSearch). */
+.search-error { position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 25; margin: 0; color: #ffb3c4; font-size: 0.78rem; line-height: 1.4; text-align: left; }
+.search-error:not(:empty) { max-width: 100%; box-sizing: border-box; padding: 0.45rem 0.8rem; border: 1px solid rgba(255, 92, 134, 0.5); border-radius: 10px; background: #14060a; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6); }
+.search input[aria-invalid="true"] { border-color: #ff5c86; }
+/* "No such Steam profile": the search again, with examples (js/app.js: makeProfileRetry). */
+.profile-retry { width: min(100%, 30rem); margin: 1.4rem auto 0; }
+.profile-retry .message-note { margin: 1.1rem 0 0; }
+.profile-retry-examples { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin: 0.6rem 0 0; padding: 0; list-style: none; }
+.profile-retry-examples code { display: block; padding: 0.2rem 0.55rem; border: 1px solid var(--line); border-radius: 6px; color: var(--text-soft); font-size: 0.75rem; overflow-wrap: anywhere; }
 .search input {
   flex: 1;
   min-width: 0;
@@ -273,9 +282,6 @@ img.is-broken { visibility: hidden; }
 .search input::placeholder { color: var(--text-muted); }
 .search input:focus { border-color: var(--text-soft); outline: none; }
 .search--small { width: min(100%, 22rem); }
-/* The top bar's search on the home page: there but invisible (and out of reach of Tab and screen
-   readers), so the top bar and its line stay put from page to page. */
-.search--off { visibility: hidden; }
 .search--small input { font-size: 0.8125rem; padding: 0.45rem 0.9rem; }
 .search--small .button { padding: 0.45rem 0.9rem; }
 
@@ -304,7 +310,7 @@ a.segmented-button { text-decoration: none; }
 .bar--big { height: 0.5rem; }
 .bar--status { max-width: 22rem; margin: 0.5rem auto 0; }
 
-.rarity { font-size: 0.8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: help; }
+.rarity { position: relative; font-size: 0.8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: help; }
 .rarity--legendary { color: var(--legendary); }
 .rarity--epic { color: var(--epic); }
 .rarity--rare { color: var(--rare); }
@@ -531,6 +537,8 @@ a.segmented-button { text-decoration: none; }
 .again-pin.is-on .again-pin-fill { fill: currentColor; }
 .again-pin.is-full { opacity: 0.35; cursor: not-allowed; }
 .again-pin.is-full:hover { color: var(--text-muted); transform: none; }
+.again-pin--remove { font-size: 1rem; line-height: 1; }
+.again-pin--remove:hover, .again-pin--remove:focus-visible { color: var(--text); }
 .again-avatar { width: 1.75rem; height: 1.75rem; border-radius: 50%; background: #111; }
 /* A recent game: its art, small, then its name. */
 .again--game { max-width: 16rem; }
@@ -810,6 +818,11 @@ a.segmented-button { text-decoration: none; }
 .player-links a { color: var(--text-muted); text-decoration: none; }
 .player-links a:hover { color: var(--text-soft); }
 .player-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 1rem; }
+/* "♡ This is me" (js/app.js: makeMineAction): filled in on your own. */
+.player-action--mine { display: inline-flex; align-items: center; gap: 0.35rem; }
+.player-action--mine svg { flex: none; width: 1.05em; height: 1.05em; }
+.player-links .player-action--mine.is-on { color: #ff5c86; }
+.player-action--mine.is-on .again-pin-fill { fill: currentColor; }
 /* "2026 Wrapped" and "Share image" next to the Steam link. */
 .player-action {
   padding: 0;
@@ -1032,29 +1045,26 @@ a.segmented-button { text-decoration: none; }
 /* "Hunting calendar" (js/app.js: renderCalendar): the past year, a square a day. */
 .calendar-facts { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; margin: -0.3rem 0 0.9rem; color: var(--text-muted); font-size: 0.85rem; }
 .calendar-fact strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
-/* The whole year always fits, never scrolls: the squares (and their day numbers) shrink with the width;
-   when a square gets too small for a number to read, the numbers go and only the colours stay. */
+/* The whole year always fits, never scrolls: the squares shrink with the width. */
 .calendar-scroll { padding-bottom: 0.3rem; }
 .calendar-inner { --gap: 3px; width: 100%; container-type: inline-size; }
 .calendar-months, .calendar-grid { display: grid; grid-template-columns: repeat(53, minmax(0, 1fr)); gap: var(--gap); }
 .calendar-months { margin-bottom: 0.3rem; color: var(--text-muted); font-size: clamp(0.55rem, 1.3cqw, 0.68rem); height: 0.9rem; }
-.calendar-grid .calendar-day { font-size: min(0.55rem, 1.05cqw); }
 @container (max-width: 760px) {
   .calendar-months, .calendar-grid { --gap: 2px; }   /* not on .calendar-inner: a container can't restyle itself */
-  .calendar-grid .calendar-day { font-size: 0; border-radius: 2px; }
+  .calendar-grid .calendar-day { border-radius: 2px; }
 }
 .calendar-month { white-space: nowrap; }
 .calendar-grid { grid-template-rows: repeat(7, auto); grid-auto-flow: column; }
 .calendar-grid .calendar-day { width: auto; height: auto; aspect-ratio: 1; }
-.calendar-day { display: inline-grid; place-items: center; width: var(--cell, 0.75rem); height: var(--cell, 0.75rem); border-radius: 3px; background: #141414;
-  color: #4a4a4a; font-size: 0.55rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; user-select: none; }
-.calendar-day--1 { background: #4a0418; color: #b0566f; }
-.calendar-day--2 { background: #7a0628; color: #e48aa2; }
-.calendar-day--3 { background: #c11a4a; color: #ffd3de; }
-.calendar-day--4 { background: #ff5c86; color: #3a0010; }
+.calendar-day { display: inline-block; width: var(--cell, 0.75rem); height: var(--cell, 0.75rem); border-radius: 3px; background: #141414; }
+.calendar-day--1 { background: #4a0418; }
+.calendar-day--2 { background: #7a0628; }
+.calendar-day--3 { background: #c11a4a; }
+.calendar-day--4 { background: #ff5c86; }
 .calendar-grid .calendar-day:hover { outline: 1px solid var(--text-soft); outline-offset: 1px; }
 .calendar-legend { display: flex; align-items: center; justify-content: flex-end; gap: 3px; margin: 0.5rem 0 0; color: var(--text-muted); font-size: 0.7rem; }
-.calendar-legend .calendar-day { --cell: 0.7rem; font-size: 0; }
+.calendar-legend .calendar-day { --cell: 0.7rem; }
 .calendar-legend .calendar-day:first-of-type { margin-left: 0.35rem; }
 .calendar-legend .calendar-day:last-of-type { margin-right: 0.35rem; }
 
@@ -1138,6 +1148,7 @@ a.segmented-button { text-decoration: none; }
 .nearly-more:hover, .nearly-more:focus-visible { color: var(--text-soft); }
 
 /* Hunt next: three games worth going for, in a small grid under "Closest to perfect". */
+.hunt-note { margin: -0.5rem 0 0.8rem; color: var(--text-muted); font-size: 0.78rem; }
 .hunt-list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1246,7 +1257,7 @@ a.segmented-button { text-decoration: none; }
   cursor: help;
 }
 
-/* Recently perfected: the last few perfect games as cards with their art, newest first. */
+/* "Perfect games": the last few as cards with their art, newest first. */
 .spotlight-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
 .spotlight-card {
   display: grid;
@@ -1274,6 +1285,11 @@ a.segmented-button { text-decoration: none; }
 .spotlight-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; font-weight: 600; }
 .spotlight-when { width: fit-content; background: var(--perfect-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 0.78rem; font-weight: 500; }
 .spotlight-facts { color: var(--text-muted); font-size: 0.75rem; }
+/* Only one perfect game: a line instead of a card. */
+.spotlight-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.5rem; width: fit-content; max-width: 100%; margin-top: 1.5rem; text-decoration: none; }
+.spotlight-line .perfect-star { margin-right: 0; cursor: inherit; }
+.spotlight-line .spotlight-name { min-width: 0; }
+.spotlight-line:hover .spotlight-name, .spotlight-line:focus-visible .spotlight-name { text-decoration: underline; text-underline-offset: 0.2em; }
 @media (prefers-reduced-motion: reduce) { .spotlight-card, .spotlight-card:hover { transition: none; transform: none; } }
 
 /* 6. Player: games list ------------------------------------------------- */
@@ -1356,7 +1372,7 @@ a.segmented-button { text-decoration: none; }
 .game-points { margin: 0.6rem 0 0; color: var(--text-muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; cursor: help; }
 .game-points strong { color: var(--text); font-weight: 600; }
 .game-points-bonus { color: var(--perfect); }
-/* "Top ~4% of players": an estimate from Steam's global rates (js/app.js: makeGameRank). */
+/* "~4% of owners got this far": an estimate from Steam's global rates (js/app.js: makeGameRank). */
 .game-rank { margin: 0.35rem 0 0; color: var(--text-muted); font-size: 0.8rem; cursor: help; }
 .game-rank strong { color: var(--legendary); font-weight: 600; }
 .game-numbers strong { color: var(--text); font-weight: 600; }
@@ -1448,19 +1464,14 @@ a.segmented-button { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) { .achievement--linked { animation: none; } }
 
 /* Hidden achievements not unlocked yet: blurred until clicked. */
-.achievement--secret { cursor: pointer; }
-.achievement--secret > :not(.achievement-link) { filter: blur(6px); user-select: none; }
-.achievement--secret::after {
-  content: "Hidden achievement · click to reveal";
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-soft);
-  font-size: 0.8125rem;
+.achievement--secret > :not(.achievement-link, .achievement-reveal) { filter: blur(6px); user-select: none; }
+.achievement-reveal {
+  position: absolute; inset: 0; display: grid; place-items: center; padding: 0 2.5rem; border: 0; border-radius: inherit;
+  background: none; color: var(--text-soft); font: inherit; font-size: 0.8125rem; cursor: pointer;
 }
-.achievement--secret:hover, .achievement--secret:focus-visible { border-color: var(--line-hover); }
+.achievement-reveal:focus-visible { outline: 2px solid var(--text-soft); outline-offset: 1px; }
+.achievement--secret:hover { border-color: var(--line-hover); }
+.achievement-text:focus { outline: none; }   /* (only focused by the reveal) */
 
 
 /* "New version of Cheevio on its way" / "Cheevio is updated" (js/updating.js), as on Dealium. */
@@ -1574,7 +1585,7 @@ a.segmented-button { text-decoration: none; }
 .wrapped-feature-text { display: grid; gap: 0.15rem; min-width: 0; padding-right: 3rem; }
 .wrapped-feature-label { color: var(--text-muted); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 .wrapped-feature-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; font-weight: 500; }
-.wrapped-feature-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 0.75rem; }
+.wrapped-feature-sub { overflow-wrap: anywhere; color: var(--text-muted); font-size: 0.75rem; }
 .wrapped-feature-badge { position: absolute; top: 0.8rem; right: 0.9rem; font-size: 1rem; font-weight: 600; }
 
 .wrapped-note { margin: -0.5rem 0 1rem; color: var(--text-muted); font-size: 0.8rem; }
@@ -1667,8 +1678,9 @@ a.segmented-button { text-decoration: none; }
 .share-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 0.9rem; }
 
 
-/* Back to top (js/to-top.js, the same as Dealium's). A big, easy target (56px; 48px on phones),
-   bright arrow, clear focus ring. */
+/* Back to top (js/to-top.js, the same as Dealium's). A big, easy target (56px; 44px on phones),
+   bright arrow, clear focus ring. On a wide window it's beside the page; narrower, the long lists leave
+   it a strip on the right, so it never covers a row's numbers. */
 .to-top {
   position: fixed;
   right: calc(1.25rem + env(safe-area-inset-right, 0px));
@@ -1691,7 +1703,11 @@ a.segmented-button { text-decoration: none; }
 .to-top[hidden] { display: none; }
 .to-top:hover { border-color: var(--text); background: #1f1f1f; transform: translateY(-2px); }
 .to-top:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; border-color: var(--text); }
-@media (max-width: 600px) { .to-top { width: 3rem; height: 3rem; } }
+@media (max-width: 1200px) { main :is(.game-list, .achievement-list, .board-list) { padding-right: calc(4.75rem - var(--page-pad)); } }
+@media (max-width: 600px) {
+  .to-top { right: calc(0.4rem + env(safe-area-inset-right, 0px)); width: 2.75rem; height: 2.75rem; }
+  main :is(.game-list, .achievement-list, .board-list) { padding-right: calc(3.4rem - var(--page-pad)); }
+}
 @media (prefers-reduced-motion: reduce) { .to-top, .to-top:hover { transition: none; transform: none; } }
 
 
@@ -1711,14 +1727,12 @@ a.segmented-button { text-decoration: none; }
   border-radius: 999px;
   background: #000;
   color: var(--text-soft);
+  font: inherit;
   font-size: 0.8125rem;
-  list-style: none;
   cursor: pointer;
-  user-select: none;
   transition: border-color 0.2s, color 0.2s;
 }
-.board-country-button::-webkit-details-marker { display: none; }
-.board-country-button:hover, .board-country-button:focus-visible, .board-country[open] .board-country-button { border-color: var(--line-hover); color: var(--text); }
+.board-country-button:hover, .board-country-button:focus-visible, .board-country-button[aria-expanded="true"] { border-color: var(--line-hover); color: var(--text); }
 .board-country-caret { color: var(--text-muted); font-size: 0.7rem; }
 .board-country-globe { font-size: 0.95rem; line-height: 1; }
 .board-country-list {
@@ -2034,15 +2048,34 @@ a.challenge-name:hover { color: var(--perfect); }
 .lookups-help-panel .fuel-note { margin: 0.45rem 0 0; color: var(--text-muted); font-size: 0.75rem; line-height: 1.45; }
 .lookups--out::before { background: #ff6b6b; }
 .lookups--home { margin-top: 0.75rem; }
-/* On the home page the line under the big search says it already. */
-/* Where there's no top search (the home page has its own), it and its count take no room at all. */
-.topbar .search--off, .search--off ~ .lookups--top { display: none; }
-/* Narrow screens: the top bar's count gets its own row (none on the home page, which has its own). */
-@media (max-width: 760px) {
-  .topbar { flex-wrap: wrap; row-gap: 0.6rem; }
-  .lookups--top { flex: 1; text-align: right; }
-  .search--off ~ .lookups--top { display: none; }
-  .search--off ~ .energy { margin-left: auto; }
+/* The menu (index.html, .topbar-more). On a wide window it isn't one: its pills are simply in the bar.
+   Narrower, they're in a panel under the button, so the bar is one row on every page. */
+.topbar-more, .topbar-more-panel { display: contents; }
+.topbar-more-button, .topbar-menu-link { display: none; }
+@media (max-width: 1600px) {
+  .topbar-more { position: relative; display: block; flex: none; }
+  .topbar-more-button {
+    position: relative; display: grid; place-items: center; width: 2.1rem; height: 2.1rem; padding: 0;
+    border: 1px solid var(--line); border-radius: 50%; background: transparent; color: var(--text-soft); cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+  }
+  .topbar-more-button svg { width: 1.05rem; height: 1.05rem; }
+  .topbar-more-button:hover, .topbar-more-button:focus-visible, .topbar-more.is-open .topbar-more-button { border-color: var(--line-hover); color: var(--text); }
+  /* A cheevo not seen yet: the pill's dot, on the button while the pill is out of sight. */
+  .topbar-more:has(.feats-pill--new) .topbar-more-button::after {
+    content: ""; position: absolute; top: 0; right: 0; width: 8px; height: 8px; border-radius: 50%;
+    background: #6fe3b5; box-shadow: 0 0 0 2px var(--bg, #000);
+  }
+  .topbar-more-panel {
+    position: absolute; top: calc(100% + 0.5rem); right: 0; z-index: 30; display: none;
+    width: min(19rem, calc(100vw - 2rem)); box-sizing: border-box; padding: 0.8rem;
+    border: 1px solid var(--line-hover); border-radius: 12px; background: #0d0d0d; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
+  }
+  .topbar-more.is-open .topbar-more-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+  .topbar-more-panel .lookups--top { flex-basis: 100%; }
+  /* What a "?" or the server load explains: under it in the panel, not floating over it. */
+  .topbar-more-panel .energy:has(.energy-panel:not([hidden])) { flex-basis: 100%; }
+  .topbar-more-panel .lookups-help-panel { position: static; width: auto; margin-top: 0.6rem; box-shadow: none; }
 }
 
 
@@ -2059,14 +2092,17 @@ a.challenge-name:hover { color: var(--perfect); }
   .game { grid-template-columns: minmax(0, 1fr); }
   .wrapped-features { grid-template-columns: minmax(0, 1fr); }
   .hunt-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* A game's name on its own line, its numbers under it. */
+  .game-row-top { flex-wrap: wrap; gap: 0.15rem 0.8rem; }
+  .game-row-name { flex-basis: 100%; }
+  .game-row-points { order: 1; margin-left: 0; }
+  .game-row-playtime { flex: 0 1 auto; min-width: 0; line-height: 1.4; }
   .spotlight-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 560px) {
   body { --page-pad: 0.9rem; }
-  .topbar { flex-wrap: wrap; }
   .search--small { width: 100%; }
-  .search--off { display: none; }   /* on phones it sits on its own row: no empty row on the home page */
   .search--big { flex-direction: column; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .playtime { grid-template-columns: minmax(0, 1fr); }   /* the two under each other: side by side they're wider than the screen */
@@ -2087,7 +2123,6 @@ a.challenge-name:hover { color: var(--perfect); }
   .player-avatar { width: 4rem; height: 4rem; }
   .player-name { font-size: 1.4rem; }
   .game-row { grid-template-columns: 2.25rem minmax(0, 1fr) 4.5rem; gap: 0.75rem; }
-  .game-row-playtime { display: none; }
   .achievement { grid-template-columns: 2.5rem minmax(0, 1fr) auto auto; gap: 0.75rem; padding-right: 0.3rem; }
   .achievement-link { width: 1.75rem; margin-left: -0.6rem; }
   .achievement-icon { width: 2.5rem; height: 2.5rem; }
@@ -2139,6 +2174,8 @@ a.challenge-name:hover { color: var(--perfect); }
 }
 .why-promise-title { margin: 0 0 0.4rem; color: var(--text); font-size: 1rem; font-weight: 600; }
 .why-promise-text { margin: 0; color: var(--text-muted); font-size: 0.85rem; line-height: 1.5; }
+.why-promise-more { display: inline-block; margin-top: 0.5rem; color: var(--text-soft); font-size: 0.85rem; text-underline-offset: 0.2em; }
+.why-promise-more:hover, .why-promise-more:focus-visible { color: var(--text); }
 
 /* Screenshots: picture and words side by side, alternating sides. */
 .why-shots { margin-top: 1rem; }
@@ -2311,9 +2348,21 @@ a.challenge-name:hover { color: var(--perfect); }
 .points .why-title { max-width: none; }   /* "Every achievement counts." on one line */
 
 .points-example { display: flex; justify-content: center; }
-/* The worked example: one game from the demo profile, its numbers explained in the picture. */
-.points-demo { width: 100%; margin: 0; }
-.points-demo-image { display: block; width: 100%; height: auto; border: 1px solid var(--line-hover); border-radius: 12px; box-shadow: 0 18px 50px -20px color-mix(in srgb, var(--brand) 45%, transparent); }
+/* The worked example (js/app.js: makeScoreDemo): a game's header, its numbers marked 1 to 3, and what they mean under it. */
+.points-demo { width: 100%; margin: 0; overflow: hidden; border: 1px solid var(--line-hover); border-radius: 12px; background: #050505; box-shadow: 0 18px 50px -20px color-mix(in srgb, var(--brand) 45%, transparent); }
+.points-demo-game { grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); gap: 1.25rem; padding: 1.25rem; }
+.points-demo-game .game-name { margin-bottom: 0.4rem; font-size: 1.3rem; }
+.points-demo-game .game-points, .points-demo-game .game-rank { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.7rem; cursor: default; }
+.points-demo-game .game-rank { margin-top: 0.45rem; }
+.points-demo-part { display: inline-flex; align-items: center; gap: 0.35rem; margin-right: 0.25rem; }
+.points-mark { flex: none; display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: #22d3ee; color: #04161a; font-size: 0.72rem; font-weight: 800; line-height: 1; }
+.points-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 1.5rem; margin: 0; padding: 1.25rem; border-top: 1px solid var(--line); list-style: none; }
+.points-note { display: flex; align-items: flex-start; gap: 0.6rem; }
+.points-note .points-mark { width: 1.45rem; height: 1.45rem; font-size: 0.8rem; }
+.points-note-title { margin: 0 0 0.25rem; font-size: 1rem; line-height: 1.45rem; }
+.points-note-text { margin: 0; color: var(--text-soft); font-size: 0.85rem; line-height: 1.55; }
+.points-note--total { padding: 0.8rem 1rem; border: 1px solid color-mix(in srgb, var(--brand) 60%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--brand) 14%, transparent); }
+.points-note--total .points-note-title { color: #ff5c86; }
 
 /* The points scale: one column per share of players, as tall as its points, in its rarity's colour. */
 .points-scale {
@@ -2347,7 +2396,8 @@ a.challenge-name:hover { color: var(--perfect); }
 @media (max-width: 760px) {
   .points-rules { grid-template-columns: minmax(0, 1fr); }
   .points-scale { gap: 0.3rem; height: 10rem; }
-  .points-step-share { font-size: 0.65rem; white-space: normal; }
+  .points-step-share { min-height: 2.4em; font-size: 0.65rem; line-height: 1.2; white-space: normal; }   /* (two lines for each, or the last bar stands higher) */
+  .points-demo-game, .points-notes { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* 12. Compare (?u=…&vs=…) ---------------------------------------------------- */
@@ -2372,6 +2422,10 @@ a.challenge-name:hover { color: var(--perfect); }
 .compare-me-avatar { width: 1.5rem; height: 1.5rem; border-radius: 50%; background: #111; }
 /* Opened from a friend's "Challenge a friend" link: who's asking, above the form. */
 .compare-invite { flex-basis: 100%; margin: 0; color: var(--text-soft); font-size: 0.85rem; }
+/* A compare that can't be shown: the form again, under what went wrong. */
+.compare-again { width: fit-content; max-width: 100%; margin: 1.5rem auto 0; }
+.compare-again .compare-form { justify-content: center; }
+.compare-again .compare-invite { text-align: center; }
 .player-action--challenge svg { flex: none; width: 1.05em; height: 1.05em; }
 
 /* The page: side A in pink, side B in cyan. */
@@ -2514,8 +2568,8 @@ a.challenge-name:hover { color: var(--perfect); }
 
 /* "Achievement unlocked": a toast at the bottom right, like a game's. Gold for a rare one. */
 .unlock-toast {
-  position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 60; display: flex; align-items: center; gap: 0.8rem;
-  width: min(21rem, calc(100vw - 2.5rem)); padding: 0.75rem 1rem 0.75rem 0.8rem;
+  position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 60; display: flex; align-items: center; gap: 0.65rem;
+  width: min(17rem, calc(100vw - 2.5rem)); box-sizing: border-box; padding: 0.5rem 0.75rem 0.5rem 0.55rem;
   border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent); border-radius: 12px;
   background: linear-gradient(135deg, #1a0a10, #0a0a0a 70%); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
   animation: unlock-in 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
@@ -2525,12 +2579,12 @@ a.challenge-name:hover { color: var(--perfect); }
 .unlock-toast--out { animation: unlock-out 0.5s ease forwards; pointer-events: none; }
 @keyframes unlock-in { from { transform: translateY(120%); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes unlock-out { to { transform: translateY(120%); opacity: 0; } }
-.unlock-toast-icon { flex: none; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 10px; color: #ff5c86; background: color-mix(in srgb, var(--brand) 18%, transparent); }
-.unlock-toast-icon svg { width: 1.6rem; height: 1.6rem; }
+.unlock-toast-icon { flex: none; display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 10px; color: #ff5c86; background: color-mix(in srgb, var(--brand) 18%, transparent); }
+.unlock-toast-icon svg { width: 1.3rem; height: 1.3rem; }
 .unlock-toast-words { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; text-align: left; }
-.unlock-toast-kicker { color: var(--text-muted); font-size: 0.65rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
-.unlock-toast-name { color: var(--text); font-size: 0.95rem; }
-.unlock-toast-text { color: var(--text-soft); font-size: 0.78rem; line-height: 1.4; }
+.unlock-toast-kicker { color: var(--text-muted); font-size: 0.58rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.unlock-toast-name { color: var(--text); font-size: 0.85rem; }
+.unlock-toast-text { color: var(--text-soft); font-size: 0.72rem; line-height: 1.35; }
 .unlock-toast--rare { border-color: rgba(255, 207, 92, 0.5); background: linear-gradient(135deg, #1d1608, #0a0a0a 70%); }
 .unlock-toast--rare .unlock-toast-icon { color: #ffcf5c; background: rgba(255, 207, 92, 0.14); }
 .unlock-toast--rare .unlock-toast-kicker { color: #ffcf5c; }
@@ -2610,6 +2664,9 @@ a.challenge-name:hover { color: var(--perfect); }
 .feats-percent { margin-left: 0.3rem; padding: 0.1rem 0.55rem; border-radius: 999px; vertical-align: 0.25em; font-size: 0.5em; font-variant-numeric: tabular-nums; color: #ff5c86; background: color-mix(in srgb, var(--brand) 18%, transparent); }
 .feats-bar { max-width: 24rem; margin: 0 auto; }
 .feats-note { margin: 0.9rem 0 0; color: var(--text-muted); font-size: 0.85rem; }
+/* The switch for the unlock pop-ups (js/app.js: makeToastSwitch). */
+.feats-toasts { display: inline-flex; align-items: center; gap: 0.5rem; margin-top: 0.9rem; color: var(--text-soft); font-size: 0.82rem; cursor: pointer; }
+.feats-toasts input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--brand); cursor: pointer; }
 /* The Cheevio account box (makeAccountBox in app.js): sign in with a passkey, sync. */
 .account-box { max-width: 34rem; margin: 1.4rem auto 0; padding: 1.1rem 1.3rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); text-align: left; }
 .account-title { margin: 0 0 0.35rem; font-size: 0.95rem; font-weight: 600; color: var(--text); }
@@ -2648,7 +2705,8 @@ a.challenge-name:hover { color: var(--perfect); }
 .feat-icon { flex: none; display: grid; place-items: center; width: 2.8rem; height: 2.8rem; border-radius: 10px; color: #3a3a3a; background: #141414; }
 .feat-icon svg { width: 1.7rem; height: 1.7rem; }
 /* The drawn achievement pictures (js/feat-icons.js): a touch bigger, with a soft fill (.a) and a solid one (.s). */
-.feat-icon svg.feat-art, .unlock-toast-icon svg.feat-art { width: 2.05rem; height: 2.05rem; }
+.feat-icon svg.feat-art { width: 2.05rem; height: 2.05rem; }
+.unlock-toast-icon svg.feat-art { width: 1.65rem; height: 1.65rem; }
 .feat-art .a { fill: currentColor; fill-opacity: 0.22; }
 .feat-art .s { fill: currentColor; stroke: none; }
 .feat-words { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; flex: 1; }
@@ -2750,7 +2808,7 @@ html.switched-off body > *:not(.off-note) { animation: switch-off 0.55s ease-in 
 .off-note-small { color: #777; font-size: 0.8rem; }
 @media (prefers-reduced-motion: reduce) { html.switched-off body > *:not(.off-note) { animation: none; opacity: 0; } }
 
-/* Most played right now (js/app.js, renderPlaying): cards like Recently perfected's (the spotlight-*
+/* Most played right now (js/app.js, renderPlaying): cards like the perfect games'  (the spotlight-*
    classes), with the completion highlighted and a bar along the art. */
 .playing-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
 .playing-card:hover, .playing-card:focus-visible { border-color: rgba(9, 188, 138, 0.6); }
@@ -3085,7 +3143,7 @@ html.hunted { overflow-x: clip; }
   color: var(--text-muted); font: inherit; font-size: 0.72rem; cursor: pointer; }
 .account-peek:hover, .account-peek:focus-visible { color: var(--text); background: var(--panel-hover); }
 .account-forgot { display: block; margin: 0.9rem 0 0; }
-/* Pictures that open full screen (makeZoomable: the Features page, the Hunt Score example). Their hover effect stays. */
+/* Pictures that open full screen (makeZoomable: the Features page). Their hover effect stays. */
 .zoomable { cursor: zoom-in; }
 .zoomable:focus-visible { outline: 2px solid var(--perfect); outline-offset: 3px; }
 .lightbox { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 2.5rem 1.5rem 1.5rem; border: 0;
@@ -3102,23 +3160,23 @@ html.hunted { overflow-x: clip; }
 .lightbox-close:hover, .lightbox-close:focus-visible { border-color: var(--perfect); }
 @media (prefers-reduced-motion: reduce) { .lightbox[open] { animation: none; } }
 
-/* Phones and small tablets: the top bar in tidy rows. 1: the logo, and Sign in or your profile on the right.
-   2: the page links. 3: the search, the count and the pills. (The ::before and ::after are the line breaks.) */
-@media (max-width: 760px) {
-  .topbar { justify-content: flex-start; column-gap: 1rem; row-gap: 0.35rem; padding-top: 0.9rem; padding-bottom: 0.9rem; min-height: 0; }
-  .topbar::before, .topbar::after { content: ""; flex-basis: 100%; height: 0; }
-  .topbar::before { order: 2; }
-  .topbar::after { order: 4; }
+/* Phones and small tablets: the top bar in two rows on every page. 1: the logo, and on the right the bell, your
+   profile (or Sign in) and the menu, which has the page links too. 2: the search. */
+@media (max-width: 1060px) {
+  .topbar { flex-wrap: wrap; justify-content: flex-start; column-gap: 0.75rem; row-gap: 0.7rem; padding-top: 0.8rem; padding-bottom: 0.8rem; min-height: 0; }
   .logo { order: 0; margin-right: auto; font-size: 1.5rem; }
   .bell, .profile-pill { order: 1; }
-  .topbar-nav, .topbar-nav:has(+ .topbar-nav), .topbar-nav + .topbar-nav { order: 3; margin: 0; font-size: 0.95rem; }
-  .topbar .search--small, .lookups--top, .energy, .online, .feats-pill { order: 5; }
-  .topbar .search--small { flex: 1 1 100%; }
-  .lookups--top { flex: 1 1 100%; text-align: left; }
+  .topbar-more { order: 2; }
+  .topbar .search--small { order: 3; flex: 1 1 100%; max-width: none; }
+  .topbar-nav, .topbar-slider { display: none; }
+  .topbar-menu-link { display: block; flex-basis: 100%; box-sizing: border-box; padding: 0.55rem 0.7rem; border-radius: 8px; color: var(--text-soft); font-size: 0.95rem; text-decoration: none; }
+  .topbar-menu-link:hover, .topbar-menu-link:focus-visible { background: #1b1b1b; color: var(--text); }
+  .topbar-menu-link[aria-current="page"] { background: #161616; color: var(--text); box-shadow: inset 2px 0 0 var(--brand); }
 }
-@media (max-width: 380px) {
-  .topbar { column-gap: 0.75rem; }
-  .topbar-nav, .topbar-nav:has(+ .topbar-nav), .topbar-nav + .topbar-nav { font-size: 0.875rem; }
+/* Phones, signed in (the bell is there): your profile is just its picture, so it all stays on one row. */
+@media (max-width: 480px) {
+  .bell:not([hidden]) ~ .profile-pill { position: relative; gap: 0; padding: 0.2rem; }
+  .bell:not([hidden]) ~ .profile-pill .profile-pill-name { position: absolute; width: 1px; height: 1px; clip: rect(0 0 0 0); }   /* (still read out) */
 }
 
 /* Phones: a scoreboard name gets its whole line, with its pills under it (not squeezed to "M…"). */
@@ -3132,8 +3190,6 @@ html.hunted { overflow-x: clip; }
   .board-score-value { font-size: 1rem; }
   .board-score-label { font-size: 0.55rem; }
   .board-meta { white-space: normal; }
-  /* The version tag: at the bottom of the page, not over what you're reading. */
-  .site-version { position: static; align-self: center; margin: 0 0 0.75rem; }
 }
 
 /* Phones: the showcase one cheevo per row, so its text has room. */

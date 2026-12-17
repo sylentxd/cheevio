@@ -76,7 +76,8 @@
            every game look played, at a key call each). A game that /profile didn't list comes back
            in "failed", unasked.
            A game never played (playtime 0, no last-played time) isn't asked of Steam with the key:
-           its list comes from the store's public one (gameAchievements), all still locked.
+           its list comes from the store's public one (gameAchievements), all still locked. The rare ones with
+           unlocks all the same (offline play, Family Sharing) are found later, see UNPLAYED_AGAIN_DAYS.
            Kept achievements live in the player's AchievementStore (binding ACHIEVEMENTS): lasting and
            the same in every Cloudflare data centre, unlike the cache. See "Kept achievements" below.
 
@@ -323,6 +324,11 @@ const NIGHT_ACTIVE_DAYS = 3;
 const NIGHT_HOURS = 6;
 const NIGHT_GAMES = 100;
 const NIGHT_PLAYERS = 3;
+// The slower check: a game with no play time usually has no unlocks, so /progress doesn't ask Steam about it.
+// The exceptions (offline play, Family Sharing, older games) are found here: once nothing played is left to
+// load, the same two runs ask Steam about up to NIGHT_GAMES never-played games a player a day, each again only
+// after this many days. Only games with an unlock are kept (an empty one stays as it was).
+const UNPLAYED_AGAIN_DAYS = 30;
 /** How far the loading queue may take the site's calls today, now (see above). */
 function queueCap(now = new Date()) {
   const hours = now.getUTCHours() + now.getUTCMinutes() / 60;
@@ -694,6 +700,7 @@ const FEAT_NEW_HUNTERS = 3;
 const FEAT_HUNTER_DAYS = 120;
 
 async function feats(request, url, env, ctx, cors, visitor) {
+  let news = null;   // what this report added: { first, ids } (see noteFeats)
   let hunter = url.searchParams.get("hunter") ?? "";
   if (hunter) {
     if (!/^[a-z0-9]{16,40}$/.test(hunter)) return reply({ error: "Not a hunter id." }, 400, cors);
@@ -711,10 +718,24 @@ async function feats(request, url, env, ctx, cors, visitor) {
       const known = await board(env, (it) => it.knownHunter(hunter)).catch(() => false);
       if (!known && !(await dailyCounter(env.DAILY_LIMIT, visitor).newHunter(hunter, FEAT_NEW_HUNTERS).catch(() => false))) have = [];
     }
-    if (have.length) ctx.waitUntil(board(env, (it) => it.noteFeats(hunter, have)));
+    if (have.length) news = await board(env, (it) => it.noteFeats(hunter, have));
   }
-  const counts = await cached(ctx, "feats/counts", () => board(env, (it) => it.featCounts()), FEATS_SECONDS);
-  return reply(counts ?? { hunters: 0, counts: {} }, 200, { ...cors, "Cache-Control": "no-store" });
+  // The counts are kept for FEATS_SECONDS; what this hunter just added is counted into the kept ones, so
+  // nobody sees "0%" for a cheevo they have, and nothing is counted all over again for it.
+  let kept = await cacheGet("feats/counts");
+  if (!kept) {
+    const counts = await board(env, (it) => it.featCounts());
+    if (counts) {
+      kept = { ...counts, at: Date.now() };
+      ctx.waitUntil(cachePut("feats/counts", kept, FEATS_SECONDS));
+    }
+  } else if (news?.first || news?.ids.length) {
+    if (news.first) kept.hunters++;
+    for (const id of news.ids) kept.counts[id] = (kept.counts[id] ?? 0) + 1;
+    const left = Math.round(FEATS_SECONDS - (Date.now() - (kept.at ?? 0)) / 1000);   // (still counted anew when it was due)
+    if (left > 0) ctx.waitUntil(cachePut("feats/counts", kept, left));
+  }
+  return reply({ hunters: kept?.hunters ?? 0, counts: kept?.counts ?? {} }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 async function quota(env, ctx, cors, visitor, role) {
@@ -880,9 +901,10 @@ function wholeLibrary(steamid, env, ctx) {
 // night: the overnight run's or the loading queue's own run (not a visit). cap: how far it may take the site's calls today
 // (see queueCap). bigGuard: BIG_GUARD, raised for the end-of-day preload (see PRELOAD_HOUR). quiet: a
 // preload for someone who never opened Cheevio: kept in their store and counted on the scoreboard, but
-// not the weekly challenge (a backlog loaded overnight isn't this week's gains).
+// not the weekly challenge (a backlog loaded overnight isn't this week's gains). unplayed: the slower check of
+// games never played (see UNPLAYED_AGAIN_DAYS): Steam is asked about them too.
 async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip = false, night = false, cap = null,
-  bigGuard = BIG_GUARD, quiet = false, usage = { keys: 0 } } = {}) {
+  bigGuard = BIG_GUARD, quiet = false, unplayed: checkUnplayed = false, usage = { keys: 0 } } = {}) {
   const steamid = url.searchParams.get("steamid") ?? "";
   if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "No Steam account in the request." }, 400, cors);
   const asked = (url.searchParams.get("appids") ?? "").split(",").map(Number);
@@ -911,12 +933,13 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
   // It's kept as text, with each game's Hunt Score points beside it (the note), and sent back
   // unread: reading and writing it again would cost CPU time for nothing.
   // (A quiet answer is kept apart: one kept from a visit must count its weekly gains.)
-  const key = `progress2${quiet ? "q" : ""}/${steamid}/${appids.join(",")}`;
+  const key = `progress2${quiet ? "q" : ""}${checkUnplayed ? "u" : ""}/${steamid}/${appids.join(",")}`;
   const answer = await cachedText(ctx, key, async () => {
     // The player's kept achievements for these games (each under its stamp), from their store; the
     // new answers from Steam go back into it at the end (one call each way per request). A game's stamp
     // changes when it's played, so an unchanged one can't have new unlocks.
-    const neverPlayed = (appid) => playtimes.get(appid) === 0 && !played.get(appid);
+    // (One never played, yet with unlocks found by the slower check, is kept, and treated, like the others.)
+    const neverPlayed = (appid) => !checkUnplayed && !stored[appid]?.data && playtimes.get(appid) === 0 && !played.get(appid);
     let store = env.ACHIEVEMENTS ? achievementStore(env, steamid) : null;
     let stored = {};
     let notOwned = new Set();   // games the player's last /profile didn't list: not asked of Steam
@@ -992,7 +1015,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     const settled = await Promise.allSettled(appids.map(async (appid) => {
       if (notOwned.has(appid)) throw Object.assign(new Error(`${appid}: not in the library`), { held: true, notOwned: true });
       const kept = `mine/${steamid}/${appid}/${stamp(appid)}`;
-      // Never played: nothing can be unlocked, so no call with the key. The store's public list
+      // Never played: most likely nothing unlocked, so no call with the key. The store's public list
       // (no key) says what there is to unlock; Steam is asked only when that list can't be had.
       const unplayed = neverPlayed(appid);
       const keepable = played.has(appid) && !unplayed;
@@ -1076,7 +1099,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
           }
         }
       }
-      if (store && keepable && (asked || moved)) {
+      if (store && keepable && (asked || moved) && (!checkUnplayed || mine.some((item) => item.achieved))) {
         toStore.push([appid, String(stamp(appid)), mine, missing]);
         if (asked && !mine.length && missing.length) failedNow.push([appid, String(stamp(appid)), HIDDEN_SECONDS]);
       }
@@ -1096,7 +1119,8 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
       };
     }));
     if (store && (toStore.length || failedNow.length || callsNow || toRate.length)) {
-      ctx.waitUntil(store.put(toStore, failedNow, callsNow, toRate).catch((error) => console.error("achievement store:", error)));
+      // (The slower check's calls aren't one of an expedition's stretches.)
+      ctx.waitUntil(store.put(toStore, failedNow, checkUnplayed ? 0 : callsNow, toRate).catch((error) => console.error("achievement store:", error)));
     }
     const games = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
     const failed = appids.filter((_, i) => settled[i].status === "rejected");
@@ -2085,16 +2109,20 @@ export class Scoreboard extends DurableObject {
       steamid, SCORE_RULES, JSON.stringify(games), complete ? 1 : 0);
   }
 
-  /** A browser's cheevos (/feats): kept once each, never taken back. */
+  /** A browser's cheevos (/feats): kept once each, never taken back. What was new: { first: a hunter not counted yet, ids }. */
   noteFeats(hunter, ids) {
     const now = Math.floor(Date.now() / 1000);
     // Browsers not heard from in FEAT_HUNTER_DAYS: out of the counts.
     const stale = now - FEAT_HUNTER_DAYS * 86400;
     this.sql.exec("DELETE FROM feat_holders WHERE hunter IN (SELECT hunter FROM feat_hunters WHERE seen < ?)", stale);
     this.sql.exec("DELETE FROM feat_hunters WHERE seen < ?", stale);
+    const first = !this.knownHunter(hunter);
+    const had = new Set(this.sql.exec("SELECT feat FROM feat_holders WHERE hunter = ?", hunter).toArray().map((row) => row.feat));
     this.sql.exec(`INSERT INTO feat_hunters (hunter, seen) VALUES (?, ?)
       ON CONFLICT (hunter) DO UPDATE SET seen = excluded.seen`, hunter, now);
-    for (const id of ids) this.sql.exec("INSERT OR IGNORE INTO feat_holders (hunter, feat) VALUES (?, ?)", hunter, id);
+    const added = [...new Set(ids)].filter((id) => !had.has(id));
+    for (const id of added) this.sql.exec("INSERT OR IGNORE INTO feat_holders (hunter, feat) VALUES (?, ?)", hunter, id);
+    return { first, ids: added };
   }
 
   /**
@@ -2354,7 +2382,7 @@ async function nightExpeditions(env, ctx) {
   for (const steamid of players) {
     let result;
     try {
-      result = await chartPlayer(env, ctx, steamid, { cap: null, games: NIGHT_GAMES });
+      result = await chartPlayer(env, ctx, steamid, { cap: null, games: NIGHT_GAMES, unplayed: true });
     } catch (error) {
       // Steam paused (an outage, or it refuses the key): stop for tonight; the next run tries again.
       console.warn("night expedition:", String(error));
@@ -2394,7 +2422,7 @@ async function loadingQueue(env, ctx, slots) {
   for (const steamid of players) {
     let result;
     try {
-      result = await chartPlayer(env, ctx, steamid, { cap, games: NIGHT_GAMES });
+      result = await chartPlayer(env, ctx, steamid, { cap, games: NIGHT_GAMES, unplayed: true });
     } catch (error) {
       // Steam paused (an outage, or it refuses the key): stop this run; the next one tries again.
       console.warn("loading queue:", String(error));
@@ -2420,9 +2448,14 @@ async function seedSteamCalls(env, day = utcToday()) {
  * progress's night, cap, bigGuard and quiet). { none } when nothing was left; else { done: games
  * answered, rest: this player's own share for today is used up, stop: the budget (`cap`, or the
  * site's) is used up or Steam pushed back, so the whole run stops }. Throws while Steam is paused.
+ * `unplayed`: with nothing left, the slower check of never-played games instead (see UNPLAYED_AGAIN_DAYS),
+ * one portion a day: { done: 0, rest: true }.
  */
-async function chartPlayer(env, ctx, steamid, { cap, bigGuard = BIG_GUARD, quiet = false, games }) {
-  const todo = await achievementStore(env, steamid).uncharted(games);
+async function chartPlayer(env, ctx, steamid, { cap, bigGuard = BIG_GUARD, quiet = false, unplayed = false, games }) {
+  const store = achievementStore(env, steamid);
+  let todo = await store.uncharted(games);
+  const checking = unplayed && !todo.length;
+  if (checking) todo = await store.unchecked(games);
   if (!todo.length) return { none: true, done: 0 };
   let done = 0;
   let rest = false;
@@ -2430,8 +2463,9 @@ async function chartPlayer(env, ctx, steamid, { cap, bigGuard = BIG_GUARD, quiet
   for (let i = 0; i < todo.length && !rest && !stop; i += BATCH) {
     const batch = todo.slice(i, i + BATCH);
     const url = new URL(`https://cheevio.night/progress?${new URLSearchParams({ steamid, appids: batch.join(",") })}`);
-    const response = await progress(url, env, ctx, {}, { night: true, cap, bigGuard, quiet });
+    const response = await progress(url, env, ctx, {}, { night: true, cap, bigGuard, quiet, unplayed: checking });
     const answer = await response.json().catch(() => null);
+    if (checking && answer?.games?.length) await store.noteChecked(answer.games.map((game) => game.appid));
     done += answer?.games?.length ?? 0;
     if (!response.ok || answer?.busy) {
       if (answer?.why === "queue" || answer?.why === "site") stop = true;
@@ -2440,7 +2474,7 @@ async function chartPlayer(env, ctx, steamid, { cap, bigGuard = BIG_GUARD, quiet
     // Steam said "slow down" (429) even once: stop before the key gets paused for visitors too.
     if (steamHealth.keyErrors.length) stop = true;
   }
-  return { done, rest, stop };
+  return checking ? { done: 0, rest: true, stop } : { done, rest, stop };
 }
 
 // --- The end-of-day preload (since 2026-12-13) --------------------------------------------------------
@@ -2883,10 +2917,12 @@ export class AchievementStore extends DurableObject {
     // Each kept game's rarity, for the Cheevio profile (see rarityOf): the unlocks with a known
     // percentage (got), and the rare ones among them (rare).
     this.sql.exec("CREATE TABLE IF NOT EXISTS rarity (appid INTEGER PRIMARY KEY, got INTEGER, rare INTEGER)");
+    // Never-played games the slower check asked Steam about, and when (ms; see UNPLAYED_AGAIN_DAYS).
+    this.sql.exec("CREATE TABLE IF NOT EXISTS checked (appid INTEGER PRIMARY KEY, at INTEGER)");
   }
 
   /**
-   * Up to `limit` of the player's games not charted yet: played (a game never played needs no call),
+   * Up to `limit` of the player's games not charted yet: played (one never played waits for the slower check),
    * with nothing kept and not held after failing; the most recently played first, as the page loads them.
    */
   async uncharted(limit) {
@@ -2900,6 +2936,25 @@ export class AchievementStore extends DurableObject {
       .sort((a, b) => b[1] - a[1] || b[2] - a[2])
       .slice(0, limit)
       .map(([appid]) => appid);
+  }
+
+  /** Up to `limit` of the player's never-played games the slower check hasn't asked about in UNPLAYED_AGAIN_DAYS. */
+  async unchecked(limit) {
+    const all = JSON.parse(this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games ?? "{}");
+    const skip = new Set([
+      ...this.sql.exec("SELECT appid FROM games").toArray(),
+      ...this.sql.exec("SELECT appid FROM fails WHERE until > ?", Date.now()).toArray(),
+      ...this.sql.exec("SELECT appid FROM checked WHERE at > ?", Date.now() - UNPLAYED_AGAIN_DAYS * DAY * 1000).toArray(),
+    ].map((row) => row.appid));
+    return Object.entries(all).filter(([appid, [played, playtime]]) => !played && !playtime && !skip.has(Number(appid)))
+      .slice(0, limit).map(([appid]) => Number(appid));
+  }
+
+  /** These never-played games were asked about just now (see unchecked). */
+  async noteChecked(appids) {
+    for (const appid of appids) {
+      this.sql.exec("INSERT INTO checked (appid, at) VALUES (?, ?) ON CONFLICT (appid) DO UPDATE SET at = excluded.at", Number(appid), Date.now());
+    }
   }
 
   /** Count `games` charted overnight on `day`. */
@@ -2920,7 +2975,7 @@ export class AchievementStore extends DurableObject {
    * `callsToday`, the key calls for this player today; `owned`, { appid: [lastPlayed, playtime] }
    * as the last /profile listed them (a game it didn't list is left out); and `found`, the kept achievements whose stamp still matches
    * that: { appid: { data, skip } }, or { appid: { failed: true } } for a game held after failing
-   * (see FAILED_SECONDS). A game never played has nothing kept (nothing to unlock: no key needed).
+   * (see FAILED_SECONDS). A game never played has something kept only when the slower check found an unlock in it.
    * `rated`: the games' kept rarity, { appid: { got, rare } } (see rarityOf).
    */
   async get(appids) {
@@ -2943,7 +2998,6 @@ export class AchievementStore extends DurableObject {
     const owned = {};
     for (const appid of appids) if (all[appid]) owned[appid] = all[appid];
     const stamps = new Map(Object.entries(owned)
-      .filter(([, [played, playtime]]) => played || playtime)
       .map(([appid, [played, playtime]]) => [Number(appid), String(stampOf(played, playtime))]));
     const found = {};
     if (!stamps.size) return { listed, size, callsToday, stretches, night, owned, found, rated };

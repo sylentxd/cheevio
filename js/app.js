@@ -142,11 +142,9 @@
     onProgress = null;
     clearInterval(viewTimer);
     placeCat();
-    // Invisible (not removed) on the home page, so the top bar is the same height on every page.
-    topSearch.classList.toggle("search--off", !input && !params.has("board") && !params.has("features") && !params.has("hunt-score")
-      && !params.has("expedition"));
+    openTopMenu(false);
     // The top bar's link to this page (?board, ?features) is marked, so you can see where you are.
-    for (const link of document.querySelectorAll(".topbar-nav")) {
+    for (const link of document.querySelectorAll(".topbar-nav, .topbar-menu-link")) {
       const [page] = new URL(link.href).searchParams.keys();
       if (page && params.has(page)) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
@@ -176,6 +174,22 @@
     if (params.has("wrapped")) return showWrapped(input, Number(params.get("wrapped")) || wrappedYear());
     return showProfile(input);
   }
+
+  // The top bar's menu: the counts and pills there's no room for beside the search, on phones the page links
+  // too (css: .topbar-more; on a wide screen it's not a menu, they're all in the bar).
+  const topMenu = document.querySelector(".topbar-more");
+  const topMenuButton = topMenu.querySelector(".topbar-more-button");
+  function openTopMenu(open) {
+    topMenu.classList.toggle("is-open", open);
+    topMenuButton.setAttribute("aria-expanded", String(open));
+  }
+  topMenuButton.addEventListener("click", () => openTopMenu(!topMenu.classList.contains("is-open")));
+  document.addEventListener("pointerdown", (event) => { if (!topMenu.contains(event.target)) openTopMenu(false); }, true);
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !topMenu.classList.contains("is-open")) return;
+    openTopMenu(false);
+    topMenuButton.focus();
+  });
 
   // The glowing line under the top bar's link to the page you're on (css: .topbar-slider). It glides
   // from link to link; on a page without one it fades away, and it grows back in where it's needed.
@@ -743,11 +757,14 @@
     return bar;
   }
 
-  /** "2.1%" coloured by rarity, with the tier in its tooltip. */
+  /** "2.1%" coloured by rarity, with the tier in its tooltip and for screen readers. */
   function makeRarity(percent) {
     const tier = rarity(percent);
     const badge = make("span", `rarity${tier ? ` rarity--${tier.id}` : ""}`, format.percent(percent));
-    if (tier) badge.title = `${tier.label}: ${percent.toFixed(2)}% of players have this`;
+    if (tier) {
+      badge.title = `${tier.label}: ${percent.toFixed(2)}% of players have this`;
+      badge.appendChild(make("span", "sr-only", ` ${tier.label}`));
+    }
     return badge;
   }
 
@@ -851,6 +868,17 @@
       if (name && text === name) unlockSite("say-my-name");
     });
     form.elements.profile.addEventListener("paste", () => { form.dataset.pasted = "1"; });
+    // Sent empty: what goes in it, said under the box until something is typed.
+    const problem = make("p", "search-error");
+    problem.setAttribute("role", "alert");
+    form.appendChild(problem);
+    const tell = (text) => {
+      problem.textContent = text;
+      if (text) form.elements.profile.setAttribute("aria-invalid", "true");
+      else form.elements.profile.removeAttribute("aria-invalid");
+    };
+    form.elements.profile.addEventListener("input", () => tell(""));
+    form.elements.profile.addEventListener("blur", () => tell(""));
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const input = form.elements.profile.value.trim();
@@ -873,7 +901,10 @@
         if (siteState().lastSearch === searched) unlockSite("echo");
         else memory.set(SITE_KEY, { ...siteState(), lastSearch: searched });
       }
-      if (!input) return form.elements.profile.focus();
+      if (!input) {
+        form.elements.profile.focus();
+        return tell("Paste a Steam profile link, custom URL name or SteamID64.");
+      }
       form.elements.profile.blur();
       go({ u: profileKey(input) });
     });
@@ -1563,7 +1594,9 @@
   const PREFS_AT_KEY = "cheevio.prefsAt";   // when the ♡ or the pins were last changed here (Unix seconds)
   const SETTINGS_AT_KEY = "cheevio.settingsAt";   // when a setting was last changed here (Unix seconds)
   // The settings that follow the account: the lists' filters and orders.
-  const SYNC_SETTINGS = { list: LIST_KEY, gameSort: GAME_SORT_KEY, featsFilter: "cheevio.featsFilter", featsSort: "cheevio.featsSort" };
+  const TOASTS_KEY = "cheevio.toasts";   // "off": no pop-up when a cheevo unlocks (the switch on the cheevos page)
+  const SYNC_SETTINGS = { list: LIST_KEY, gameSort: GAME_SORT_KEY, featsFilter: "cheevio.featsFilter", featsSort: "cheevio.featsSort",
+    toasts: TOASTS_KEY };
   // And two "once done, done everywhere" notes: the Steam group joined, the bookmark tip seen.
   const SYNC_FLAGS = { group: ["cheevio.group", "joined"], bookmark: ["cheevio.bookmark", "shown"] };
   let accountInfo = null;   // the signed-in account ({ name, created, hunter, passkeys, synced, steam, showcase }), once known
@@ -1823,6 +1856,14 @@
     return [...seen.values()].map((item, i) => [item, i]).sort(([x, i], [y, j]) => (Number(y.at) || 0) - (Number(x.at) || 0) || i - j)
       .map(([item]) => item).slice(0, max);
   }
+  // Taken out of Recent (forgetRecent): { key: when }, so another device's copy doesn't bring it back. Opened again since: back it is.
+  const RECENT_GONE_KEY = "cheevio.recentGone";
+  const trimGone = (gone) => Object.fromEntries(Object.entries(gone).sort((a, b) => b[1] - a[1]).slice(0, 50));
+  const mergeGone = (a, b) => {
+    const out = { ...a };
+    for (const [key, at] of Object.entries(b && typeof b === "object" ? b : {})) out[key] = Math.max(Number(out[key]) || 0, Number(at) || 0);
+    return trimGone(out);
+  };
   const recentProfileKey = (item) => String(item.steamid || item.input || "");
   const recentGameKey = (item) => (Number(item.appid) > 0 ? `${item.appid}|${item.input ?? ""}` : "");
 
@@ -1840,7 +1881,7 @@
     const flags = Object.fromEntries(Object.entries(SYNC_FLAGS).filter(([, [key, done]]) => memory.get(key) === done).map(([name]) => [name, true]));
     return { feats, mine: memory.get(MINE_KEY) ?? null, saved: memory.get(SAVED_KEY, []), prefsAt: Number(memory.get(PREFS_AT_KEY, 0)) || 0,
       recent: memory.get(RECENT_KEY, []), recentGames: memory.get(RECENT_GAMES_KEY, []),
-      settings, settingsAt: Number(memory.get(SETTINGS_AT_KEY, 0)) || 0, flags };
+      recentGone: memory.get(RECENT_GONE_KEY, {}), settings, settingsAt: Number(memory.get(SETTINGS_AT_KEY, 0)) || 0, flags };
   }
 
   /** Two copies of the cheevos' state as one (`mine`: this device's; `theirs`: the account's). Keys in order, so equal copies compare equal. */
@@ -1892,12 +1933,15 @@
     const pinned = prefs === local ? local.feats.pinned : theirs.feats?.pinned;
     if (pinned) feats.pinned = pinned; else delete feats.pinned;
     const settings = (theirs.settingsAt ?? 0) > local.settingsAt ? theirs : local;
+    const recentGone = mergeGone(local.recentGone, theirs.recentGone);
+    const stays = (key) => (item) => (Number(item.at) || 0) > (recentGone[key(item)] ?? -1);
     const flags = { ...local.flags };
     for (const name of Object.keys(SYNC_FLAGS)) if (theirs.flags?.[name] === true) flags[name] = true;
     return { feats, mine: prefs.mine ?? null, saved: Array.isArray(prefs.saved) ? prefs.saved : [],
       prefsAt: prefs.prefsAt || Math.floor(Date.now() / 1000),
-      recent: mergeRecent(local.recent, theirs.recent, recentProfileKey, RECENT_MAX),
-      recentGames: mergeRecent(local.recentGames, theirs.recentGames, recentGameKey, RECENT_GAMES_MAX),
+      recent: mergeRecent(local.recent, theirs.recent, recentProfileKey, RECENT_MAX).filter(stays(recentProfileKey)),
+      recentGames: mergeRecent(local.recentGames, theirs.recentGames, recentGameKey, RECENT_GAMES_MAX).filter(stays(recentGameKey)),
+      recentGone,
       settings: settings.settings && typeof settings.settings === "object" ? settings.settings : {}, settingsAt: settings.settingsAt || 0, flags };
   }
 
@@ -1911,6 +1955,7 @@
     memory.set(PREFS_AT_KEY, merged.prefsAt);
     memory.set(RECENT_KEY, merged.recent);
     memory.set(RECENT_GAMES_KEY, merged.recentGames);
+    memory.set(RECENT_GONE_KEY, merged.recentGone);
     for (const [name, key] of Object.entries(SYNC_SETTINGS)) if (name in merged.settings) memory.set(key, merged.settings[name]);
     memory.set(SETTINGS_AT_KEY, merged.settingsAt);
     for (const [name, [key, done]] of Object.entries(SYNC_FLAGS)) if (merged.flags[name]) memory.set(key, done);
@@ -3217,7 +3262,7 @@
       if (!api.enabled) return box.remove();
       onName("");
       const intro = popup ? [title("Claim your profile"), makePerks()]
-        : [title("Your Cheevio profile"), words("Your own hunter page for your cheevos, friends and followers, and your progress on every device. You choose who sees your Steam stats. Sign in with a password or a passkey: no email, no Steam login.")];
+        : [title("Your Cheevio profile"), words("Your own hunter page for your cheevos, friends and followers, and your progress on every device. You choose who sees your Steam stats. Sign in with a password or a passkey: no email, no Steam login. You get a recovery code instead.")];
       show(...intro,
         row(action("Create account", true, async () => showCreate()),
           action("Sign in", false, async () => showSignIn())));
@@ -3243,7 +3288,7 @@
       const key = make("p", "account-passkey");
       const lock = make("span", "account-passkey-icon");
       lock.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11c0 3-1 6-3 8M8 7.5A5 5 0 0 1 17 10c0 2-.3 4-1 6M5 10a7 7 0 0 1 1-3.5M12 15c0 2-.5 3.5-1.5 5M19 13c0 1.5-.2 3-.6 4.5"/></svg>';
-      key.append(lock, "Sign in with a password or a passkey. No email, no Steam login.");
+      key.append(lock, "Sign in with a password or a passkey. No email, no Steam login: you get a recovery code instead.");
       const out = make("div", "account-perks-wrap");
       out.append(list, key);
       return out;
@@ -3276,7 +3321,9 @@
       buttons.push(action("Back", false, async () => showSignedOut()));
       show(title("Create an account"),
         words("Your name is what everyone sees on your profile, and what you sign in with. You can change it later. Pick a password, or use a passkey instead: your device's fingerprint, face or PIN, no password to remember."),
-        form(create, nameField, passwordBox, againBox, row(...buttons)));
+        form(create, nameField, passwordBox, againBox,
+          make("p", "account-warning", "No email means no password reset. Save your password or add a passkey, and keep the recovery code you get next: without them, nobody can let you back in."),
+          row(...buttons)));
       // The popup's card shows the name as it's typed, and a name someone already has is said at once.
       const taken = make("p", "account-name-taken");
       taken.hidden = true;
@@ -4480,7 +4527,7 @@
       if (totals) {
         const numbers = make("div", "social-scores");
         numbers.append(makeScore(format.number(totals.achievements), "Achievements", `in ${counted(totals.started, "game")}`),
-          makeScore(format.number(totals.perfect), "Perfect games", totals.started ? `${Math.round(totals.perfect / totals.started * 100)}% of games started` : "", "gold"));
+          makeScore(format.number(totals.perfect), totals.perfect === 1 ? "Perfect game" : "Perfect games", totals.started ? `${Math.round(totals.perfect / totals.started * 100)}% of games started` : "", "gold"));
         if (totals.completion != null) numbers.appendChild(makeScore(`${totals.completion}%`, "Avg. completion", "of games started"));
         if (totals.playtime) numbers.appendChild(makeScore(hours(totals.playtime), "Playtime", `${counted(totals.owned, "game")} owned`));
         blocks.push(numbers);
@@ -5356,6 +5403,9 @@
     const dialog = make("dialog", "account-dialog");
     dialog.setAttribute("aria-label", "Sign in to Cheevio");
     signInUnder = location.href;
+    const titleUnder = document.title;
+    setTitle("Sign in");
+    const titleHere = document.title;
     history.replaceState({ ...history.state, scroll: window.scrollY }, "");
     history.pushState({ signIn: true }, "", "?account");
     const close = () => dialog.close();
@@ -5384,6 +5434,7 @@
     dialog.addEventListener("close", () => {
       dialog.remove();
       signInUnder = null;
+      if (document.title === titleHere) document.title = titleUnder;   // (not when it closed onto another page)
       if (history.state?.signIn) history.back();   // closed with ×, Esc or a click outside: off ?account
     });
     document.body.appendChild(dialog);
@@ -5417,7 +5468,9 @@
     head.append(make("p", "why-kicker", "Your cheevos"),
       title,
       makeProgressBar(percent, "feats-bar"),
-      make("p", "feats-note", `Cheevos are Cheevio's own achievements, kept ${api.signedIn() ? "with your Cheevio account" : "in this browser"}. Your Steam achievements live on your profile.`));
+      make("p", "feats-note", `Cheevos are Cheevio's own achievements, kept ${api.signedIn() ? "with your Cheevio account" : "in this browser"}. Your Steam achievements live on your profile.`),
+      make("p", "feats-note", "\u201c% of hunters\u201d counts everyone who has earned cheevos on Cheevio lately, not the Steam profiles on the scoreboard."),
+      makeToastSwitch());
     // "New": cheevos this browser hadn't seen on this page (knownFeats, see noteSiteVisit). Seen from now on.
     const allIds = SITE_ACHIEVEMENTS.map(([id]) => id);
     // (No list yet: someone from before it marks the latest batch new; someone brand new, nothing.)
@@ -5471,7 +5524,9 @@
 
     // The orders. Within a group (and for Newest): unlocked first, newest first; then the rest, hidden ones last.
     const byDefault = (a, b) => (state.unlocked[b] ?? 0) - (state.unlocked[a] ?? 0) || Number(hiddenIds.has(a)) - Number(hiddenIds.has(b));
-    const shareOf = (id) => (featCounts?.hunters ? (featCounts.counts[id] ?? 0) / featCounts.hunters : Infinity);
+    // (At least you, for one you have: the helper's count may be from before your unlock, or without this browser.)
+    const holdersOf = (answer, id) => Math.max(answer.counts[id] ?? 0, siteUnlocked(id) ? 1 : 0);
+    const shareOf = (id) => (featCounts?.hunters ? holdersOf(featCounts, id) / featCounts.hunters : Infinity);
     const closeness = (id) => (state.unlocked[id] ? -2 : progressOfCard.get(id) ?? -1);
     const nameOf = (id) => (hiddenIds.has(id) && !state.unlocked[id] ? "\uffff" : SITE_ACHIEVEMENTS.find(([key]) => key === id)[1]);
     const SORTS = [
@@ -5571,9 +5626,11 @@
     const showRarity = (answer) => {
       if (!page.isConnected || !(answer?.hunters >= RARITY_MIN_HUNTERS)) return;
       for (const [id, span] of rarityOf) {
-        const share = ((answer.counts[id] ?? 0) / answer.hunters) * 100;
+        const holders = holdersOf(answer, id);
+        const share = (holders / answer.hunters) * 100;
         span.textContent = `${share === 0 ? "0" : share < 10 ? share.toFixed(1) : Math.round(share)}% of hunters`;
-        span.title = `${format.number(answer.counts[id] ?? 0)} of ${format.number(answer.hunters)} hunters have it`;
+        span.title = `${format.number(holders)} of ${format.number(answer.hunters)} hunters have it. Counted here: everyone who has earned cheevos `
+          + "on Cheevio lately. The scoreboard counts Steam profiles looked up, so its number differs.";
         span.hidden = false;
       }
       if (sortNow === "rarest") layout("rarest");
@@ -5628,14 +5685,25 @@
   }
 
   /**
-   * An "Achievement unlocked" toast that slides in at the bottom right, and leaves after a few seconds
-   * (a click sends it away at once). Shown the moment the cheevo is earned, never queued for later (a
-   * queue ran into the next page): one earned while another shows joins it, "2 cheevos unlocked".
+   * A small "Achievement unlocked" toast that slides in at the bottom right, and leaves after a few seconds
+   * (a click sends it away at once). Shown the moment the cheevo is earned; one earned while another shows joins
+   * it, "2 cheevos unlocked". While the mouse is on it, it stays, and what's earned meanwhile waits until it's gone.
+   * Not shown: with the pop-ups switched off (TOASTS_KEY), and for what a first visit earns by itself, before
+   * the visitor has done anything (those are on the cheevos page all the same).
    */
   let toastNames = [];   // the cheevos on the toast showing now
   let toastRare = false;
   let toastTimer = 0;
+  let toastHeld = null;       // the toast the mouse is on
+  let toastsWaiting = [];     // earned meanwhile: showUnlockToast's arguments
+  const firstVisit = !Object.keys(siteState().unlocked).length;
+  let visitorActed = false;
+  for (const type of ["pointerdown", "keydown"]) {
+    document.addEventListener(type, () => { visitorActed = true; }, { capture: true, once: true });
+  }
   function showUnlockToast(name, text, rare, id) {
+    if (memory.get(TOASTS_KEY) === "off" || (firstVisit && !visitorActed)) return;
+    if (toastHeld?.isConnected) return void toastsWaiting.push([name, text, rare, id]);
     const showing = document.querySelector(".unlock-toast:not(.unlock-toast--out)");
     toastNames = showing ? [...toastNames, name] : [name];
     toastRare = (showing && toastRare) || rare;
@@ -5659,13 +5727,36 @@
       if (toast.classList.contains("unlock-toast--out")) return;
       toast.classList.add("unlock-toast--out");
       setTimeout(() => toast.remove(), 600);
+      toastHeld = null;
+      for (const waiting of toastsWaiting.splice(0)) showUnlockToast(...waiting);
     };
     toast.addEventListener("click", () => {
       if (performance.now() - shownAt <= 1000) unlockSite("quick-draw");
       leave();
     });
+    toast.addEventListener("pointerenter", (event) => {
+      if (event.pointerType !== "mouse" || toast.classList.contains("unlock-toast--out")) return;
+      toastHeld = toast;
+      clearTimeout(toastTimer);
+    });
+    toast.addEventListener("pointerleave", () => {
+      if (toastHeld !== toast) return;
+      toastHeld = null;
+      toastTimer = setTimeout(leave, 1200);
+    });
     (document.querySelector(".arcade[open]") ?? document.body).appendChild(toast);   // (over an open Snake, not behind it)
-    toastTimer = setTimeout(leave, many ? 5200 : 4200);
+    toastTimer = setTimeout(leave, many ? 3800 : 3000);
+  }
+
+  /** The cheevos page's switch for the pop-ups. */
+  function makeToastSwitch() {
+    const label = make("label", "feats-toasts");
+    const box = make("input");
+    box.type = "checkbox";
+    box.checked = memory.get(TOASTS_KEY) !== "off";
+    box.addEventListener("change", () => setSetting(TOASTS_KEY, box.checked ? "on" : "off"));
+    label.append(box, " Show a pop-up when I unlock a cheevo");
+    return label;
   }
 
   function makeTagline() {
@@ -5737,7 +5828,8 @@
     [whyIcon('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
       "Your stats stay with you", `Loaded profiles are saved in your own browser. An account, if you make one, keeps ${ACCOUNT_SYNCS}: never your Steam login.`],
     [whyIcon('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5" opacity=".5"/>'),
-      "Big libraries welcome", "Thousands of games? Cheevio explores every one, the biggest libraries a stretch a day, and keeps what it has when Steam needs a break."],
+      "Big libraries welcome", "Thousands of games? Cheevio explores every one, the biggest libraries a stretch a day, and keeps what it has when Steam needs a break.",
+      ["How expeditions work →", { expedition: "" }]],
   ];
 
   // Screenshots (assets/why/), from a demo profile: [picture, title, text].
@@ -5817,7 +5909,7 @@
 
   // --- Expedition: why a big library is explored a stretch a day ------------------------------------------
   // Keep it true to worker/cheevio.js: EXPEDITION_LIBRARY (2,500), EXPEDITION_DAILY_CALLS (1,000),
-  // NIGHT_ACTIVE_DAYS (3) and neverPlayed (no call).
+  // NIGHT_ACTIVE_DAYS (3), neverPlayed (no call) and UNPLAYED_AGAIN_DAYS (the slower check).
 
   const EXPEDITION_WHY = [
     [whyIcon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>'),
@@ -5830,7 +5922,8 @@
 
   const EXPEDITION_STEPS = [
     ["Day one starts right away", "Open your profile and the first stretch begins: the games you've played most recently come first, so what matters most to you shows up first."],
-    ["Unplayed games come free", "A game you've never played can't have unlocks, so it costs Steam no question. That's why one day's stretch often covers thousands of games."],
+    ["Unplayed games go quickly", "A game with no play time usually has no unlocks, so Cheevio doesn't ask Steam about it right away. That's why one day's stretch often covers thousands of games. "
+      + "The exceptions (offline play, Family Sharing, some older games) get a slower check later, some each night."],
     ["It keeps going overnight", "Opened your profile in the last 3 days? Cheevio carries on by itself in the quiet hours, so there's more on the map when you're back."],
     ["Away for a while? It waits", "After 3 days without a visit, the overnight runs pause. Nothing explored is lost: open your profile again and it picks up where it left off."],
     ["Your stats grow every day", "Everything explored so far counts straight away: your Hunt Score, perfect games and the scoreboard all grow with each stretch."],
@@ -6101,11 +6194,16 @@ Type the name to confirm:`) !== row.name) return;
     );
 
     const promises = make("ul", "why-promises");
-    for (const [icon, title, text] of WHY_PROMISES) {
+    for (const [icon, title, text, more] of WHY_PROMISES) {
       const item = make("li", "why-promise");
       const mark = make("span", "why-promise-icon");
       mark.innerHTML = icon;
       item.append(mark, make("h2", "why-promise-title", title), make("p", "why-promise-text", text));
+      if (more) {
+        const link = makeNavLink("why-promise-more", more[1]);
+        link.textContent = more[0];
+        item.appendChild(link);
+      }
       promises.appendChild(item);
     }
 
@@ -6317,7 +6415,7 @@ Type the name to confirm:`) !== row.name) return;
       make("p", "why-lead", "Hunt your way up the ladder."),
     );
 
-    // A worked example from the demo profile.
+    // A worked example.
     const example = make("section", "points-example");
     example.appendChild(makeScoreDemo());
 
@@ -6335,10 +6433,10 @@ Type the name to confirm:`) !== row.name) return;
       const column = make("span", "points-step-column");   // the points sit on top of the bar
       column.append(make("span", "points-step-points", `${value}`), bar);
       step.append(column, make("span", "points-step-share", percent >= 1 ? `${percent}%` : `${percent}% or rarer`));
-      step.title = `${tier ? `${tier.label}: ` : ""}an achievement ${percent}% of players have is worth ${value} points`;
+      step.title = `${tier ? `${tier.label}: ` : ""}an achievement ${percent}% of owners have is worth ${value} points`;
       scale.appendChild(step);
     }
-    const scaleNote = make("p", "points-scale-note", "Points per achievement, by the share of the game's players who have it.");
+    const scaleNote = make("p", "points-scale-note", "Points per achievement, by the share of the game's owners who have it.");
     const rules = make("ul", "points-rules");
     const rule = (title, text) => {
       const item = make("li", "points-rule");
@@ -6359,8 +6457,9 @@ Type the name to confirm:`) !== row.name) return;
     app.replaceChildren(page);
   }
 
-  // The Hunt Score page's worked example: one game from the demo profile (HoneyBadger07), its numbers explained in the picture.
-  const DEMO_PICTURE = ["assets/why/hunt-score-explained.webp", 2112, 1106];
+  // The Hunt Score page's worked example: a game with everything unlocked. `points` and `share` (% of owners with its
+  // rarest achievement) are what it shows until Steam's rarities of today are in (makeScoreDemo).
+  const SCORE_DEMO = { appid: 292030, name: "The Witcher 3: Wild Hunt", total: 78, points: { total: 2773, most: 2773, bonus: 555 }, share: 1.9 };
 
   /**
    * A picture that opens full screen on a click (or Enter): the whole picture, as big as the window allows.
@@ -6396,18 +6495,56 @@ Type the name to confirm:`) !== row.name) return;
     return image;
   }
 
-  /** A worked example from the demo profile: the explained screenshot. */
+  /** The worked example: a perfect game's header as on its own page, with its numbers explained under it. */
   function makeScoreDemo() {
     const figure = make("figure", "points-demo");
-    const [src, width, height] = DEMO_PICTURE;
-    const image = make("img", "points-demo-image");
-    image.src = src;
-    image.alt = "The Witcher 3: Wild Hunt — Remastered on the demo profile HoneyBadger07: 2,774 points, "
-      + "555 of them the perfect bonus for unlocking every achievement, and about 1.9% of its owners with every achievement. "
-      + "Every game's points together make the Hunt Score: the higher it is, the higher the player climbs on the scoreboard.";
-    image.loading = "lazy";
-    [image.width, image.height] = [width, height];
-    figure.appendChild(makeZoomable(image));
+    const mark = (number) => make("span", "points-mark", String(number));
+    const draw = ({ name, total, points, share }) => {
+      const owners = format.percent(Math.max(share, 0.1)).replace("<", "");
+      const header = make("div", "game points-demo-game");
+      const info = make("div", "game-info");
+      const title = make("p", "game-name");
+      title.append(makePerfectStar(), name);
+      const numbers = make("p", "game-numbers");
+      numbers.append(make("strong", "game-perfect", "100%"), ` · ${format.number(total)} of ${counted(total, "achievement")}`);
+      const line = make("p", "game-points");
+      const part = (...children) => {   // (a marker stays with its words when the line wraps)
+        const span = make("span", "points-demo-part");
+        span.append(...children);
+        return span;
+      };
+      line.append(part(mark(1), make("strong", "", `${format.number(points.total)} pts`), ` of ${format.number(points.most)} possible`),
+        part(mark(2), make("span", "game-points-bonus", `incl. +${format.number(points.bonus)} perfect bonus`)));
+      const rank = make("p", "game-rank");
+      rank.append(mark(3), make("strong", "", `~${owners}`), " of owners have every achievement");
+      info.append(title, numbers, makeProgressBar(100, "bar--big", true), line, rank);
+      header.append(makeArt("game-art", SCORE_DEMO.appid), info);
+
+      const notes = make("ol", "points-notes");
+      const note = (number, heading, text) => {
+        const item = make("li", number ? "points-note" : "points-note points-note--total");
+        if (number) item.appendChild(mark(number));
+        const words = make("div", "points-note-words");
+        words.append(make("h3", "points-note-title", heading), make("p", "points-note-text", text));
+        item.appendChild(words);
+        notes.appendChild(item);
+      };
+      note(1, "Points", `Every achievement earns ${score.SCORE.base} to ${score.points(score.SCORE.rarest)} points. The fewer owners have it, the more.`);
+      note(2, "Perfect bonus", `Unlock them all and the ${format.number(points.total - points.bonus)} points go up by ${Math.round(score.SCORE.perfectBonus * 100)}%: `
+        + `+${format.number(points.bonus)}. It's already in the total.`);
+      note(3, "How rare", `About ${owners} of the game's owners have its rarest achievement, so no more than that have them all.`);
+      note(0, "= Hunt Score", "All your games' points together. The higher it is, the higher you climb.");
+      figure.replaceChildren(header, notes);
+    };
+    draw(SCORE_DEMO);
+    if (api.enabled) {
+      api.game(SCORE_DEMO.appid).then(({ name, achievements }) => {
+        const rarest = Math.min(...achievements.map((item) => item.percent ?? Infinity));
+        if (!achievements.length || !Number.isFinite(rarest)) return;
+        draw({ name: name || SCORE_DEMO.name, total: achievements.length, share: rarest,
+          points: score.game(achievements.map((item) => ({ ...item, achieved: true }))) });
+      }).catch(() => {});   // (the numbers above stay)
+    }
     return figure;
   }
 
@@ -6864,7 +7001,8 @@ Type the name to confirm:`) !== row.name) return;
     setTimeout(() => note.remove(), VIP_NOTE_MS);
   }
 
-  function showProfileError(error) {
+  /** `input`: the profile asked for, put back in a search box to correct it ("" when the page has its own way on). */
+  function showProfileError(error, input = "") {
     if (error.status === 403 && error.puzzle) {
       showPuzzleCheck();
       return;
@@ -6955,7 +7093,36 @@ Type the name to confirm:`) !== row.name) return;
       return;
     }
     setTitle("Profile not found");
-    app.replaceChildren(makeMessage(error.status === 404 ? "No such Steam profile" : "Something went wrong", error.message));
+    app.replaceChildren(makeMessage(error.status === 404 ? "No such Steam profile" : "Something went wrong", error.message,
+      ...(input ? [makeProfileRetry(input)] : [])));
+    if (input) topSearch.elements.profile.value = input;
+  }
+
+  // Steam's own answer to "How can I find my SteamID?".
+  const STEAM_ID_HELP_URL = "https://help.steampowered.com/en/faqs/view/2816-BE67-5B69-0FEC";
+
+  /** Under "No such Steam profile": what was asked for, to correct, with examples of what works. */
+  function makeProfileRetry(input) {
+    const box = make("div", "profile-retry");
+    const form = make("form", "search");
+    form.setAttribute("role", "search");
+    const field = make("input");
+    Object.assign(field, { name: "profile", type: "text", autocomplete: "off", spellcheck: false, value: input, placeholder: "Steam profile or ID" });
+    field.setAttribute("aria-label", "Steam profile link, custom name or SteamID64");
+    const submit = make("button", "button button--primary", "Try again");
+    submit.type = "submit";
+    form.append(field, submit);
+    wireSearch(form);
+    const examples = make("ul", "profile-retry-examples");
+    for (const example of ["steamcommunity.com/id/name", "steamcommunity.com/profiles/7656119…", "name", "7656119… (17 digits)"]) {
+      const item = make("li");
+      item.appendChild(make("code", "", example));
+      examples.appendChild(item);
+    }
+    const help = make("p", "message-note");
+    help.appendChild(makeLink("", STEAM_ID_HELP_URL, "Find your Steam ID ↗"));
+    box.append(form, make("p", "message-note", "Any of these works:"), examples, help);
+    return box;
   }
 
   // --- The human checks: the background puzzle, and Cloudflare Turnstile -------------------------------
@@ -7164,10 +7331,58 @@ Type the name to confirm:`) !== row.name) return;
   const HEART_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">'
     + '<path class="again-pin-fill" d="M8 14.2S1.5 10.3 1.5 5.9A3.4 3.4 0 0 1 8 4.4a3.4 3.4 0 0 1 6.5 1.5c0 4.4-6.5 8.3-6.5 8.3z"/></svg>';
 
+  /** Make `item` ({ input, steamid, name, avatar }) "My profile" (the ♡), or take the ♡ off (null). */
+  function setMine(item) {
+    const before = memory.get(MINE_KEY);
+    if (item) {
+      // Imposter: the ♡ moved from the profile you had marked to someone else's.
+      const was = before?.steamid ?? siteState().formerMine;
+      if (was && item.steamid && was !== item.steamid) unlockSite("imposter");
+      memory.set(MINE_KEY, item);
+      unlockSite("know-thyself");
+      memory.set(SAVED_KEY, memory.get(SAVED_KEY, []).filter((other) => !sameProfile(other, item)));   // it has its own place now
+      checkShelby();
+      store.persist();   // they'll be back: ask the browser to keep the saved stats
+    } else {
+      memory.set(MINE_KEY, null);
+      memory.set(SITE_KEY, { ...siteState(), formerMine: before?.steamid });   // for Imposter
+    }
+    notePrefsChanged();
+  }
+  const sameProfile = (a, b) => Boolean(a && b) && (a.steamid && b.steamid ? a.steamid === b.steamid : a.input === b.input);
+
+  /** "This is me" on a profile's header: the ♡, as on the home page. `redraw`: the profile again, now yours (or not). */
+  function makeMineAction(profile, redraw) {
+    const own = myProfile()?.steamid === profile.steamid;
+    const button = make("button", `player-action player-action--mine${own ? " is-on" : ""}`);
+    button.type = "button";
+    button.innerHTML = HEART_ICON;   // our own SVG
+    button.append("This is me");
+    button.title = own ? "Your ♡ profile. Click if this isn't you after all."
+      : "Mark this as your own profile (♡): your place on the scoreboard, a Challenge link, and one click away on the home page";
+    button.setAttribute("aria-pressed", String(own));
+    button.addEventListener("click", () => {
+      setMine(own ? null : { input: player.input, steamid: profile.steamid, name: profile.name, avatar: profile.avatar });
+      redraw();
+      document.querySelector(".player-action--mine")?.focus({ preventScroll: true });
+    });
+    return button;
+  }
+
+  /** Take a profile or a game out of "Recent" (by its key: recentProfileKey, recentGameKey), on your other devices too. */
+  function forgetRecent(key) {
+    memory.set(RECENT_GONE_KEY, trimGone({ ...memory.get(RECENT_GONE_KEY, {}), [key]: Math.floor(Date.now() / 1000) }));
+    memory.set(RECENT_KEY, memory.get(RECENT_KEY, []).filter((item) => item && recentProfileKey(item) !== key));
+    memory.set(RECENT_GAMES_KEY, memory.get(RECENT_GAMES_KEY, []).filter((item) => item && recentGameKey(item) !== key));
+    memory.remove(LAST_KEY);   // (else it stands in for an empty list)
+    syncSoon();
+  }
+
   /**
-   * On the home page, each one click away: "My profile" (the heart), the saved profiles (the pin, at
-   * most SAVED_MAX), then the recent ones not saved. On each, the heart makes it "My profile" (or
-   * stops it being that) and the pin saves it (or unsaves it). Nothing when there are none.
+   * On the home page, each one click away: "My profile" (the heart), the pinned profiles (the pin, at
+   * most SAVED_MAX), then the recent ones not pinned. On each, the heart makes it "My profile" (or
+   * stops it being that) and the pin pins it (or unpins it); a recent one can be removed (the ×).
+   * Nothing when there are none.
    */
   function makeRecent() {
     let recent = memory.get(RECENT_KEY, []).filter((item) => item?.input);
@@ -7175,7 +7390,7 @@ Type the name to confirm:`) !== row.name) return;
     if (!recent.length && last?.input) recent = [last];   // from before the recent list existed
     const mine = memory.get(MINE_KEY);
     const saved = memory.get(SAVED_KEY, []).filter((item) => item?.input);
-    const same = (a, b) => Boolean(a && b) && (a.steamid && b.steamid ? a.steamid === b.steamid : a.input === b.input);
+    const same = sameProfile;
     const isSaved = (item) => saved.some((other) => same(other, item));
     const others = saved.filter((item) => !same(item, mine));
     const unsaved = recent.filter((item) => !same(item, mine) && !isSaved(item));
@@ -7194,6 +7409,15 @@ Type the name to confirm:`) !== row.name) return;
       it.addEventListener("click", onClick);
       return it;
     };
+    // ×: out of Recent.
+    const makeForget = (key, name) => {
+      const it = make("button", "again-pin again-pin--remove", "×");
+      it.type = "button";
+      it.title = "Remove from Recent";
+      it.setAttribute("aria-label", `Remove ${name} from Recent`);
+      it.addEventListener("click", () => { forgetRecent(key); redraw(); });
+      return it;
+    };
     const chip = (item, where) => {
       const row = make("div", `again-row again-row--${where}`);
       // (Your ♡, when your signed-in account is linked to it: your Cheevio profile, its Stats a click away.)
@@ -7207,27 +7431,14 @@ Type the name to confirm:`) !== row.name) return;
       if (stats) { stats.textContent = "Stats"; stats.title = "Your Steam stats"; }
       const isMine = where === "mine";
       const heart = button("heart", isMine, isMine ? "Not my profile" : "This is my profile", () => {
-        if (isMine) {
-          memory.set(MINE_KEY, null);
-          memory.set(SITE_KEY, { ...siteState(), formerMine: item.steamid });   // for Imposter
-        } else {
-          // Imposter: the ♡ moved from the profile you had marked to someone else's.
-          const before = memory.get(MINE_KEY)?.steamid ?? siteState().formerMine;
-          if (before && item.steamid && before !== item.steamid) unlockSite("imposter");
-          memory.set(MINE_KEY, item);
-          unlockSite("know-thyself");
-          memory.set(SAVED_KEY, saved.filter((other) => !same(other, item)));   // it has its own place now
-          checkShelby();
-          store.persist();   // they'll be back: ask the browser to keep the saved stats
-        }
-        notePrefsChanged();
+        setMine(isMine ? null : item);
         redraw();
       });
       row.append(link, ...(stats ? [stats] : []), heart);
       if (!isMine) {
         const on = where === "saved";
         const full = !on && saved.length >= SAVED_MAX;
-        const pin = button("pin", on, on ? "Unsave" : full ? `Up to ${SAVED_MAX} saved: unsave one first` : "Save", () => {
+        const pin = button("pin", on, on ? "Unpin" : full ? `Up to ${SAVED_MAX} pinned: unpin one first` : "Pin: keep it here", () => {
           const state = siteState();
           state.pinned = state.pinned ?? {};
           if (on) {
@@ -7250,8 +7461,10 @@ Type the name to confirm:`) !== row.name) return;
           notePrefsChanged();
           redraw();
         });
+        pin.setAttribute("aria-label", "Pin");   // (pressed or not says the rest)
         if (full) pin.classList.add("is-full");
         row.appendChild(pin);
+        if (!on) row.appendChild(makeForget(recentProfileKey(item), item.name || item.input));
       }
       return row;
     };
@@ -7261,7 +7474,7 @@ Type the name to confirm:`) !== row.name) return;
       for (const item of items) box.appendChild(chip(item, where));
     };
     if (mine) box.appendChild(chip(mine, "mine"));
-    group(`Saved (${others.length}/${SAVED_MAX})`, others, "saved");
+    group(`Pinned (${others.length}/${SAVED_MAX})`, others, "saved");
     group("Recent", unsaved.slice(0, RECENT_MAX), "recent");
     // The games opened lately (on any of your devices, signed in), each on to that profile's page for it.
     if (games.length) {
@@ -7271,7 +7484,9 @@ Type the name to confirm:`) !== row.name) return;
         link.appendChild(makeArt("again-game-art", item.appid));
         link.append(make("span", "again-name", item.name || `App ${item.appid}`));
         if (item.owner) link.title = `${item.name} · ${item.owner}`;
-        box.appendChild(link);
+        const row = make("div", "again-row again-row--game");
+        row.append(link, makeForget(recentGameKey(item), item.name || `App ${item.appid}`));
+        box.appendChild(row);
       }
     }
     return box;
@@ -7299,7 +7514,7 @@ Type the name to confirm:`) !== row.name) return;
       };
       profile = await loadPlayer(input, { onWait });
     } catch (error) {
-      showProfileError(error);
+      showProfileError(error, input);
       return;
     }
     if (!onPlayerPage()) return;   // the visitor moved on meanwhile
@@ -7475,7 +7690,10 @@ Type the name to confirm:`) !== row.name) return;
       challenge.addEventListener("click", () => unlockSite("those-who-come-after"));
     }
     const compare = makeCompareAction(input, profile);
-    const header = makePlayerHeader(profile, wrapped, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
+    const header = makePlayerHeader(profile, wrapped, shareButton, makeMineAction(profile, () => {
+      clearInterval(viewTimer);
+      showLoadedProfile(input, profile);
+    }), compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
     // Opened from someone's challenge link (?u=…&vs=): the compare form, open, with a note on who's asking.
     const params = new URLSearchParams(location.search);
     if (!own && params.has("vs") && !params.get("vs")) {
@@ -7941,7 +8159,9 @@ Type the name to confirm:`) !== row.name) return;
     };
     honour(profile);
     if (api.enabled && profile.steamid) showCheevioOwner(header, profile.steamid);
-    if (api.enabled && profile.steamid) showNameHint(header, profile.steamid);
+    // (Only on the typed profile's own page: on a compare, ?u= may be the other side; not over an error either.)
+    if (api.enabled && profile.steamid && profile.public && profile.games?.length
+      && !new URLSearchParams(location.search).get("vs")) showNameHint(header, profile.steamid);
     if (api.enabled && profile.public && profile.steamid) {
       if (!climbs.has(profile.steamid)) climbs.set(profile.steamid, api.history(profile.steamid).catch(() => null));
       climbs.get(profile.steamid).then(honour);
@@ -8149,10 +8369,10 @@ Type the name to confirm:`) !== row.name) return;
       kicker: `${format.number(total)} Hunt Score`,   // if the pill can't be drawn
       score: { value: format.number(total) },
       stats: [
-        [format.number(perfect.length), "Perfect games", PERFECT_GRADIENT],
-        [format.number(unlocked), "Achievements"],
+        [format.number(perfect.length), perfect.length === 1 ? "Perfect game" : "Perfect games", PERFECT_GRADIENT],
+        [format.number(unlocked), unlocked === 1 ? "Achievement" : "Achievements"],
         [format.completion(average), "Avg. completion"],
-        [format.number(started.length), "Games started"],
+        [format.number(started.length), started.length === 1 ? "Game started" : "Games started"],
       ],
       highlight: null,
       playtime: (() => {
@@ -8188,7 +8408,7 @@ Type the name to confirm:`) !== row.name) return;
     // Perfect as Steam counts it (the base set done); "3 with extra sets left": how many of those still have
     // extra sets (DLC, or the developer's bonus ones) to finish for every achievement. Said in words, not "(3)".
     const extrasLeft = perfect.filter((game) => game.unlocked < game.total).length;
-    const perfectTile = tile(format.number(perfect.length), "Perfect games", "Show the perfect games", "stat--perfect");
+    const perfectTile = tile(format.number(perfect.length), perfect.length === 1 ? "Perfect game" : "Perfect games", "Show the perfect games", "stat--perfect");
     if (extrasLeft) {
       perfectTile.appendChild(make("span", "stat-extra", `${format.number(extrasLeft)} with extra sets left`));
       perfectTile.title = `Show the perfect games. Like Steam, a game counts once its base achievements are done; `
@@ -8201,9 +8421,9 @@ Type the name to confirm:`) !== row.name) return;
     perfectButton.addEventListener("click", onPerfect);
     box.replaceChildren(
       perfectButton,
-      tile(format.number(unlocked), "Achievements"),
+      tile(format.number(unlocked), unlocked === 1 ? "Achievement" : "Achievements"),
       tile(format.completion(average), "Avg. completion", "Average completion of the games you've started"),
-      tile(format.number(started.length), "Games started", "Games with at least one achievement"),
+      tile(format.number(started.length), started.length === 1 ? "Game started" : "Games started", "Games with at least one achievement"),
       makeScoreTile(summaries),
       makeValueTile(value, summaries, perfect),
       makePlaytimeBar(summaries, perfect),
@@ -8400,8 +8620,8 @@ Type the name to confirm:`) !== row.name) return;
   }
 
   /**
-   * Minutes of play as calendar time, from the biggest unit there is down to days (0 weeks shown too):
-   * { parts, short: "1y 11mo 0w 5d", long: "1 year, 11 months, 0 weeks and 5 days" }; all empty under a day.
+   * Minutes of play as calendar time, from the biggest unit there is down to days, without the ones at 0:
+   * { parts, short: "1y 11mo 5d", long: "1 year, 11 months and 5 days" }; all empty under a day.
    * A year is 365 days, a month 30.44 (a year's average), a week 7.
    */
   function lifeTime(minutes) {
@@ -8409,7 +8629,7 @@ Type the name to confirm:`) !== row.name) return;
     const parts = [];
     for (const [size, short, one, many] of [[365, "y", "year", "years"], [30.44, "mo", "month", "months"], [7, "w", "week", "weeks"], [1, "d", "day", "days"]]) {
       const count = Math.floor(days / size);
-      if (!count && !parts.length) continue;   // nothing bigger yet: start at the first unit there is (then every one, 0 too)
+      if (!count) continue;
       days -= Math.round(count * size);
       parts.push({ count, word: count === 1 ? one : many, short: `${count}${short}`, long: `${count} ${count === 1 ? one : many}` });
     }
@@ -8984,7 +9204,7 @@ Type the name to confirm:`) !== row.name) return;
     for (let date = new Date(start), i = 0; date <= today; date.setDate(date.getDate() + 1), i++) {
       const count = days.get(keyOf(date)) ?? 0;
       const level = CALENDAR_LEVELS.filter((from) => count >= from).length;
-      const cell = make("span", `calendar-day calendar-day--${level}`, String(date.getDate()));
+      const cell = make("span", `calendar-day calendar-day--${level}`);
       cell.title = `${count ? format.number(count) : "No"} ${count === 1 ? "achievement" : "achievements"} · ${dayFormat.format(date)}`;
       grid.appendChild(cell);
       unlocks += count;
@@ -9023,8 +9243,12 @@ Type the name to confirm:`) !== row.name) return;
     const scroll = make("div", "calendar-scroll");
     const inner = make("div", "calendar-inner");
     inner.append(months, grid);
+    // One picture to a screen reader, with what it shows (not 365 squares). The facts above it say the rest.
+    inner.setAttribute("role", "img");
+    inner.setAttribute("aria-label", `${counted(unlocks, "achievement")} in the last 52 weeks, on ${counted(active, "active day")}`);
     scroll.appendChild(inner);
     const legend = make("p", "calendar-legend");
+    legend.setAttribute("aria-hidden", "true");
     legend.append("Less", ...[0, 1, 2, 3, 4].map((level) => make("span", `calendar-day calendar-day--${level}`)), "More");
     box.replaceChildren(make("h2", "section-title", "Hunting calendar"), facts, scroll, legend);
     scroll.scrollLeft = scroll.scrollWidth;   // on a narrow screen: the latest weeks in view
@@ -9036,7 +9260,7 @@ Type the name to confirm:`) !== row.name) return;
 
   const PLAYING_SHOWN = 5;   // games in "Most played right now"
 
-  /** The games played most in the last two weeks (Steam's playtime_2weeks): cards like Recently perfected's, with how far each one is. */
+  /** The games played most in the last two weeks (Steam's playtime_2weeks): cards like the perfect games', with how far each one is. */
   function renderPlaying(box, profile, summaries) {
     const recent = profile.games.filter((game) => Number(game.recent) > 0)
       .sort((a, b) => b.recent - a.recent).slice(0, PLAYING_SHOWN);
@@ -9076,7 +9300,7 @@ Type the name to confirm:`) !== row.name) return;
     box.replaceChildren(title, list);
   }
 
-  // --- Player: recently perfected ----------------------------------------------------------------------
+  // --- Player: perfect games, the latest ----------------------------------------------------------------------
 
   const SPOTLIGHT_SHOWN = 4;   // perfect games in the spotlight
 
@@ -9086,12 +9310,20 @@ Type the name to confirm:`) !== row.name) return;
     return game.lastUnlock;
   }
 
-  /** The last SPOTLIGHT_SHOWN games perfected, newest first: big cards with the game's art. */
+  /** The last SPOTLIGHT_SHOWN games perfected, newest first: big cards with the game's art. Only one: just a line. */
   function renderSpotlight(box, summaries) {
     const recent = summaries.filter((game) => perfectedAt(game) > 0)
       .sort((a, b) => perfectedAt(b) - perfectedAt(a))
       .slice(0, SPOTLIGHT_SHOWN);
     if (!recent.length) return box.replaceChildren();
+    if (recent.length === 1) {
+      const [game] = recent;
+      const line = makeNavLink("spotlight-line", { u: player.input, app: game.appid });
+      const when = make("span", "spotlight-when", `perfected ${format.ago(perfectedAt(game))}`);
+      when.title = format.date(perfectedAt(game));
+      line.append(makePerfectStar(), make("span", "spotlight-name", game.name), when);
+      return box.replaceChildren(line);
+    }
     const list = make("ol", "spotlight-list");
     for (const game of recent) {
       const item = make("li");
@@ -9108,7 +9340,9 @@ Type the name to confirm:`) !== row.name) return;
       item.appendChild(card);
       list.appendChild(item);
     }
-    box.replaceChildren(make("h2", "section-title", "Recently perfected"), list);
+    const title = make("h2", "section-title", "Perfect games ");
+    title.appendChild(make("span", "playing-when", "· most recent first"));
+    box.replaceChildren(title, list);
   }
 
   // --- Player: closest to perfect --------------------------------------------------------------------
@@ -9165,6 +9399,13 @@ Type the name to confirm:`) !== row.name) return;
   const steamGuideUrl = (appid, achievement) =>
     `https://steamcommunity.com/app/${appid}/guides/?${new URLSearchParams({ searchText: achievement, browsefilter: "toprated" })}`;
 
+  /** "Guide": Steam's guides for one achievement, in a new tab. */
+  function makeGuideLink(appid, achievement) {
+    const guide = makeLink("nearly-guide", steamGuideUrl(appid, achievement), "Guide");
+    guide.title = `Guides for "${achievement}" on Steam`;
+    return guide;
+  }
+
   /**
    * A card: the top (icon, name, progress) opens the game in Cheevio; each missing achievement
    * below has a link to its guides on Steam (new tab).
@@ -9195,8 +9436,7 @@ Type the name to confirm:`) !== row.name) return;
     const rows = make("ul", "nearly-missing");
     for (const achievement of missing.slice(0, MISSING_SHOWN)) {
       const row = make("li", "nearly-missing-row");
-      const guide = makeLink("nearly-guide", steamGuideUrl(game.appid, achievement.name), "Guide");
-      guide.title = `Guides for "${achievement.name}" on Steam`;
+      const guide = makeGuideLink(game.appid, achievement.name);
       row.append(makeFramedPicture("nearly-missing-icon", game.appid, achievement),
         make("span", "nearly-missing-name", achievement.name), makeRarity(achievement.percent), guide);
       rows.appendChild(row);
@@ -9216,19 +9456,23 @@ Type the name to confirm:`) !== row.name) return;
   const PAST_AFTER = 180;     // days since the last unlock from which a started game counts as "the past"
   const DAY = 86400;
 
+  const HUNT_QUICK = 30;      // achievements: up to this many is a "Quick one", more a "Big one"…
+  const HUNT_MOST = 150;      // …and a game with more than this is never suggested
+  const HUNT_RAREST = 0.1;    // nor one with a locked achievement under this % of players have (as good as unobtainable)
+
   /**
-   * The three cards, in order: a big game not started yet, a noticeably smaller one not started yet,
+   * The three cards, in order: a big game not started yet, a quick one not started yet (see HUNT_QUICK),
    * and a started, unfinished one left alone a while. Each has its tag (after the name) and tooltip.
    */
   const HUNT_KINDS = {
     big: {
       label: "Big one · not hunted yet",
-      about: (game) => `You haven't tried hunting this game yet. A big one: ${size(game)}.`,
+      about: (game) => `You haven't tried hunting this game yet. A big one (${HUNT_QUICK + 1} to ${HUNT_MOST} achievements): ${size(game)}.`,
       tag: "fresh",
     },
     small: {
       label: "Quick one · not hunted yet",
-      about: (game) => `You haven't tried hunting this game yet. A quick one: ${size(game)}.`,
+      about: (game) => `You haven't tried hunting this game yet. A quick one (up to ${HUNT_QUICK} achievements): ${size(game)}.`,
       tag: "fresh",
     },
     past: {
@@ -9252,55 +9496,41 @@ Type the name to confirm:`) !== row.name) return;
   }
 
   /**
-   * How big each game is next to the others, 0–1, by achievements and by play time separately
-   * (0 = the smallest, 1 = the biggest): appid → { total, playtime }.
-   */
-  function sizeRanks(games) {
-    const ranks = new Map(games.map((game) => [game.appid, { total: 0, playtime: 0 }]));
-    for (const key of ["total", "playtime"]) {
-      // The share of the other games that are smaller; equal ones share a rank (many have 0 h played).
-      const values = games.map((game) => game[key]).sort((a, b) => a - b);
-      for (const game of games) {
-        // The first value not smaller than this game's (a binary search: big libraries have thousands).
-        let smaller = 0;
-        for (let high = values.length; smaller < high; ) {
-          const middle = (smaller + high) >> 1;
-          if (values[middle] < game[key]) smaller = middle + 1; else high = middle;
-        }
-        ranks.get(game.appid)[key] = values.length > 1 ? smaller / (values.length - 1) : 0.5;
-      }
-    }
-    return ranks;
-  }
-
-  /**
-   * The pools the three cards are drawn from (appid → game):
-   *   big    not started, in the top quarter by achievements or by play time
-   *   small  not started, in the bottom half by both (so it is clearly smaller than any "big" one)
+   * The pools the three cards are drawn from (appid → game), all without endless lists and as good as
+   * unobtainable achievements (HUNT_MOST, HUNT_RAREST):
+   *   big    not started, more than HUNT_QUICK achievements
+   *   small  not started, up to HUNT_QUICK
    *   past   started, unfinished, last unlock PAST_AFTER days ago or more (any started one if none is)
    */
   function huntPools(summaries) {
-    const withAchievements = summaries.filter((game) => game.loaded && game.total);
-    const fresh = withAchievements.filter((game) => !game.unlocked);
-    const ranks = sizeRanks(fresh);
-    const big = fresh.filter((game) => Math.max(ranks.get(game.appid).total, ranks.get(game.appid).playtime) >= 0.75);
-    const small = fresh.filter((game) => ranks.get(game.appid).total <= 0.5 && ranks.get(game.appid).playtime <= 0.5);
-    const started = withAchievements.filter((game) => game.unlocked && !game.perfect);
+    const sensible = summaries.filter((game) => game.loaded && game.total && !game.perfect && game.total <= HUNT_MOST
+      && !missingOf(game).some((item) => item.percent != null && item.percent < HUNT_RAREST));
+    const fresh = sensible.filter((game) => !game.unlocked);
+    const started = sensible.filter((game) => game.unlocked);
     const before = Date.now() / 1000 - PAST_AFTER * DAY;
     const old = started.filter((game) => game.lastUnlock && game.lastUnlock < before);
     const byId = (games) => new Map(games.map((game) => [game.appid, game]));
-    return { big: byId(big), small: byId(small), past: byId(old.length ? old : started) };
+    return { big: byId(fresh.filter((game) => game.total > HUNT_QUICK)), small: byId(fresh.filter((game) => game.total <= HUNT_QUICK)),
+      past: byId(old.length ? old : started) };
   }
+
+  // Today's picks, so they're the same on every load until tomorrow (or Shuffle): { day, picks: { steamid: { kind: appid } } }.
+  const HUNT_KEY = "cheevio.huntPicks";
+  const huntPicks = () => {
+    const kept = memory.get(HUNT_KEY);
+    return kept?.day === new Date().toDateString() && kept.picks ? kept.picks : {};
+  };
 
   /**
    * "Hunt next", in a small grid under "Closest to perfect": one card of each kind in HUNT_KINDS,
-   * picked at random from its pool. The picks stay put while more games load (unless one no longer
-   * fits its kind); "Shuffle" draws new ones, avoiding those on screen when it can.
+   * picked at random from its pool, for the day (huntPicks). The picks stay put while more games load (unless
+   * one no longer fits its kind); "Shuffle" draws new ones, avoiding those on screen when it can.
    */
   function makeHuntSection() {
     const section = make("section", "hunt");
     let pools = { big: new Map(), small: new Map(), past: new Map() };
-    let picked = {};        // kind → appid on screen
+    const steamid = player.profile?.steamid ?? "";
+    let picked = { ...huntPicks()[steamid] };   // kind → appid on screen
     let wish = null;        // a wishlist deal from Dealium (setWish), shown after the others
 
     const shuffle = make("button", "button button--small", "Shuffle");
@@ -9321,6 +9551,7 @@ Type the name to confirm:`) !== row.name) return;
         const [appid] = pickRandom([...pools[kind].keys()].filter((id) => !taken.has(id)), 1);
         if (appid) picked[kind] = appid;
       }
+      memory.set(HUNT_KEY, { day: new Date().toDateString(), picks: { ...huntPicks(), [steamid]: picked } });
     }
 
     function draw() {
@@ -9332,7 +9563,8 @@ Type the name to confirm:`) !== row.name) return;
       const list = make("ol", `hunt-list${wish ? " hunt-list--wish" : ""}`);
       for (const kind of kinds) list.appendChild(makeHuntCard(pools[kind].get(picked[kind]), kind));
       if (wish) list.appendChild(wish.none ? makeWishNone(wish) : makeWishCard(wish));
-      section.replaceChildren(head, list);
+      const note = make("p", "hunt-note", `Quick: up to ${HUNT_QUICK} achievements. Big: ${HUNT_QUICK + 1} to ${HUNT_MOST}. New picks every day.`);
+      section.replaceChildren(head, ...(kinds.length ? [note] : []), list);
     }
 
     function render(summaries) {
@@ -9507,28 +9739,30 @@ Type the name to confirm:`) !== row.name) return;
       const without = summaries.filter((game) => game.loaded && !game.total).length;
       title.textContent = without ? "Games with achievements" : "Games";
       title.title = without ? `${counted(games.length, "game")} of ${format.number(summaries.length)} have achievements; ${counted(without, "game")} without any aren't listed.` : "";
+      // The filters' numbers are of the games the search matches.
+      const matches = settings.search ? games.filter((game) => game.name.toLowerCase().includes(settings.search)) : games;
+      const missesSets = (game) => game.perfect && game.unlocked < game.total;
       const counts = {
-        all: games.length,
-        perfect: games.filter((game) => game.perfect).length,
-        sets: games.filter((game) => game.perfect && game.unlocked < game.total).length,
-        progress: games.filter((game) => game.unlocked && !game.perfect).length,
-        none: games.filter((game) => !game.unlocked).length,
+        all: matches.length,
+        perfect: matches.filter((game) => game.perfect).length,
+        sets: matches.filter(missesSets).length,
+        progress: matches.filter((game) => game.unlocked && !game.perfect).length,
+        none: matches.filter((game) => !game.unlocked).length,
       };
       for (const button of filterButtons) {
         const id = button.dataset.filter;
         button.setAttribute("aria-pressed", String(id === settings.filter));
         button.textContent = `${FILTERS.find(([key]) => key === id)[1]} ${format.number(counts[id])}`;
         // Only when some game has extra sets left (or while it's the one picked).
-        if (id === "sets") button.hidden = !counts.sets && settings.filter !== "sets";
+        if (id === "sets") button.hidden = !games.some(missesSets) && settings.filter !== "sets";
       }
 
-      const shown = games
+      const shown = matches
         .filter((game) => settings.filter === "all"
           || (settings.filter === "perfect" && game.perfect)
-          || (settings.filter === "sets" && game.perfect && game.unlocked < game.total)
+          || (settings.filter === "sets" && missesSets(game))
           || (settings.filter === "progress" && game.unlocked && !game.perfect)
           || (settings.filter === "none" && !game.unlocked))
-        .filter((game) => !settings.search || game.name.toLowerCase().includes(settings.search))
         .sort((a, b) => SORTERS[settings.sort](a, b) || a.name.localeCompare(b.name));
 
       list.replaceChildren(...shown.slice(0, limit).map(makeGameRow));
@@ -9572,7 +9806,7 @@ Type the name to confirm:`) !== row.name) return;
     top.append(name);
     const { left, bonus } = pointsLeft(game);
     if (left) {
-      const points = make("span", "game-row-points", `+${format.number(left)} pts`);
+      const points = make("span", "game-row-points", `${format.number(left)} pts left`);
       points.title = `${format.number(left)} more Hunt Score points if ${game.unlocked ? `the ${format.number(game.total - game.unlocked)} left are` : "everything's"} unlocked`
         + `, ${format.number(bonus)} of them ${game.perfect ? "for finishing the extra sets" : "bonus"}`;
       top.append(points);
@@ -9584,16 +9818,17 @@ Type the name to confirm:`) !== row.name) return;
       const time = make("span", "game-row-playtime");
       if (lastDate) {
         const perfect = game.perfect;
-        const when = make("span", perfect ? "game-row-perfected" : "game-row-last", format.date(game.lastUnlock));
+        const when = make("span", perfect ? "game-row-perfected" : "game-row-last", `${perfect ? "perfected" : "last unlock"} ${format.date(game.lastUnlock)}`);
         when.title = `Last achievement unlocked ${format.date(game.lastUnlock)} (${format.ago(game.lastUnlock)})`;
         time.append(when);
         if (game.playtime) time.append(" · ");
       }
       if (game.playtime) {
-        time.append(format.playtime(game.playtime));
+        time.append(`${format.playtime(game.playtime)} played`);
         if (game.minutesPer) {
-          time.append(` · ${format.perAchievement(game.minutesPer)}`);
-          time.title = `${format.playtime(game.playtime)} played: about ${format.perAchievement(game.minutesPer).replace(" each", "")} per achievement unlocked`;
+          const per = format.perAchievement(game.minutesPer);   // "2.3 h", "<1 min"
+          time.append(` · ${per.startsWith("<") ? "" : "~"}${per}/achievement`);
+          time.title = `${format.playtime(game.playtime)} played: about ${per} for each achievement unlocked`;
         }
       }
       top.append(time);
@@ -9636,7 +9871,7 @@ Type the name to confirm:`) !== row.name) return;
     try {
       profile = await loadPlayer(input);
     } catch (error) {
-      showProfileError(error);
+      showProfileError(error, input);
       return;
     }
     const owned = profile.games.find((item) => item.appid === appid);
@@ -9664,7 +9899,7 @@ Type the name to confirm:`) !== row.name) return;
     }
 
     const icons = new Map(schema.map((item) => [item.id, item]));
-    const achievements = mine.map((item) => ({ ...item, ...pick(icons.get(item.id)) }));
+    const achievements = mine.map((item) => ({ ...item, ...pick(icons.get(item.id)), description: describe(item, icons.get(item.id)) }));
     const summary = summarize(game);
     app.replaceChildren(makeBack(), makeGameHeader(profile, summary), makeAchievementsSection(achievements));
     showLinkedAchievement();
@@ -9686,8 +9921,6 @@ Type the name to confirm:`) !== row.name) return;
     button.className = "achievement-link";
     button.querySelector("span").classList.add("achievement-link-text");
     button.querySelector("span").setAttribute("role", "status");
-    // (Not a click on the row: that would reveal a hidden one.)
-    for (const type of ["click", "keydown"]) button.addEventListener(type, (event) => event.stopPropagation());
     return button;
   }
 
@@ -9730,6 +9963,8 @@ Type the name to confirm:`) !== row.name) return;
   const pick = (schemaItem) => schemaItem
     ? { icon: schemaItem.icon, iconGray: schemaItem.iconGray, hidden: schemaItem.hidden }
     : { icon: "", iconGray: "", hidden: false };
+  // (A hidden one's description: the player's own list leaves it out, the game's list has it.)
+  const describe = (item, schemaItem) => item.description || schemaItem?.description || "";
 
   function makeBack() {
     const back = makeNavLink("back", { u: player.input });
@@ -9750,19 +9985,16 @@ Type the name to confirm:`) !== row.name) return;
     return rates[Math.min(unlocked, rates.length) - 1];
   }
 
-  /** "Top ~4% of players" under a game's numbers; null when it can't be told. */
+  /** "~11% of owners got this far" under a game's numbers; null when it can't be told. */
   function makeGameRank(list, unlocked, total) {
     const share = shareWithAsMany(list, unlocked);
     if (share == null) return null;
     const line = make("p", "game-rank");
-    if (share <= 50) {
-      line.append(make("strong", "", `Top ~${format.percent(Math.max(share, 0.1)).replace("<", "")}`), " of players");
-    } else {
-      line.append("Ahead of ", make("strong", "", `~${Math.round(100 - share)}%`), " of players");
-    }
+    line.append(make("strong", "", `~${format.percent(Math.max(share, 0.1)).replace("<", "")}`),
+      unlocked >= total ? " of owners have every achievement" : " of owners got this far");
     line.title = unlocked >= total
       ? `About ${format.percent(share)} of the game's owners have every achievement, going by Steam's rarest one.`
-      : `An estimate from Steam's global unlock rates: about ${format.percent(share)} of the game's owners have ${format.number(unlocked)} or more achievements.`;
+      : `An estimate from Steam's global unlock rates: about ${format.percent(share)} of the game's owners have unlocked ${format.number(unlocked)} or more achievements. Not a ranking.`;
     return line;
   }
 
@@ -9874,7 +10106,7 @@ Type the name to confirm:`) !== row.name) return;
     function render() {
       for (const [id, button] of showButtons) button.setAttribute("aria-pressed", String(id === show));
       const sorted = achievements.filter((item) => shows[show](item)
-        && (!query || `${item.name} ${item.description ?? ""}`.toLowerCase().includes(query)));
+        && (!query || `${item.name} ${isSecret(item) ? "" : item.description ?? ""}`.toLowerCase().includes(query)));
       title.textContent = sorted.length === achievements.length
         ? `Achievements (${format.number(achievements.length)})`
         : `Achievements (${format.number(sorted.length)} of ${format.number(achievements.length)})`;
@@ -9885,14 +10117,22 @@ Type the name to confirm:`) !== row.name) return;
         sorted.sort((a, b) => (b.achieved - a.achieved)
           || (a.achieved ? b.time - a.time : byPercent(a, b)));
       }
-      list.replaceChildren(...sorted.map(makeAchievementRow));
+      list.replaceChildren(...sorted.map((item) => makeAchievementRow(item)));
     }
     render();
     return section;
   }
 
+  /** A hidden achievement not unlocked, and not revealed on this page yet. */
+  const isSecret = (item) => item.hidden && !item.achieved && !item.revealed;
+
+  /**
+   * One achievement: an <li>. A secret one is blurred, with a "click to reveal" button over it, and what it is
+   * (name, description, guide) isn't in the page at all until then: screen readers and "find in page" would spoil it.
+   */
   function makeAchievementRow(item) {
-    const row = make("li", `achievement${item.achieved ? " achievement--unlocked" : ""}`);
+    const secret = isSecret(item);
+    const row = make("li", `achievement${item.achieved ? " achievement--unlocked" : ""}${secret ? " achievement--secret" : ""}`);
     row.dataset.id = item.id;
     // Framed in its rarity's colour (css: .achievement-icon--legendary …).
     const tier = rarity(item.percent);
@@ -9900,8 +10140,9 @@ Type the name to confirm:`) !== row.name) return;
       item.achieved ? item.icon : (item.iconGray || item.icon)));
 
     const text = make("div", "achievement-text");
-    text.append(make("span", "achievement-name", item.name),
-      make("span", "achievement-description", item.description || (item.hidden ? "Hidden achievement" : "")));
+    text.append(make("span", "achievement-name", secret ? "Hidden achievement" : item.name),
+      make("span", "achievement-description", secret ? "Click to see what it is"
+        : item.description || (item.hidden ? "Steam doesn't share a description for this one." : "")));
     row.appendChild(text);
 
     const side = make("div", "achievement-side");
@@ -9914,31 +10155,31 @@ Type the name to confirm:`) !== row.name) return;
       const when = make("span", "achievement-when", item.time ? format.date(item.time) : "Unlocked");
       if (item.time) when.title = format.ago(item.time);
       side.appendChild(when);
+    } else if (!secret) {
+      side.appendChild(makeGuideLink(Number(new URLSearchParams(location.search).get("app")), item.name));
     }
     row.append(side, makeAchievementLink(item));
+    if (!secret) return row;
 
-    // A hidden one not unlocked yet: blurred until clicked, so it isn't spoiled by accident.
-    if (item.hidden && !item.achieved) {
-      row.classList.add("achievement--secret");
-      row.tabIndex = 0;
-      row.setAttribute("role", "button");
-      row.setAttribute("aria-label", "Hidden achievement, click to reveal");
-      const reveal = () => {
-        unlockSite("spoiler");
-        const state = siteState();
-        state.reveals = (state.reveals || 0) + 1;
-        memory.set(SITE_KEY, state);
-        if (state.reveals >= 25) unlockSite("dark-passenger");
-        row.classList.remove("achievement--secret");
-        row.removeAttribute("role");
-        row.removeAttribute("aria-label");
-        row.removeAttribute("tabindex");
-      };
-      row.addEventListener("click", reveal, { once: true });
-      row.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); reveal(); }
-      });
-    }
+    for (const part of [text, side]) part.setAttribute("aria-hidden", "true");   // (only there to be blurred)
+    const reveal = make("button", "achievement-reveal", "Hidden achievement · click to reveal");
+    reveal.type = "button";
+    reveal.addEventListener("click", () => {
+      unlockSite("spoiler");
+      const state = siteState();
+      state.reveals = (state.reveals || 0) + 1;
+      memory.set(SITE_KEY, state);
+      if (state.reveals >= 25) unlockSite("dark-passenger");
+      item.revealed = true;   // (stays so when the list is sorted or filtered)
+      const shown = makeAchievementRow(item);
+      shown.classList.toggle("achievement--linked", row.classList.contains("achievement--linked"));
+      row.replaceWith(shown);
+      // The button is gone: focus goes to what it revealed, so it's read out and Tab carries on from there.
+      const words = shown.querySelector(".achievement-text");
+      words.tabIndex = -1;
+      words.focus({ preventScroll: true });
+    });
+    row.appendChild(reveal);
     return row;
   }
 
@@ -10153,7 +10394,7 @@ Type the name to confirm:`) !== row.name) return;
       }
     } else {
       intro.appendChild(make("p", "board-mine-hint",
-        "Mark your own profile with the ♡ on the home page to see your place here."));
+        "Open your own profile and press ♡ This is me to see your place here."));
     }
     app.replaceChildren(...shown);
   }
@@ -10317,28 +10558,46 @@ Type the name to confirm:`) !== row.name) return;
     if (!country) where.appendChild(make("span", "board-where-globe", "🌍"));
     where.appendChild(make("span", "board-where-name", country ? countryName(country) : "Global"));
     const players = country ? (countries ?? []).find((entry) => entry.code === country)?.players : total;
-    if (players) where.append(` · ${format.number(players)} ${players === 1 ? "hunter" : "hunters"}`);
+    if (players) {
+      where.append(` · ${format.number(players)} ${players === 1 ? "hunter" : "hunters"}`);
+      where.title = "Steam profiles looked up on Cheevio, with all their games counted. The cheevos page's \u201c% of hunters\u201d counts "
+        + "everyone who has earned cheevos on Cheevio lately instead, so its number differs.";
+    }
     text.appendChild(where);
     heading.append(badge, text);
     return heading;
   }
 
   /**
-   * "Global" or one country, each with its flag and how many players it has on the scoreboard: a
-   * small menu of links (a plain <select> can't show pictures, and Windows shows flag emoji as letters).
+   * "Global" or one country, each with its flag and how many players it has on the scoreboard: a button and the
+   * list of links it opens (a plain <select> can't show pictures, and Windows shows flag emoji as letters).
+   * The arrow keys, Home and End go through the list.
    */
   function makeCountryPicker(countries, current) {
-    const menu = make("details", "board-country");
-    const summary = make("summary", "board-country-button");
-    summary.setAttribute("aria-label", `Country: ${current ? countryName(current) : "Global"}`);
+    const menu = make("div", "board-country");
+    const button = make("button", "board-country-button");
+    button.type = "button";
+    button.setAttribute("aria-label", `Country: ${current ? countryName(current) : "Global"}`);
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", "board-country-list");
     const label = (code) => {
       const flag = code ? makeFlag(code) : make("span", "board-country-globe", "🌍");
       if (flag) flag.removeAttribute("title");
       return [flag, make("span", "board-country-name", code ? countryName(code) : "Global")];
     };
-    summary.append(...label(current), make("span", "board-country-caret", "▾"));
+    button.append(...label(current), make("span", "board-country-caret", "▾"));
 
     const list = make("ul", "board-country-list");
+    list.id = "board-country-list";
+    list.hidden = true;
+    const open = (on) => {
+      list.hidden = !on;
+      button.setAttribute("aria-expanded", String(on));
+    };
+    button.addEventListener("click", () => {
+      open(list.hidden);
+      if (!list.hidden) (list.querySelector('[aria-current="true"]') ?? list.querySelector("a")).focus();
+    });
     const known = [...countries];
     if (current && !known.some((item) => item.code === current)) known.push({ code: current, players: 0 });
     const total = countries.reduce((sum, item) => sum + item.players, 0);
@@ -10352,11 +10611,20 @@ Type the name to confirm:`) !== row.name) return;
       link.append(...label(code));
       if (players != null) link.append(make("span", "board-country-count", format.number(players)));
       else if (total) link.title = "Everyone on the scoreboard";
-      link.addEventListener("click", () => { menu.open = false; });
+      link.addEventListener("click", () => open(false));
       item.appendChild(link);
       list.appendChild(item);
     }
-    menu.append(summary, list);
+    menu.append(button, list);
+    menu.addEventListener("keydown", (event) => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      if (list.hidden) return button.click();
+      const links = [...list.querySelectorAll("a")];
+      const at = links.indexOf(document.activeElement);
+      const to = { ArrowDown: Math.min(at + 1, links.length - 1), ArrowUp: Math.max(at - 1, 0), Home: 0, End: links.length - 1 }[event.key];
+      links[to].focus();
+    });
 
     // Closes on a click elsewhere or Escape (once it's off the page, it stops listening).
     const close = (event) => {
@@ -10365,10 +10633,10 @@ Type the name to confirm:`) !== row.name) return;
         document.removeEventListener("keydown", close);
         return;
       }
-      if (!menu.open) return;
+      if (list.hidden) return;
       if (event.type === "keydown" ? event.key === "Escape" : !menu.contains(event.target)) {
-        menu.open = false;
-        if (event.type === "keydown") summary.focus();
+        open(false);
+        if (event.type === "keydown") button.focus();
       }
     };
     document.addEventListener("click", close);
@@ -10494,7 +10762,24 @@ Type the name to confirm:`) !== row.name) return;
     return button;
   }
 
-  function makeCompareForm(input, profile) {
+  /**
+   * Around a compare that can't be shown: "← Back to <profile>" and the compare form again, for the
+   * profile at `input`. Without one: a way home. `failed`: the profile that can't be compared (not offered
+   * again as "With me"); `typed`: what the form's box starts with.
+   */
+  function addCompareExit(input, profile, { failed = "", typed = "" } = {}) {
+    const back = makeNavLink("back", input ? { u: profileKey(input) } : {});
+    back.textContent = input ? `← Back to ${profile?.name || profileKey(input)}` : "← Back to the home page";
+    app.prepend(back);
+    if (!input) return;
+    const again = make("section", "compare-again");
+    const form = makeCompareForm(input, profile ?? {}, failed);
+    form.querySelector("input").value = typed;
+    again.append(make("p", "compare-invite", `Compare ${profile?.name || profileKey(input)} with someone else:`), form);
+    app.append(again);
+  }
+
+  function makeCompareForm(input, profile, failed = "") {
     const box = make("div", "compare-form");
     const form = make("form", "search search--small compare-search");
     form.setAttribute("role", "search");
@@ -10513,7 +10798,8 @@ Type the name to confirm:`) !== row.name) return;
     box.appendChild(form);
     // "With me": the visitor's own profile (the heart on the home page) on the left.
     const mine = myProfile();
-    if (mine?.input && mine.steamid !== profile.steamid) {
+    const isFailed = failed && [mine?.input, mine?.steamid].some((key) => key && profileKey(key).toLowerCase() === profileKey(failed).toLowerCase());
+    if (mine?.input && mine.steamid !== profile.steamid && !isFailed) {
       const me = makeNavLink("compare-me", { u: mine.input, vs: profileKey(input) });
       if (mine.avatar) me.appendChild(makeImage("compare-me-avatar", mine.avatar));
       me.append("With me");
@@ -10528,7 +10814,6 @@ Type the name to confirm:`) !== row.name) return;
    * a lookup unless it was opened before), then their numbers and the games they both own.
    */
   async function showCompare(inputA, inputB) {
-    unlockSite("rival");
     const seenBefore = { ...siteState().seen };   // the profiles opened before this compare (One Batch, Two Batch)
     clearInterval(viewTimer);
     onProgress = null;
@@ -10538,10 +10823,19 @@ Type the name to confirm:`) !== row.name) return;
       const params = new URLSearchParams(location.search);
       return params.get("u") === inputA && params.get("vs") === inputB && !params.get("app");
     };
-    const same = () => {
+    const same = (profile) => {
       app.replaceChildren(makeMessage("That's the same profile", "Pick someone else to compare with."));
+      addCompareExit(inputA, profile);
     };
-    if (profileKey(inputA).toLowerCase() === profileKey(inputB).toLowerCase()) { unlockSite("self-love"); return same(); }
+    const comparable = (profile) => Boolean(profile?.public && profile.games?.length);
+    const keyA = profileKey(inputA).toLowerCase();
+    if (keyA === profileKey(inputB).toLowerCase()) {
+      // Nothing is loaded for this, so Self-Love only counts for a profile that has been opened here.
+      const known = player.input === keyA && player.profile ? player.profile : (await store.get(keyA).catch(() => null))?.profile;
+      if (!here()) return;
+      if (comparable(known)) unlockSite("self-love");
+      return same(known);
+    }
     const asks = [];
     for (const input of [inputA, inputB]) if (await lookupNeedsAsk(input)) asks.push(input);
     if (!here()) return;
@@ -10555,6 +10849,16 @@ Type the name to confirm:`) !== row.name) return;
     const loads = [inputA, inputB].map((input, i) => loadInto(states[i], input));
     for (const load of loads) load.catch(() => {});   // each is awaited (and its error shown) below
 
+    // One side can't be compared (its error is on screen): a way back to the other one, and the form to try
+    // someone else with it. `typed`: put in the form's box, to correct.
+    const inputs = [inputA, inputB];
+    const offerExit = async (failed, typed = "") => {
+      const other = sides[0]?.profile ?? await loads[1 - failed].catch(() => null);
+      if (!here()) return;
+      if (comparable(other)) addCompareExit(inputs[1 - failed], other, { failed: inputs[failed], typed });
+      else addCompareExit("", null);
+    };
+
     const sides = [];
     for (const i of [0, 1]) {
       const state = states[i];
@@ -10563,15 +10867,19 @@ Type the name to confirm:`) !== row.name) return;
       try {
         profile = await loads[i];
       } catch (error) {
-        if (here()) showProfileError(error);
+        if (!here()) return;
+        showProfileError(error);
+        // (Not over a human check: that one carries on by itself.)
+        if (error.status !== 403) await offerExit(i, error.status === 404 ? inputs[i] : "");
         return;
       }
       if (!here()) return;
-      if (sides[0]?.profile.steamid === profile.steamid) { unlockSite("self-love"); return same(); }
-      if (!profile.public || !profile.games.length) {
+      if (sides[0]?.profile.steamid === profile.steamid) { unlockSite("self-love"); return same(profile); }
+      if (!comparable(profile)) {
         app.replaceChildren(makePlayerHeader(profile), subMessage(
           !profile.public ? "This profile is private" : "No games to compare",
           "Cheevio can only compare public Steam profiles whose game details are public too."));
+        await offerExit(i);
         return;
       }
       rememberProfile(profile, state.input);
@@ -10582,6 +10890,7 @@ Type the name to confirm:`) !== row.name) return;
       sides.push({ input: state.input, profile, progress: state.progress });
     }
     setTitle(`${sides[0].profile.name} vs ${sides[1].profile.name}`);
+    unlockSite("rival");   // (and every cheevo below: only once both profiles are in)
     const ids = sides.map((side) => side.profile.steamid);
     if (ids.every((id) => seenBefore[id])) unlockSite("one-batch");
     const me = myProfile()?.steamid;
@@ -10960,7 +11269,7 @@ Type the name to confirm:`) !== row.name) return;
       + "The profile's calendar counts the last 52 weeks instead, so its total differs.";
     stats.append(
       achievementsTile,
-      tile(format.number(numbers.perfected.length), "Games perfected",
+      tile(format.number(numbers.perfected.length), numbers.perfected.length === 1 ? "Game perfected" : "Games perfected",
         versus(numbers.perfected.length, numbers.lastYear.perfected), "stat--perfect"),
       tile(format.number(numbers.games.length), "Games with unlocks"),
       tile(format.number(numbers.legendary), "Legendary unlocks", "1% of players or fewer", "stat--legendary"),
@@ -11091,7 +11400,7 @@ Type the name to confirm:`) !== row.name) return;
       ...playerCard(profile),
       kicker: `${numbers.year} Wrapped · my year in achievements`,
       stats: [
-        [format.number(numbers.perfected.length), "Games perfected", PERFECT_GRADIENT],
+        [format.number(numbers.perfected.length), numbers.perfected.length === 1 ? "Game perfected" : "Games perfected", PERFECT_GRADIENT],
         [format.number(numbers.unlocks.length), "Achievements"],
         [format.number(numbers.legendary), "Legendary unlocks", "#f5c542"],
         [format.number(numbers.streak), numbers.streak === 1 ? "Day streak" : "Days in a row"],

@@ -113,13 +113,13 @@ window.cheevio = {};
       return "";
     },
 
-    /** Minutes of play per achievement → "25 min each", "1.5 h each", "12 h each". */
+    /** Minutes of play per achievement → "25 min", "1.5 h", "12 h". */
     perAchievement(minutes) {
       if (!(minutes > 0)) return "";
-      if (minutes < 1) return "<1 min each";
-      if (minutes < 60) return `${Math.round(minutes)} min each`;
+      if (minutes < 1) return "<1 min";
+      if (minutes < 60) return `${Math.round(minutes)} min`;
       const hours = minutes / 60;
-      return `${hours < 10 ? hours.toFixed(1).replace(/\.0$/, "") : numberFormat.format(Math.round(hours))} h each`;
+      return `${hours < 10 ? hours.toFixed(1).replace(/\.0$/, "") : numberFormat.format(Math.round(hours))} h`;
     },
 
     /** Minutes played → "1,234 h", "45 min". */

@@ -1,5 +1,5 @@
 /* version.js
-   The site's version, always in the bottom-left corner of the window (plain text, not a link):
+   The site's version, at the end of the footer (plain text, not a link):
    <the last commit's date><its short hash><number of commits>, all together, shown as "v20261209879054b65" (sylent.eu's project cards show the same).
 
    Sites deployed by a GitHub workflow have it stamped into the script tag (data-version), so it's
@@ -22,7 +22,7 @@
     const version = document.createElement("div");
     version.className = "site-version";
     version.textContent = `v${text}`;
-    document.body.appendChild(version);
+    (document.querySelector(".site-footer") ?? document.body).appendChild(version);
   }
 
   // Stamped when deployed.

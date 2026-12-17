@@ -48,14 +48,23 @@
     <a class="topbar-nav" href="?board" data-nav>Scoreboard</a>
     <a class="topbar-nav" href="?hunt-score" data-nav>Hunt Score</a>
     <a class="topbar-nav" href="?features" data-nav>Features</a>
-    <a class="topbar-nav" href="?expedition" data-nav>Expedition</a>
-    <!-- Shown on a player's or game's page: look up another profile. -->
-    <form class="search search--small search--off" id="top-search" role="search">
+    <!-- Look up a profile, from any page. -->
+    <form class="search search--small" id="top-search" role="search">
       <label class="sr-only" for="top-profile">Steam profile link or custom name</label>
       <input id="top-profile" name="profile" type="text" autocomplete="off" spellcheck="false"
-             placeholder="Profile link, id/name or SteamID64">
+             placeholder="Steam profile or ID">
       <button class="button" type="submit">Go</button>
     </form>
+    <!-- On a wide screen these are simply in the bar; on a narrower one they're in a menu under the button, with the
+         page links too on phones (css: .topbar-more; js/app.js: openTopMenu). -->
+    <div class="topbar-more">
+    <button class="topbar-more-button" type="button" aria-expanded="false" aria-controls="topbar-menu" aria-label="Menu: server load, who's online and cheevos">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <div class="topbar-more-panel" id="topbar-menu">
+    <a class="topbar-menu-link" href="?board" data-nav>Scoreboard</a>
+    <a class="topbar-menu-link" href="?hunt-score" data-nav>Hunt Score</a>
+    <a class="topbar-menu-link" href="?features" data-nav>Features</a>
     <!-- Profile lookups left today (filled by js/app.js; hidden when there's no limit). -->
     <p class="lookups lookups--top" data-lookups hidden></p>
     <!-- Server load: how much of today's Steam allowance is left, for everyone (filled by js/app.js). -->
@@ -64,6 +73,8 @@
     <p class="online" data-online hidden></p>
     <!-- Cheevio's own achievements unlocked in this browser: opens ?achievements (filled by js/app.js, renderSiteCount). -->
     <a class="feats-pill" href="?achievements" data-nav data-feats hidden></a>
+    </div>
+    </div>
     <!-- Notifications (signed in): the bell, its count and the panel under it are js/app.js's (renderAlertDot). -->
     <button class="bell" type="button" data-bell aria-haspopup="dialog" aria-expanded="false" aria-label="Notifications" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V10.500a6 6 0 0 1 12 0V16l1.500 2h-15Z"/><path d="M10 21h4M12 4.500V3"/></svg>
