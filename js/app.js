@@ -10501,15 +10501,19 @@ Type the name to confirm:`) !== row.name) return;
         : item.description || (item.hidden ? "Steam doesn't share a description for this one." : "")));
     row.appendChild(text);
 
+    // Said in words, not only in tooltips (a phone has no hover): the points, how many players have it, when you got it.
     const side = make("div", "achievement-side");
-    const top = make("span", "achievement-side-top");
-    const points = make("span", "achievement-points", `${score.points(item.percent)} pts`);
-    points.title = item.achieved ? "Hunt Score points you earned" : "Hunt Score points this is worth";
-    top.append(points, makeRarity(item.percent));
-    side.appendChild(top);
+    const worth = score.points(item.percent);
+    const points = make("span", "achievement-points");
+    points.append(make("strong", "achievement-points-value", `${item.achieved ? "+" : ""}${format.number(worth)}`), " pts");
+    points.title = item.achieved ? `${worth} Hunt Score points you earned with this` : `${worth} Hunt Score points this is worth`;
+    const share = make("span", "achievement-share");
+    if (item.percent != null) share.append(makeRarity(item.percent), " of players");
+    else share.append(makeRarity(item.percent));
+    side.append(points, share);
     if (item.achieved) {
-      const when = make("span", "achievement-when", item.time ? format.date(item.time) : "Unlocked");
-      if (item.time) when.title = format.ago(item.time);
+      const when = make("span", "achievement-when", item.time ? `Unlocked ${format.date(item.time)}` : "Unlocked");
+      if (item.time) when.title = `Unlocked ${format.ago(item.time)}`;
       side.appendChild(when);
     } else if (!secret) {
       side.appendChild(makeGuideLink(Number(new URLSearchParams(location.search).get("app")), item.name));

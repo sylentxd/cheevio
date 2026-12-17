@@ -1453,9 +1453,13 @@ a.segmented-button { text-decoration: none; }
 .achievement:not(.achievement--unlocked) .achievement-name { color: var(--text-soft); }
 .achievement-description { color: var(--text-muted); font-size: 0.78rem; line-height: 1.4; }
 .achievement-side { display: grid; justify-items: end; gap: 0.15rem; }
-.achievement-side-top { display: flex; align-items: baseline; gap: 0.6rem; }
+/* The points first and biggest (earned: "+21" in the progress green; still to get: white), then how many
+   players have it, then when you got it (or the guide). */
 .achievement-points { color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: help; }
-.achievement--unlocked .achievement-points { color: var(--text-soft); }
+.achievement-points-value { color: var(--text); font-size: 1rem; font-weight: 700; }
+.achievement--unlocked .achievement-points-value { color: var(--progress); }
+.achievement-share { color: var(--text-muted); font-size: 0.72rem; white-space: nowrap; }
+.achievement-share .rarity { font-size: 0.78rem; font-weight: 600; }
 .achievement-when { color: var(--text-muted); font-size: 0.72rem; white-space: nowrap; }
 
 /* The link to it, at the row's end: faint until the row is pointed at; "Copied!" shows beside it for a moment. */
