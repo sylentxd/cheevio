@@ -1028,17 +1028,14 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
           }
         }
       }
-<<<<<<< HEAD
       if (store && keepable && (asked || moved)) {
         toStore.push([appid, String(stamp(appid)), mine, missing]);
         if (asked && !mine.length && missing.length) failedNow.push([appid, String(stamp(appid)), HIDDEN_SECONDS]);
-=======
-      if (store && keepable && (asked || moved)) toStore.push([appid, String(stamp(appid)), mine, missing]);
+      }
       // The game's rarity, for the Cheevio profile (from what's here anyway: no calls).
       if (store && keepable) {
         const rarity = rarityOf(mine, percents);
         if (rarity && (rarity.got > 0 || rated[appid]) && !sameRarity(rated[appid], rarity)) toRate.push([appid, rarity]);
->>>>>>> ff7850e85c2d09857b4029f72444a143a7dac41a
       }
       return {
         appid,
@@ -2829,13 +2826,8 @@ export class AchievementStore extends DurableObject {
 
   /**
    * Keep these games' achievements ([[appid, stamp, achievements, skip], …]), replacing older ones,
-<<<<<<< HEAD
    * note the games Steam just failed for ([[appid, stamp], …], or with how many seconds to hold them:
-   * see HIDDEN_SECONDS), and count `calls` key calls today.
-=======
-   * note the games Steam just failed for ([[appid, stamp], …]), count `calls` key calls today, and
-   * keep the games' changed rarity (`rated`: see rate).
->>>>>>> ff7850e85c2d09857b4029f72444a143a7dac41a
+   * see HIDDEN_SECONDS), count `calls` key calls today, and keep the games' changed rarity (`rated`: see rate).
    */
   async put(entries, failed = [], calls = 0, rated = []) {
     await this.keep();
