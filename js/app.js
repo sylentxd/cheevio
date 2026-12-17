@@ -3524,8 +3524,15 @@
       };
       api.account("devices").then((answer) => drawDevices(answer.devices ?? []))
         .catch(() => devices.replaceChildren(devicesTitle, make("p", "account-words", "Couldn't load your devices. Try again in a minute.")));
+      // In groups, each under its own heading: what you came for, sign-in, devices, your data, then leaving.
+      const section = (heading, ...parts) => {
+        const box = make("div", "account-section");
+        box.append(make("h3", "account-subtitle", heading), ...parts);
+        return box;
+      };
       show(title("Your Cheevio account"), line,
-        row(view, action("Sync now", false, async () => { await syncAccount(); redraw(); }),
+        row(view, action("Sync now", false, async () => { await syncAccount(); redraw(); })),
+        section("Sign-in and security", row(
           action("Change name", false, async () => showRename()),
           action(info?.password ? "Change password" : "Add a password", false, async () => showPassword()),
           ...(api.passkeysSupported() ? [action("Add a passkey here", false, async () => {
@@ -3536,8 +3543,11 @@
             showSignedIn();
             status.textContent = "Passkey added: this device can sign in with it now.";
           })] : []),
-          action("New recovery code", false, async () => showRecovery((await api.account("recovery-new")).recovery, false)),
-          download,
+          action("New recovery code", false, async () => showRecovery((await api.account("recovery-new")).recovery, false)))),
+        devices,
+        section("Your data", row(download, remove),
+          words("Deleting the account deletes what it kept, not what's in this browser.")),
+        section("Sign out", row(
           action("Sign out", false, async () => {
             await api.account("logout").catch(() => api.forgetSession());
             noteAccount(null);
@@ -3554,10 +3564,8 @@
             noteAccount(null);
             await clearBrowser();
             location.href = location.pathname;   // the home page, as on a first visit
-          }),
-          remove),
-        devices,
-        words("Signing out keeps your cheevos in this browser; on a shared computer, sign out and clear it. Deleting the account deletes what it kept, not what's here."));
+          })),
+          words("Signing out keeps your cheevos in this browser. On a shared computer, sign out and clear it.")));
     }
 
     if (api.signedIn() && accountInfo && Date.now() - lastSyncAt < 30000) showSignedIn();   // (just synced)

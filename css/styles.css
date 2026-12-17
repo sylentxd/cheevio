@@ -2719,8 +2719,10 @@ a.challenge-name:hover { color: var(--perfect); }
 .account-status:empty { display: none; }
 .account-status--error { color: var(--perfect); }
 .account-danger:hover, .account-danger:focus-visible { color: var(--perfect); border-color: var(--brand); }
-/* Where the account is signed in (showSignedIn: devices). */
-.account-devices { margin-top: 1.1rem; padding-top: 0.9rem; border-top: 1px solid var(--line); }
+/* Where the account is signed in (showSignedIn: devices), and the box's other groups, each under a line. */
+.account-devices, .account-section { margin-top: 1.1rem; padding-top: 0.9rem; border-top: 1px solid var(--line); }
+.account-section .account-actions + .account-words { margin-top: 0.6rem; }
+.account-section .account-danger { margin-left: auto; }   /* (Delete account: apart, at the row's end) */
 .account-subtitle { margin: 0 0 0.5rem; color: var(--text-muted); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 .account-devices .loading { margin: 0; font-size: 0.8rem; }
 .account-device-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
