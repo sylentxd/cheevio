@@ -488,7 +488,7 @@ export default {
         library: (steamid) => wholeLibrary(steamid, env, ctx),
         perfected: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).perfected(appids) : {}),
         achievements: async (appid) => {
-          const [items, percents] = await Promise.all([listedAchievements(appid, env, ctx), globalPercents(appid, ctx).catch(() => ({}))]);
+          const [items, percents] = await Promise.all([listedAchievements(appid, env, ctx), gameRates(appid, ctx).catch(() => ({}))]);
           return items.map((item) => ({ ...item, percent: Number.isFinite(percents[item.id]) ? percents[item.id] : null }));
         },
         games: async (appids) => Object.fromEntries(await Promise.all(appids.map(async (appid) => [appid, await storeInfo(appid, ctx)]))),
@@ -1034,11 +1034,13 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
           throw error;
         }
       };
+      // (percents: the main sets' list, also for telling that a game gained achievements; rates: every achievement's.)
       let [copy, percents, sets] = await Promise.all([
         keepable ? keptMine() : fetchMine().then((data) => ({ data, skip: [] })),
         globalPercents(appid, ctx).catch(() => ({})),
         gameSets(appid, ctx).catch(() => ({})),
       ]);
+      const rates = { ...sets.rates, ...percents };
       let mine = copy.data;
       // The achievements in the game's global list that this answer lacks.
       const missingFrom = (list) => {
@@ -1080,14 +1082,14 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
       }
       // The game's rarity, for the Cheevio profile (from what's here anyway: no calls).
       if (store && keepable) {
-        const rarity = rarityOf(mine, percents);
+        const rarity = rarityOf(mine, rates);
         if (rarity && (rarity.got > 0 || rated[appid]) && !sameRarity(rated[appid], rarity)) toRate.push([appid, rarity]);
       }
       return {
         appid,
         achievements: mine.map((item) => ({
           ...item,
-          percent: Number.isFinite(percents[item.id]) ? percents[item.id] : null,
+          percent: Number.isFinite(rates[item.id]) ? rates[item.id] : null,
           ...(sets.extra?.[item.id] ? { set: sets.extra[item.id] } : {}),
           ...(sets.archived?.includes(item.id) ? { archived: true } : {}),
         })),
@@ -1182,6 +1184,23 @@ function globalPercents(appid, ctx) {
 }
 
 /**
+ * { apiname: percent } for every achievement of a game, its extra sets' (DLC) too: Steam's global list
+ * only has the main set's, the store's list (gameAchievements, asked for anyway) has them all. When Steam
+ * won't give one of the two, the other does; `strict`: throws instead (for numbers that are kept).
+ */
+async function gameRates(appid, ctx, strict = false) {
+  const without = (nothing) => (error) => { if (strict) throw error; return nothing; };
+  const [percents, listed] = await Promise.all([
+    globalPercents(appid, ctx).catch(without({})),
+    gameAchievements(appid, ctx).catch(without([])),
+  ]);
+  return { ...listedRates(listed), ...percents };
+}
+
+/** { apiname: percent } from the store's list of a game's achievements (see gameAchievements). */
+const listedRates = (listed) => Object.fromEntries(listed.filter((item) => Number.isFinite(item.percent)).map((item) => [item.id, item.percent]));
+
+/**
  * Steam's global percentages for a game ({} for one without achievements: Steam answers 403 or 400).
  * Throws when Steam fails otherwise: then the game's store keeps its older copy, not an empty one.
  */
@@ -1198,11 +1217,11 @@ const ACHIEVEMENT_PICTURES = "https://shared.akamai.steamstatic.com/community_as
 
 /**
  * A game's achievements from the store's own list, kept for a day: [{ id, name, description, icon,
- * iconGray, hidden, set, archived }] ([] for a game without any). No key needed, so it doesn't use
+ * iconGray, hidden, set, archived, percent }] ([] for a game without any). No key needed, so it doesn't use
  * the key's daily allowance; shared by every player of the game. Throws when Steam won't say.
  */
 function gameAchievements(appid, ctx) {
-  return sharedGameData(ctx, "achievements", appid);
+  return sharedGameData(ctx, "listed", appid);
 }
 
 /** The store's own list of a game's achievements (see gameAchievements); throws when Steam won't say. */
@@ -1220,21 +1239,23 @@ async function fetchGameAchievements(appid) {
     hidden: item.hidden === true,
     set: Number(item.groupid) || 0,
     archived: item.archived === true,
+    percent: item.player_percent_unlocked == null || item.player_percent_unlocked === "" ? null : Number(item.player_percent_unlocked),
   }));
 }
 
 /**
- * A game's achievement sets: { extra: { apiname: set id }, archived: [apiname, …] } for the
- * achievements outside the base set (0), and the ones Steam has retired.
+ * A game's achievement sets: { extra: { apiname: set id }, archived: [apiname, …], rates: { apiname: percent } } for the
+ * achievements outside the base set (0), the ones Steam has retired, and how rare each is (see gameRates).
  */
 async function gameSets(appid, ctx) {
   const extra = {};
   const archived = [];
-  for (const item of await gameAchievements(appid, ctx)) {
+  const listed = await gameAchievements(appid, ctx);
+  for (const item of listed) {
     if (item.set > 0) extra[item.id] = item.set;
     if (item.archived) archived.push(item.id);
   }
-  return { extra, archived };
+  return { extra, archived, rates: listedRates(listed) };
 }
 
 // --- /game ----------------------------------------------------------------------------------------
@@ -1269,7 +1290,7 @@ async function game(url, env, ctx, cors) {
   const achievements = await listedAchievements(appid, env, ctx);
   const [name, percents] = await Promise.all([
     storeInfo(appid, ctx).then((info) => info.name).catch(() => null),
-    globalPercents(appid, ctx).catch(() => ({})),
+    gameRates(appid, ctx).catch(() => ({})),
   ]);
   return reply({
     appid,
@@ -1440,9 +1461,12 @@ async function wishlist(url, env, ctx, cors) {
 // --- Hunt Score -------------------------------------------------------------------------------------
 
 // The same rules as the page's js/score.js (keep the two in step): points for an achievement grow
-// with its rarity, 10 to 70; a perfect game earns its points + 25%.
-const SCORE = { base: 10, perTenfold: 20, rarest: 0.1, unknown: 10, perfectBonus: 0.25 };
+// with its rarity, 10 to 70; a game's main set done (a perfect game) earns its points + 25%, each extra set
+// (DLC) done its own points + 25%.
+const SCORE = { base: 10, perTenfold: 20, rarest: 0.1, unknown: 10, perfectBonus: 0.25, setBonus: 0.25 };
 const SCORE_RULES = 1;            // bump when SCORE changes: older scores are counted again on the next visit
+// (Not bumped for the set bonus and the extra sets' rarity, 2026-12-17: that would empty the scoreboard. The
+// page's SAVED_DATA was instead: each profile's next Refresh sends every game through here again.)
 const TALLY_DAYS = 2;             // an unfinished count is dropped after this many days
 const NEIGHBOURS = 2;             // players shown just above and below "me" on the scoreboard
 
@@ -1452,17 +1476,32 @@ function achievementPoints(percent) {
   return Math.round(SCORE.base + SCORE.perTenfold * Math.log10(100 / share));
 }
 
-/** One game's points: its unlocked achievements' points, + the perfect bonus when all are unlocked. */
-function gamePoints(achievements) {
-  let earned = 0;
-  let unlocked = 0;
+/**
+ * A game's finished sets: [{ main (the main set: a perfect game), bonus, newest (its last unlock) }]. Retired
+ * achievements ("archived") aren't needed; a game with only extra sets counts as one main set.
+ */
+function finishedSets(achievements) {
+  const hasMain = achievements.some((item) => !item.set && !item.archived);
+  const sets = new Map();   // 0: the main set
   for (const item of achievements) {
-    if (!item.achieved) continue;
-    earned += achievementPoints(item.percent);
-    unlocked++;
+    if (item.archived && !item.achieved) continue;
+    const id = hasMain ? item.set || 0 : 0;
+    if (!sets.has(id)) sets.set(id, { main: !id, earned: 0, needed: 0, left: 0, newest: 0 });
+    const set = sets.get(id);
+    if (item.achieved) set.earned += achievementPoints(item.percent); else set.left++;
+    if (item.archived) continue;
+    set.needed++;
+    set.newest = Math.max(set.newest, item.time || 0);
   }
-  const perfect = achievements.length > 0 && unlocked === achievements.length;
-  return earned + (perfect ? Math.round(earned * SCORE.perfectBonus) : 0);
+  return [...sets.values()].filter((set) => set.needed && !set.left)
+    .map(({ main, earned, newest }) => ({ main, newest, bonus: Math.round(earned * (main ? SCORE.perfectBonus : SCORE.setBonus)) }));
+}
+
+/** One game's points: its unlocked achievements' points, + the bonus of each finished set. */
+function gamePoints(achievements) {
+  let points = 0;
+  for (const item of achievements) if (item.achieved) points += achievementPoints(item.percent);
+  return finishedSets(achievements).reduce((sum, set) => sum + set.bonus, points);
 }
 
 /** Run `work` on the one Scoreboard; a failure is logged and never breaks the answer to the page. */
@@ -2604,13 +2643,13 @@ async function libraries(env, ctx, cors) {
 // column; `unit`: [one, many]; `plus`: shown as a gain (+12). `rule`: the page's explanation.
 const CHALLENGES = [
   { id: "gains", name: "Biggest gains", emblem: "📈", label: "Gained", unit: ["point", "points"], plus: true, value: "SUM(g.points)",
-    rule: "every achievement you unlock adds its Hunt Score points, rarer ones more, and finishing a game to 100% adds its perfect bonus" },
+    rule: "every achievement you unlock adds its Hunt Score points, rarer ones more, and finishing a game adds its perfect bonus" },
   { id: "unlocks", name: "Unlock spree", emblem: "🔓", label: "Unlocks", unit: ["unlock", "unlocks"], value: "SUM(g.unlocks)",
     rule: "every achievement you unlock counts as one, rare or common: the most unlocks wins" },
   { id: "variety", name: "Variety pack", emblem: "🎲", label: "Games", unit: ["game", "games"], value: "COUNT(*)",
     rule: "every game you unlock at least one achievement in counts as one: the most different games wins" },
   { id: "perfects", name: "Perfect week", emblem: "💯", label: "Perfects", unit: ["perfect game", "perfect games"], value: "SUM(g.perfect)",
-    rule: "every game you finish to 100% counts as one (its last achievement unlocked this week): the most perfect games wins" },
+    rule: "every game you finish counts as one (★: the last achievement of its main set unlocked this week, DLC not needed): the most perfect games wins" },
   { id: "rare", name: "Rare hunt", emblem: "💎", label: "Rarest", unit: ["point", "points"], value: "MAX(g.best)",
     rule: "only your rarest unlock counts, by its Hunt Score points: the rarer the achievement, the more it's worth" },
   { id: "deep", name: "Deep dive", emblem: "🤿", label: "Best game", unit: ["point", "points"], plus: true, value: "MAX(g.points)",
@@ -2662,24 +2701,18 @@ function challengeWeek(at = Date.now() / 1000) {
 
 /**
  * What one game added to the player's Hunt Score in `week`: { points, unlocks, last, perfect, best }. The
- * points of each achievement unlocked that week (as gamePoints counts them), plus the perfect bonus when
- * the game's last achievement was unlocked that week (it became perfect then: `perfect` 1); `best`, the
+ * points of each achievement unlocked that week (as gamePoints counts them), plus the bonus of each set
+ * whose last achievement was unlocked that week (the main set: the game became perfect then, `perfect` 1); `best`, the
  * points of the rarest achievement unlocked that week.
  */
 function weekGain(achievements, week) {
-  let earned = 0;
-  let unlocked = 0;
   let points = 0;
   let unlocks = 0;
   let last = 0;
   let best = 0;
-  let newest = 0;
   for (const item of achievements) {
     if (!item.achieved) continue;
     const worth = achievementPoints(item.percent);
-    earned += worth;
-    unlocked++;
-    newest = Math.max(newest, item.time || 0);
     if (item.time >= week.start && item.time < week.end) {
       points += worth;
       unlocks++;
@@ -2687,10 +2720,9 @@ function weekGain(achievements, week) {
       best = Math.max(best, worth);
     }
   }
-  const perfect = achievements.length > 0 && unlocked === achievements.length;
-  const finished = perfect && unlocks > 0 && newest >= week.start && newest < week.end;
-  if (finished) points += Math.round(earned * SCORE.perfectBonus);
-  return { points, unlocks, last, perfect: finished ? 1 : 0, best };
+  const finished = finishedSets(achievements).filter((set) => set.newest >= week.start && set.newest < week.end);
+  points += finished.reduce((sum, set) => sum + set.bonus, 0);
+  return { points, unlocks, last, perfect: finished.some((set) => set.main) ? 1 : 0, best };
 }
 
 async function challenge(url, env, ctx, cors) {
@@ -2769,7 +2801,7 @@ const achievementStore = (env, steamid) => env.ACHIEVEMENTS.get(env.ACHIEVEMENTS
 const RARE_UNDER = 10;
 const HUNTING_DAYS = 30;
 const PERFECT_WALL = 8;
-const RATE_BATCH = 60;
+const RATE_BATCH = 40;
 const rating = new Set();   // the players rateKept is busy with, in this copy of the Worker
 
 /**
@@ -2807,7 +2839,7 @@ async function rateKept(steamid, env, ctx) {
     const games = await store.unrated(RATE_BATCH);
     const slots = limiter(6);
     const rows = (await Promise.all(games.map(({ appid, data }) => slots(async () => {
-      const percents = await globalPercents(appid, ctx).catch(() => null);
+      const percents = await gameRates(appid, ctx, true).catch(() => null);
       if (!percents) return null;
       return [appid, rarityOf(data, percents) ?? { got: 0, rare: 0 }];
     })))).filter(Boolean);
@@ -3397,7 +3429,7 @@ async function humanCheck(url, env, cors, visitor, address) {
 // binding, each data centre asks Steam itself.
 const GAME_DATA = {
   percents: { cache: "percents", fetch: fetchPercents },
-  achievements: { cache: "achievements2", fetch: fetchGameAchievements },
+  listed: { cache: "achievements3", fetch: fetchGameAchievements },   // ("achievements" until 2026-12-17: without percentages)
 };
 const GAME_STORE_DAYS = 30;   // a game's store deletes itself this long after it was last used
 let gameStores = null;        // env.GAMES (set by each request: the same for all of them)

@@ -430,11 +430,12 @@
   const utcDay = (date) => date.toISOString().slice(0, 10);
 
   // What the saved games hold: 2 = with Steam's achievement sets ("set", "archived": see summarizeFrom);
-  // 3 = loaded in full since the helper keeps each game's Hunt Score points (once, to fill those in).
+  // 3 = loaded in full since the helper keeps each game's Hunt Score points (once, to fill those in);
+  // 4 = with the rarity of the extra sets' achievements too (they had none), and the points that go with it.
   // A copy saved before (or any older one) counts as never fully loaded, so the next Refresh (and the
   // own profile's daily refresh) loads every game again and brings it up to date. Bump when the
   // helper's answers gain something a quick refresh wouldn't fetch.
-  const SAVED_DATA = 3;
+  const SAVED_DATA = 4;
   /** When `saved` last had every game loaded (Unix seconds); 0 for a copy of older data (see SAVED_DATA). */
   const savedFullAt = (saved) => (saved.data === SAVED_DATA ? saved.fullAt ?? saved.savedAt ?? 0 : 0);
 
@@ -6347,7 +6348,8 @@ Type the name to confirm:`) !== row.name) return;
     rules.append(
       rule("Rarer is worth more", `${score.SCORE.base} points if everyone has it, ${score.SCORE.perTenfold} more for every ten times rarer, `
         + `up to ${most} from ${score.SCORE.rarest}%. A single freak achievement can't outweigh years of hunting.`),
-      rule("Perfect games count extra", `Unlock every achievement in a game and that game's points go up by ${Math.round(score.SCORE.perfectBonus * 100)}%.`),
+      rule("Perfect games count extra", `Unlock every achievement in a game and its points go up by ${Math.round(score.SCORE.perfectBonus * 100)}%. `
+        + `DLC and other extra sets count on their own: finish one and its points go up by ${Math.round(score.SCORE.setBonus * 100)}%.`),
       rule("Rarity from Steam", "How rare an achievement is comes from Steam: the share of everyone who owns the game. "
         + `When Steam doesn't say, it's worth ${score.SCORE.unknown}.`),
     );
@@ -7736,7 +7738,7 @@ Type the name to confirm:`) !== row.name) return;
   }
 
   const SCORE_RULES = "Each achievement is worth 10 points if everyone has it, up to 70 if 0.1% of players "
-    + "or fewer do (20 more for every ten times rarer). A perfect game earns 25% on top.";
+    + "or fewer do (20 more for every ten times rarer). A perfect game earns 25% on top, and so does each finished extra set (DLC).";
 
   /** The points, then "Hunt Score" ("214,530 HUNT SCORE"); the tooltip says how it's counted. */
   function updateScoreBadge(badge, profile) {
@@ -9430,15 +9432,14 @@ Type the name to confirm:`) !== row.name) return;
     name: (a, b) => a.name.localeCompare(b.name),
   };
 
-  /** The Hunt Score still to gain in a game by finishing it: { left, bonus } (bonus: the perfect bonus in it). Kept per achievement list. */
+  /** The Hunt Score still to gain in a game by finishing it: { left, bonus } (bonus: the bonuses in it). Kept per achievement list. */
   const pointsLeftOf = new WeakMap();
   function pointsLeft(game) {
     const list = player.progress.get(game.appid);
     if (!list?.length) return { left: 0, bonus: 0 };
     if (!pointsLeftOf.has(list)) {
-      const { possible, total, perfect } = score.game(list);
-      const bonus = perfect ? 0 : Math.round(possible * score.SCORE.perfectBonus);
-      pointsLeftOf.set(list, { left: perfect ? 0 : possible + bonus - total, bonus });
+      const { possible, total, bonus, most } = score.game(list);
+      pointsLeftOf.set(list, { left: most - total, bonus: most - possible - bonus });
     }
     return pointsLeftOf.get(list);
   }
@@ -9573,7 +9574,7 @@ Type the name to confirm:`) !== row.name) return;
     if (left) {
       const points = make("span", "game-row-points", `+${format.number(left)} pts`);
       points.title = `${format.number(left)} more Hunt Score points if ${game.unlocked ? `the ${format.number(game.total - game.unlocked)} left are` : "everything's"} unlocked`
-        + `, the ${format.number(bonus)} perfect bonus included`;
+        + `, ${format.number(bonus)} of them ${game.perfect ? "for finishing the extra sets" : "bonus"}`;
       top.append(points);
     }
     // A perfect or in-progress game: the date of its last unlock (for a perfect one, when it was
@@ -9784,8 +9785,9 @@ Type the name to confirm:`) !== row.name) return;
       const points = score.game(player.progress.get(game.appid));
       const pointsLine = make("p", "game-points");
       pointsLine.append(make("strong", "", `${format.number(points.total)} pts`),
-        ` of ${format.number(Math.round(points.possible * (1 + score.SCORE.perfectBonus)))} possible`);
-      if (points.bonus) pointsLine.append(make("span", "game-points-bonus", ` · incl. +${format.number(points.bonus)} perfect bonus`));
+        ` of ${format.number(points.most)} possible`);
+      if (points.bonus) pointsLine.append(make("span", "game-points-bonus", ` · incl. +${format.number(points.bonus)} ${
+        !points.setBonus ? "perfect bonus" : !points.perfectBonus ? "set bonus" : "perfect and set bonus"}`));
       pointsLine.title = `Hunt Score points from this game. ${SCORE_RULES}`;
       info.append(numbers, makeProgressBar(game.completion, "bar--big", game.perfect), pointsLine);
       const rank = makeGameRank(player.progress.get(game.appid), game.unlocked, game.total);
@@ -10222,7 +10224,7 @@ Type the name to confirm:`) !== row.name) return;
     const { players, last } = data;
     // This week's challenge (an older Worker sends none: "Biggest gains"); a row's value by it.
     const gains = { id: "gains", name: "Biggest gains", emblem: "📈", label: "Gained", unit: ["point", "points"], plus: true,
-      rule: "every achievement you unlock adds its Hunt Score points, rarer ones more, and finishing a game to 100% adds its perfect bonus" };
+      rule: "every achievement you unlock adds its Hunt Score points, rarer ones more, and finishing a game adds its perfect bonus" };
     const challenge = data.challenge ?? gains;
     const valueOf = (entry) => Number(entry?.value ?? entry?.points) || 0;
     const shown = (kind, value) => `${kind.plus ? "+" : ""}${format.number(value)}`;
