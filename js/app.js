@@ -7351,24 +7351,6 @@ Type the name to confirm:`) !== row.name) return;
   }
   const sameProfile = (a, b) => Boolean(a && b) && (a.steamid && b.steamid ? a.steamid === b.steamid : a.input === b.input);
 
-  /** "This is me" on a profile's header: the ♡, as on the home page. `redraw`: the profile again, now yours (or not). */
-  function makeMineAction(profile, redraw) {
-    const own = myProfile()?.steamid === profile.steamid;
-    const button = make("button", `player-action player-action--mine${own ? " is-on" : ""}`);
-    button.type = "button";
-    button.innerHTML = HEART_ICON;   // our own SVG
-    button.append("This is me");
-    button.title = own ? "Your ♡ profile. Click if this isn't you after all."
-      : "Mark this as your own profile (♡): your place on the scoreboard, a Challenge link, and one click away on the home page";
-    button.setAttribute("aria-pressed", String(own));
-    button.addEventListener("click", () => {
-      setMine(own ? null : { input: player.input, steamid: profile.steamid, name: profile.name, avatar: profile.avatar });
-      redraw();
-      document.querySelector(".player-action--mine")?.focus({ preventScroll: true });
-    });
-    return button;
-  }
-
   /** Take a profile or a game out of "Recent" (by its key: recentProfileKey, recentGameKey), on your other devices too. */
   function forgetRecent(key) {
     memory.set(RECENT_GONE_KEY, trimGone({ ...memory.get(RECENT_GONE_KEY, {}), [key]: Math.floor(Date.now() / 1000) }));
@@ -7690,10 +7672,7 @@ Type the name to confirm:`) !== row.name) return;
       challenge.addEventListener("click", () => unlockSite("those-who-come-after"));
     }
     const compare = makeCompareAction(input, profile);
-    const header = makePlayerHeader(profile, wrapped, shareButton, makeMineAction(profile, () => {
-      clearInterval(viewTimer);
-      showLoadedProfile(input, profile);
-    }), compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
+    const header = makePlayerHeader(profile, wrapped, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
     // Opened from someone's challenge link (?u=…&vs=): the compare form, open, with a note on who's asking.
     const params = new URLSearchParams(location.search);
     if (!own && params.has("vs") && !params.get("vs")) {
@@ -10394,7 +10373,7 @@ Type the name to confirm:`) !== row.name) return;
       }
     } else {
       intro.appendChild(make("p", "board-mine-hint",
-        "Open your own profile and press ♡ This is me to see your place here."));
+        "Mark your own profile with the ♡ on the home page to see your place here."));
     }
     app.replaceChildren(...shown);
   }

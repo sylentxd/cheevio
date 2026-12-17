@@ -817,12 +817,7 @@ a.segmented-button { text-decoration: none; }
 .player-links { margin: 0.4rem 0 0; font-size: 0.8125rem; }
 .player-links a { color: var(--text-muted); text-decoration: none; }
 .player-links a:hover { color: var(--text-soft); }
-.player-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 1rem; }
-/* "♡ This is me" (js/app.js: makeMineAction): filled in on your own. */
-.player-action--mine { display: inline-flex; align-items: center; gap: 0.35rem; }
-.player-action--mine svg { flex: none; width: 1.05em; height: 1.05em; }
-.player-links .player-action--mine.is-on { color: #ff5c86; }
-.player-action--mine.is-on .again-pin-fill { fill: currentColor; }
+.player-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; }   /* (all on one line on a computer: keep it tight) */
 /* "2026 Wrapped" and "Share image" next to the Steam link. */
 .player-action {
   padding: 0;
