@@ -91,9 +91,9 @@
       .sort((a, b) => (used[b] ?? 0) - (used[a] ?? 0))
       .slice(others);
     for (const key of gone) await run("readwrite", (players) => players.delete(key), null);
-    // Forget the times of profiles no longer stored.
-    const stored = new Set(keys.filter((key) => !gone.includes(key)));
-    memory.set(USED_KEY, Object.fromEntries(Object.entries(used).filter(([key]) => stored.has(key))));
+    // Forget the times of the profiles removed. (Read again: one opened while these were deleted keeps its new time.)
+    const removed = new Set(gone);
+    memory.set(USED_KEY, Object.fromEntries(Object.entries(memory.get(USED_KEY, {})).filter(([key]) => !removed.has(key))));
   }
 
   const store = {

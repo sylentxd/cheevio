@@ -19,7 +19,9 @@ window.cheevio = {};
   function safeUrl(href) {
     try {
       const url = new URL(href, location.href);
-      return ["https:", "http:"].includes(url.protocol) || url.origin === location.origin ? url.href : "#";
+      // (By protocol, never by origin alone: opened from a file, every origin is "null", javascript: ones too.)
+      if (["https:", "http:"].includes(url.protocol)) return url.href;
+      return url.protocol === "blob:" && location.origin !== "null" && url.origin === location.origin ? url.href : "#";
     } catch {
       return "#";
     }
@@ -107,7 +109,8 @@ window.cheevio = {};
       const steps = [[60, "second"], [60, "minute"], [24, "hour"], [7, "day"], [4.345, "week"], [12, "month"], [Infinity, "year"]];
       let value = diff;
       for (const [size, unit] of steps) {
-        if (Math.abs(value) < size) return relative.format(Math.round(value), unit);
+        // (Rounded first: 59.6 seconds is "1 minute ago", not "60 seconds ago".)
+        if (Math.abs(Math.round(value)) < size) return relative.format(Math.round(value), unit);
         value /= size;
       }
       return "";

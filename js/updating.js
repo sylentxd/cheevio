@@ -49,6 +49,7 @@
   // Back from a fresh reload: tidy the address (keeps ?u= and ?app=).
   const url = new URL(location.href);
   const freshFor = url.searchParams.get("v");
+  const triedRun = freshFor?.split("-")[0] ?? null;   // the run a fresh reload was for (?v=<run id>, or <run id>-<time>)
   if (freshFor !== null) {
     url.searchParams.delete("v");
     history.replaceState(history.state, "", url);
@@ -125,7 +126,8 @@
   function reloadButton(runId) {
     const button = make("button", "site-updating-action", "Reload");
     button.type = "button";
-    button.addEventListener("click", () => freshReload(runId));
+    // (This address was tried already and still gave an old copy: one no cache can have this time.)
+    button.addEventListener("click", () => freshReload(triedRun === runId ? `${runId}-${Date.now()}` : runId));
     return button;
   }
 
@@ -159,7 +161,7 @@
 
     // Opened from an old copy: reload once, straight away. (Already tried for this run: offer the
     // button instead, so a slow cache can never cause a reload loop.)
-    if (first && !touched && isNewer(run) && freshFor !== String(run.id)) {
+    if (first && !touched && isNewer(run) && triedRun !== String(run.id)) {
       freshReload(String(run.id));
       return;
     }

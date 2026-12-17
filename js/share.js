@@ -337,7 +337,8 @@
     document.body.appendChild(dialog);
 
     let url = "";
-    const finish = () => { dialog.remove(); if (url) URL.revokeObjectURL(url); };
+    let closed = false;   // (closed while still drawing: the image, once done, isn't kept)
+    const finish = () => { closed = true; dialog.remove(); if (url) URL.revokeObjectURL(url); };
     close.addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", finish);
     dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
@@ -350,6 +351,7 @@
       preview.replaceChildren(make("p", "loading", "Couldn't draw the image in this browser."));
       return;
     }
+    if (closed) return;
     url = URL.createObjectURL(blob);
     const image = make("img", "share-image");
     image.src = url;
