@@ -5741,7 +5741,7 @@
 
   // Screenshots (assets/why/), from a demo profile: [picture, title, text].
   const WHY_SHOTS = [
-    ["profile", "Your whole hunt at a glance", "Perfect games, completion, playtime and your Hunt Score, with the games you perfected last up front."],
+    ["profile", "Your whole hunt at a glance", "Perfect games, completion, playtime, what your library is worth and your Hunt Score, with the games you perfected last up front."],
     ["closest", "Know what to hunt next", "The games you're closest to perfecting, with the achievements still missing and a guide for each one."],
     ["hidden", "No spoilers", "Hidden achievements stay blurred until you click them, so you only see the surprise when you want to."],
     ["wrapped", "Your year, wrapped", "Every year in achievements: your rarest unlock, game of the year, longest streak and more, ready to share."],
@@ -5761,9 +5761,9 @@
   ];
   // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
   const WHY_SHOT_SIZES = {
-    profile: [2112, 1251], closest: [1424, 542], hidden: [2112, 1412], wrapped: [2112, 1318],
-    "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1078, 199], country: [1984, 1377],
-    challenge: [1984, 1580], social: [1984, 1699], feed: [1984, 978], cheevos: [1984, 1064], account: [1184, 1140],
+    profile: [2112, 1432], closest: [1422, 546], hidden: [2112, 1412], wrapped: [2112, 1318],
+    "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1034, 156], country: [1984, 1378],
+    challenge: [1984, 1580], social: [1984, 1774], feed: [1984, 1210], cheevos: [1984, 1290], account: [1184, 1214],
   };
 
   // One row per site: [site, flags or bans players, rarity from, ads, paid tier, without an
@@ -6358,7 +6358,7 @@ Type the name to confirm:`) !== row.name) return;
   }
 
   // The Hunt Score page's worked example: one game from the demo profile (HoneyBadger07), its numbers explained in the picture.
-  const DEMO_PICTURE = ["assets/why/hunt-score-explained.webp", 2112, 1095];
+  const DEMO_PICTURE = ["assets/why/hunt-score-explained.webp", 2112, 1106];
 
   /**
    * A picture that opens full screen on a click (or Enter): the whole picture, as big as the window allows.
@@ -6400,8 +6400,8 @@ Type the name to confirm:`) !== row.name) return;
     const [src, width, height] = DEMO_PICTURE;
     const image = make("img", "points-demo-image");
     image.src = src;
-    image.alt = "The Witcher 3: Wild Hunt — Remastered on the demo profile HoneyBadger07: 3,718 points from its achievements, "
-      + "with a 744 perfect bonus for unlocking them all, and about 4.1% of its owners with every achievement. "
+    image.alt = "The Witcher 3: Wild Hunt — Remastered on the demo profile HoneyBadger07: 2,774 points, "
+      + "555 of them the perfect bonus for unlocking every achievement, and about 1.9% of its owners with every achievement. "
       + "Every game's points together make the Hunt Score: the higher it is, the higher the player climbs on the scoreboard.";
     image.loading = "lazy";
     [image.width, image.height] = [width, height];
