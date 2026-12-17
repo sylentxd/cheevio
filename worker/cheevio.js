@@ -862,7 +862,9 @@ async function friendsOnly(steamid, games, env, ctx) {
       return null;
     }
   }
-  return refused > 0;
+  // Hidden only once HIDDEN_PROBES games were refused: one alone (a single game with stats, a 400 for a game
+  // whose stats are gone, a hiccup) can't tell, and a public library mustn't lose its games and place for it.
+  return refused >= HIDDEN_PROBES ? true : refused > 0 ? null : false;
 }
 
 async function listedGames(steamid, env) {
@@ -1054,6 +1056,8 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
           if (!asked) moved = true;
           return { data, skip: [] };
         } catch (error) {
+          // A hidden game asked again while Steam can't be (busy, paused): what's kept still answers, as before.
+          if (hid && (error.busy || error.outage || error.keyDown)) return stored[appid];
           if (error.gameFails) failedNow.push([appid, String(stamp(appid))]);
           throw error;
         }
@@ -1113,7 +1117,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     }));
     if (store && (toStore.length || failedNow.length || callsNow || toRate.length)) {
       // (The slower check's calls aren't one of an expedition's stretches.)
-      ctx.waitUntil(store.put(toStore, failedNow, checkUnplayed ? 0 : callsNow, toRate).catch((error) => console.error("achievement store:", error)));
+      ctx.waitUntil(store.put(toStore, failedNow, callsNow, toRate, { stretch: !checkUnplayed }).catch((error) => console.error("achievement store:", error)));
     }
     const games = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
     const failed = appids.filter((_, i) => settled[i].status === "rejected");
@@ -1840,10 +1844,14 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("DELETE FROM gains WHERE week < ?", oldest);
   }
 
-  /** Up to `limit` of these players, on the scoreboard, whose gains weren't caught up yet (see catchUpGains). */
-  catchUpOwed(steamids, limit) {
+  /**
+   * Up to `limit` of these players, on the scoreboard, whose gains weren't caught up yet (see catchUpGains). Only
+   * profiles opened on the page since `since` (Unix seconds): a preload alone doesn't count for the challenge (quiet).
+   */
+  catchUpOwed(steamids, limit, since) {
     return this.sql.exec(`SELECT steamid FROM players WHERE steamid IN (SELECT value FROM json_each(?))
-      AND 'catch-up-' || steamid NOT IN (SELECT key FROM guard) LIMIT ?`, JSON.stringify(steamids), limit).toArray().map((row) => row.steamid);
+      AND steamid IN (SELECT steamid FROM expeditions WHERE seen >= ?)
+      AND 'catch-up-' || steamid NOT IN (SELECT key FROM guard) LIMIT ?`, JSON.stringify(steamids), since * 1000, limit).toArray().map((row) => row.steamid);
   }
 
   /** Note a player's caught-up gains, and that it's done. */
@@ -2685,7 +2693,7 @@ async function libraries(env, ctx, cors) {
 // column; `unit`: [one, many]; `plus`: shown as a gain (+12). `rule`: the page's explanation.
 const CHALLENGES = [
   { id: "gains", name: "Biggest gains", emblem: "📈", label: "Gained", unit: ["point", "points"], plus: true, value: "SUM(g.points)",
-    rule: "every achievement you unlock adds its Hunt Score points, rarer ones more, and finishing a game adds its perfect bonus" },
+    rule: "every achievement you unlock adds its Hunt Score points, rarer ones more, and finishing a game or one of its DLC sets adds its bonus" },
   { id: "unlocks", name: "Unlock spree", emblem: "🔓", label: "Unlocks", unit: ["unlock", "unlocks"], value: "SUM(g.unlocks)",
     rule: "every achievement you unlock counts as one, rare or common: the most unlocks wins" },
   { id: "variety", name: "Variety pack", emblem: "🎲", label: "Games", unit: ["game", "games"], value: "COUNT(*)",
@@ -2786,7 +2794,7 @@ async function catchUpGains(env, ctx) {
   if (week.key !== CATCH_UP_WEEK || !env.ACHIEVEMENTS) return;
   const members = await groupIds(ctx);
   const slots = limiter(6);
-  for (const steamid of (await board(env, (it) => it.catchUpOwed(members.ids, CATCH_UP_PLAYERS))) ?? []) {
+  for (const steamid of (await board(env, (it) => it.catchUpOwed(members.ids, CATCH_UP_PLAYERS, week.start))) ?? []) {
     const kept = await achievementStore(env, steamid).unlockedSince(week.start);
     const gained = await Promise.all(kept.map(({ appid, data }) => slots(async () => {
       const [percents, sets] = await Promise.all([
@@ -3068,14 +3076,16 @@ export class AchievementStore extends DurableObject {
    * note the games Steam just failed for ([[appid, stamp], …], or with how many seconds to hold them:
    * see HIDDEN_SECONDS), count `calls` key calls today, and keep the games' changed rarity (`rated`: see rate).
    */
-  async put(entries, failed = [], calls = 0, rated = []) {
+  // `stretch`: whether these calls make today one of an expedition's stretches (not the slower unplayed check's,
+  // whose calls still count toward the player's day).
+  async put(entries, failed = [], calls = 0, rated = [], { stretch = true } = {}) {
     await this.keep();
     await this.rate(rated);
     if (calls > 0) {
       const day = utcToday();
       this.sql.exec("DELETE FROM calls WHERE day <> ?", day);
       this.sql.exec("INSERT INTO calls (day, n) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET n = n + excluded.n", day, calls);
-      this.sql.exec("INSERT OR IGNORE INTO stretches (day) VALUES (?)", day);
+      if (stretch) this.sql.exec("INSERT OR IGNORE INTO stretches (day) VALUES (?)", day);
     }
     for (const [appid, stamp, achievements, skip = []] of entries) {
       this.sql.exec(`INSERT INTO games (appid, stamp, data, skip) VALUES (?, ?, ?, ?)

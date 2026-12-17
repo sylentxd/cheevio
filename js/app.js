@@ -1427,7 +1427,7 @@
     memory.set(SITE_KEY, state);
     // Set Complete: this one finished its group (after the rest, so it's counted as it's shown).
     const group = FEAT_GROUPS.find(([, ids]) => ids.includes(id));
-    if (group && group[1].every((key) => state.unlocked[key])) setTimeout(() => unlockSite("set-complete"));
+    if (group && groupFinished(group[1], state.unlocked)) setTimeout(() => unlockSite("set-complete"));
     showUnlockToast(item[1], item[2], item[4], id);
     recentUnlocks.push(Date.now());
     while (recentUnlocks.length && Date.now() - recentUnlocks[0] > 60000) recentUnlocks.shift();
@@ -1697,16 +1697,30 @@
 
   /** The menu under the pill (signed in): your Cheevio profile, your Steam stats, your account. A second click closes it. */
   let closeProfileMenu = null;
+  // The profile menu's icons (our own SVG paths, 24×24, stroked).
+  const MENU_ICONS = {
+    profile: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.8-4 3.7-6 7.5-6s6.7 2 7.5 6"/>',
+    stats: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
+    account: '<rect x="4" y="10.5" width="16" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+    sync: '<path d="M20 11a8 8 0 0 0-14.3-4.7L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.7L20 16M20 20v-4h-4"/>',
+  };
+  const makeMenuIcon = (name) => {
+    const icon = make("i", "profile-menu-icon");
+    icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${MENU_ICONS[name]}</svg>`;   // our own SVG
+    return icon;
+  };
   function openProfileMenu(pill) {
     // (The Steam profile linked to the account, or else the ♡ one.)
     const steam = memory.get(ACCOUNT_STEAM_KEY) || myProfile()?.steamid || myProfile()?.input || "";
     const menu = make("div", "profile-menu");
     menu.setAttribute("role", "menu");
-    for (const [label, note, to] of [["Cheevio profile", "Cheevos, guestbook, friends", hunterTo(myHunter())],
-      ...(steam ? [["Stats", "Your Steam games and achievements", { u: steam }]] : []), ["Account", "Sign-in and sync", { account: "" }], ["Settings", "Pop-ups, lists, what's kept", { settings: "" }]]) {
+    for (const [icon, label, note, to] of [["profile", "Cheevio profile", "Cheevos, guestbook, friends", hunterTo(myHunter())],
+      ...(steam ? [["stats", "Stats", "Your Steam games and achievements", { u: steam }]] : []), ["account", "Account", "Sign-in and sync", { account: "" }],
+      ["settings", "Settings", "Pop-ups, lists, what's kept", { settings: "" }]]) {
       const item = makeNavLink("profile-menu-item", to);
       item.setAttribute("role", "menuitem");
-      item.append(make("strong", "", label), make("span", "", note));
+      item.append(makeMenuIcon(icon), make("strong", "", label), make("span", "", note));
       menu.appendChild(item);
     }
     // Last: how up to date this device is with the account, and Sync now.
@@ -1718,7 +1732,7 @@
       syncNote.textContent = syncing ? "Syncing…" : failed ? "Couldn't sync: try again"
         : lastSyncAt ? `Synced ${Date.now() - lastSyncAt < 60000 ? "just now" : format.ago(Math.floor(lastSyncAt / 1000))}` : "Not synced yet on this device";
     };
-    sync.append(make("strong", "", "Sync now"), syncNote);
+    sync.append(makeMenuIcon("sync"), make("strong", "", "Sync now"), syncNote);
     drawSync();
     sync.addEventListener("click", async () => {
       const before = lastSyncAt;
@@ -1965,6 +1979,7 @@
     for (const [name, key] of Object.entries(SYNC_SETTINGS)) if (name in merged.settings) memory.set(key, merged.settings[name]);
     memory.set(SETTINGS_AT_KEY, merged.settingsAt);
     for (const [name, [key, done]] of Object.entries(SYNC_FLAGS)) if (merged.flags[name]) memory.set(key, done);
+    setTimeout(checkSetComplete);   // (a group's last cheevo may have come from another device)
   }
 
   /** The same, whatever the order of keys: for "nothing changed". */
@@ -2930,7 +2945,18 @@
   }
 
   /** On every visit: the day counts towards Regular, the hour may be Night Owl's, a marked ♡ is Know Thyself. */
+  /** Whether a group's cheevos are all unlocked (Set Complete itself, in "Getting around", doesn't count). */
+  function groupFinished(ids, unlocked) {
+    return ids.every((key) => key === "set-complete" || unlocked[key]);
+  }
+  /** Set Complete for a group finished some other way: before it existed, or with cheevos synced from another device. */
+  function checkSetComplete() {
+    const { unlocked = {} } = siteState();
+    if (!unlocked["set-complete"] && FEAT_GROUPS.some(([, ids]) => groupFinished(ids, unlocked))) unlockSite("set-complete");
+  }
+
   function noteSiteVisit() {
+    checkSetComplete();
     const now = new Date();
     {
       const state = siteState();
@@ -3763,17 +3789,20 @@
     }
     return personCards.get(key);
   }
+  function closePersonCard() {
+    personCard?.remove();
+    personCardFor?.removeAttribute("aria-describedby");
+    personCardFor = null;
+  }
   function hidePersonCard() {
     clearTimeout(personCardTimer);
-    personCardTimer = setTimeout(() => {
-      personCard?.remove();
-      personCardFor = null;
-    }, 150);   // (time to move onto the card itself)
+    personCardTimer = setTimeout(closePersonCard, 150);   // (time to move onto the card itself)
   }
   function addPersonCard(link, name) {
     const show = () => {
       clearTimeout(personCardTimer);
       if (personCardFor === link) return;
+      if (personCardFor) closePersonCard();   // (another name's card: gone now, not when this one's ready)
       personCardTimer = setTimeout(async () => {
         const data = await personCardData(name);
         if (!data || !link.isConnected || !(link.matches(":hover") || link === document.activeElement)) return;
@@ -3784,7 +3813,7 @@
     link.addEventListener("pointerleave", hidePersonCard);
     link.addEventListener("focus", () => { if (link.matches(":focus-visible")) show(); });
     link.addEventListener("blur", hidePersonCard);
-    link.addEventListener("click", () => { clearTimeout(personCardTimer); personCard?.remove(); personCardFor = null; });
+    link.addEventListener("click", () => { clearTimeout(personCardTimer); closePersonCard(); });
   }
   function drawPersonCard(link, { profile, history }) {
     if (!personCard) {
@@ -3794,7 +3823,7 @@
       personCard.addEventListener("pointerenter", () => clearTimeout(personCardTimer));
       personCard.addEventListener("pointerleave", hidePersonCard);
       // (It's placed on the window: a scroll would leave it behind, so it goes.)
-      addEventListener("scroll", () => { if (personCardFor) { personCard.remove(); personCardFor = null; } }, { passive: true, capture: true });
+      addEventListener("scroll", () => { if (personCardFor) closePersonCard(); }, { passive: true, capture: true });
     }
     personCardFor = link;
     link.setAttribute("aria-describedby", "person-card");
@@ -7829,6 +7858,7 @@ Type the name to confirm:`) !== row.name) return;
   const LOADING_LEAVE_MS = 1300;   // the hold on the full bar plus the fade (css/styles.css: .profile-loading--done)
   function showPlayerLoading(profile, header, current, done, state = player) {
     const panel = make("section", "profile-loading");
+    const titleBefore = document.title;   // (the page's own: a profile's name, or "A vs B" on a compare)
     const mark = make("div", "loader-mark");
     mark.innerHTML = LOADER_MARK;   // our own SVG
     // A quick refresh or a load carried on from last time checks only some of the games.
@@ -7853,7 +7883,7 @@ Type the name to confirm:`) !== row.name) return;
 
     // When every game is in: the bar fills, the panel holds a moment and fades away, then the page fades in.
     const finish = () => {
-      setTitle(profile.name);   // (it said how far the load was: see update)
+      document.title = titleBefore;   // (it said how far the load was: see update)
       count.replaceChildren(make("span", "profile-loading-percent", "100%"),
         expedition && state.busy === "expedition" ? " · today's stretch is explored" : " · all games checked");
       note.textContent = "";
@@ -7885,7 +7915,7 @@ Type the name to confirm:`) !== row.name) return;
       const checked = state.checked - start;
       shown = Math.min(todo, Math.max(shown, estimatedChecked(state) - start));
       const percent = Math.min(99, Math.floor((shown / todo) * 100));   // never 100% before it's done
-      setTitle(`${percent}% · ${profile.name || "Profile"}`);   // so a background tab shows how far it is
+      document.title = `${percent}% · ${titleBefore}`;   // so a background tab shows how far it is
       const held = Math.max(0, state.failed.size - heldAtStart);
       count.replaceChildren(make("span", "profile-loading-percent", `${percent}%`), expedition
         ? ` · ${format.number(Math.max(0, checked - held))} games explored${held ? `, ${format.number(held)} saved for later days` : ""}`
@@ -10734,7 +10764,7 @@ Type the name to confirm:`) !== row.name) return;
     const { players, last } = data;
     // This week's challenge (an older Worker sends none: "Biggest gains"); a row's value by it.
     const gains = { id: "gains", name: "Biggest gains", emblem: "📈", label: "Gained", unit: ["point", "points"], plus: true,
-      rule: "every achievement you unlock adds its Hunt Score points, rarer ones more, and finishing a game adds its perfect bonus" };
+      rule: "every achievement you unlock adds its Hunt Score points, rarer ones more, and finishing a game or one of its DLC sets adds its bonus" };
     const challenge = data.challenge ?? gains;
     const valueOf = (entry) => Number(entry?.value ?? entry?.points) || 0;
     const shown = (kind, value) => `${kind.plus ? "+" : ""}${format.number(value)}`;
