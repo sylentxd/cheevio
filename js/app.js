@@ -579,6 +579,11 @@
             state.expedition = { ...state.expedition, ...answer.expedition, at: utcDay(new Date()) };
           }
           if (answer.busy === "expedition" && state.expedition) state.expedition.tripped = true;
+          // The player's calls today, as of this load's first answer and by now (see isExploring).
+          if (answer.expedition) {
+            state.loadStart.usedFrom ??= answer.expedition.used;
+            state.loadStart.usedTo = Math.max(state.loadStart.usedTo ?? 0, answer.expedition.used);
+          }
           if (answer.busy) {
             // Held back for today: this visitor's own share, a big library's, or the whole site's (only
             // then is the server load full). The visitor's own wins: it's the one they can act on.
@@ -7590,15 +7595,18 @@ Type the name to confirm:`) !== row.name) return;
     const partly = (state.loadStart?.checked ?? 0) > 0;
     // An expedition (EXPEDITION_LIBRARY+ games, not a VIP): the loader goes through every game, but the
     // helper charts only today's stretch and holds the rest back, and those count as "checked" too. So
-    // the panel says up front what share today covers, and counts charted and held back apart.
-    const expedition = profile.games.length >= EXPEDITION_LIBRARY && lookups?.role !== "vip";   // (the owner has the stretch too)
-    const title = make("h2", "profile-loading-title",
-      expedition ? "Exploring today's stretch" : partly ? "Updating profile" : "Loading profile");
+    // the panel says what share today covers, and counts charted and held back apart. Only once it shows
+    // that Steam is being asked for new games (isExploring): a library the helper has already loads in one go.
+    const big = profile.games.length >= EXPEDITION_LIBRARY && lookups?.role !== "vip";   // (the owner has the stretch too)
+    let expedition = false;
+    const title = make("h2", "profile-loading-title", partly ? "Updating profile" : "Loading profile");
+    const share = make("p", "profile-loading-share", `${libraryOf(profile)} has ${format.number(profile.games.length)} games. `
+      + "What's on the map already loads in one go.");
     const count = make("p", "profile-loading-count");
     const bar = makeProgressBar(0, "bar--status bar--loading");   // built once, so its fill slides
     const note = make("p", "profile-loading-note");
     panel.append(mark, title);
-    if (expedition) panel.append(makeStretchShare(profile, state));
+    if (big) panel.append(share);
     panel.append(count, bar, note);
     app.replaceChildren(header, panel);
     const heldAtStart = state.failed.size;
@@ -7620,6 +7628,11 @@ Type the name to confirm:`) !== row.name) return;
     const update = () => {
       if (!current()) { clearInterval(ticker); unlockSite("videotapes"); return; }   // left before it was done
       const total = profile.games.length;
+      if (big && !expedition && isExploring(state)) {
+        expedition = true;
+        title.textContent = "Exploring today's stretch";
+        share.replaceWith(makeStretchShare(profile, state));
+      }
       if (state.checked >= total) {
         clearInterval(ticker);
         watch(state, null);
@@ -8652,6 +8665,15 @@ Type the name to confirm:`) !== row.name) return;
     && state.checked >= profile.games.length && state.busy !== "expedition";
 
   /**
+   * Whether a 2,500+ library's load really is a stretch: the helper held games back for later days, or it's asking
+   * Steam for new ones (more than the few played since). Games it has already cost no call, whatever this browser
+   * has saved. Known from the answers only, so not before the first few are in.
+   */
+  const EXPLORING_CALLS = 40;
+  const isExploring = (state) => state.busy === "expedition"
+    || (state.loadStart?.usedTo ?? 0) - (state.loadStart?.usedFrom ?? 0) >= EXPLORING_CALLS;
+
+  /**
    * For the loading panel of an expedition: how much of the library today's stretch covers, about.
    * Games never played chart without a call (worker/cheevio.js: neverPlayed), so they all fit; played
    * ones take what's left of today's EXPEDITION_DAILY_CALLS. (A game with no achievements is free too:
@@ -8668,10 +8690,6 @@ Type the name to confirm:`) !== row.name) return;
     const done = total - waiting.length;
     const percent = (value) => `${Math.max(value > 0 ? 1 : 0, Math.round((value / total) * 100))}%`;
     const text = make("p", "profile-loading-share");
-    if (boardCollectors.has(profile.steamid)) {
-      text.append(`${libraryOf(profile)} has ${format.number(total)} games, all on the map already (a Grand Collector), so it loads in one go.`);
-      return text;
-    }
     text.append(`${libraryOf(profile)} has ${format.number(total)} games, too many for one go, so it's explored a stretch a day. `);
     if (done) text.append(`${format.number(done)} (${percent(done)}) are on the map already; `);
     text.append(done ? "today adds " : "Today covers ", make("b", "", `about ${format.number(today)} (${percent(today)})`),
