@@ -598,7 +598,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
     const summary = await playerSummary(steamid, env, ctx);
     if (!summary) return null;
     const [games, level] = summary.public
-      ? await Promise.all([ownedGames(steamid, env), steamLevel(steamid, env, ctx)])
+      ? await Promise.all([ownedGames(steamid, env, ctx), steamLevel(steamid, env, ctx)])
       : [[], null];
     if (summary.public) usage.keys++;   // the owned games (see VISITOR_DAILY_KEY_CALLS)
     fromSteam = { steamid, ...summary, level, games };
@@ -642,6 +642,8 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
       appids: fromSteam.games.map((item) => item.appid),
     })));
   }
+  // Its games are for friends only (see ownedGames): off the scoreboard, until they're public.
+  if (fromSteam?.games.hidden) ctx.waitUntil(board(env, (it) => it.unrank(steamid)));
   // This visitor's fields, put in front of the kept answer's: {"free":…,"lookups":…, + "steamid":…}
   const mine = JSON.stringify({ free, lookups: mineLookups && lookupFields(mineLookups) });
   return replyText(`${mine.slice(0, -1)},${answer.text.slice(1)}`, 200, { ...cors, "Cache-Control": "no-store" });
@@ -800,8 +802,45 @@ async function steamLevel(steamid, env, ctx, fresh = false) {
   }
 }
 
-/** The games this account owns that have Steam stats; [] when its game details are private. */
-async function ownedGames(steamid, env) {
+/**
+ * The games this account owns that have Steam stats; [] when its game details are private. Steam also lists a
+ * friends-only library to the key owner's friends: that's not for everyone to see, so it's [] too, marked `hidden`.
+ */
+async function ownedGames(steamid, env, ctx) {
+  const games = await listedGames(steamid, env);
+  return games.length && await friendsOnly(steamid, games, env, ctx) ? Object.assign([], { hidden: true }) : games;
+}
+
+const HIDDEN_PROBES = 2;   // games Steam must refuse to call a library friends-only (one could be a hiccup)
+
+/**
+ * Whether Steam lists these games only to friends: it then refuses their achievements, even to the key owner.
+ * Asks for one or two of the most played games that have achievements (the store's list, no key, says which).
+ * null: can't tell now (Steam is paused, or stumbled). No played game with achievements: no, there's nothing to refuse.
+ */
+async function friendsOnly(steamid, games, env, ctx) {
+  let refused = 0;
+  const played = games.filter((item) => item.playtime > 0).sort((a, b) => b.playtime - a.playtime).slice(0, 10);
+  for (const { appid } of played) {
+    if (refused >= HIDDEN_PROBES) break;
+    const list = await gameAchievements(appid, ctx).catch(() => null);
+    if (!list?.length) continue;
+    try {
+      if (steamBusy()) return null;
+      const response = await steamFetch(`${STEAM_API}/ISteamUserStats/GetPlayerAchievements/v1/?` + new URLSearchParams({
+        key: env.STEAM_API_KEY, steamid, appid: String(appid),
+      }));
+      if (response.ok) return false;
+      if (response.status !== 403 && response.status !== 400) return null;   // Steam stumbled: no telling
+      refused++;
+    } catch {
+      return null;
+    }
+  }
+  return refused > 0;
+}
+
+async function listedGames(steamid, env) {
   const data = await steam("IPlayerService/GetOwnedGames/v1", {
     key: env.STEAM_API_KEY, steamid, include_appinfo: 1, include_played_free_games: 1,
   });
@@ -891,7 +930,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
         if (!kept.listed) {
           // No list yet (a load carried on without /profile, e.g. from before the list was kept):
           // the Worker asks Steam for it itself, once.
-          const games = await ownedGames(steamid, env);
+          const games = await ownedGames(steamid, env, ctx);
           usage.keys++;
           await store.setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]));
           kept = await store.get(appids);
@@ -982,7 +1021,11 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
         const old = await cacheGet(kept);
         if (old) { moved = true; return { data: old, skip: [] }; }
         try {
-          return { data: await fetchMine(), skip: [] };
+          const data = await fetchMine();
+          // No achievements in the game at all (the public list said so): kept too, or the loading queue and the
+          // preload would pick this game again on every run, and the profile would never be done.
+          if (!asked) moved = true;
+          return { data, skip: [] };
         } catch (error) {
           if (error.gameFails) failedNow.push([appid, String(stamp(appid))]);
           throw error;
@@ -1670,7 +1713,7 @@ export class Scoreboard extends DurableObject {
     if (this.sql.exec("SELECT 1 FROM history WHERE day = ? LIMIT 1", day).toArray().length) return false;
     this.sql.exec(`INSERT INTO history (steamid, day, score, rank)
       SELECT steamid, ?, score, RANK() OVER (ORDER BY score DESC) FROM players
-      WHERE rules = ? AND score IS NOT NULL`, day, SCORE_RULES);
+      WHERE rules = ? AND score > 0`, day, SCORE_RULES);
     const oldest = new Date(Date.parse(day) - HISTORY_DAYS * DAY * 1000).toISOString().slice(0, 10);
     this.sql.exec("DELETE FROM history WHERE day < ?", oldest);
     return true;
@@ -1751,15 +1794,15 @@ export class Scoreboard extends DurableObject {
   }
 
   /**
-   * Profiles to preload, at `tier` (a lower tier wins). Not anyone on the scoreboard (they opened Cheevio:
-   * the loading queue has them) or taken off it. One done or skipped PRELOAD_KEEP_DAYS ago is due again.
+   * Profiles to preload, at `tier` (a lower tier wins). Not anyone who came on the scoreboard by opening Cheevio
+   * (the loading queue has them; a preload puts its own players there too) or was taken off it. One done or skipped PRELOAD_KEEP_DAYS ago is due again.
    */
   preloadAdd(ids, tier) {
     const now = Date.now();
     const old = now - PRELOAD_KEEP_DAYS * DAY * 1000;
     for (const steamid of new Set(ids)) {
       if (!/^7656\d{13}$/.test(steamid)) continue;
-      if (this.sql.exec("SELECT 1 FROM players WHERE steamid = ? UNION SELECT 1 FROM hidden WHERE steamid = ?", steamid, steamid)
+      if (this.sql.exec("SELECT 1 FROM players WHERE steamid = ? AND steamid NOT IN (SELECT steamid FROM preload) UNION SELECT 1 FROM hidden WHERE steamid = ?", steamid, steamid)
         .toArray().length) continue;
       this.sql.exec(`INSERT INTO preload (steamid, tier, state, size, added, ran) VALUES (?, ?, 'new', NULL, ?, NULL)
         ON CONFLICT (steamid) DO UPDATE SET tier = MIN(tier, excluded.tier),
@@ -1776,7 +1819,7 @@ export class Scoreboard extends DurableObject {
   preloadNext(limit) {
     const now = Date.now();
     const rows = this.sql.exec(`SELECT steamid, state FROM preload WHERE state IN ('new', 'loading')
-      AND (ran IS NULL OR ran < ?) AND steamid NOT IN (SELECT steamid FROM players)
+      AND (ran IS NULL OR ran < ?) AND steamid NOT IN (SELECT steamid FROM expeditions)
       ORDER BY tier ASC, added ASC LIMIT ?`, now - 2 * 60 * 1000, limit).toArray();
     for (const row of rows) this.sql.exec("UPDATE preload SET ran = ? WHERE steamid = ?", now, row.steamid);
     return rows.map((row) => ({ steamid: row.steamid, state: row.state }));
@@ -2094,6 +2137,12 @@ export class Scoreboard extends DurableObject {
     if (changed || row || player.score === null || player.rules !== SCORE_RULES) this.setScore(steamid, games);
   }
 
+  /** Off the scoreboard while their games aren't public: no score, until a lookup counts them again (expect). */
+  unrank(steamid) {
+    this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
+    this.sql.exec("UPDATE players SET score = NULL WHERE steamid = ?", steamid);
+  }
+
   /** Off the scoreboard for good, with everything kept about them deleted (or back on, when `hide` is false). */
   hide(steamid, hide) {
     if (!hide) return void this.sql.exec("DELETE FROM hidden WHERE steamid = ?", steamid);
@@ -2119,7 +2168,7 @@ export class Scoreboard extends DurableObject {
     const where = country ? "rules = ? AND country = ?" : "rules = ?";
     const args = country ? [SCORE_RULES, country] : [SCORE_RULES];
     const row = this.sql.exec(`SELECT ${columns} FROM players
-      WHERE steamid = ? AND ${where} AND score IS NOT NULL`, steamid, ...args).toArray()[0];
+      WHERE steamid = ? AND ${where} AND score > 0`, steamid, ...args).toArray()[0];
     if (!row) return null;
     const higher = this.sql.exec(`SELECT COUNT(*) AS n FROM players WHERE ${where} AND score > ?`,
       ...args, row.score).toArray()[0].n;
@@ -2134,21 +2183,21 @@ export class Scoreboard extends DurableObject {
     return { ...row, rank, above, below };
   }
 
-  /** The highest scores (counted with the current rules), highest first; only one country's with `country`. */
+  /** The highest scores (counted with the current rules; nobody at 0: nothing to show), highest first; only one country's with `country`. */
   top(limit, country = "") {
     const columns = "steamid, name, avatar, level, country, score, games, counted";
     if (country) {
-      return this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND country = ? AND score IS NOT NULL
+      return this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND country = ? AND score > 0
         ORDER BY score DESC LIMIT ?`, SCORE_RULES, country, limit).toArray();
     }
     return this.sql.exec(`SELECT ${columns} FROM players
-      WHERE rules = ? AND score IS NOT NULL ORDER BY score DESC LIMIT ?`, SCORE_RULES, limit).toArray();
+      WHERE rules = ? AND score > 0 ORDER BY score DESC LIMIT ?`, SCORE_RULES, limit).toArray();
   }
 
   /** The players among `steamids` with a score, highest first (at most 500). */
   among(steamids) {
     return this.sql.exec(`SELECT steamid, name, avatar, level, country, score, games, counted FROM players
-      WHERE steamid IN (SELECT value FROM json_each(?)) AND rules = ? AND score IS NOT NULL
+      WHERE steamid IN (SELECT value FROM json_each(?)) AND rules = ? AND score > 0
       ORDER BY score DESC LIMIT 500`, JSON.stringify(steamids), SCORE_RULES).toArray();
   }
 
@@ -2158,23 +2207,23 @@ export class Scoreboard extends DurableObject {
     const row = this.sql.exec(`SELECT COUNT(*) AS players,
         SUM(games < 300) AS a, SUM(games >= 300 AND games < 1000) AS b,
         SUM(games >= 1000 AND games < ?) AS c, SUM(games >= ?) AS d
-      FROM players WHERE rules = ? AND score IS NOT NULL AND games IS NOT NULL`, EXPEDITION_LIBRARY, EXPEDITION_LIBRARY, SCORE_RULES).one();
+      FROM players WHERE rules = ? AND score > 0 AND games IS NOT NULL`, EXPEDITION_LIBRARY, EXPEDITION_LIBRARY, SCORE_RULES).one();
     const median = row.players
-      ? this.sql.exec(`SELECT games FROM players WHERE rules = ? AND score IS NOT NULL AND games IS NOT NULL
+      ? this.sql.exec(`SELECT games FROM players WHERE rules = ? AND score > 0 AND games IS NOT NULL
           ORDER BY games LIMIT 1 OFFSET ?`, SCORE_RULES, Math.floor(row.players / 2)).toArray()[0]?.games ?? 0
       : 0;
     return { players: row.players, split: [row.a ?? 0, row.b ?? 0, row.c ?? 0, row.d ?? 0], median };
   }
 
   total() {
-    return this.sql.exec("SELECT COUNT(*) AS players, MAX(counted) AS latest FROM players WHERE rules = ? AND score IS NOT NULL",
+    return this.sql.exec("SELECT COUNT(*) AS players, MAX(counted) AS latest FROM players WHERE rules = ? AND score > 0",
       SCORE_RULES).one();
   }
 
   /** The countries on the scoreboard, most players first: [{ code, players }]. */
   countries() {
     return this.sql.exec(`SELECT country AS code, COUNT(*) AS players FROM players
-      WHERE rules = ? AND score IS NOT NULL AND country IS NOT NULL AND country != ''
+      WHERE rules = ? AND score > 0 AND country IS NOT NULL AND country != ''
       GROUP BY country ORDER BY players DESC, country`, SCORE_RULES).toArray();
   }
 }
@@ -2321,7 +2370,8 @@ async function chartPlayer(env, ctx, steamid, { cap, bigGuard = BIG_GUARD, quiet
 // loading queue's profiles (opened, not fully loaded), then profiles nobody opened yet, so they open
 // fast the day they do: Cheevio's Steam group members, then the owner's Steam friends, then the friends
 // of people who opened Cheevio lately (PRELOAD_FRIENDS_OF of them a day). Only public profiles of up to
-// PRELOAD_MAX_LIBRARY games. A preloaded profile goes on the scoreboard once all its games are counted
+// PRELOAD_MAX_LIBRARY games: every run first checks that everyone may see the games (preloadCheck; the owner's
+// friends' friends-only ones can't be). A preloaded profile goes on the scoreboard once all its games are counted
 // (since 2026-12-16; before, only when its owner opened it), but not the weekly challenge (quiet). The burst: a cron every minute of that hour (wrangler.toml)
 // starts PRELOAD_RUNS runs at once, each its own invocation (the SELF service binding: an invocation may
 // only use the Cache API about 1,000 times, ~5 a game), PRELOAD_RUN_GAMES games each.
@@ -2392,32 +2442,47 @@ async function internalToken(env) {
 
 /**
  * A preloaded player, expected on the scoreboard (as /profile does for a visit): its points then count
- * as the runs load its games, and it's listed once all are in. Once per player per invocation; the
- * summary and the games are kept answers after the first (a call each at most). Someone who asked to
- * be left off stays off (expect).
+ * as the runs load its games, and it's listed once all are in. `games`: its library, just checked (see
+ * preloadCheck). Someone who asked to be left off stays off (expect). False when that failed.
  */
-const preloadExpected = new Set();
-async function preloadExpect(env, ctx, steamid) {
-  if (preloadExpected.has(steamid)) return;
-  preloadExpected.add(steamid);
+async function preloadExpect(env, ctx, steamid, games) {
   try {
     const summary = await playerSummary(steamid, env, ctx);
-    if (!summary?.public) return;
-    const [games, level] = await Promise.all([ownedGames(steamid, env), steamLevel(steamid, env, ctx)]);
-    if (!games.length) return;
+    if (!summary) return false;
+    const level = await steamLevel(steamid, env, ctx);
     await board(env, (it) => it.expect(steamid, { name: summary.name, avatar: summary.avatar, level, country: summary.country ?? "",
       created: summary.created ?? 0, appids: games.map((item) => item.appid) }));
+    return true;
   } catch (error) {
-    preloadExpected.delete(steamid);
     if (error.outage || error.keyDown) throw error;
     console.warn("preload expect:", String(error));
+    return false;
   }
 }
 
+const PRELOAD_CHECK_SECONDS = 3600;   // a preload checks a player once in the hour it runs
+const preloadCheckKey = (steamid) => `preload-public/${steamid}`;
+
 /**
- * One preload run (its own invocation, from preloadHour): one player's next PRELOAD_RUN_GAMES games.
+ * Whether everyone may see this player's games, asked of Steam before a preload run loads any: { open: true,
+ * games } (games: null when it was checked this hour already), { open: false } for a private profile, hidden or
+ * friends-only games, or none; null when Steam can't say now (then it isn't loaded, and is asked again later).
+ */
+async function preloadCheck(env, ctx, steamid) {
+  if (await cacheGet(preloadCheckKey(steamid))) return { open: true, games: null };
+  const summary = await playerSummary(steamid, env, ctx);
+  if (!summary?.public) return { open: false };
+  const games = await listedGames(steamid, env);
+  if (!games.length) return { open: false };
+  const hidden = await friendsOnly(steamid, games, env, ctx);
+  return hidden === null ? null : hidden ? { open: false } : { open: true, games };
+}
+
+/**
+ * One preload run (its own invocation, from preloadHour): one player's next PRELOAD_RUN_GAMES games, once
+ * their games turn out to be public (preloadCheck).
  * kind "queue": a profile someone opened (the loading queue's rules); "new": a preload not looked at
- * yet (public? small enough? its games listed); "preload": one under way.
+ * yet (small enough? its games listed); "preload": one under way.
  */
 async function preloadRun(params, env, ctx) {
   const steamid = params.get("steamid") ?? "";
@@ -2427,19 +2492,26 @@ async function preloadRun(params, env, ctx) {
   const day = utcToday();
   if (!Number.isFinite(await seedSteamCalls(env, day)) || steamCallsKnown() >= cap) return reply({ stop: true }, 200, {});
   try {
-    if (kind === "new") {
-      // Two calls to see whether it's worth it (both kept for /profile too, when its owner comes).
-      const summary = await playerSummary(steamid, env, ctx);
-      const games = summary?.public ? await ownedGames(steamid, env) : [];
-      if (!games.length || games.length > PRELOAD_MAX_LIBRARY) {
+    const queue = kind === "queue";
+    const check = await preloadCheck(env, ctx, steamid);
+    if (!check) return reply({ later: true }, 200, {});
+    if (!check.open) {
+      // Not public (any more): nothing is loaded, and it's off the scoreboard, until a visit finds them public.
+      await achievementStore(env, steamid).setOwned([]);
+      await board(env, (it) => it.unrank(steamid));
+      await board(env, (it) => (queue ? it.expeditionNight(steamid, day, "done") : it.preloadMark(steamid, "skip", 0)));
+      return reply({ skipped: true }, 200, {});
+    }
+    if (check.games) {
+      const { games } = check;
+      if (!queue && games.length > PRELOAD_MAX_LIBRARY) {
         await board(env, (it) => it.preloadMark(steamid, "skip", games.length));
         return reply({ skipped: true }, 200, {});
       }
       await achievementStore(env, steamid).setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]));
-      await board(env, (it) => it.preloadMark(steamid, "loading", games.length));
+      if (kind === "new") await board(env, (it) => it.preloadMark(steamid, "loading", games.length));
+      if (queue || await preloadExpect(env, ctx, steamid, games)) await cachePut(preloadCheckKey(steamid), { open: true }, PRELOAD_CHECK_SECONDS);
     }
-    if (kind !== "queue") await preloadExpect(env, ctx, steamid);
-    const queue = kind === "queue";
     const result = await chartPlayer(env, ctx, steamid, { cap, bigGuard: cap, quiet: !queue, games: PRELOAD_RUN_GAMES });
     if (queue) await board(env, (it) => it.expeditionNight(steamid, day, result.none ? "done" : result.rest ? "rest" : "ran"));
     else if (result.none) await board(env, (it) => it.preloadMark(steamid, "done"));
