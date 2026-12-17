@@ -8034,23 +8034,28 @@ Type the name to confirm:`) !== row.name) return;
       + `<circle cx="10" cy="17" r="5.6" fill="none" stroke="${light}" stroke-opacity="0.55" stroke-width="0.8"/>`
       + `<path d="M10 13.4l1.1 2.3 2.5.3-1.8 1.7.5 2.5-2.3-1.2-2.3 1.2.5-2.5-1.8-1.7 2.5-.3z" fill="${dark}" fill-opacity="0.75"/></svg>`;
   };
-  /** The weekly challenge's medals: a coin for each place won, with how many times. Null when none. */
-  function makeMedals(medals) {
+  // A medal not won yet: only its outline, in the line's colour.
+  const EMPTY_MEDAL_SVG = '<svg viewBox="0 0 20 26" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round">'
+    + '<path d="M4.6 0.6h3.8L10 5l1.6-4.4h3.8l-2.7 8.6M4.6 0.6l2.7 8.6"/><circle cx="10" cy="17" r="7.8" stroke-dasharray="2.4 1.7"/></svg>';
+  /**
+   * The weekly challenge's medals, a tag of their own: gold, silver and bronze, each with how many times
+   * it was won; one not won yet is an outline. Null when none was won, unless `always`.
+   */
+  function makeMedals(medals, always = false) {
     const [gold = 0, silver = 0, bronze = 0] = Array.isArray(medals) ? medals : [];
-    if (!gold && !silver && !bronze) return null;
+    if (!gold && !silver && !bronze && !always) return null;
     const box = make("span", "medals");
     const said = [];
     for (const [count, metal, word] of [[gold, "gold", "win"], [silver, "silver", "second place"], [bronze, "bronze", "third place"]]) {
-      if (!count) continue;
-      const item = make("span", `medal medal--${metal}`);
+      const item = make("span", `medal medal--${count ? metal : "empty"}`);
       const icon = make("span", "medal-icon");
-      icon.innerHTML = medalSvg(metal);   // our own SVG
+      icon.innerHTML = count ? medalSvg(metal) : EMPTY_MEDAL_SVG;   // our own SVGs
       item.append(icon);
       if (count > 1) item.append(make("span", "medal-count", `×${format.number(count)}`));
       box.appendChild(item);
-      said.push(`${format.number(count)} ${word}${count === 1 ? "" : "s"}`);
+      if (count) said.push(`${format.number(count)} ${word}${count === 1 ? "" : "s"}`);
     }
-    box.title = `Weekly challenge: ${said.join(", ")}`;
+    box.title = `Weekly challenge: ${said.join(", ") || "no medals yet"}`;
     return box;
   }
 
@@ -8136,7 +8141,7 @@ Type the name to confirm:`) !== row.name) return;
         boardCollectors.add(profile.steamid);
         syncHoardFlair(profile);
       }
-      if (!data?.champion && !data?.medals) return;
+      if (!data) return;
       if (data.champion && !header.classList.contains("player--champion")) {
         header.classList.add("player--champion");
         const avatar = header.querySelector(".player-avatar");
@@ -8146,8 +8151,9 @@ Type the name to confirm:`) !== row.name) return;
         }
         place(makeChampionFlair(data.championFor));
       }
-      const medals = !title.querySelector(".medals") && makeMedals(data.medals);
-      if (medals) place(medals);
+      // (The history says null for no medals: all three empty. The profile itself doesn't say.)
+      const medals = data.medals !== undefined && !title.querySelector(".medals") && makeMedals(data.medals, true);
+      if (medals) title.appendChild(medals);   // at the line's far right, apart from the flairs (CSS)
     };
     honour(profile);
     if (api.enabled && profile.steamid) showCheevioOwner(header, profile.steamid);
@@ -10718,9 +10724,9 @@ Type the name to confirm:`) !== row.name) return;
     for (const flair of flairsFor(entry.steamid)) line.appendChild(makeFlair(flair));
     if (entry.games >= EXPEDITION_LIBRARY) line.appendChild(makeHoardFlair());
     if (entry.champion) line.appendChild(makeChampionFlair(entry.championFor));
+    if (isMe) line.appendChild(make("span", "board-you", "You"));   // after the flairs, so a long name never hides it
     const medals = makeMedals(entry.medals);
-    if (medals) line.appendChild(medals);
-    if (isMe) line.appendChild(make("span", "board-you", "You"));   // last, so a long name never hides it
+    if (medals) line.appendChild(medals);   // at the line's far right, apart from the flairs (CSS)
     who.append(line);
     const meta = [];
     if (entry.games) meta.push(counted(entry.games, "game"));

@@ -652,8 +652,19 @@ a.segmented-button { text-decoration: none; }
   box-shadow: 0 0 0 2px #ffc850, 0 0 18px rgba(255, 180, 60, 0.45);
 }
 
-/* Medals from the weekly challenge: a coin per place won, "×2" when more than once. */
-.medals { flex: none; display: inline-flex; align-items: center; gap: 0.6rem; cursor: default; }
+/* Medals from the weekly challenge: a tag with gold, silver and bronze, "×2" when won more than
+   once, an outline when not won yet. At the far right of the name's line (on a profile and on a board). */
+.medals {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.25rem 0.8rem;
+  border: 1px solid var(--line-hover);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  cursor: help;
+}
 .medal { display: inline-flex; align-items: center; gap: 0.2rem; }
 .medal-icon { display: block; width: 1.05rem; height: 1.35rem; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
 .medal-icon svg { display: block; width: 100%; height: 100%; }
@@ -663,7 +674,11 @@ a.segmented-button { text-decoration: none; }
 .medal--bronze .medal-count { color: #d99a62; }
 .medal--gold .medal-icon { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 5px rgba(245, 197, 66, 0.35)); }
 .board-line .flair { padding: 0.08rem 0.5rem; font-size: 0.65rem; }
-.board-line .medals { gap: 0.45rem; }
+.player-title .medals, .board-line .medals { order: 1; margin-left: auto; }   /* (after the Hunt Score pill, added later) */
+.player-text { flex: 1; min-width: 0; }   /* the whole width, so the line has a far right */
+.medal--empty { color: var(--text-muted); opacity: 0.55; }
+.medal--empty .medal-icon { filter: none; }
+.board-line .medals { gap: 0.45rem; padding: 0.1rem 0.55rem; }
 .board-line .medal-icon { width: 0.85rem; height: 1.1rem; }
 .board-line .medal-count { font-size: 0.68rem; }
 /* "Grand Collector": charted a library of 2,500+ games (the expedition). Jade, with a gem. */
