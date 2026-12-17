@@ -135,12 +135,18 @@
     window.scrollTo(0, 0);
   }
 
+  // Counts the pages routed to: a page still waiting on an answer (or its error) when this moved on stays quiet.
+  let routeTurn = 0;
+
   function route() {
+    routeTurn++;
     const params = new URLSearchParams(location.search);
     const input = params.get("u")?.trim();   // (an address with only spaces: the home page, not an empty lookup)
     const appid = Number(params.get("app"));
     onProgress = null;
     clearInterval(viewTimer);
+    clearTimeout(personCardTimer);
+    closePersonCard();   // (a hunter's card left open over the page that was)
     placeCat();
     openTopMenu(false);
     // The top bar's link to this page (?board, ?features) is marked, so you can see where you are.
@@ -2006,6 +2012,7 @@
     if (syncing) return syncing;
     syncing = (async () => {
       const before = localSync();
+      let done = false;   // saved, or nothing to save: only then is this device in sync
       for (let tries = 0; tries < 3; tries++) {
         const kept = await api.account("me");
         noteAccount(kept.account);
@@ -2016,15 +2023,18 @@
         const merged = mergeSync(localSync(), kept.data);
         applySync(merged);
         if (fromAccount.length) unlockSite("new-phone");
-        if (sameJson(merged, kept.data)) break;
+        if (sameJson(merged, kept.data)) { done = true; break; }
         try {
           await api.account("save", { data: merged, version: kept.version });
           noteAccount({ ...accountInfo, synced: Math.floor(Date.now() / 1000) });
+          done = true;
           break;
         } catch (error) {
           if (error.status !== 409) throw error;   // saved meanwhile on another device: merge with that, and again
         }
       }
+      // (Every try met another device's save: not in sync, so lastSyncAt stays, and "Sign out and clear" won't clear.)
+      if (!done) throw new Error("other devices kept saving: try again");
       lastSyncAt = Date.now();
       renderSiteCount();
       return !sameJson(before, localSync());
@@ -2944,7 +2954,6 @@
       "color:#ff5c86;font:14px monospace", "color:#ffcf5c;font:700 14px monospace", "color:#ff5c86;font:14px monospace");
   }
 
-  /** On every visit: the day counts towards Regular, the hour may be Night Owl's, a marked ♡ is Know Thyself. */
   /** Whether a group's cheevos are all unlocked (Set Complete itself, in "Getting around", doesn't count). */
   function groupFinished(ids, unlocked) {
     return ids.every((key) => key === "set-complete" || unlocked[key]);
@@ -2955,8 +2964,9 @@
     if (!unlocked["set-complete"] && FEAT_GROUPS.some(([, ids]) => groupFinished(ids, unlocked))) unlockSite("set-complete");
   }
 
+  /** On every visit: the day counts towards Regular, the hour may be Night Owl's, a marked ♡ is Know Thyself. */
   function noteSiteVisit() {
-    checkSetComplete();
+    setTimeout(checkSetComplete);   // (after this visit's own changes below, the old Hundred Club's move included)
     const now = new Date();
     {
       const state = siteState();
@@ -3555,7 +3565,11 @@
           }),
           // On a shared computer: nothing of yours left behind. Synced first, so the account has it all.
           action("Sign out and clear this browser", false, async () => {
-            if (!confirm("Sign out and clear your cheevos, ♡, pins, Recent and settings from this browser? Your account keeps them.")) return;
+            if (!confirm("Sign out and clear your cheevos, ♡, pins, Recent and settings from this browser? Your account keeps them.")) {
+              showSignedIn();   // (the box's buttons, back as they were: action() turned them off)
+              return;
+            }
+            await syncAccount();   // (one already under way: let it finish, then sync again from now)
             const syncedBefore = lastSyncAt;
             await syncAccount();
             // (Not synced: clearing would lose what only this browser has. Nothing changes; the box says why.)
@@ -3800,7 +3814,8 @@
     if (!personCards.has(key)) {
       personCards.set(key, api.account("profile", { name }).then(async ({ profile }) => {
         const steamid = profile.steam?.steamid;
-        if (steamid && !climbs.has(steamid)) climbs.set(steamid, api.history(steamid).catch(() => { climbs.delete(steamid); return null; }));
+        // (A failure as the header has it, { failed: true }: its Retry shows. The card shows no Steam part for it.)
+        if (steamid && !climbs.has(steamid)) climbs.set(steamid, api.history(steamid).catch(() => { climbs.delete(steamid); return { failed: true }; }));
         return { profile, history: steamid ? await climbs.get(steamid) : null };
       }, (error) => {
         if (error.status !== 404) personCards.delete(key);   // (a failure is asked again next time)
@@ -4162,6 +4177,7 @@
     const name = String(rawName ?? "").trim();
     const whoInAddress = () => { const params = new URLSearchParams(location.search); return params.get("p") ?? params.get("hunter"); };
     const cameFor = whoInAddress();
+    const turn = routeTurn;
     setTitle(name || "Profile");
     app.replaceChildren(makeLoading());
     if (!api.enabled) return app.replaceChildren(make("p", "games-empty", "Cheevio's helper isn't set up here."));
@@ -4169,6 +4185,7 @@
     try {
       answer = noteEarned(await api.account("profile", { name }));
     } catch (error) {
+      if (turn !== routeTurn) return;   // moved on meanwhile
       const page = make("section", "social");
       page.append(make("h1", "social-missing-title", "No such hunter"),
         make("p", "games-empty", error.status !== 404 ? error.message : /#\d*$/.test(name) ? "Nobody has this number (yet)."
@@ -5143,9 +5160,11 @@
 
     // Activity (yours): what your friends and the people you follow unlocked, perfected and did with others.
     async function drawActivity() {
-      panel.replaceChildren(makeLoading());
+      const waiting = makeLoading();
+      panel.replaceChildren(waiting);
       try {
         const feed = await api.account("feed");
+        if (!waiting.isConnected) return;   // (another tab, or another page, opened meanwhile)
         const list = make("ul", "social-events");
         for (const entry of feed.items) entry.person = feed.people.find((person) => person.name === entry.who);   // (with a friend's name)
         for (const entry of [...feed.items, ...(feed.social ?? [])].sort((a, b) => b.at - a.at)) {
@@ -5161,13 +5180,14 @@
         if (list.children.length >= 15 && !siteUnlocked("doomscroller")) {
           let below = false;
           new IntersectionObserver(([entry], observer) => {
+            if (!list.isConnected) return observer.disconnect();   // another tab, or another page, opened meanwhile
             if (!entry.isIntersecting) { below = true; return; }
             observer.disconnect();
             if (below) unlockSite("doomscroller");
           }).observe(list.lastElementChild);
         }
       } catch (error) {
-        panel.replaceChildren(make("p", "social-empty", error.message));
+        if (waiting.isConnected) panel.replaceChildren(make("p", "social-empty", error.message));
       }
     }
 
@@ -5435,7 +5455,9 @@
       one.append("Copy this code: ", make("code", "social-code", code));
       const copy = make("button", "social-link-button", "Copy");
       copy.type = "button";
-      copy.addEventListener("click", async () => { await navigator.clipboard.writeText(code).catch(() => {}); copy.textContent = "Copied!"; });
+      copy.addEventListener("click", async () => {
+        copy.textContent = await navigator.clipboard.writeText(code).then(() => "Copied!", () => "Select it and copy");
+      });
       one.appendChild(copy);
       const two = make("li", "");
       two.append("On Steam, open ");
@@ -6138,7 +6160,7 @@
     try {
       ({ vips } = await api.vipList());
     } catch {
-      app.replaceChildren(makeMessage("Page not found", "There's nothing here."));
+      if (new URLSearchParams(location.search).has("vips")) app.replaceChildren(makeMessage("Page not found", "There's nothing here."));
       return;
     }
     if (!new URLSearchParams(location.search).has("vips")) return;   // moved on meanwhile
@@ -6206,6 +6228,9 @@
       if (!rows.length) list.appendChild(make("li", "vip-empty", "No friends yet. Add one above."));
     };
     draw(vips ?? []);
+    page.appendChild(makeAccountsAdmin());
+    app.replaceChildren(page);   // (shown now: bringing in the earlier friends below can take a while)
+    input.focus();
 
     // Friends of Cheevio from before the panel (hand-written in FLAIRS, their links in the VIP_CODES
     // secrets): brought in once, so every friend is listed here. Their old links keep working too.
@@ -6213,16 +6238,6 @@
     const older = Object.entries(FLAIRS)
       .filter(([steamid, flairs]) => flairs.some((flair) => flair.kind === "friend") && !listed.has(steamid))
       .map(([steamid]) => steamid);
-    if (older.length) {
-      status.textContent = `Bringing in ${older.length} earlier ${older.length === 1 ? "friend" : "friends"}…`;
-      let latest = null;
-      for (const steamid of older) {
-        try { latest = await api.vipAdd(steamid); } catch { /* one that fails stays out; the next visit tries again */ }
-      }
-      if (latest) draw(latest.vips ?? latest.friends ?? []);
-      status.textContent = latest ? "Earlier friends brought in: each has a new link (their old one still works)." : "";
-    }
-
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const profile = input.value.trim();
@@ -6246,9 +6261,17 @@
         add.disabled = false;
       }
     });
-    page.appendChild(makeAccountsAdmin());
-    app.replaceChildren(page);
-    input.focus();
+
+    if (older.length) {
+      status.textContent = `Bringing in ${older.length} earlier ${older.length === 1 ? "friend" : "friends"}…`;
+      let latest = null;
+      for (const steamid of older) {
+        if (!page.isConnected) return;   // moved on meanwhile
+        try { latest = await api.vipAdd(steamid); } catch { /* one that fails stays out; the next visit tries again */ }
+      }
+      if (latest) draw(latest.vips ?? latest.friends ?? []);
+      status.textContent = latest ? "Earlier friends brought in: each has a new link (their old one still works)." : "";
+    }
   }
 
   /** The owner's panel: Cheevio accounts (worker/accounts.js), found by name, renamed or deleted. */
@@ -6501,7 +6524,6 @@ Type the name to confirm:`) !== row.name) return;
   // Shares of players to show the points scale with (the points themselves come from js/score.js).
   const SCORE_EXAMPLES = [100, 50, 20, 10, 5, 1, 0.1];
 
-  /** ?privacy: what Cheevio keeps, where, for how long, and who sees it. Keep it in step with the code. */
   /**
    * Everything Cheevio keeps in this browser, gone: localStorage's cheevio.* and the saved stats. `keepSignIn`: the
    * session and the account's name stay (Settings' "Clear everything"); without it, the sign-in goes too.
@@ -6601,7 +6623,7 @@ Type the name to confirm:`) !== row.name) return;
     const statsNote = make("p", "settings-note", "Counting…");
     const clearStats = button("Clear", async () => {
       clearStats.disabled = true;
-      await store.clear();
+      try { await store.clear(); } catch { statsNote.textContent = "Couldn't clear them just now. Try again."; clearStats.disabled = false; return; }
       redraw();
     }, { disabled: true });
     store.count().then((n) => {
@@ -6628,6 +6650,7 @@ Type the name to confirm:`) !== row.name) return;
     app.replaceChildren(page);
   }
 
+  /** ?privacy: what Cheevio keeps, where, for how long, and who sees it. Keep it in step with the code. */
   function showPrivacy() {
     setTitle("Privacy");
     const page = make("article", "privacy");
@@ -7778,6 +7801,7 @@ Type the name to confirm:`) !== row.name) return;
   // --- Player ------------------------------------------------------------------------------------------
 
   async function showProfile(input) {
+    const turn = routeTurn;
     clearInterval(viewTimer);   // Refresh shows the profile again without going through route()
     onProgress = null;
     if (typedProfile !== profileKey(input) && await lookupNeedsAsk(input)) {
@@ -7798,6 +7822,7 @@ Type the name to confirm:`) !== row.name) return;
       };
       profile = await loadPlayer(input, { onWait });
     } catch (error) {
+      if (turn !== routeTurn) return;   // moved on meanwhile
       showProfileError(error, input);
       return;
     }
@@ -10192,12 +10217,14 @@ Type the name to confirm:`) !== row.name) return;
 
   async function showGame(input, appid) {
     countSite("games", appid, "detective", 25);
+    const turn = routeTurn;
     app.replaceChildren(makeLoading());
 
     let profile;
     try {
       profile = await loadPlayer(input);
     } catch (error) {
+      if (turn !== routeTurn) return;   // moved on meanwhile
       showProfileError(error, input);
       return;
     }
@@ -10213,7 +10240,8 @@ Type the name to confirm:`) !== row.name) return;
     const [mine, info] = await Promise.all([
       player.progress.has(appid)
         ? player.progress.get(appid)
-        : api.progress(profile.steamid, [appid], { played: [game.lastPlayed], playtime: [game.playtime] }).then(({ games }) => games[0]?.achievements ?? []).catch(() => null),
+        // (Not in the answer: it failed or was held back, not "no achievements": "Couldn't load", and nothing kept.)
+        : api.progress(profile.steamid, [appid], { played: [game.lastPlayed], playtime: [game.playtime] }).then(({ games }) => games[0]?.achievements ?? null).catch(() => null),
       gameList(appid).catch(() => ({ achievements: [] })),
     ]);
     const schema = info.achievements;
@@ -10256,11 +10284,12 @@ Type the name to confirm:`) !== row.name) return;
    * locked, with how many players have each, so it can be sized up before buying.
    */
   async function showUnownedGame(profile, appid) {
+    const turn = routeTurn;
     let info;
     try {
       info = await gameList(appid);
     } catch (error) {
-      app.replaceChildren(makeBack(), makeMessage("Couldn't load this game", error.message));
+      if (turn === routeTurn) app.replaceChildren(makeBack(), makeMessage("Couldn't load this game", error.message));
       return;
     }
     if (Number(new URLSearchParams(location.search).get("app")) !== appid) return;   // moved on meanwhile
@@ -10586,6 +10615,7 @@ Type the name to confirm:`) !== row.name) return;
       app.replaceChildren(...shown);
       return;
     }
+    const turn = routeTurn;
     app.replaceChildren(makeLoading("Loading the scoreboard…"));
     let players;
     let me;
@@ -10595,7 +10625,7 @@ Type the name to confirm:`) !== row.name) return;
     try {
       ({ players, me, countries, total, private: hidden, since: boardSince } = await api.scoreboard(BOARD_SIZE, mine?.steamid, country, among));
     } catch (error) {
-      app.replaceChildren(makeMessage("The scoreboard didn't load", error.message));
+      if (turn === routeTurn) app.replaceChildren(makeMessage("The scoreboard didn't load", error.message));
       return;
     }
     const now = new URLSearchParams(location.search);
@@ -10783,7 +10813,8 @@ Type the name to confirm:`) !== row.name) return;
     try {
       data = await api.challenge(mine?.steamid ?? "");
     } catch (error) {
-      app.replaceChildren(makeMessage("This week's board didn't load", error.message));
+      const now = new URLSearchParams(location.search);
+      if (now.has("board") && now.get("among") === "challenge") app.replaceChildren(makeMessage("This week's board didn't load", error.message));
       return;
     }
     const now = new URLSearchParams(location.search);
@@ -11248,11 +11279,9 @@ Type the name to confirm:`) !== row.name) return;
         const topNow = (side) => side.profile.games.filter((game) => Number(game.recent) > 0)
           .sort((a, b) => b.recent - a.recent)[0]?.appid;
         if (topNow(meSide) && topNow(meSide) === topNow(otherSide)) unlockSite("great-minds");
-        // Kindred Spirits: 5+ games both of you have perfect.
-        const perfectOf = (side) => new Set(side.profile.games.filter((game) => {
-          const list = side.progress.get(game.appid);
-          return list?.length && list.every((item) => item.achieved);
-        }).map((game) => game.appid));
+        // Kindred Spirits: 5+ games both of you have perfect (the base set done, as everywhere else).
+        const perfectOf = (side) => new Set(side.profile.games
+          .filter((game) => summarizeFrom(side.progress, game).perfect).map((game) => game.appid));
         const theirPerfect = perfectOf(otherSide);
         if ([...perfectOf(meSide)].filter((appid) => theirPerfect.has(appid)).length >= 5) unlockSite("kindred-spirits");
         // Generation Gap: Steam accounts made 10+ years apart.
@@ -11516,11 +11545,13 @@ Type the name to confirm:`) !== row.name) return;
 
   async function showWrapped(input, year) {
     unlockSite("look-back");
+    const turn = routeTurn;
     app.replaceChildren(makeLoading("Looking up the profile…"));
     let profile;
     try {
       profile = await loadPlayer(input);
     } catch (error) {
+      if (turn !== routeTurn) return;   // moved on meanwhile
       showProfileError(error);
       return;
     }

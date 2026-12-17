@@ -833,10 +833,14 @@ async function steamLevel(steamid, env, ctx, fresh = false) {
  */
 async function ownedGames(steamid, env, ctx) {
   const games = await listedGames(steamid, env);
-  return games.length && await friendsOnly(steamid, games, env, ctx) ? Object.assign([], { hidden: true }) : games;
+  const hidden = games.length ? await friendsOnly(steamid, games, env, ctx) : false;
+  // Can't tell now (Steam busy or stumbling): neither shown (it may be friends-only) nor hidden (it may be public,
+  // and would lose its place). Thrown, so nothing is kept and the page is told to try again in a minute.
+  if (hidden === null) throw steamPaused() ?? new Error("Steam couldn't say whether these games are public");
+  return hidden ? Object.assign([], { hidden: true }) : games;
 }
 
-const HIDDEN_PROBES = 2;   // games Steam must refuse to call a library friends-only (one could be a hiccup)
+const HIDDEN_PROBES = 2;   // games asked at most: two refusals settle it (a 400, "no stats", isn't one)
 
 /**
  * Whether Steam lists these games only to friends: it then refuses their achievements, even to the key owner.
@@ -856,15 +860,17 @@ async function friendsOnly(steamid, games, env, ctx) {
         key: env.STEAM_API_KEY, steamid, appid: String(appid),
       }));
       if (response.ok) return false;
-      if (response.status !== 403 && response.status !== 400) return null;   // Steam stumbled: no telling
-      refused++;
+      // 400: this game has no stats for them (gone, or never had any): it tells nothing of privacy, so the next game.
+      if (response.status === 400) continue;
+      if (response.status !== 403) return null;   // Steam stumbled: no telling
+      refused++;   // 403: refused, as Steam does for games shown only to friends
     } catch {
       return null;
     }
   }
-  // Hidden only once HIDDEN_PROBES games were refused: one alone (a single game with stats, a 400 for a game
-  // whose stats are gone, a hiccup) can't tell, and a public library mustn't lose its games and place for it.
-  return refused >= HIDDEN_PROBES ? true : refused > 0 ? null : false;
+  // Any 403 and no game answered: friends-only. (Privacy first: a friends-only library is never shown to everyone,
+  // and the preload gets a yes or no, not a "can't tell" it would ask again every night.)
+  return refused > 0;
 }
 
 async function listedGames(steamid, env) {
@@ -1013,7 +1019,15 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
       }
       usage.keys++;
       callsNow++;
-      return slots(() => playerAchievements(steamid, appid, env));
+      return slots(() => playerAchievements(steamid, appid, env)).catch((error) => {
+        // Stopped before Steam was asked (the site's guard, or Steam paused): no call made, so none counted.
+        // (`asked`: a retry was stopped, after a first try that did reach Steam.)
+        if ((error.busy || error.outage || error.keyDown) && !error.asked) {
+          usage.keys--;
+          callsNow--;
+        }
+        throw error;
+      });
     };
     const settled = await Promise.allSettled(appids.map(async (appid) => {
       if (notOwned.has(appid)) throw Object.assign(new Error(`${appid}: not in the library`), { held: true, notOwned: true });
@@ -1057,7 +1071,10 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
           return { data, skip: [] };
         } catch (error) {
           // A hidden game asked again while Steam can't be (busy, paused): what's kept still answers, as before.
-          if (hid && (error.busy || error.outage || error.keyDown)) return stored[appid];
+          if (hid && (error.busy || error.outage || error.keyDown)) {
+            asked = false;   // (Steam wasn't asked after all: nothing to store again, no hold)
+            return stored[appid];
+          }
           if (error.gameFails) failedNow.push([appid, String(stamp(appid))]);
           throw error;
         }
@@ -1089,13 +1106,12 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
             mine = store ? await fetchMine() : await cached(ctx, kept, fetchMine, KEPT_ACHIEVEMENTS_DAYS * DAY, true);
             missing = missingFrom(mine);
           } catch (error) {
-            if (error.busy) {
+            if (error.busy || error.outage || error.keyDown) {
               // Held back (a big library's share, or this visitor's, for today: see BIG_GUARD and
-              // VISITOR_DAILY_KEY_CALLS): the kept copy answers as it is, unchanged in the store, so
-              // this is asked again on a later load.
+              // VISITOR_DAILY_KEY_CALLS), or Steam paused: the kept copy answers as it is, unchanged in
+              // the store, so this is asked again on a later load.
               asked = false;
             } else {
-              if (error.busy || error.outage || error.keyDown) throw error;
               // Kept as checked (the missing ones skipped), so a game that always fails isn't asked on
               // every load; it's asked again once it's played.
               asked = false;
@@ -1123,12 +1139,14 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     const failed = appids.filter((_, i) => settled[i].status === "rejected");
     // The site-wide guard stopped some: the page says Cheevio is busy today, not that Steam failed.
     const busy = appids.filter((_, i) => settled[i].status === "rejected" && settled[i].reason?.busy);
+    // Steam paused (an outage, the key refused: see steamGate): not asked at all, so nothing to count as 0.
+    const paused = new Set(appids.filter((_, i) => settled[i].status === "rejected" && (settled[i].reason?.outage || settled[i].reason?.keyDown)));
     const onPurpose = (reason) => reason?.busy || reason?.outage || reason?.keyDown || reason?.held;   // paused on purpose: logged once
     for (const item of settled) if (item.status === "rejected" && !onPurpose(item.reason)) console.warn(String(item.reason));
     if (!games.length && !busy.length && !settled.every((item) => item.reason?.held)) {
       // Steam paused (see steamGate): throw that, so the page is told how long to wait.
-      const paused = settled.find((item) => item.reason?.keyDown || item.reason?.outage)?.reason;
-      throw paused ?? new Error("Steam answered for none of the games");
+      const pause = settled.find((item) => item.reason?.keyDown || item.reason?.outage)?.reason;
+      throw pause ?? new Error("Steam answered for none of the games");
     }
     // The weekly challenge: what these games gained this week (from the answer itself: no calls).
     const week = challengeWeek();
@@ -1141,7 +1159,8 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     // (Not for a game outside the library: it isn't part of the score.)
     const points = [
       ...games.map((item) => [item.appid, gamePoints(item.achievements)]),
-      ...failed.filter((appid) => !busy.includes(appid) && !notOwned.has(appid)).map((appid) => [appid, 0]),   // not the guard's: those come later
+      // (Not the guard's, nor those Steam couldn't be asked for while paused: their points stay as they were.)
+      ...failed.filter((appid) => !busy.includes(appid) && !notOwned.has(appid) && !paused.has(appid)).map((appid) => [appid, 0]),
     ];
     // Why games were held back, for the page to say: this visitor's own share ("you"), a big library's
     // ("big"), or the whole site's ("site"); the visitor's own first, as it's the one they can act on.
@@ -1184,7 +1203,8 @@ async function playerAchievements(steamid, appid, env, retry = true) {
     // key's own limit: trying again only makes it worse); steamFetch skips it while Steam is paused.
     if (retry && response.status !== 429) {
       await new Promise((resolve) => setTimeout(resolve, 700));
-      return playerAchievements(steamid, appid, env, false);
+      // (Whatever stops the second try, the first one did ask Steam: askSteam keeps it counted.)
+      return playerAchievements(steamid, appid, env, false).catch((error) => { throw Object.assign(error, { asked: true }); });
     }
     // A failure of this game's own (not the key's limit): its store remembers it (see FAILED_SECONDS).
     throw Object.assign(new Error(`GetPlayerAchievements ${appid}: HTTP ${response.status}`), { gameFails: response.status !== 429 });
@@ -2092,8 +2112,12 @@ export class Scoreboard extends DurableObject {
    * { online: visitors, members: accounts signed in, guests: visitors with no account signed in }.
    */
   presence(visitor, now, account = "") {
-    this.online.set(visitor, { at: now, member: account ? now : this.online.get(visitor)?.member ?? 0 });
-    if (account) this.members.set(account, now);
+    const member = account ? now : this.online.get(visitor)?.member ?? 0;
+    // (Taken out and put back: a Map keeps the order things were added, so the first one is always the least
+    // recently seen, the one to drop when it's full.)
+    this.online.delete(visitor);
+    this.online.set(visitor, { at: now, member });
+    if (account) { this.members.delete(account); this.members.set(account, now); }
     if (this.online.size > ONLINE_MAX) this.online.delete(this.online.keys().next().value);   // the oldest
     for (const [who, { at }] of this.online) if (now - at > ONLINE_WINDOW_MS) this.online.delete(who);
     for (const [who, at] of this.members) if (now - at > ONLINE_WINDOW_MS) this.members.delete(who);
@@ -2271,6 +2295,7 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("DELETE FROM honours WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM expeditions WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM preload WHERE steamid = ?", steamid);
+    this.before = null;   // (last week's places, kept for the day: worked out again without them)
   }
 
   /**
@@ -2286,16 +2311,17 @@ export class Scoreboard extends DurableObject {
     const row = this.sql.exec(`SELECT ${columns} FROM players
       WHERE steamid = ? AND ${where} AND score > 0`, steamid, ...args).toArray()[0];
     if (!row) return null;
-    const higher = this.sql.exec(`SELECT COUNT(*) AS n FROM players WHERE ${where} AND score > ?`,
-      ...args, row.score).toArray()[0].n;
-    const rank = higher + 1;
+    // A place is 1 + how many score higher: the same score, the same place (as on the list and in the history).
+    const rankOf = (score) => this.sql.exec(`SELECT COUNT(*) AS n FROM players WHERE ${where} AND score > ?`,
+      ...args, score).toArray()[0].n + 1;
+    const rank = rankOf(row.score);
     // Equal scores count as below (they don't push the rank down), as in the list's order.
     const above = this.sql.exec(`SELECT ${columns} FROM players WHERE ${where} AND score > ?
       ORDER BY score ASC LIMIT ?`, ...args, row.score, NEIGHBOURS).toArray().reverse()
-      .map((item, i, list) => ({ ...item, rank: rank - (list.length - i) }));
+      .map((item) => ({ ...item, rank: rankOf(item.score) }));
     const below = this.sql.exec(`SELECT ${columns} FROM players WHERE ${where} AND score <= ? AND steamid != ?
       ORDER BY score DESC LIMIT ?`, ...args, row.score, steamid, NEIGHBOURS).toArray()
-      .map((item, i) => ({ ...item, rank: rank + 1 + i }));
+      .map((item) => ({ ...item, rank: rankOf(item.score) }));
     const before = this.ranksBefore(country);
     const withMove = (item) => (before.has(item.steamid) ? { ...item, moved: before.get(item.steamid) - item.rank } : item);
     return { ...withMove({ ...row, rank }), above: above.map(withMove), below: below.map(withMove) };
@@ -3588,19 +3614,22 @@ export class GameStore extends DurableObject {
   async get(kind, appid) {
     if (!GAME_DATA[kind]) return { failed: `No such data: ${kind}` };
     await this.keep();
-    const row = this.sql.exec("SELECT value, at FROM data WHERE kind = ?", kind).toArray()[0];
+    // Kept under its cache's name, which carries the version ("achievements3"): a new version in GAME_DATA
+    // leaves the older copy unused here as well, not just in the data centres' caches.
+    const name = GAME_DATA[kind].cache;
+    const row = this.sql.exec("SELECT value, at FROM data WHERE kind = ?", name).toArray()[0];
     const now = Date.now();
     if (row && now - row.at < DAY * 1000) return { value: JSON.parse(row.value), age: Math.floor((now - row.at) / 1000) };
-    if (!this.asking.has(kind)) {
-      this.asking.set(kind, (async () => {
+    if (!this.asking.has(name)) {
+      this.asking.set(name, (async () => {
         const value = await GAME_DATA[kind].fetch(appid);
         this.sql.exec(`INSERT INTO data (kind, value, at) VALUES (?, ?, ?)
-          ON CONFLICT (kind) DO UPDATE SET value = excluded.value, at = excluded.at`, kind, JSON.stringify(value), Date.now());
+          ON CONFLICT (kind) DO UPDATE SET value = excluded.value, at = excluded.at`, name, JSON.stringify(value), Date.now());
         return value;
-      })().finally(() => this.asking.delete(kind)));
+      })().finally(() => this.asking.delete(name)));
     }
     try {
-      return { value: await this.asking.get(kind), age: 0 };
+      return { value: await this.asking.get(name), age: 0 };
     } catch (error) {
       // Steam failed: the older copy, if any, for another hour (data centres keep it that long).
       if (row) return { value: JSON.parse(row.value), age: DAY - 3600 };
@@ -3701,7 +3730,19 @@ function flushSteamCalls(env, ctx) {
   Object.assign(steamCalls, { pending: 0, flushedAt: Date.now(), kinds: {}, players: {} });
   steamHealth.report = { refused: 0, pauses: [] };
   ctx.waitUntil(board(env, (it) => it.addSteamCalls(day, pending, kinds, players, health)).then((total) => {
-    if (Number.isFinite(total) && steamCalls.day === day) steamCalls.total = total;
+    if (Number.isFinite(total)) {
+      if (steamCalls.day === day) steamCalls.total = total;
+      return;
+    }
+    // Not written (the scoreboard didn't answer): the counts go back, to go out with the next flush, so the
+    // day's guard still sees every call made. (Not past midnight: a new day counts from nothing.)
+    if ((steamCalls.day || utcToday()) !== day) return;
+    steamCalls.pending += pending;
+    const add = (into, from) => { for (const [key, n] of Object.entries(from)) into[key] = (into[key] ?? 0) + n; };
+    add(steamCalls.kinds, kinds);
+    add(steamCalls.players, players);
+    steamHealth.report.refused += health.refused;
+    steamHealth.report.pauses.unshift(...health.pauses);
   }));
 }
 

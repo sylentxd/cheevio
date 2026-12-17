@@ -18,9 +18,13 @@
   button.addEventListener("click", () => {
     const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
-    // Focus the first thing on the page, without a second jump.
-    const first = document.querySelector("a[href], button:not([hidden]), select, input");
-    if (first && first !== button) first.focus({ preventScroll: true });
+    // Focus the first thing on the page that can really take it (not one in a closed menu or a hidden
+    // box, which would leave focus on this button as it hides), without a second jump.
+    const first = [...document.querySelectorAll("a[href], button, select, input, textarea, [tabindex]")]
+      .find((element) => element !== button && !element.disabled && element.tabIndex >= 0
+        && (element.checkVisibility ? element.checkVisibility({ visibilityProperty: true }) : element.getClientRects().length > 0));
+    if (first) first.focus({ preventScroll: true });
+    else button.blur();
   });
   document.body.appendChild(button);
 
@@ -43,5 +47,8 @@
   };
   window.addEventListener("scroll", schedule, { passive: true });
   window.addEventListener("resize", schedule);
+  // The page also grows and shrinks without a scroll (a profile loading, another page opened): the footer
+  // can move under the button then too.
+  if (window.ResizeObserver) new ResizeObserver(schedule).observe(document.body);
   update();
 })();
