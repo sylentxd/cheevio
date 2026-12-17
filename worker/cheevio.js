@@ -930,7 +930,10 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
       const keptMine = async () => {
         // Failed recently, with the same stamp: not asked again yet.
         if (stored[appid]?.failed) throw Object.assign(new Error(`${appid}: failed recently`), { held: true });
-        if (stored[appid]?.data) {
+        // Kept empty though the game has achievements: hidden by Steam then, maybe public by now (see HIDDEN_SECONDS).
+        const hid = stored[appid]?.data?.length === 0 && !stored[appid].held
+          && (await gameAchievements(appid, ctx).catch(() => null))?.length > 0;
+        if (stored[appid]?.data && !hid) {
           if (stored[appid].perfect) moved = true;   // kept again, under the new stamp
           return stored[appid];
         }
@@ -984,7 +987,10 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
           }
         }
       }
-      if (store && keepable && (asked || moved)) toStore.push([appid, String(stamp(appid)), mine, missing]);
+      if (store && keepable && (asked || moved)) {
+        toStore.push([appid, String(stamp(appid)), mine, missing]);
+        if (asked && !mine.length && missing.length) failedNow.push([appid, String(stamp(appid)), HIDDEN_SECONDS]);
+      }
       return {
         appid,
         achievements: mine.map((item) => ({
@@ -2530,6 +2536,9 @@ const STORE_DAYS = 90;   // a player's store deletes itself this long after it w
 // failed twice in a row; sooner when it's played again (a new stamp). Else such a game would cost
 // a few calls on every load.
 const FAILED_SECONDS = [3600, DAY];
+// Steam gave no achievements for a game that has some: the player's game details aren't public. Asked again
+// after this long, so the games fill in soon after they're made public.
+const HIDDEN_SECONDS = 600;
 
 /** The player's AchievementStore. */
 const achievementStore = (env, steamid) => env.ACHIEVEMENTS.get(env.ACHIEVEMENTS.idFromName(steamid));
@@ -2638,14 +2647,17 @@ export class AchievementStore extends DurableObject {
     }
     for (const row of this.sql.exec("SELECT appid, stamp FROM fails WHERE until > ? AND appid IN (SELECT value FROM json_each(?))",
       Date.now(), JSON.stringify([...stamps.keys()]))) {
-      if (stamps.get(row.appid) === row.stamp && !found[row.appid]) found[row.appid] = { failed: true };
+      if (stamps.get(row.appid) !== row.stamp) continue;
+      if (!found[row.appid]) found[row.appid] = { failed: true };
+      else found[row.appid].held = true;   // kept empty, and asked not long ago (see HIDDEN_SECONDS)
     }
     return { listed, size, callsToday, stretches, night, owned, found };
   }
 
   /**
    * Keep these games' achievements ([[appid, stamp, achievements, skip], …]), replacing older ones,
-   * note the games Steam just failed for ([[appid, stamp], …]), and count `calls` key calls today.
+   * note the games Steam just failed for ([[appid, stamp], …], or with how many seconds to hold them:
+   * see HIDDEN_SECONDS), and count `calls` key calls today.
    */
   async put(entries, failed = [], calls = 0) {
     await this.keep();
@@ -2661,10 +2673,10 @@ export class AchievementStore extends DurableObject {
         Number(appid), String(stamp), JSON.stringify(achievements), JSON.stringify(skip));
       this.sql.exec("DELETE FROM fails WHERE appid = ?", Number(appid));
     }
-    for (const [appid, stamp] of failed) {
+    for (const [appid, stamp, seconds] of failed) {
       const before = this.sql.exec("SELECT stamp, count FROM fails WHERE appid = ?", Number(appid)).toArray()[0];
       const count = before?.stamp === String(stamp) ? before.count + 1 : 1;
-      const until = Date.now() + FAILED_SECONDS[Math.min(count, FAILED_SECONDS.length) - 1] * 1000;
+      const until = Date.now() + (seconds ?? FAILED_SECONDS[Math.min(count, FAILED_SECONDS.length) - 1]) * 1000;
       this.sql.exec(`INSERT INTO fails (appid, stamp, count, until) VALUES (?, ?, ?, ?)
         ON CONFLICT (appid) DO UPDATE SET stamp = excluded.stamp, count = excluded.count, until = excluded.until`,
         Number(appid), String(stamp), count, until);

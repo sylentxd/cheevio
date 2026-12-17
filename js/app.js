@@ -371,6 +371,7 @@
             return !was || !before.progress.has(game.appid) || before.failed.has(game.appid)
               || was.playtime !== game.playtime || was.lastPlayed !== game.lastPlayed;
           });
+          if (achievementsHidden(before.profile, before.progress)) todo = profile.games;   // maybe public by now
           state.fullAt = before.fullAt;
           state.checked = profile.games.length - todo.length;
         }
@@ -392,6 +393,13 @@
     state.loading.catch(() => { if (!stale()) state.loading = null; });
     return state.loading;
   }
+
+  /**
+   * Steam lists this player's games but gave no achievement for any of them: the game details aren't public
+   * (a library of only games without achievements looks the same, but a few played games rarely are that).
+   */
+  const achievementsHidden = (profile, progress) => profile.games.filter((game) => game.playtime > 0).length >= 3
+    && profile.games.every((game) => progress.get(game.appid)?.length === 0);
 
   /**
    * Whether the next Refresh reloads every game: only when this browser never loaded them all (or
@@ -8182,6 +8190,11 @@ Type the name to confirm:`) !== row.name) return;
           return;
         }
       }
+      if (achievementsHidden(profile, player.progress)) {
+        const note = make("p", "status-text status-text--warn", "Steam doesn't share this player's achievements, so there's nothing to show yet. Is this you? Set \"Game details\" to Public in your ");
+        note.append(makeLink("", STEAM_PRIVACY_URL, "Steam privacy settings ↗"), ", wait about 10 minutes, then press Refresh.");
+        box.append(note);
+      }
       if (player.refreshFailed) {
         box.append(make("p", "status-text status-text--warn",
           `Couldn't refresh just now: ${player.refreshFailed} Showing what was loaded before.`));
@@ -8492,7 +8505,8 @@ Type the name to confirm:`) !== row.name) return;
       const text = make("div", "spotlight-text");
       const done = known
         ? make("span", `playing-done${summary.perfect ? " playing-done--perfect" : ""}`, summary.perfect ? "Perfect" : `${Math.floor(summary.completion)}% complete`)
-        : make("span", "playing-done playing-done--unknown", "Loading…");
+        : make("span", "playing-done playing-done--unknown", summary?.loaded ? (achievementsHidden(profile, player.progress) ? "Achievements hidden" : "No achievements")
+          : player.failed.has(game.appid) ? "Couldn't load" : "Loading…");
       text.append(make("span", "spotlight-name", game.name), done);
       if (known) text.appendChild(make("span", "spotlight-facts", `${format.number(summary.unlocked)}/${format.number(summary.total)} achievements`));
       card.append(art, text);
