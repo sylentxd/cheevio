@@ -157,7 +157,7 @@
            (Scoreboard `honours`). Last closed week's winner is the Champion until the next one closes;
            every top-3 finish is a medal. Board rows (/scoreboard, /challenge) and /history carry
            `champion` (true), `championFor` (the name of the challenge won) and `medals` ([gold, silver,
-           bronze]) for the players who have them.
+           bronze]) for the players who have them; /history gives `medals: null` to a group member without any.
 
      GET /deploy
        200 { "id", "status", "conclusion", "started" } | { "run": null }
@@ -2353,8 +2353,11 @@ async function history(url, env, ctx, cors) {
     () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).history(steamid), 600);
   // The weekly challenge's honours (crown, medals), for the profile's header.
   const honours = withHonours({ steamid }, await honoursMap(env, ctx));
+  // Medals: null (all three empty) only for the group's members, who can enter the challenge; others get none
+  // unless they won some (and left the group since).
+  const member = !honours.medals && (await groupIds(ctx).catch(() => null))?.ids.includes(steamid);
   return reply({ ...answer, champion: honours.champion ?? false, championFor: honours.championFor ?? "",
-    medals: honours.medals ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
+    ...(honours.medals ? { medals: honours.medals } : member ? { medals: null } : {}) }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 // --- Expeditions overnight (see NIGHT_ACTIVE_DAYS), and the loading queue (see queueCap) ---------------

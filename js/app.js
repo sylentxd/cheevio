@@ -8017,45 +8017,46 @@ Type the name to confirm:`) !== row.name) return;
     return wrap;
   }
 
-  // A medal (our own SVG): a ribbon and a metal coin with a star, in gold, silver or bronze.
-  const MEDAL_METALS = {
-    gold: { light: "#fff4b8", mid: "#f5c542", dark: "#a8740a", ribbon: ["#e0435c", "#a92c42"] },
-    silver: { light: "#ffffff", mid: "#c9d1d9", dark: "#6e7781", ribbon: ["#4e8ddb", "#2f63a8"] },
-    bronze: { light: "#ffd9b5", mid: "#d08a4c", dark: "#7f4520", ribbon: ["#3fae73", "#2a7a4f"] },
+  // A rosette (our own SVG): a prize ribbon with ruffled edges and two tails, the place on it, in gold, silver or bronze.
+  const ROSETTE_METALS = {
+    gold: { light: "#fff4b8", mid: "#f5c542", dark: "#a8740a" },
+    silver: { light: "#ffffff", mid: "#c9d1d9", dark: "#6e7781" },
+    bronze: { light: "#ffd9b5", mid: "#d08a4c", dark: "#7f4520" },
   };
-  const medalSvg = (metal) => {
-    const { light, mid, dark, ribbon } = MEDAL_METALS[metal];
-    const id = `medal-${metal}`;
-    return `<svg viewBox="0 0 20 26" aria-hidden="true"><defs><radialGradient id="${id}" cx="35%" cy="30%" r="75%">`
+  const ROSETTE_TAILS = "M8 15 5 29l3.5-2 2.2 2.6L12.2 17zM16 15l3 14-3.5-2-2.2 2.6L11.8 17z";
+  const rosetteSvg = (metal, place) => {
+    const { light, mid, dark } = ROSETTE_METALS[metal];
+    const id = `rosette-${metal}`;
+    return `<svg viewBox="0 0 24 30" aria-hidden="true"><defs><radialGradient id="${id}" cx="35%" cy="30%" r="75%">`
       + `<stop offset="0" stop-color="${light}"/><stop offset="0.55" stop-color="${mid}"/><stop offset="1" stop-color="${dark}"/>`
       + `</radialGradient></defs>`
-      + `<path d="M4 0h5l3 9H7z" fill="${ribbon[0]}"/><path d="M11 0h5l-3 9H8z" fill="${ribbon[1]}"/>`
-      + `<circle cx="10" cy="17" r="8" fill="url(#${id})" stroke="${dark}" stroke-width="0.8"/>`
-      + `<circle cx="10" cy="17" r="5.6" fill="none" stroke="${light}" stroke-opacity="0.55" stroke-width="0.8"/>`
-      + `<path d="M10 13.4l1.1 2.3 2.5.3-1.8 1.7.5 2.5-2.3-1.2-2.3 1.2.5-2.5-1.8-1.7 2.5-.3z" fill="${dark}" fill-opacity="0.75"/></svg>`;
+      + `<path d="${ROSETTE_TAILS}" fill="${mid}" stroke="${dark}" stroke-width="0.6" stroke-linejoin="round"/>`
+      + `<circle cx="12" cy="11" r="8" fill="url(#${id})" stroke="${mid}" stroke-width="3" stroke-dasharray="1.6 1.2"/>`
+      + `<circle cx="12" cy="11" r="5.6" fill="${dark}" fill-opacity="0.45" stroke="${light}" stroke-opacity="0.6" stroke-width="0.7"/>`
+      + `<text x="12" y="14" text-anchor="middle" font-size="8.5" font-weight="800" font-family="inherit" fill="#fff">${place}</text></svg>`;
   };
-  // A medal not won yet: only its outline, in the line's colour.
-  const EMPTY_MEDAL_SVG = '<svg viewBox="0 0 20 26" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round">'
-    + '<path d="M4.6 0.6h3.8L10 5l1.6-4.4h3.8l-2.7 8.6M4.6 0.6l2.7 8.6"/><circle cx="10" cy="17" r="7.8" stroke-dasharray="2.4 1.7"/></svg>';
+  // A rosette not won yet: only its outline, in the line's colour.
+  const emptyRosetteSvg = () => '<svg viewBox="0 0 24 30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1" stroke-linejoin="round">'
+    + `<path d="${ROSETTE_TAILS}"/><circle cx="12" cy="11" r="8.6" stroke-dasharray="2 1.4"/></svg>`;
   /**
-   * The weekly challenge's medals, a tag of their own: gold, silver and bronze, each with how many times
-   * it was won; one not won yet is an outline. Null when none was won, unless `always`.
+   * The weekly challenge's rosettes (`medals` in the data), a tag of their own: gold, silver and bronze, each
+   * with how many times it was won; one not won yet is an outline. Null when none was won, unless `always`.
    */
   function makeMedals(medals, always = false) {
     const [gold = 0, silver = 0, bronze = 0] = Array.isArray(medals) ? medals : [];
     if (!gold && !silver && !bronze && !always) return null;
     const box = make("span", "medals");
     const said = [];
-    for (const [count, metal, word] of [[gold, "gold", "win"], [silver, "silver", "second place"], [bronze, "bronze", "third place"]]) {
+    for (const [count, metal, place, word] of [[gold, "gold", 1, "win"], [silver, "silver", 2, "second place"], [bronze, "bronze", 3, "third place"]]) {
       const item = make("span", `medal medal--${count ? metal : "empty"}`);
       const icon = make("span", "medal-icon");
-      icon.innerHTML = count ? medalSvg(metal) : EMPTY_MEDAL_SVG;   // our own SVGs
+      icon.innerHTML = count ? rosetteSvg(metal, place) : emptyRosetteSvg();   // our own SVGs
       item.append(icon);
       if (count > 1) item.append(make("span", "medal-count", `×${format.number(count)}`));
       box.appendChild(item);
       if (count) said.push(`${format.number(count)} ${word}${count === 1 ? "" : "s"}`);
     }
-    box.title = `Weekly challenge: ${said.join(", ") || "no medals yet"}`;
+    box.title = `Weekly challenge: ${said.join(", ") || "no rosettes yet"}`;
     return box;
   }
 
@@ -8129,7 +8130,7 @@ Type the name to confirm:`) !== row.name) return;
     links.append(steamLink, ...actions);
     text.appendChild(links);
     header.appendChild(text);
-    // The weekly challenge's honours (the crown, medals) come with the player's history (/history).
+    // The weekly challenge's honours (the crown, rosettes) come with the player's history (/history).
     // (before the Hunt Score pill, which stays last)
     const place = (element) => {
       const score = title.querySelector(".score-badge");
@@ -8151,7 +8152,7 @@ Type the name to confirm:`) !== row.name) return;
         }
         place(makeChampionFlair(data.championFor));
       }
-      // (The history says null for no medals: all three empty. The profile itself doesn't say.)
+      // (The history says null for no rosettes: all three empty. The profile itself doesn't say.)
       const medals = data.medals !== undefined && !title.querySelector(".medals") && makeMedals(data.medals, true);
       if (medals) title.appendChild(medals);   // at the line's far right, apart from the flairs (CSS)
     };
@@ -9024,7 +9025,7 @@ Type the name to confirm:`) !== row.name) return;
       return;
     }
     // An expedition's next stretch: the games held back for later days count as checked too, so say them apart.
-    const stretching = player.retrying && total >= EXPEDITION_LIBRARY && lookups?.role !== "vip";
+    const stretching = player.retrying && total >= EXPEDITION_LIBRARY && lookups?.role !== "vip" && isExploring(player);
     const counted = stretching
       ? `Exploring today's stretch: ${format.number(Math.max(0, player.checked - (player.loadStart?.checked ?? 0) - player.failed.size))} games explored`
         + (player.failed.size ? `, ${format.number(player.failed.size)} saved for later days` : "")
@@ -10518,7 +10519,7 @@ Type the name to confirm:`) !== row.name) return;
       text.append(make("p", "challenge-nudge-title", `You'd be ${ordinal(place)} this week.`),
         make("p", "challenge-nudge-meta", `${challenge.label}: ${units(challenge, valueOf(me))}, from ${format.number(me.unlocks)} `
           + `${me.unlocks === 1 ? "unlock" : "unlocks"} in ${format.number(me.games)} ${me.games === 1 ? "game" : "games"}. `
-          + "Join Cheevio's Steam group to enter, and to win the crown and medals."));
+          + "Join Cheevio's Steam group to enter, and to win the crown and rosettes."));
       nudge.append(make("span", "challenge-nudge-place", `#${format.number(place)}`), text,
         makeLink("button button--primary", GROUP_URL, "Join the group"));
       intro.appendChild(nudge);
