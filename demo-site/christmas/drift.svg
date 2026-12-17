@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 90" preserveAspectRatio="none">
+  <!-- dealium christmas background: settled snow along the bottom of the screen -->
+  <defs>
+    <linearGradient id="snow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c1c1c"/>
+      <stop offset="1" stop-color="#0a0a0a"/>
+    </linearGradient>
+  </defs>
+  <!-- back drift -->
+  <path fill="#0d0d0d" d="M0 52C140 30 260 34 380 46S620 26 760 34s260 22 400 10 300-18 440 4V90H0z"/>
+  <!-- front drift, a touch lighter, with a faint top edge -->
+  <path fill="url(#snow)" d="M0 66C120 52 230 56 340 64s240-16 380-12 250 20 390 14 260-22 380-14 110 10 110 10V90H0z"/>
+  <path fill="none" stroke="#2a2a2a" stroke-width="1.2" d="M0 66C120 52 230 56 340 64s240-16 380-12 250 20 390 14 260-22 380-14 110 10 110 10"/>
+</svg>

@@ -10,7 +10,8 @@
                  /feats), created, data (what the site syncs: a JSON object, at most DATA_MAX) and its
                  version, and recovery (the SHA-256 of its recovery code)
      passkeys    each passkey's id, public key, signature counter and transports, whose it is, when made and last used
-     sessions    the SHA-256 of each sign-in's token (the page keeps the token, and sends it as X-Cheevio-Session)
+     sessions    the SHA-256 of each sign-in's token (the page keeps the token, and sends it as X-Cheevio-Session),
+                 when it began and was last used, and its device ("Chrome on Windows": from the browser's User-Agent)
      challenges  the one-time challenges handed out, for CHALLENGE_SECONDS
 
    POST /account/<action>, a JSON body, from Cheevio's own page only (ACCOUNT_SITES):
@@ -30,6 +31,12 @@
      recovery-new     {}                     → { recovery }                    a new code (the old one stops working)
      password-set     { password, current }  → { account }   a new password (with the current one; a first one: within
                                                               FRESH_SECONDS of signing in). Other sign-ins end.
+     rename           { name }               → { account }   a new name (what it signs in with, and what everyone sees):
+                                                              once every RENAME_SECONDS (account.renameAfter: when again)
+     devices          {}                     → { devices: [{ id, device, created, seen, current }] }   where it's signed in
+     device-end       { id }                 → { devices }   that sign-in ends (another device's: this one's is logout)
+     export           {}                     → { export }    everything kept about the account (no secrets: no password
+                                                              or recovery hash, no tokens, no passkeys' keys)
      logout           {}                     → {}
      delete           {}                     → { hunter }                      everything about the account, gone */
 
@@ -40,6 +47,7 @@ import {
 import { isoBase64URL } from "@simplewebauthn/server/helpers";
 import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction, giveNumbers, HELP_WANTS, OWNER_STEAMID } from "./social.js";
 import { hashPassword, passwordParams, attemptHash, storedHash, sameHash, weakPassword, normalPassword, PASSWORD_MAX } from "./passwords.js";
+import { FEAT_IDS } from "./feat-ids.js";
 
 // The pages accounts are made and used on, and the passkeys' site (rp ID) for each. Only Cheevio's own:
 // a passkey made here works on cheevio.sylent.eu and nowhere else. (localhost: testing on your computer.)
@@ -52,9 +60,16 @@ const DATA_MAX = 64 * 1024;            // what an account keeps in sync, at most
 const BODY_MAX = 96 * 1024;
 // Signing in and making accounts: the actions that get the stricter limit per minute (see cheevio.js).
 export const ACCOUNT_STRICT = ["register-options", "register-verify", "login-options", "login-verify", "recover",
-  "passkey-options", "passkey-verify", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set"];
+  "passkey-options", "passkey-verify", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set", "rename", "export"];
 const FRESH_SECONDS = 15 * 60;   // a first password, added to a passkey account: only this soon after signing in
-const LOCK_AFTER = 5;            // wrong passwords in a row before the account waits (30 s, doubling, at most LOCK_MAX)
+const OLD_NAME_SECONDS = 30 * 86400;   // a name given up (renamed, or the account deleted) stays held this long: old ?p= links don't open a stranger
+const FEATS_SINCE = Date.UTC(2026, 11, 1) / 1000;   // no cheevo was unlocked before Cheevio had them
+const CLOCK_AHEAD = 300;         // a device's clock may run this far ahead (a cheevo's time past that: not kept)
+const RENAME_SECONDS = 7 * 86400;   // a new name: once a week at most (no churning through names, or holding many)
+const SEEN_EVERY = 3600;            // a sign-in's "last used": kept to the hour (one write an hour, at most, for each)
+// Wrong passwords (or recovery codes) in a row, counted per account *and network* (the visitor's address, an IPv6 /64:
+// cheevio.js), passwords and codes apart: so nobody can lock the real owner out from somewhere else.
+const LOCK_AFTER = 5;            // wrong tries in a row before that network waits (30 s, doubling, at most LOCK_MAX)
 const LOCK_MAX = 15 * 60;
 
 /**
@@ -65,7 +80,10 @@ const LOCK_MAX = 15 * 60;
  *   badge                    "owner" or "vip" when the request came with the owner's or a VIP's link (else "")
  *   ownerSteamid             the owner's Steam profile (its account shows the owner's badge)
  *   steamGames(id)           { totals: { owned, started, perfect, achievements, completion, playtime },
- *                              games: [{ appid, got, total, last, playtime }] } (or null)
+ *                              games: [{ appid, got, total, last, playtime }], hunting: { appid, got, total, last, week },
+ *                              perfects: [{ appid, at }], rarity: { got, rare }, unrated } (or null; hunting may be null)
+ *   rate(id)                 rates that player's kept games that aren't yet, after the answer (for rarity)
+ *   honours(id)              { champion, championFor, medals: [gold, silver, bronze] }: whichever they have
  *   games(appids)            { <appid>: { name, header } }
  *   achievements(appid)      [{ id, name, description, icon, percent }]: a game's achievements (throws when Steam won't say)
  *   library(id)              [{ appid, name }]: every game on that Steam account (null: private, or Steam didn't answer)
@@ -116,7 +134,21 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
       if (ready.error) return json({ error: ready.error }, ready.status ?? 400, headers);
       body = ready.body;
     }
-    const answer = await store.act(action, body, { origin, rpID, token, badge: helpers.badge ?? "" });
+    // Facts only the helper may give (never the page's word): the linked Steam profile's numbers for a save,
+    // and whether a perfect game GG'd is really one of that profile's.
+    delete body.checks;
+    delete body.perfectOk;
+    if (action === "save" && body.data?.feats?.unlocked && Object.keys(body.data.feats.unlocked).some((id) => STEAM_CHECKS[id])) {
+      body.checks = await steamChecks(store, token, helpers);
+    }
+    if (action === "react" && body.on && /^perfect:\d{1,10}$/.test(String(body.item ?? ""))) {
+      const appid = Number(String(body.item).slice(8));
+      const steamid = await store.steamOf(String(body.name ?? ""));
+      const perfected = steamid && appid > 0 ? await Promise.resolve(helpers.perfected?.(steamid, [appid])).catch(() => null) : null;
+      body.perfectOk = Boolean(perfected && appid in perfected);
+    }
+    const answer = await store.act(action, body, { origin, rpID, token, badge: helpers.badge ?? "", device: deviceLabel(request.headers.get("User-Agent")),
+      net: String(helpers.network ?? "") });
     if (action === "here" && answer.account) await helpers.memberHere?.(answer.account);
     if (action === "delete" && answer.body?.hunter) await helpers.dropHunter?.(answer.body.hunter);
     if (!answer.status || answer.status === 200) await withSteam(action, answer.body, helpers);
@@ -218,20 +250,36 @@ async function withSteam(action, body, helpers) {
     return;
   }
   if (!helpers.steamFacts) return;
-  const named = async (perfects) => {
-    const info = await helpers.games?.(perfects.map((item) => item.appid)) ?? {};
-    return perfects.map((item) => ({ ...item, name: info[item.appid]?.name ?? "", header: info[item.appid]?.header ?? "" }));
-  };
   // (The owner's own Steam profile linked: the owner's badge, however the account was made.)
   if (action === "profile" && helpers.ownerSteamid && body.profile?.steam?.steamid === helpers.ownerSteamid) body.profile.badge = "owner";
   if (action === "profile" && body.profile?.steam) {
-    const facts = (await helpers.steamFacts([body.profile.steam.steamid], true))?.[body.profile.steam.steamid];
+    const steamid = body.profile.steam.steamid;
+    const facts = (await helpers.steamFacts([steamid], true))?.[steamid];
     if (facts) {
-      body.profile.steam = { ...body.profile.steam, ...facts, perfects: await named(facts.perfects.slice(0, 12)),
+      // Their library, as Cheevio last loaded it (see steamGames), and their weekly challenge honours.
+      const [found, honours] = await Promise.all([
+        Promise.resolve(helpers.steamGames?.(steamid)).catch(() => null),
+        Promise.resolve(helpers.honours?.(steamid)).catch(() => null),
+      ]);
+      const library = found?.totals?.started ? found : null;
+      const perfects = facts.perfects.slice(0, 12);
+      // Every game named at once.
+      const appids = [...new Set([...perfects, ...(library?.games ?? []), ...(library?.perfects ?? []),
+        ...(library?.hunting ? [library.hunting] : [])].map((item) => item.appid))];
+      const info = appids.length ? await Promise.resolve(helpers.games?.(appids)).catch(() => null) : null;
+      const named = (list) => list.map((item) => ({ ...item, name: info?.[item.appid]?.name ?? "", header: info?.[item.appid]?.header ?? "" }));
+      body.profile.steam = { ...body.profile.steam, ...facts, ...(honours ?? {}), perfects: named(perfects),
         name: body.profile.steam.name || facts.name, avatar: facts.avatar || body.profile.steam.avatar };
-      // Their library, as Cheevio last loaded it: totals, and the games they hunted most recently (named).
-      const library = await helpers.steamGames?.(body.profile.steam.steamid)?.catch?.(() => null);
-      if (library?.totals?.started) body.profile.steam.library = { totals: library.totals, games: await named(library.games) };
+      // Their library: totals, the games they hunted most recently, the latest perfect ones, the one they're
+      // hunting now (named), and how many of their unlocks are rare.
+      if (library) {
+        body.profile.steam.library = {
+          totals: library.totals, games: named(library.games), perfects: named(library.perfects ?? []),
+          hunting: library.hunting ? named([library.hunting])[0] : null, rarity: library.rarity ?? null,
+        };
+        // Games kept before rarity was (or whose percentages Steam didn't give): rated after this answer.
+        if (library.unrated > 0) helpers.rate?.(steamid);
+      }
     }
   }
   if (action === "feed" && body.people?.length) {
@@ -263,6 +311,89 @@ function newRecoveryCode() {
   return chars.match(/.{4}/g).join("-");
 }
 const plainCode = (code) => String(code ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+/** A sign-in's device, from its browser's User-Agent: "Chrome on Windows". Only a label (the browser says it). */
+// The cheevos earned from the ♡ profile's Steam stats or its place on the boards: kept in step with
+// PROVEN_FEATS in js/app.js (the "Your Steam profile" group, and the board ones). See save().
+const PROVEN_FEATS = new Set(("perfectionist perfectionist-2 full-stack perfectionist-3 needle addict fresh-unlock weekend-warrior on-fire grand-collector "
+  + "saving-people over-9000 bay-harbor pure quality-time necromancer pile-of-shame bundle-victim window-shopper valve-time new-game-plus "
+  + "pixel-perfect early-bird instant-classic birthday-gift free-spirit castaway butterfly-effect glass-half-full im-back-baby friday-hunter "
+  + "day-one frank-castle fight-club float-down-here speed-freak one-more-run absolute-cinema coin carl long-haul so-close baby-steps "
+  + "achievement-diet snowball speedrun balanced-diet night-shift insomniac jack-of-all-trades jack-of-all-trades-2 jack-of-all-trades-3 "
+  + "commitment-issues tutorial-expert alpha-omega sequel-hunter mastered-remaster deja-vu all-year-round combo-breaker library-card "
+  + "main-character two-weeks-notice free-trial trusted-dealer patient-gamer short-king simulation-theory big-spender biome-hopper "
+  + "old-faithful second-chance for-the-plot franchise-fan moving-target "
+  + "peaceful-life five-more-minutes half-a-day nice-run welcome-back one-more-turn "
+  + "triple-digits honest-work year-of-my-life wrong-button no-thoughts "
+  + "among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us squad-goals "
+  + "among-the-best very-best prime-asset champion podium group-effort aura-farming paul-allen").split(" "));
+
+/**
+ * How a name looks: lower case, capital I, small l, 1 and | as one letter, O and 0 as one, and - and _ left out.
+ * Two names that look the same can't both be taken ("SyIent" for "Sylent").
+ */
+export const nameLook = (name) => String(name ?? "").toLowerCase().replace(/[il1|]/g, "l").replace(/0/g, "o").replace(/[-_]/g, "");
+
+/**
+ * Cheevos sent by a device, made fit to keep (in place): only Cheevio's own ids (FEAT_IDS), with times from
+ * FEATS_SINCE to now (a clock a little ahead: now; far in the future: not kept, or the time kept before).
+ * `had`: what the account kept. `checks`: what the helper knows of the linked Steam profile (accountRequest's
+ * steamChecks), for the cheevos it can check (STEAM_CHECKS): a new one that the numbers don't back isn't kept.
+ */
+export function cleanFeats(unlocked, had, now, checks = null) {
+  for (const [id, at] of Object.entries(unlocked)) {
+    const time = Math.floor(Number(at));
+    const before = Number(had?.[id]) || 0;
+    if (!FEAT_IDS.has(id) || !Number.isFinite(time) || time <= 0) { delete unlocked[id]; continue; }
+    if (time > now + CLOCK_AHEAD) {
+      if (before) unlocked[id] = before; else delete unlocked[id];
+      continue;
+    }
+    unlocked[id] = Math.max(FEATS_SINCE, Math.min(time, now));
+    if (!before && STEAM_CHECKS[id] && !(checks && STEAM_CHECKS[id](checks))) delete unlocked[id];
+  }
+}
+
+// The Steam cheevos the helper can check from what it knows (the scoreboard, the player's kept games): the
+// same thresholds as js/app.js (checkOwnProfile, the boards). The others can only be taken on trust from a
+// linked Steam profile (PROVEN_FEATS).
+const STEAM_CHECKS = {
+  perfectionist: (c) => c.perfect >= 1,
+  "perfectionist-2": (c) => c.perfect >= 25,
+  "full-stack": (c) => c.perfect >= 64,
+  "perfectionist-3": (c) => c.perfect >= 100,
+  "saving-people": (c) => c.achievements >= 1000,
+  "over-9000": (c) => c.achievements > 9000,
+  "grand-collector": (c) => c.owned >= 2500,
+  "prime-asset": (c) => c.rank >= 1 && c.rank <= 50,
+  "among-the-best": (c) => c.rank >= 1 && c.rank <= 10,
+  "very-best": (c) => c.rank === 1,
+  champion: (c) => Boolean(c.champion),
+  podium: (c) => Boolean(c.champion) || c.medals > 0,
+};
+
+/** What the helper knows of the signed-in account's linked Steam profile, for cleanFeats (null: none linked). */
+async function steamChecks(store, token, helpers) {
+  const { steamid } = (await store.act("my-games", {}, { token, badge: "" })).body ?? {};
+  if (!steamid) return null;
+  const [games, facts, honours] = await Promise.all([
+    Promise.resolve(helpers.steamGames?.(steamid)).catch(() => null),
+    Promise.resolve(helpers.steamFacts?.([steamid], true)).catch(() => null),
+    Promise.resolve(helpers.honours?.(steamid)).catch(() => null),
+  ]);
+  const totals = games?.totals ?? {};
+  return { steamid, perfect: Number(totals.perfect) || 0, achievements: Number(totals.achievements) || 0, owned: Number(totals.owned) || 0,
+    rank: Number(facts?.[steamid]?.rank) || 0, champion: Boolean(honours?.champion),
+    medals: (Array.isArray(honours?.medals) ? honours.medals : []).reduce((sum, n) => sum + (Number(n) || 0), 0) };
+}
+
+export function deviceLabel(agent) {
+  const ua = String(agent ?? "").slice(0, 500);
+  const browser = /Edg(?:e|A|iOS)?\//.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /SamsungBrowser\//.test(ua) ? "Samsung Internet"
+    : /Firefox\/|FxiOS\//.test(ua) ? "Firefox" : /Chrome\/|CriOS\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  const system = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows"
+    : /CrOS/.test(ua) ? "ChromeOS" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+  return browser && system ? `${browser} on ${system}` : browser || system || "Unknown device";
+}
 
 export class Accounts extends DurableObject {
   constructor(ctx, env) {
@@ -276,33 +407,99 @@ export class Accounts extends DurableObject {
     this.sql.exec("CREATE INDEX IF NOT EXISTS passkeys_account ON passkeys (account)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, account TEXT, created INTEGER, seen INTEGER)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account)");
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'device'").toArray().length) this.sql.exec("ALTER TABLE sessions ADD COLUMN device TEXT");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS challenges (
       id TEXT PRIMARY KEY, challenge TEXT, kind TEXT, account TEXT, name TEXT, user_id TEXT, expires INTEGER)`);
     socialTables(this.sql);
     // Passwords (added later): the stored hash (passwords.js), and wrong tries in a row / when it may try again.
-    for (const [column, type] of [["password", "TEXT"], ["failed", "INTEGER DEFAULT 0"], ["locked_until", "INTEGER DEFAULT 0"]]) {
+    // (And, later still, when it last took a new name: see rename.)
+    for (const [column, type] of [["password", "TEXT"], ["failed", "INTEGER DEFAULT 0"], ["locked_until", "INTEGER DEFAULT 0"], ["renamed", "INTEGER DEFAULT 0"],
+      ["name_look", "TEXT"]]) {
       if (!this.sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
         this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
       }
     }
+    // How each name looks (nameLook), for names that look alike; filled in for accounts from before.
+    for (const row of this.sql.exec("SELECT id, name FROM accounts WHERE name_look IS NULL").toArray()) {
+      this.sql.exec("UPDATE accounts SET name_look = ? WHERE id = ?", nameLook(row.name), row.id);
+    }
+    this.sql.exec("CREATE INDEX IF NOT EXISTS accounts_look ON accounts (name_look)");
+    // Names given up, held OLD_NAME_SECONDS (account: whose it was, still found by it; NULL: a deleted account's).
+    this.sql.exec("CREATE TABLE IF NOT EXISTS old_names (name_key TEXT PRIMARY KEY, name_look TEXT, account TEXT, until INTEGER)");
+    // Wrong tries, by account, network and kind ("password" or "code"): see LOCK_AFTER.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS sign_fails (account TEXT, net TEXT, kind TEXT, failed INTEGER, locked_until INTEGER, at INTEGER,
+      PRIMARY KEY (account, net, kind))`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS cleanups (name TEXT PRIMARY KEY, at INTEGER)");
+    this.cleanFakes();
+  }
+
+  /**
+   * Once (2026-12-16): what made-up saves left behind. Cheevos with ids Cheevio doesn't have or times in the
+   * future, showcase picks the account doesn't have, and GGs on cheevos their profile doesn't have.
+   * (GGs on perfect games can't be checked here: they're checked when given from now on.)
+   */
+  cleanFakes() {
+    if (this.sql.exec("SELECT 1 FROM cleanups WHERE name = 'fakes-2026-12-16'").toArray().length) return;
+    const now = Math.floor(Date.now() / 1000);
+    for (const row of this.sql.exec("SELECT id, data, showcase FROM accounts").toArray()) {
+      let data = null;
+      try { data = row.data ? JSON.parse(row.data) : null; } catch { /* left as it is */ }
+      const unlocked = data?.feats?.unlocked && typeof data.feats.unlocked === "object" ? data.feats.unlocked : null;
+      if (unlocked) {
+        for (const [id, at] of Object.entries(unlocked)) {
+          if (!FEAT_IDS.has(id) || !(Number(at) > 0) || Number(at) > now + CLOCK_AHEAD) delete unlocked[id];
+        }
+        this.sql.exec("UPDATE accounts SET data = ? WHERE id = ?", JSON.stringify(data), row.id);
+      }
+      let showcase = [];
+      try { showcase = JSON.parse(row.showcase || "[]"); } catch { /* none */ }
+      const kept = showcase.filter((id) => unlocked && id in unlocked);
+      if (kept.length !== showcase.length) this.sql.exec("UPDATE accounts SET showcase = ? WHERE id = ?", JSON.stringify(kept), row.id);
+      for (const reaction of this.sql.exec("SELECT DISTINCT item FROM reactions WHERE target = ? AND item LIKE 'feat:%'", row.id).toArray()) {
+        if (!unlocked || !(reaction.item.slice(5) in unlocked)) this.sql.exec("DELETE FROM reactions WHERE target = ? AND item = ?", row.id, reaction.item);
+      }
+    }
+    this.sql.exec("INSERT INTO cleanups (name, at) VALUES ('fakes-2026-12-16', ?)", now);
+  }
+
+  /** The Steam profile linked to the account of this name (for a GG on one of its perfect games), or "". */
+  steamOf(name) {
+    return this.findAccount(name)?.steamid ?? "";
+  }
+
+  /**
+   * For the cheevos' rarity (cheevio.js: /feats): the signed-in account's hunter id and the cheevos it keeps
+   * (counted as they are, not as the browser says), or null when the sign-in isn't one.
+   */
+  async featsFor(token) {
+    const account = await this.signedIn(token, Math.floor(Date.now() / 1000));
+    if (!account) return null;
+    let unlocked = {};
+    try { unlocked = JSON.parse(account.data || "{}")?.feats?.unlocked ?? {}; } catch { /* none */ }
+    return { hunter: account.hunter, ids: Object.keys(unlocked).filter((id) => FEAT_IDS.has(id)) };
   }
 
   /** An action (see the top of this file): { status?, body }. */
-  async act(action, body, { origin, rpID, token, badge = "" }) {
+  async act(action, body, { origin, rpID, token, badge = "", device = "", net = "" }) {
     const now = Math.floor(Date.now() / 1000);
+    // (A new sign-in: which device it's on, for the account's list of them.)
+    const labelled = async (answer) => {
+      if (answer?.body?.session) this.sql.exec("UPDATE sessions SET device = ? WHERE token = ?", device || null, await sha256(answer.body.session));
+      return answer;
+    };
     switch (action) {
       case "register-options": return this.registerOptions(body, rpID, now);
-      case "register-verify": return this.badged(await this.registerVerify(body, origin, rpID, now), badge);
+      case "register-verify": return labelled(this.badged(await this.registerVerify(body, origin, rpID, now), badge));
       case "login-options": return this.loginOptions(rpID, now);
-      case "login-verify": return this.loginVerify(body, origin, rpID, now);
-      case "recover": return this.recover(body, now);
-      case "register-password": return this.badged(await this.registerPassword(body, now), badge);
-      case "login-password": return this.loginPassword(body, now);
+      case "login-verify": return labelled(await this.loginVerify(body, origin, rpID, now));
+      case "recover": return labelled(await this.recover(body, now, net));
+      case "register-password": return labelled(this.badged(await this.registerPassword(body, now), badge));
+      case "login-password": return labelled(await this.loginPassword(body, now, net));
     }
     // Profiles are public: a sign-in only adds how the viewer stands with one.
-    if (isPublicSocialAction(action)) return this.social(action, body, await this.signedIn(token, now), now);
+    if (isPublicSocialAction(action)) return this.social(action, body, await this.signedIn(token, now, device), now);
     // The rest: signed in only.
-    let account = await this.signedIn(token, now);
+    let account = await this.signedIn(token, now, device);
     if (!account) return { status: 401, body: { error: "Not signed in.", signedOut: true } };
     if (isSocialAction(action)) return this.social(action, body, account, now);
     switch (action) {
@@ -313,7 +510,17 @@ export class Accounts extends DurableObject {
       case "save": return this.save(account, body, now);
       case "passkey-options": return this.passkeyOptions(account, rpID, now);
       case "passkey-verify": return this.passkeyVerify(account, body, origin, rpID, now);
-      case "password-set": return this.passwordSet(account, body, token, now);
+      case "password-set": return this.passwordSet(account, body, token, now, net);
+      case "rename": return this.rename(account, body, now);
+      case "devices": return { body: { devices: await this.devicesOf(account, token) } };
+      case "device-end": {
+        const id = String(body.id ?? "");
+        if (!/^[0-9a-f]{12}$/.test(id)) return { status: 400, body: { error: "No such sign-in." } };
+        if ((await sha256(token)).startsWith(id)) return { status: 400, body: { error: "That's this device: sign out instead." } };
+        this.sql.exec("DELETE FROM sessions WHERE account = ? AND substr(token, 1, 12) = ?", account.id, id);
+        return { body: { devices: await this.devicesOf(account, token) } };
+      }
+      case "export": return { body: { export: this.exportOf(account, now) } };
       case "recovery-new": {
         const recovery = newRecoveryCode();
         this.sql.exec("UPDATE accounts SET recovery = ? WHERE id = ?", await sha256(plainCode(recovery)), account.id);
@@ -336,7 +543,17 @@ export class Accounts extends DurableObject {
     this.sql.exec("DELETE FROM passkeys WHERE account = ?", account.id);
     this.sql.exec("DELETE FROM challenges WHERE account = ?", account.id);
     dropSocial(this.sql, account.id);
+    this.sql.exec("DELETE FROM sign_fails WHERE account = ?", account.id);
+    this.sql.exec("UPDATE old_names SET account = NULL WHERE account = ?", account.id);
+    this.holdName(account.name, null);
     this.sql.exec("DELETE FROM accounts WHERE id = ?", account.id);
+  }
+
+  /** A name given up: held OLD_NAME_SECONDS (`account`: whose it was, so old links still find it; null: nobody's). */
+  holdName(name, account) {
+    this.sql.exec(`INSERT INTO old_names (name_key, name_look, account, until) VALUES (?, ?, ?, ?)
+      ON CONFLICT (name_key) DO UPDATE SET name_look = excluded.name_look, account = excluded.account, until = excluded.until`,
+      String(name).toLowerCase(), nameLook(name), account, Math.floor(Date.now() / 1000) + OLD_NAME_SECONDS);
   }
 
   // --- The owner's panel (?vips, see vipsAdmin in cheevio.js: the owner's address only) ----------------
@@ -360,9 +577,28 @@ export class Accounts extends DurableObject {
     if (!account) return { status: 404, body: { error: "No account with that name." } };
     const wanted = String(to ?? "").trim();
     if (!NAME.test(wanted)) return { status: 400, body: { error: "A name of 3 to 20 letters, digits, _ or -." } };
-    if (wanted.toLowerCase() !== account.name_key && this.nameTaken(wanted)) return { status: 409, body: { error: "That name is taken." } };
-    this.sql.exec("UPDATE accounts SET name = ?, name_key = ? WHERE id = ?", wanted, wanted.toLowerCase(), account.id);
+    if (this.nameTaken(wanted, account.id)) return { status: 409, body: { error: "That name is taken, or looks like one that is." } };
+    this.sql.exec("UPDATE accounts SET name = ?, name_key = ?, name_look = ? WHERE id = ?", wanted, wanted.toLowerCase(), nameLook(wanted), account.id);
     return { body: { renamed: { from: account.name, to: wanted } } };
+  }
+
+  /**
+   * A new name, the account's own choice: the same rules as a new account's, not someone else's, and once every
+   * RENAME_SECONDS (only the letters' case changed: no need to be free). Its sign-ins, passkeys, password, recovery
+   * code, number and friends all stay: only the name it signs in with (and friends see) changes.
+   */
+  rename(account, body, now) {
+    const wanted = String(body.name ?? "").trim();
+    if (!NAME.test(wanted)) return { status: 400, body: { error: "A name is 3 to 20 letters, numbers, - or _." } };
+    if (wanted === account.name) return { body: { account: this.summary(account) } };
+    const after = (account.renamed ?? 0) + RENAME_SECONDS;
+    if (after > now) return { status: 429, body: { error: `You can change your name again on ${new Date(after * 1000).toUTCString().slice(5, 16)}.` } };
+    if (this.nameTaken(wanted, account.id)) return { status: 409, body: { error: "That name is taken, or looks too much like one that is. Try another." } };
+    // The old name stays held for a while, still leading here (only the letters' case changed: nothing to hold).
+    if (wanted.toLowerCase() !== account.name_key) this.holdName(account.name, account.id);
+    this.sql.exec("DELETE FROM old_names WHERE name_key = ? AND account = ?", wanted.toLowerCase(), account.id);   // (its own old name, taken back)
+    this.sql.exec("UPDATE accounts SET name = ?, name_key = ?, name_look = ?, renamed = ? WHERE id = ?", wanted, wanted.toLowerCase(), nameLook(wanted), now, account.id);
+    return { body: { account: this.summary(this.sql.exec("SELECT * FROM accounts WHERE id = ?", account.id).toArray()[0]) } };
   }
 
   /** The owner deletes an account: as its own Delete does (the hunter goes back, for the rarity counts). */
@@ -395,24 +631,64 @@ export class Accounts extends DurableObject {
   summary(account) {
     const passkeys = this.sql.exec("SELECT COUNT(*) AS n FROM passkeys WHERE account = ?", account.id).toArray()[0]?.n ?? 0;
     return { name: account.name, number: account.number, created: account.created, hunter: account.hunter, passkeys, synced: account.synced ?? 0,
-      password: Boolean(account.password),
+      password: Boolean(account.password), renameAfter: account.renamed ? account.renamed + RENAME_SECONDS : 0,
       steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
       steamPending: account.steam_pending ? { steamid: account.steam_pending, code: account.steam_code } : null,
       showcase: JSON.parse(account.showcase || "[]"), badge: account.badge || "" };
   }
 
-  /** The account a sign-in token belongs to (and the sign-in kept fresh), or null. */
-  async signedIn(token, now) {
+  /** The account a sign-in token belongs to (and the sign-in kept fresh), or null. `device`: this request's (for one from before devices were kept). */
+  async signedIn(token, now, device = "") {
     if (!/^[A-Za-z0-9_-]{30,100}$/.test(token)) return null;
     const hash = await sha256(token);
-    const session = this.sql.exec("SELECT account, seen FROM sessions WHERE token = ?", hash).toArray()[0];
+    const session = this.sql.exec("SELECT account, seen, device FROM sessions WHERE token = ?", hash).toArray()[0];
     if (!session) return null;
     if (now - session.seen > SESSION_SECONDS) {
       this.sql.exec("DELETE FROM sessions WHERE token = ?", hash);
       return null;
     }
-    if (now - session.seen > 86400) this.sql.exec("UPDATE sessions SET seen = ? WHERE token = ?", now, hash);   // once a day at most
+    if (now - session.seen > SEEN_EVERY) this.sql.exec("UPDATE sessions SET seen = ? WHERE token = ?", now, hash);   // once an hour at most
+    if (!session.device && device) this.sql.exec("UPDATE sessions SET device = ? WHERE token = ?", device, hash);
     return this.sql.exec("SELECT * FROM accounts WHERE id = ?", session.account).toArray()[0] ?? null;
+  }
+
+  /** Where an account is signed in, the latest used first. `id`: the start of its token's hash (enough to name it, not to use it). */
+  async devicesOf(account, token) {
+    const mine = await sha256(token);
+    return this.sql.exec("SELECT token, device, created, seen FROM sessions WHERE account = ? ORDER BY seen DESC", account.id).toArray()
+      .map((row) => ({ id: row.token.slice(0, 12), device: row.device || "Unknown device", created: row.created, seen: row.seen, current: row.token === mine }));
+  }
+
+  /**
+   * Everything kept about an account, for its owner to download: its account, what it syncs, its sign-ins and
+   * passkeys (when made and used only), and its social side (who by name). No secrets: no password or recovery
+   * hash, no tokens, no passkeys' keys.
+   */
+  exportOf(account, now) {
+    const all = (query, ...args) => this.sql.exec(query, ...args).toArray();
+    const id = account.id;
+    const name = (other) => this.sql.exec("SELECT name FROM accounts WHERE id = ?", other).toArray()[0]?.name ?? null;
+    const parse = (text, fallback) => { try { return text ? JSON.parse(text) : fallback; } catch { return fallback; } };
+    return {
+      exported: now,
+      account: { name: account.name, number: account.number ?? null, created: account.created, password: Boolean(account.password),
+        renamed: account.renamed || null, badge: account.badge || "", banner: account.banner || "", steamShow: account.steam_show || "friends",
+        showOnline: !account.hide_online, steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "" } : null,
+        showcase: parse(account.showcase, []), favorites: parse(account.favorites, []), layout: parse(account.layout, null) },
+      synced: { data: parse(account.data, null), version: account.version ?? 0, at: account.synced ?? null },
+      signIns: all("SELECT device, created, seen FROM sessions WHERE account = ? ORDER BY seen DESC", id),
+      passkeys: all("SELECT created, used FROM passkeys WHERE account = ? ORDER BY created", id),
+      following: all("SELECT followee AS who, created FROM follows WHERE follower = ? ORDER BY created", id).map((row) => ({ name: name(row.who), since: row.created })),
+      followers: all("SELECT follower AS who, created FROM follows WHERE followee = ? ORDER BY created", id).map((row) => ({ name: name(row.who), since: row.created })),
+      friends: all("SELECT CASE WHEN a = ?1 THEN b ELSE a END AS who, status, asker, created FROM friends WHERE a = ?1 OR b = ?1 ORDER BY created", id)
+        .map((row) => ({ name: name(row.who), status: row.status === "friends" ? "friends" : row.asker === id ? "you asked" : "they asked", since: row.created })),
+      blocked: all("SELECT blocked AS who, created FROM blocks WHERE owner = ? ORDER BY created", id).map((row) => ({ name: name(row.who), since: row.created })),
+      guestbookWritten: all("SELECT profile, text, created FROM comments WHERE author = ? ORDER BY created", id).map((row) => ({ on: name(row.profile), text: row.text, at: row.created })),
+      guestbookReceived: all("SELECT author, text, created FROM comments WHERE profile = ? AND author != ? ORDER BY created", id, id).map((row) => ({ from: name(row.author), text: row.text, at: row.created })),
+      ggsGiven: all("SELECT target, item, created FROM reactions WHERE author = ? ORDER BY created", id).map((row) => ({ on: name(row.target), item: row.item, at: row.created })),
+      helpWanted: all("SELECT appid, name, note, created FROM help WHERE account = ? ORDER BY created", id),
+      helpOffered: all("SELECT account, appid, created FROM help_offers WHERE author = ? ORDER BY created", id).map((row) => ({ to: name(row.account), appid: row.appid, at: row.created })),
+    };
   }
 
   async newSession(accountId, now) {
@@ -438,14 +714,21 @@ export class Accounts extends DurableObject {
     return row.kind === kind && row.expires >= now ? row : null;
   }
 
-  nameTaken(name) {
-    return this.sql.exec("SELECT 1 FROM accounts WHERE name_key = ?", name.toLowerCase()).toArray().length > 0;
+  /**
+   * Whether a name can't be had: another account has it or one that looks the same (nameLook), or it was
+   * given up lately and is still held (OLD_NAME_SECONDS). `self`: the account asking (its own names are fine).
+   */
+  nameTaken(name, self = "") {
+    const key = String(name).toLowerCase(), look = nameLook(name), now = Math.floor(Date.now() / 1000);
+    if (this.sql.exec("SELECT 1 FROM accounts WHERE (name_key = ? OR name_look = ?) AND id != ?", key, look, self).toArray().length) return true;
+    return this.sql.exec("SELECT 1 FROM old_names WHERE (name_key = ? OR name_look = ?) AND until > ? AND (account IS NULL OR account != ?)",
+      key, look, now, self).toArray().length > 0;
   }
 
   async registerOptions(body, rpID, now) {
     const name = String(body.name ?? "").trim();
     if (!NAME.test(name)) return { status: 400, body: { error: "A name of 3 to 20 letters, digits, _ or -." } };
-    if (this.nameTaken(name)) return { status: 409, body: { error: "That name is taken. Try another." } };
+    if (this.nameTaken(name)) return { status: 409, body: { error: "That name is taken, or looks too much like one that is. Try another." } };
     const userId = randomBytes(16);
     const options = await generateRegistrationOptions({
       rpName: RP_NAME, rpID, userName: name, userDisplayName: name, userID: userId, attestationType: "none",
@@ -470,10 +753,10 @@ export class Accounts extends DurableObject {
   async createAccount(name, now, { passkey = null, password = null }) {
     const id = hex(randomBytes(16));
     const recovery = newRecoveryCode();
-    this.sql.exec(`INSERT INTO accounts (id, name, name_key, hunter, created, data, version, synced, recovery, password)
-      VALUES (?, ?, ?, ?, ?, NULL, 0, 0, ?, ?)`,
-      id, name, name.toLowerCase(), hex(randomBytes(12)), now, await sha256(plainCode(recovery)), password);
-    giveNumbers(this.sql);   // ("Hunter #42", what others see: social.js)
+    this.sql.exec(`INSERT INTO accounts (id, name, name_key, name_look, hunter, created, data, version, synced, recovery, password)
+      VALUES (?, ?, ?, ?, ?, ?, NULL, 0, 0, ?, ?)`,
+      id, name, name.toLowerCase(), nameLook(name), hex(randomBytes(12)), now, await sha256(plainCode(recovery)), password);
+    giveNumbers(this.sql);   // (the order they joined in: social.js)
     if (passkey) this.keepPasskey(passkey, id, now);
     const session = await this.newSession(id, now);
     const account = this.sql.exec("SELECT * FROM accounts WHERE id = ?", id).toArray()[0];
@@ -486,7 +769,7 @@ export class Accounts extends DurableObject {
     const name = String(body.name ?? "").trim();
     if (!NAME.test(name)) return { status: 400, body: { error: "A name of 3 to 20 letters, digits, _ or -." } };
     if (!passwordParams(body.passwordHash)) return { status: 400, body: { error: "Something went wrong. Try again." } };
-    if (this.nameTaken(name)) return { status: 409, body: { error: "That name is taken. Try another." } };
+    if (this.nameTaken(name)) return { status: 409, body: { error: "That name is taken, or looks too much like one that is. Try another." } };
     return this.createAccount(name, now, { password: body.passwordHash });
   }
 
@@ -502,39 +785,50 @@ export class Accounts extends DurableObject {
     return account ? { name: account.name, params: passwordParams(account.password) } : null;
   }
 
-  /** The account waits after LOCK_AFTER wrong tries in a row: how many seconds are left (0: it may try). */
-  lockedFor(account, now) {
-    return account && account.locked_until > now ? account.locked_until - now : 0;
+  /** This network waits after LOCK_AFTER wrong tries of `kind` in a row on the account: the seconds left (0: it may try). */
+  lockedFor(account, now, net, kind) {
+    if (!account) return 0;
+    const row = this.sql.exec("SELECT locked_until FROM sign_fails WHERE account = ? AND net = ? AND kind = ?", account.id, net, kind).toArray()[0];
+    return row && row.locked_until > now ? row.locked_until - now : 0;
   }
 
-  /** A wrong password (or recovery code): counted, and the account waits once there are too many. */
-  noteFailure(account, now) {
-    const failed = (account.failed ?? 0) + 1;
+  /** A wrong password or recovery code from `net`: counted there, and that network waits once there are too many. */
+  noteFailure(account, now, net, kind) {
+    this.sql.exec("DELETE FROM sign_fails WHERE at < ?", now - 86400);   // a day without a wrong try: forgotten
+    const row = this.sql.exec("SELECT failed FROM sign_fails WHERE account = ? AND net = ? AND kind = ?", account.id, net, kind).toArray()[0];
+    const failed = (row?.failed ?? 0) + 1;
     const wait = failed >= LOCK_AFTER ? Math.min(LOCK_MAX, 30 * 2 ** (failed - LOCK_AFTER)) : 0;
-    this.sql.exec("UPDATE accounts SET failed = ?, locked_until = ? WHERE id = ?", failed, wait ? now + wait : 0, account.id);
+    this.sql.exec(`INSERT INTO sign_fails (account, net, kind, failed, locked_until, at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (account, net, kind) DO UPDATE SET failed = excluded.failed, locked_until = excluded.locked_until, at = excluded.at`,
+      account.id, net, kind, failed, wait ? now + wait : 0, now);
   }
 
-  async loginPassword(body, now) {
+  /** A right one: that network's count starts over. */
+  clearFailures(account, net, kind) {
+    this.sql.exec("DELETE FROM sign_fails WHERE account = ? AND net = ? AND kind = ?", account.id, net, kind);
+  }
+
+  async loginPassword(body, now, net) {
     const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(body.name ?? "").toLowerCase()).toArray()[0];
-    const wait = this.lockedFor(account, now);
+    const wait = this.lockedFor(account, now, net, "password");
     if (wait) return { status: 429, body: { error: `Too many wrong passwords for this account. Try again in ${Math.ceil(wait / 60)} minute${wait > 60 ? "s" : ""}.` } };
     // (No account, or no password on it: the same answer as a wrong password.)
     if (!account?.password || !sameHash(storedHash(account.password), body.attempt)) {
-      if (account) this.noteFailure(account, now);
+      if (account) this.noteFailure(account, now, net, "password");
       return { status: 401, body: { error: "Wrong name or password." } };
     }
-    this.sql.exec("UPDATE accounts SET failed = 0, locked_until = 0 WHERE id = ?", account.id);
+    this.clearFailures(account, net, "password");
     return { body: { session: await this.newSession(account.id, now), account: this.summary(account) } };
   }
 
   /** A new password: with the current one, or (the first one) soon after signing in. The other sign-ins end. */
-  async passwordSet(account, body, token, now) {
+  async passwordSet(account, body, token, now, net) {
     if (!passwordParams(body.passwordHash)) return { status: 400, body: { error: "Something went wrong. Try again." } };
     if (account.password) {
-      const wait = this.lockedFor(account, now);
+      const wait = this.lockedFor(account, now, net, "password");
       if (wait) return { status: 429, body: { error: `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} minute${wait > 60 ? "s" : ""}.` } };
       if (!sameHash(storedHash(account.password), body.current)) {
-        this.noteFailure(account, now);
+        this.noteFailure(account, now, net, "password");
         return { status: 403, body: { error: "Your current password isn't right." } };
       }
     } else {
@@ -544,7 +838,8 @@ export class Accounts extends DurableObject {
       }
     }
     const hash = await sha256(token);
-    this.sql.exec("UPDATE accounts SET password = ?, failed = 0, locked_until = 0 WHERE id = ?", body.passwordHash, account.id);
+    this.sql.exec("UPDATE accounts SET password = ? WHERE id = ?", body.passwordHash, account.id);
+    this.sql.exec("DELETE FROM sign_fails WHERE account = ? AND kind = 'password'", account.id);
     this.sql.exec("DELETE FROM sessions WHERE account = ? AND token != ?", account.id, hash);   // other devices sign in again
     const fresh = this.sql.exec("SELECT * FROM accounts WHERE id = ?", account.id).toArray()[0];
     return { body: { account: this.summary(fresh) } };
@@ -606,17 +901,17 @@ export class Accounts extends DurableObject {
   }
 
   /** Signed in with the name and the recovery code (lost every device): the code is used up, a new one given. */
-  async recover(body, now) {
+  async recover(body, now, net) {
     const name = String(body.name ?? "").trim().toLowerCase();
     const code = plainCode(body.code);
     const account = NAME.test(name) ? this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", name).toArray()[0] : null;
-    const wait = this.lockedFor(account, now);
+    const wait = this.lockedFor(account, now, net, "code");
     if (wait) return { status: 429, body: { error: `Too many wrong tries for this account. Try again in ${Math.ceil(wait / 60)} minute${wait > 60 ? "s" : ""}.` } };
     if (!account || code.length !== 20 || !sameHash(account.recovery, await sha256(code))) {
-      if (account) this.noteFailure(account, now);
+      if (account) this.noteFailure(account, now, net, "code");
       return { status: 401, body: { error: "That name and code don't match." } };
     }
-    this.sql.exec("UPDATE accounts SET failed = 0, locked_until = 0 WHERE id = ?", account.id);
+    this.clearFailures(account, net, "code");
     const recovery = newRecoveryCode();
     this.sql.exec("UPDATE accounts SET recovery = ? WHERE id = ?", await sha256(plainCode(recovery)), account.id);
     return { body: { session: await this.newSession(account.id, now), account: this.summary(account), recovery } };
@@ -626,6 +921,21 @@ export class Accounts extends DurableObject {
   save(account, body, now) {
     const data = body.data;
     if (!data || typeof data !== "object" || Array.isArray(data)) return { status: 400, body: { error: "Nothing to keep." } };
+    // Cheevos from the ♡ profile's Steam stats or board place (PROVEN_FEATS): new ones are kept only when
+    // that ♡ is the Steam profile linked to this account. Anyone can ♡ anyone; nobody earns another's stats.
+    // (Ones the account already had stay.) And every cheevo checked (cleanFeats): Cheevio's own ids only, no times in the future, and the Steam ones the
+    // helper can check backed by the linked profile's numbers (body.checks: set by accountRequest, never the page).
+    const unlocked = data.feats?.unlocked;
+    if (unlocked && typeof unlocked === "object" && !Array.isArray(unlocked)) {
+      let had = {};
+      try { had = JSON.parse(account.data || "{}")?.feats?.unlocked ?? {}; } catch { /* nothing kept yet */ }
+      const proven = account.steamid && data.mine?.steamid === account.steamid;
+      if (!proven) for (const id of Object.keys(unlocked)) if (PROVEN_FEATS.has(id) && !(id in had)) delete unlocked[id];
+      const checks = body.checks && body.checks.steamid === account.steamid ? body.checks : null;
+      cleanFeats(unlocked, had, now, checks);
+    } else if (data.feats) {
+      data.feats.unlocked = {};
+    }
     const text = JSON.stringify(data);
     if (text.length > DATA_MAX) return { status: 413, body: { error: "That's too much to keep." } };
     if (Number(body.version) !== account.version) {

@@ -11,7 +11,8 @@
    update a visitor can still get the previous page. The deploy workflow stamps the page with its run
    id (<meta name="cheevio-build">). When GitHub's latest successful run is newer than this page, the
    page reloads itself once, at an address the browser hasn't cached (?v=<run id>, removed again from
-   the address bar right away).
+   the address bar right away), but only while the visitor hasn't started using it (scrolled, clicked,
+   typed): after that it offers the Reload button instead, so a slow answer never yanks the page away.
 
    It asks Cheevio's helper (GET /deploy in worker/cheevio.js), which asks GitHub for everyone at most
    every few seconds: GitHub itself allows only 60 questions an hour per connection, shared by every
@@ -30,7 +31,7 @@
   // Keep in step with the repository and .github/workflows/deploy.yml.
   const REPO = "sylentxd/cheevio";
   const WORKFLOW = "deploy.yml";
-  const TYPICAL_SECONDS = 30;         // how long a deploy usually takes, for "~N s left"
+  const TYPICAL_SECONDS = 50;         // how long a deploy usually takes, for "~N s left" (30 was too hopeful)
   const IDLE_MS = 15000;              // between checks while nothing runs (through the helper)
   const RUNNING_MS = 5000;            // between checks while a deploy runs
   const GITHUB_IDLE_MS = 90000;       // the same, asking GitHub directly (its 60 an hour)
@@ -60,6 +61,11 @@
   let wasRunning = false;
   let skipped = false;   // a check was due while the tab was hidden
   let lastCheck = 0;     // when GitHub was last asked (ms)
+  let touched = false;   // the visitor has scrolled, clicked or typed: never reload on their own
+
+  for (const kind of ["scroll", "wheel", "pointerdown", "touchstart", "keydown"]) {
+    addEventListener(kind, () => { touched = true; }, { once: true, passive: true, capture: true });
+  }
 
   /**
    * The latest run of the workflow ({ id, status, conclusion, run_started_at }), or null when neither
@@ -133,11 +139,12 @@
   /** True when GitHub has a newer successful build than this page. */
   const isNewer = (run) => Number.isFinite(BUILD) && run.conclusion === "success" && run.id > BUILD;
 
-  /** "~20 s left", "almost done". */
+  /** "~20 s left", "almost done", then "taking a bit longer than usual" (no "almost done" for ever). */
   function timeLeft(run) {
     const started = Date.parse(run.run_started_at || run.created_at);
     const left = Math.round(TYPICAL_SECONDS - (Date.now() - started) / 1000);
-    return left > 5 ? `~${left} s left` : "almost done";
+    if (left > 5) return `~${left} s left`;
+    return left > -10 ? "almost done" : "taking a bit longer than usual";
   }
 
   async function check() {
@@ -152,7 +159,7 @@
 
     // Opened from an old copy: reload once, straight away. (Already tried for this run: offer the
     // button instead, so a slow cache can never cause a reload loop.)
-    if (first && isNewer(run) && freshFor !== String(run.id)) {
+    if (first && !touched && isNewer(run) && freshFor !== String(run.id)) {
       freshReload(String(run.id));
       return;
     }
