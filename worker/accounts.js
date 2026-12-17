@@ -290,7 +290,8 @@ async function withSteam(action, body, helpers) {
       .filter((item) => item.at > since).map((item) => ({ who: person.name, item: `perfect:${item.appid}`, at: item.at, appid: item.appid, steamid: person.steamid })));
     perfects.sort((a, b) => b.at - a.at);
     const shown = perfects.slice(0, 30);
-    const info = shown.length ? await helpers.games?.([...new Set(shown.map((item) => item.appid))].slice(0, 20)) ?? {} : {};
+    // (Names that can't be had now: the feed still comes, without them.)
+    const info = shown.length ? await Promise.resolve(helpers.games?.([...new Set(shown.map((item) => item.appid))].slice(0, 20))).catch(() => null) ?? {} : {};
     body.items = [...body.items, ...shown.map((item) => ({ ...item, game: info[item.appid] ?? null }))].sort((a, b) => b.at - a.at);
   }
 }
@@ -339,11 +340,19 @@ export const nameLook = (name) => String(name ?? "").toLowerCase().replace(/[il1
  * `had`: what the account kept. `checks`: what the helper knows of the linked Steam profile (accountRequest's
  * steamChecks), for the cheevos it can check (STEAM_CHECKS): a new one that the numbers don't back isn't kept.
  */
+/**
+ * What wrong passwords and recovery codes are counted under (sign_fails.account): the account's id, or for a name
+ * with no account, the name itself, so both lock out alike and the lockout doesn't tell which names exist.
+ */
+const failKey = (account, nameKey) => account?.id ?? `name:${nameKey}`;
+
 export function cleanFeats(unlocked, had, now, checks = null) {
   for (const [id, at] of Object.entries(unlocked)) {
     const time = Math.floor(Number(at));
     const before = Number(had?.[id]) || 0;
-    if (!FEAT_IDS.has(id) || !Number.isFinite(time) || time <= 0) { delete unlocked[id]; continue; }
+    if (!FEAT_IDS.has(id)) { delete unlocked[id]; continue; }
+    // A broken time (null, 0, text): a cheevo the account kept keeps its own time; a new one isn't taken.
+    if (!Number.isFinite(time) || time <= 0) { if (before) unlocked[id] = before; else delete unlocked[id]; continue; }
     if (time > now + CLOCK_AHEAD) {
       if (before) unlocked[id] = before; else delete unlocked[id];
       continue;
@@ -453,7 +462,7 @@ export class Accounts extends DurableObject {
       }
       let showcase = [];
       try { showcase = JSON.parse(row.showcase || "[]"); } catch { /* none */ }
-      const kept = showcase.filter((id) => unlocked && id in unlocked);
+      const kept = showcase.filter((id) => unlocked && Object.hasOwn(unlocked, id));
       if (kept.length !== showcase.length) this.sql.exec("UPDATE accounts SET showcase = ? WHERE id = ?", JSON.stringify(kept), row.id);
       for (const reaction of this.sql.exec("SELECT DISTINCT item FROM reactions WHERE target = ? AND item LIKE 'feat:%'", row.id).toArray()) {
         if (!unlocked || !(reaction.item.slice(5) in unlocked)) this.sql.exec("DELETE FROM reactions WHERE target = ? AND item = ?", row.id, reaction.item);
@@ -522,6 +531,11 @@ export class Accounts extends DurableObject {
       }
       case "export": return { body: { export: this.exportOf(account, now) } };
       case "recovery-new": {
+        // Only soon after signing in (FRESH_SECONDS): a device left signed in, or a stolen one, can't take the account's way back.
+        const session = this.sql.exec("SELECT created FROM sessions WHERE token = ?", await sha256(token)).toArray()[0];
+        if (!session || now - session.created > FRESH_SECONDS) {
+          return { status: 403, body: { error: "For safety, sign out and in again, then get a new recovery code within 15 minutes." } };
+        }
         const recovery = newRecoveryCode();
         this.sql.exec("UPDATE accounts SET recovery = ? WHERE id = ?", await sha256(plainCode(recovery)), account.id);
         return { body: { recovery } };
@@ -543,6 +557,7 @@ export class Accounts extends DurableObject {
     this.sql.exec("DELETE FROM passkeys WHERE account = ?", account.id);
     this.sql.exec("DELETE FROM challenges WHERE account = ?", account.id);
     dropSocial(this.sql, account.id);
+    this.alertCounts?.clear();   // (its follows, entries and GGs were others' notifications: their counts are counted again)
     this.sql.exec("DELETE FROM sign_fails WHERE account = ?", account.id);
     this.sql.exec("UPDATE old_names SET account = NULL WHERE account = ?", account.id);
     this.holdName(account.name, null);
@@ -753,9 +768,13 @@ export class Accounts extends DurableObject {
   async createAccount(name, now, { passkey = null, password = null }) {
     const id = hex(randomBytes(16));
     const recovery = newRecoveryCode();
+    const recoveryHash = await sha256(plainCode(recovery));
+    // Checked again with nothing awaited before the INSERT: two sign-ups for one name (or look-alikes) at the same
+    // moment could both pass the caller's check while the other waited on a hash.
+    if (this.nameTaken(name)) return { status: 409, body: { error: "That name was just taken. Try another." } };
     this.sql.exec(`INSERT INTO accounts (id, name, name_key, name_look, hunter, created, data, version, synced, recovery, password)
       VALUES (?, ?, ?, ?, ?, ?, NULL, 0, 0, ?, ?)`,
-      id, name, name.toLowerCase(), nameLook(name), hex(randomBytes(12)), now, await sha256(plainCode(recovery)), password);
+      id, name, name.toLowerCase(), nameLook(name), hex(randomBytes(12)), now, recoveryHash, password);
     giveNumbers(this.sql);   // (the order they joined in: social.js)
     if (passkey) this.keepPasskey(passkey, id, now);
     const session = await this.newSession(id, now);
@@ -786,38 +805,39 @@ export class Accounts extends DurableObject {
   }
 
   /** This network waits after LOCK_AFTER wrong tries of `kind` in a row on the account: the seconds left (0: it may try). */
-  lockedFor(account, now, net, kind) {
-    if (!account) return 0;
-    const row = this.sql.exec("SELECT locked_until FROM sign_fails WHERE account = ? AND net = ? AND kind = ?", account.id, net, kind).toArray()[0];
+  lockedFor(who, now, net, kind) {
+    const row = this.sql.exec("SELECT locked_until FROM sign_fails WHERE account = ? AND net = ? AND kind = ?", who, net, kind).toArray()[0];
     return row && row.locked_until > now ? row.locked_until - now : 0;
   }
 
   /** A wrong password or recovery code from `net`: counted there, and that network waits once there are too many. */
-  noteFailure(account, now, net, kind) {
+  noteFailure(who, now, net, kind) {
     this.sql.exec("DELETE FROM sign_fails WHERE at < ?", now - 86400);   // a day without a wrong try: forgotten
-    const row = this.sql.exec("SELECT failed FROM sign_fails WHERE account = ? AND net = ? AND kind = ?", account.id, net, kind).toArray()[0];
+    const row = this.sql.exec("SELECT failed FROM sign_fails WHERE account = ? AND net = ? AND kind = ?", who, net, kind).toArray()[0];
     const failed = (row?.failed ?? 0) + 1;
     const wait = failed >= LOCK_AFTER ? Math.min(LOCK_MAX, 30 * 2 ** (failed - LOCK_AFTER)) : 0;
     this.sql.exec(`INSERT INTO sign_fails (account, net, kind, failed, locked_until, at) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (account, net, kind) DO UPDATE SET failed = excluded.failed, locked_until = excluded.locked_until, at = excluded.at`,
-      account.id, net, kind, failed, wait ? now + wait : 0, now);
+      who, net, kind, failed, wait ? now + wait : 0, now);
   }
 
   /** A right one: that network's count starts over. */
-  clearFailures(account, net, kind) {
-    this.sql.exec("DELETE FROM sign_fails WHERE account = ? AND net = ? AND kind = ?", account.id, net, kind);
+  clearFailures(who, net, kind) {
+    this.sql.exec("DELETE FROM sign_fails WHERE account = ? AND net = ? AND kind = ?", who, net, kind);
   }
 
   async loginPassword(body, now, net) {
-    const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(body.name ?? "").toLowerCase()).toArray()[0];
-    const wait = this.lockedFor(account, now, net, "password");
+    const name = String(body.name ?? "").toLowerCase();
+    const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", name).toArray()[0];
+    const who = failKey(account, name);
+    const wait = this.lockedFor(who, now, net, "password");
     if (wait) return { status: 429, body: { error: `Too many wrong passwords for this account. Try again in ${Math.ceil(wait / 60)} minute${wait > 60 ? "s" : ""}.` } };
     // (No account, or no password on it: the same answer as a wrong password.)
     if (!account?.password || !sameHash(storedHash(account.password), body.attempt)) {
-      if (account) this.noteFailure(account, now, net, "password");
+      this.noteFailure(who, now, net, "password");   // (a name with no account too: else the lockout would tell it exists)
       return { status: 401, body: { error: "Wrong name or password." } };
     }
-    this.clearFailures(account, net, "password");
+    this.clearFailures(who, net, "password");
     return { body: { session: await this.newSession(account.id, now), account: this.summary(account) } };
   }
 
@@ -825,10 +845,10 @@ export class Accounts extends DurableObject {
   async passwordSet(account, body, token, now, net) {
     if (!passwordParams(body.passwordHash)) return { status: 400, body: { error: "Something went wrong. Try again." } };
     if (account.password) {
-      const wait = this.lockedFor(account, now, net, "password");
+      const wait = this.lockedFor(account.id, now, net, "password");
       if (wait) return { status: 429, body: { error: `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} minute${wait > 60 ? "s" : ""}.` } };
       if (!sameHash(storedHash(account.password), body.current)) {
-        this.noteFailure(account, now, net, "password");
+        this.noteFailure(account.id, now, net, "password");
         return { status: 403, body: { error: "Your current password isn't right." } };
       }
     } else {
@@ -905,16 +925,20 @@ export class Accounts extends DurableObject {
     const name = String(body.name ?? "").trim().toLowerCase();
     const code = plainCode(body.code);
     const account = NAME.test(name) ? this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", name).toArray()[0] : null;
-    const wait = this.lockedFor(account, now, net, "code");
+    const who = failKey(account, name);
+    const wait = this.lockedFor(who, now, net, "code");
     if (wait) return { status: 429, body: { error: `Too many wrong tries for this account. Try again in ${Math.ceil(wait / 60)} minute${wait > 60 ? "s" : ""}.` } };
     if (!account || code.length !== 20 || !sameHash(account.recovery, await sha256(code))) {
-      if (account) this.noteFailure(account, now, net, "code");
+      this.noteFailure(who, now, net, "code");   // (a name with no account too, as for passwords)
       return { status: 401, body: { error: "That name and code don't match." } };
     }
-    this.clearFailures(account, net, "code");
+    this.clearFailures(who, net, "code");
     const recovery = newRecoveryCode();
     this.sql.exec("UPDATE accounts SET recovery = ? WHERE id = ?", await sha256(plainCode(recovery)), account.id);
-    return { body: { session: await this.newSession(account.id, now), account: this.summary(account), recovery } };
+    // Whoever needs the recovery code may have lost a device, to a thief too: every other device signs in again.
+    const session = await this.newSession(account.id, now);
+    this.sql.exec("DELETE FROM sessions WHERE account = ? AND token != ?", account.id, await sha256(session));
+    return { body: { session, account: this.summary(account), recovery } };
   }
 
   /** What the site syncs: saved only over the version the device last had (else 409, with what's kept now). */
@@ -934,7 +958,11 @@ export class Accounts extends DurableObject {
       const checks = body.checks && body.checks.steamid === account.steamid ? body.checks : null;
       cleanFeats(unlocked, had, now, checks);
     } else if (data.feats) {
-      data.feats.unlocked = {};
+      // No list of cheevos (an old or broken device): the account keeps the ones it had, never loses them.
+      if (typeof data.feats !== "object" || Array.isArray(data.feats)) return { status: 400, body: { error: "Nothing to keep." } };
+      let had = {};
+      try { had = JSON.parse(account.data || "{}")?.feats?.unlocked ?? {}; } catch { /* nothing kept yet */ }
+      data.feats.unlocked = had;
     }
     const text = JSON.stringify(data);
     if (text.length > DATA_MAX) return { status: 413, body: { error: "That's too much to keep." } };

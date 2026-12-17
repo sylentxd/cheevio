@@ -690,6 +690,8 @@ export const socialMethods = {
     const row = this.findAccount(body.name);
     const item = String(body.item ?? "");
     if (!row || !ITEM.test(item)) return { status: 404, body: { error: "Nothing here." } };
+    // (A perfect game's GGs only for who may see their Steam side: else they'd tell which games are perfect.)
+    if (item.startsWith("perfect:") && !this.seesSteam(row, me)) return { body: { people: [] } };
     return { body: { people: this.sql.exec(`SELECT r.created AS at, a.id, a.name, a.number FROM reactions r JOIN accounts a ON a.id = r.author
       WHERE r.target = ? AND r.item = ? ORDER BY r.created DESC LIMIT 100`, row.id, item).toArray().map((person) => ({ ...this.card(person, me), at: person.at })) } };
   },
@@ -772,7 +774,9 @@ export const socialMethods = {
     if (blockedBy) return { status: 403, body: { error: "You can't react here." } };
     // Only on what's really theirs: a cheevo their account keeps, a perfect game their linked Steam profile has
     // (body.perfectOk: checked by accounts.js accountRequest, never the page's word).
-    if (body.on && (item.startsWith("feat:") ? !(item.slice(5) in this.keptFeats(other)) : body.perfectOk !== true)) {
+    // (A perfect game only for who may see their Steam side: the answer would tell which games are perfect.)
+    if (body.on && (item.startsWith("feat:") ? !Object.hasOwn(this.keptFeats(other), item.slice(5))
+      : body.perfectOk !== true || !this.seesSteam(other, me))) {
       return { status: 404, body: { error: "That isn't on their profile." } };
     }
     if (body.on) this.sql.exec("INSERT OR IGNORE INTO reactions (target, item, author, created) VALUES (?, ?, ?, ?)", other.id, item, me.id, now);
@@ -792,7 +796,7 @@ export const socialMethods = {
   setShowcase(me, body) {
     // Only cheevos the account keeps (so only real ones, and only earned ones).
     const kept = this.keptFeats(me);
-    const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String).filter((id) => /^[a-z0-9-]{1,40}$/.test(id) && id in kept))].slice(0, SHOWCASE);
+    const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String).filter((id) => /^[a-z0-9-]{1,40}$/.test(id) && Object.hasOwn(kept, id)))].slice(0, SHOWCASE);
     this.sql.exec("UPDATE accounts SET showcase = ? WHERE id = ?", JSON.stringify(ids), me.id);
     return { body: { showcase: ids } };
   },
