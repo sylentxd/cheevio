@@ -3543,9 +3543,21 @@
             noteAccount(null);
             redraw();
           }),
+          // On a shared computer: nothing of yours left behind. Synced first, so the account has it all.
+          action("Sign out and clear this browser", false, async () => {
+            if (!confirm("Sign out and clear your cheevos, ♡, pins, Recent and settings from this browser? Your account keeps them.")) return;
+            const syncedBefore = lastSyncAt;
+            await syncAccount();
+            // (Not synced: clearing would lose what only this browser has. Nothing changes; the box says why.)
+            if (lastSyncAt === syncedBefore) throw new Error("Couldn't save to your account just now, so nothing was cleared. Try again in a minute.");
+            await api.account("logout").catch(() => api.forgetSession());
+            noteAccount(null);
+            await clearBrowser();
+            location.href = location.pathname;   // the home page, as on a first visit
+          }),
           remove),
         devices,
-        words("Signing out keeps your cheevos in this browser. Deleting the account deletes what it kept, not what's here."));
+        words("Signing out keeps your cheevos in this browser; on a shared computer, sign out and clear it. Deleting the account deletes what it kept, not what's here."));
     }
 
     if (api.signedIn() && accountInfo && Date.now() - lastSyncAt < 30000) showSignedIn();   // (just synced)
@@ -6483,6 +6495,18 @@ Type the name to confirm:`) !== row.name) return;
 
   /** ?privacy: what Cheevio keeps, where, for how long, and who sees it. Keep it in step with the code. */
   /**
+   * Everything Cheevio keeps in this browser, gone: localStorage's cheevio.* and the saved stats. `keepSignIn`: the
+   * session and the account's name stay (Settings' "Clear everything"); without it, the sign-in goes too.
+   */
+  async function clearBrowser({ keepSignIn = false } = {}) {
+    const stay = new Set(keepSignIn ? ["cheevio.session", ACCOUNT_NAME_KEY, ACCOUNT_STEAM_KEY] : []);
+    try {
+      for (const key of Object.keys(localStorage)) if (key.startsWith("cheevio.") && !stay.has(key)) localStorage.removeItem(key);
+    } catch { /* storage unavailable: nothing to clear */ }
+    await store.clear();
+  }
+
+  /**
    * ?settings: everything this browser keeps for Cheevio, in one place, each with a way to change or clear it
    * (the pop-ups, the lists' orders, the ♡, the pins, Recent, the saved stats). Each change redraws the page.
    */
@@ -6590,11 +6614,7 @@ Type the name to confirm:`) !== row.name) return;
       button("Clear everything", async () => {
         if (!confirm(api.signedIn() ? "Clear everything Cheevio keeps in this browser? You stay signed in."
           : "Clear everything Cheevio keeps in this browser, your cheevos too? It can't be undone.")) return;
-        const stay = new Set(["cheevio.session", ACCOUNT_NAME_KEY, ACCOUNT_STEAM_KEY]);
-        try {
-          for (const key of Object.keys(localStorage)) if (key.startsWith("cheevio.") && !stay.has(key)) localStorage.removeItem(key);
-        } catch { /* storage unavailable: nothing to clear */ }
-        await store.clear();
+        await clearBrowser({ keepSignIn: true });
         location.href = `${location.pathname}?settings`;   // a fresh start, as on a first visit
       }, { danger: true })));
     app.replaceChildren(page);
