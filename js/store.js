@@ -121,6 +121,17 @@
       if (record.complete !== false) await prune(protect);
     },
 
+    /** How many profiles' stats are saved here (for the settings page). */
+    async count() {
+      return (await run("readonly", (players) => players.getAllKeys(), [])).length;
+    },
+
+    /** Remove every saved profile's stats (the settings page's "Clear saved stats"). */
+    async clear() {
+      await run("readwrite", (players) => players.clear(), null);
+      memory.set(USED_KEY, {});
+    },
+
     /**
      * Ask the browser not to clear Cheevio's saved stats when space runs low. Asked when the visitor
      * marks a profile as theirs or saves one: a clear sign they'll be back. Some browsers decide

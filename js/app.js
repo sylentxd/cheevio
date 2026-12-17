@@ -164,6 +164,7 @@
     if (params.has("account")) return showAccountPage();
     if (params.has("hunt-score")) return showHuntScore();
     if (params.has("privacy")) return showPrivacy();
+    if (params.has("settings")) return showSettings();
     if (params.has("ranks")) {   // the old address, from when there were ranks
       history.replaceState(null, "", "?hunt-score");
       return route();
@@ -1702,7 +1703,7 @@
     const menu = make("div", "profile-menu");
     menu.setAttribute("role", "menu");
     for (const [label, note, to] of [["Cheevio profile", "Cheevos, guestbook, friends", hunterTo(myHunter())],
-      ...(steam ? [["Stats", "Your Steam games and achievements", { u: steam }]] : []), ["Account", "Sign-in and sync", { account: "" }]]) {
+      ...(steam ? [["Stats", "Your Steam games and achievements", { u: steam }]] : []), ["Account", "Sign-in and sync", { account: "" }], ["Settings", "Pop-ups, lists, what's kept", { settings: "" }]]) {
       const item = makeNavLink("profile-menu-item", to);
       item.setAttribute("role", "menuitem");
       item.append(make("strong", "", label), make("span", "", note));
@@ -3737,7 +3738,101 @@
   function makePersonLink(person, className = "social-person") {
     const link = makeNavLink(className, hunterTo(person.name));
     link.appendChild(makeHunter(person, "social-person-name"));
+    if (person.name) addPersonCard(link, person.name);
     return link;
+  }
+
+  // A hunter's card on hover (or keyboard focus) of their name: who they are without opening their profile. Asked
+  // once per name per visit (the profile, then their Steam side's Hunt Score and rosettes, if they show it).
+  const PERSON_CARD_DELAY = 450;   // ms over a name before the card comes (a pointer passing by asks nothing)
+  const personCards = new Map();   // name → the promise of { profile, history } (null: no such hunter)
+  let personCard = null;           // the one card element, moved from name to name
+  let personCardFor = null;        // the link it's showing for
+  let personCardTimer = 0;
+  function personCardData(name) {
+    const key = name.toLowerCase();
+    if (!personCards.has(key)) {
+      personCards.set(key, api.account("profile", { name }).then(async ({ profile }) => {
+        const steamid = profile.steam?.steamid;
+        if (steamid && !climbs.has(steamid)) climbs.set(steamid, api.history(steamid).catch(() => { climbs.delete(steamid); return null; }));
+        return { profile, history: steamid ? await climbs.get(steamid) : null };
+      }, (error) => {
+        if (error.status !== 404) personCards.delete(key);   // (a failure is asked again next time)
+        return null;
+      }));
+    }
+    return personCards.get(key);
+  }
+  function hidePersonCard() {
+    clearTimeout(personCardTimer);
+    personCardTimer = setTimeout(() => {
+      personCard?.remove();
+      personCardFor = null;
+    }, 150);   // (time to move onto the card itself)
+  }
+  function addPersonCard(link, name) {
+    const show = () => {
+      clearTimeout(personCardTimer);
+      if (personCardFor === link) return;
+      personCardTimer = setTimeout(async () => {
+        const data = await personCardData(name);
+        if (!data || !link.isConnected || !(link.matches(":hover") || link === document.activeElement)) return;
+        drawPersonCard(link, data);
+      }, PERSON_CARD_DELAY);
+    };
+    link.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse") show(); });
+    link.addEventListener("pointerleave", hidePersonCard);
+    link.addEventListener("focus", () => { if (link.matches(":focus-visible")) show(); });
+    link.addEventListener("blur", hidePersonCard);
+    link.addEventListener("click", () => { clearTimeout(personCardTimer); personCard?.remove(); personCardFor = null; });
+  }
+  function drawPersonCard(link, { profile, history }) {
+    if (!personCard) {
+      personCard = make("div", "person-card");
+      personCard.setAttribute("role", "tooltip");
+      personCard.id = "person-card";
+      personCard.addEventListener("pointerenter", () => clearTimeout(personCardTimer));
+      personCard.addEventListener("pointerleave", hidePersonCard);
+      // (It's placed on the window: a scroll would leave it behind, so it goes.)
+      addEventListener("scroll", () => { if (personCardFor) { personCard.remove(); personCardFor = null; } }, { passive: true, capture: true });
+    }
+    personCardFor = link;
+    link.setAttribute("aria-describedby", "person-card");
+    const top = make("div", "person-card-top");
+    const avatar = profile.steam?.avatar ? makeImage("person-card-avatar", profile.steam.avatar) : make("span", "person-card-avatar person-card-avatar--none");
+    const who = make("div", "person-card-who");
+    who.append(make("strong", "person-card-name", profile.name));
+    const online = profile.online;
+    if (online && !online.hidden) {
+      who.append(make("span", `person-card-online${online.now ? " is-online" : ""}`,
+        online.now ? "Online" : online.last ? `Last online ${format.ago(online.last)}` : "Offline"));
+    }
+    top.append(avatar, who);
+    const facts = make("ul", "person-card-facts");
+    const fact = (value, label) => { const item = make("li"); item.append(make("b", "", value), ` ${label}`); facts.appendChild(item); };
+    const cheevos = Object.keys(profile.unlocked ?? {}).filter((id) => featById.has(id)).length;
+    fact(format.number(cheevos), cheevos === 1 ? "cheevo" : "cheevos");
+    if (profile.counts) {
+      fact(format.number(profile.counts.followers), profile.counts.followers === 1 ? "follower" : "followers");
+      fact(format.number(profile.counts.friends), profile.counts.friends === 1 ? "friend" : "friends");
+    }
+    personCard.replaceChildren(top, facts);
+    // Their Steam side, when they show it: the Hunt Score, their place, and their rosettes.
+    if (history?.now) {
+      const steam = make("div", "person-card-steam");
+      steam.append(make("span", "person-card-score", format.number(history.now.score)), make("span", "score-label", "Hunt Score"),
+        make("span", "person-card-rank", `#${format.number(history.now.rank)}`));
+      const rosettes = makeMedals(history.medals);
+      if (rosettes) steam.appendChild(rosettes);
+      personCard.appendChild(steam);
+    }
+    if (!personCard.isConnected) document.body.appendChild(personCard);
+    // Under the name, or over it when there's no room; kept inside the window.
+    const at = link.getBoundingClientRect();
+    const box = personCard.getBoundingClientRect();
+    const below = innerHeight - at.bottom >= box.height + 12 || at.top < box.height + 12;
+    personCard.style.top = `${below ? at.bottom + 8 : at.top - box.height - 8}px`;
+    personCard.style.left = `${Math.max(8, Math.min(at.left, innerWidth - box.width - 8))}px`;
   }
 
   /** A profile's online status: "Online", or when they were last here. Yours: a button that hides it, or shows it again. */
@@ -6358,6 +6453,124 @@ Type the name to confirm:`) !== row.name) return;
   const SCORE_EXAMPLES = [100, 50, 20, 10, 5, 1, 0.1];
 
   /** ?privacy: what Cheevio keeps, where, for how long, and who sees it. Keep it in step with the code. */
+  /**
+   * ?settings: everything this browser keeps for Cheevio, in one place, each with a way to change or clear it
+   * (the pop-ups, the lists' orders, the ♡, the pins, Recent, the saved stats). Each change redraws the page.
+   */
+  function showSettings() {
+    setTitle("Settings");
+    const page = make("article", "privacy settings-page");
+    const intro = make("header", "why-intro");
+    intro.append(make("p", "why-kicker", "Settings"), make("h1", "why-title", "Your Cheevio, your way."),
+      make("p", "why-lead", api.signedIn()
+        ? "What Cheevio keeps for you. Signed in, it follows your account to your other devices."
+        : "What Cheevio keeps in this browser. With an account, it would follow you to your other devices."));
+    page.appendChild(intro);
+    const redraw = () => { if (new URLSearchParams(location.search).has("settings")) showSettings(); };
+    const section = (title, ...rows) => {
+      const box = make("section", "privacy-section");
+      box.appendChild(make("h2", "why-heading", title));
+      const list = make("div", "settings-list");
+      list.append(...rows);
+      box.appendChild(list);
+      page.appendChild(box);
+    };
+    /** One setting: its name and what it is now, then its control. */
+    const row = (name, note, ...controls) => {
+      const line = make("div", "settings-row");
+      const text = make("div", "settings-text");
+      text.append(make("strong", "settings-name", name));
+      if (note) text.append(typeof note === "string" ? make("p", "settings-note", note) : note);
+      line.append(text, ...controls);
+      return line;
+    };
+    const button = (label, onClick, { danger = false, disabled = false } = {}) => {
+      const it = make("button", `button button--small${danger ? " settings-danger" : ""}`, label);
+      it.type = "button";
+      it.disabled = disabled;
+      it.addEventListener("click", onClick);
+      return it;
+    };
+
+    // Display.
+    const toasts = make("input", "settings-switch");
+    toasts.type = "checkbox";
+    toasts.checked = memory.get(TOASTS_KEY) !== "off";
+    toasts.setAttribute("aria-label", "Cheevo pop-ups");
+    toasts.addEventListener("change", () => setSetting(TOASTS_KEY, toasts.checked ? "on" : "off"));
+    const orders = [LIST_KEY, GAME_SORT_KEY, FEATS_FILTER_KEY, FEATS_SORT_KEY];
+    const changed = orders.some((key) => memory.get(key) != null);
+    section("Display",
+      row("Cheevo pop-ups", "A pop-up when you unlock one of Cheevio's own achievements.", toasts),
+      row("Filters and orders", changed ? "How you sorted and filtered the games list, a game's achievements and the cheevos page."
+        : "All as they come: nothing changed yet.",
+      button("Reset", () => { for (const key of orders) setSetting(key, null); redraw(); }, { disabled: !changed })));
+
+    // Your profiles.
+    const mine = myProfile();
+    const saved = memory.get(SAVED_KEY, []).filter(Boolean);
+    const recent = memory.get(RECENT_KEY, []).filter(Boolean);
+    const games = memory.get(RECENT_GAMES_KEY, []).filter(Boolean);
+    let mineNote = "None yet: press the ♡ next to your name on your own profile.";
+    if (mine) {
+      mineNote = make("p", "settings-note");
+      const link = makeNavLink("", { u: mine.input || mine.steamid });
+      link.textContent = mine.name || "Your profile";
+      mineNote.append(link, ": your place on the scoreboard, a Challenge link, and one click away on the home page.");
+    }
+    section("Profiles",
+      row("♡ Your profile", mineNote, button("Unmark", () => { setMine(null); redraw(); }, { disabled: !mine })),
+      row("Pinned", saved.length ? `${format.number(saved.length)} of ${format.number(SAVED_MAX)} pinned on the home page.` : "None pinned.",
+        button("Unpin all", () => {
+          if (!confirm(`Unpin all ${saved.length} profiles?`)) return;
+          memory.set(SAVED_KEY, []);
+          memory.set(SITE_KEY, { ...siteState(), pinned: {} });
+          notePrefsChanged();
+          redraw();
+        }, { disabled: !saved.length })),
+      row("Recent", recent.length || games.length
+        ? `${counted(recent.length, "profile")} and ${counted(games.length, "game")} opened lately.` : "Nothing opened lately.",
+      button("Clear", () => {
+        for (const item of recent) forgetRecent(recentProfileKey(item));
+        for (const item of games) forgetRecent(recentGameKey(item));
+        redraw();
+      }, { disabled: !recent.length && !games.length })));
+
+    // Saved stats (counted from the browser's database: filled in when it answers).
+    const statsNote = make("p", "settings-note", "Counting…");
+    const clearStats = button("Clear", async () => {
+      clearStats.disabled = true;
+      await store.clear();
+      redraw();
+    }, { disabled: true });
+    store.count().then((n) => {
+      statsNote.textContent = n ? `${counted(n, "profile")} saved here, so they open instantly. Cleared, they load from Steam again.`
+        : "None saved yet.";
+      clearStats.disabled = !n;
+    });
+    const account = api.signedIn()
+      ? row("Account", `Signed in as ${memory.get(ACCOUNT_NAME_KEY) || "your account"}.`, makeNavLink("button button--small", { account: "" }))
+      : row("Account", "None: everything here stays in this browser.", makeNavLink("button button--small", { account: "" }));
+    account.lastChild.textContent = api.signedIn() ? "Account →" : "Sign in or create one →";
+    section("This browser",
+      row("Saved stats", statsNote, clearStats),
+      account,
+      row("Everything", api.signedIn()
+        ? "Clear all Cheevio keeps here, but stay signed in. Your account's copy comes back on the next sync."
+        : "Clear all Cheevio keeps here: your cheevos, ♡, pins, Recent, settings and saved stats. It can't be undone.",
+      button("Clear everything", async () => {
+        if (!confirm(api.signedIn() ? "Clear everything Cheevio keeps in this browser? You stay signed in."
+          : "Clear everything Cheevio keeps in this browser, your cheevos too? It can't be undone.")) return;
+        const stay = new Set(["cheevio.session", ACCOUNT_NAME_KEY, ACCOUNT_STEAM_KEY]);
+        try {
+          for (const key of Object.keys(localStorage)) if (key.startsWith("cheevio.") && !stay.has(key)) localStorage.removeItem(key);
+        } catch { /* storage unavailable: nothing to clear */ }
+        await store.clear();
+        location.href = `${location.pathname}?settings`;   // a fresh start, as on a first visit
+      }, { danger: true })));
+    app.replaceChildren(page);
+  }
+
   function showPrivacy() {
     setTitle("Privacy");
     const page = make("article", "privacy");
@@ -7356,6 +7569,32 @@ Type the name to confirm:`) !== row.name) return;
   }
   const sameProfile = (a, b) => Boolean(a && b) && (a.steamid && b.steamid ? a.steamid === b.steamid : a.input === b.input);
 
+  /**
+   * The ♡ after a profile's name: whether it's yours (as on the home page), and a click to say so or take it back.
+   * Changes in place: the rest of the page (a Challenge link, "You" on the board) follows on the next visit.
+   */
+  function makeMineHeart(profile) {
+    const button = make("button", "player-mine");
+    button.type = "button";
+    button.innerHTML = HEART_ICON;   // our own SVG
+    const show = () => {
+      const own = myProfile()?.steamid === profile.steamid;
+      button.classList.toggle("is-on", own);
+      button.setAttribute("aria-pressed", String(own));
+      button.title = own ? "Your ♡ profile. Click if this isn't you after all."
+        : "This is me: mark it as your own profile (♡), for your place on the scoreboard, a Challenge link, and one click away on the home page";
+      button.setAttribute("aria-label", own ? "Your profile (♡): click to unmark" : "This is me: mark as your profile (♡)");
+    };
+    button.addEventListener("click", () => {
+      const own = myProfile()?.steamid === profile.steamid;
+      const input = player?.profile?.steamid === profile.steamid && player.input ? player.input : profile.steamid;
+      setMine(own ? null : { input, steamid: profile.steamid, name: profile.name, avatar: profile.avatar });
+      show();
+    });
+    show();
+    return button;
+  }
+
   /** Take a profile or a game out of "Recent" (by its key: recentProfileKey, recentGameKey), on your other devices too. */
   function forgetRecent(key) {
     memory.set(RECENT_GONE_KEY, trimGone({ ...memory.get(RECENT_GONE_KEY, {}), [key]: Math.floor(Date.now() / 1000) }));
@@ -7491,6 +7730,7 @@ Type the name to confirm:`) !== row.name) return;
     typedProfile = "";
     profileOpenedAt = Date.now();   // Speedy Delivery: fully loaded from Steam within 5 seconds of this
     app.replaceChildren(makeLoading("Looking up the profile…"));
+    setTitle("Loading profile…");   // (a background tab says what it's doing)
     topSearch.elements.profile.value = "";
 
     let profile;
@@ -7613,6 +7853,7 @@ Type the name to confirm:`) !== row.name) return;
 
     // When every game is in: the bar fills, the panel holds a moment and fades away, then the page fades in.
     const finish = () => {
+      setTitle(profile.name);   // (it said how far the load was: see update)
       count.replaceChildren(make("span", "profile-loading-percent", "100%"),
         expedition && state.busy === "expedition" ? " · today's stretch is explored" : " · all games checked");
       note.textContent = "";
@@ -7644,6 +7885,7 @@ Type the name to confirm:`) !== row.name) return;
       const checked = state.checked - start;
       shown = Math.min(todo, Math.max(shown, estimatedChecked(state) - start));
       const percent = Math.min(99, Math.floor((shown / todo) * 100));   // never 100% before it's done
+      setTitle(`${percent}% · ${profile.name || "Profile"}`);   // so a background tab shows how far it is
       const held = Math.max(0, state.failed.size - heldAtStart);
       count.replaceChildren(make("span", "profile-loading-percent", `${percent}%`), expedition
         ? ` · ${format.number(Math.max(0, checked - held))} games explored${held ? `, ${format.number(held)} saved for later days` : ""}`
@@ -8115,6 +8357,7 @@ Type the name to confirm:`) !== row.name) return;
     const text = make("div", "player-text");
     const title = make("div", "player-title");
     title.append(make("h1", "player-name", profile.name || "Steam player"));
+    if (profile.steamid) title.appendChild(makeMineHeart(profile));
     // The country first, then the Steam level, then flairs (Developer, VIP); the Hunt Score pill goes last.
     const country = makeCountryBadge(profile.country);
     if (country) title.appendChild(country);
@@ -8143,6 +8386,21 @@ Type the name to confirm:`) !== row.name) return;
         syncHoardFlair(profile);
       }
       if (!data) return;
+      header.querySelector(".honours-retry")?.remove();
+      if (data.failed) {
+        // The history didn't come: say so where the rosettes go, and let the visitor ask again.
+        const retry = make("button", "honours-retry", "Honours didn't load · Retry");
+        retry.type = "button";
+        retry.title = "The crown and rosettes couldn't be loaded just now";
+        retry.addEventListener("click", () => {
+          retry.disabled = true;
+          retry.textContent = "Loading honours…";
+          climbs.delete(profile.steamid);
+          askHonours();
+        });
+        title.appendChild(retry);   // at the line's far right, as the rosettes (CSS)
+        return;
+      }
       if (data.champion && !header.classList.contains("player--champion")) {
         header.classList.add("player--champion");
         const avatar = header.querySelector(".player-avatar");
@@ -8161,10 +8419,17 @@ Type the name to confirm:`) !== row.name) return;
     // (Only on the typed profile's own page: on a compare, ?u= may be the other side; not over an error either.)
     if (api.enabled && profile.steamid && profile.public && profile.games?.length
       && !new URLSearchParams(location.search).get("vs")) showNameHint(header, profile.steamid);
-    if (api.enabled && profile.public && profile.steamid) {
-      if (!climbs.has(profile.steamid)) climbs.set(profile.steamid, api.history(profile.steamid).catch(() => null));
+    // (A history that failed is forgotten, so the next header, or the Retry, asks again.)
+    const askHonours = () => {
+      if (!climbs.has(profile.steamid)) {
+        climbs.set(profile.steamid, api.history(profile.steamid).catch(() => {
+          climbs.delete(profile.steamid);
+          return { failed: true };
+        }));
+      }
       climbs.get(profile.steamid).then(honour);
-    }
+    };
+    if (api.enabled && profile.public && profile.steamid) askHonours();
     return header;
   }
 

@@ -205,6 +205,19 @@ img.is-broken { visibility: hidden; }
 .privacy-section { margin-top: 2rem; }
 .privacy-list { margin: 0; padding-left: 1.2rem; color: var(--text-soft); font-size: 0.92rem; line-height: 1.6; }
 .privacy-list li + li { margin-top: 0.4rem; }
+/* ?settings (js/app.js: showSettings): one row per setting, its words on the left and its control on the right. */
+.settings-list { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.settings-row { display: flex; align-items: center; gap: 1rem; padding: 0.9rem 1.1rem; }
+.settings-row + .settings-row { border-top: 1px solid var(--line); }
+.settings-text { flex: 1; min-width: 0; }
+.settings-name { display: block; color: var(--text); font-size: 0.95rem; }
+.settings-note { margin: 0.2rem 0 0; color: var(--text-muted); font-size: 0.82rem; line-height: 1.45; }
+.settings-note a { color: var(--progress); }
+.settings-row > .button { flex: none; }
+.settings-switch { flex: none; width: 1.15rem; height: 1.15rem; accent-color: var(--perfect); cursor: pointer; }
+.settings-danger { border-color: rgba(255, 92, 134, 0.5); color: #ff8aa8; }
+.settings-danger:hover, .settings-danger:focus-visible { border-color: #ff5c86; color: #fff; background: rgba(170, 0, 48, 0.35); }
+@media (max-width: 560px) { .settings-row { flex-wrap: wrap; } .settings-row > .button { margin-left: auto; } }
 .privacy-contact { margin-top: 2.2rem; color: var(--text-muted); font-size: 0.85rem; }
 .privacy-contact a { color: var(--progress); }
 /* So it gets noticed: every 6 seconds the icon wiggles and a crimson ring pulses out of the pill.
@@ -674,6 +687,19 @@ a.segmented-button { text-decoration: none; }
 .medal--bronze .medal-count { color: #d99a62; }
 .medal--gold .medal-icon { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 5px rgba(245, 197, 66, 0.35)); }
 .board-line .flair { padding: 0.08rem 0.5rem; font-size: 0.65rem; }
+/* "Honours didn't load · Retry" (makePlayerHeader): where the rosettes go, quiet. */
+.honours-retry { order: 1; margin-left: auto; padding: 0.2rem 0.7rem; border: 1px dashed var(--line-hover); border-radius: 999px;
+  background: none; color: var(--text-muted); font: inherit; font-size: 0.75rem; cursor: pointer; transition: color 0.2s, border-color 0.2s; }
+.honours-retry:hover, .honours-retry:focus-visible { color: var(--text); border-color: var(--text-muted); }
+.honours-retry:disabled { cursor: progress; opacity: 0.7; }
+/* The ♡ after a profile's name (makeMineHeart): an outline, filled in pink on your own. */
+.player-mine { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; margin-left: -0.35rem;
+  padding: 0; border: 0; border-radius: 999px; background: none; color: var(--text-muted); cursor: pointer; transition: color 0.2s, transform 0.2s; }
+.player-mine svg { width: 1.15rem; height: 1.15rem; }
+.player-mine:hover, .player-mine:focus-visible { color: #ff5c86; transform: scale(1.12); }
+.player-mine.is-on { color: #ff5c86; }
+.player-mine.is-on .again-pin-fill { fill: currentColor; }
+@media (prefers-reduced-motion: reduce) { .player-mine:hover, .player-mine:focus-visible { transform: none; } }
 .player-title .medals, .board-line .medals { order: 1; margin-left: auto; }   /* (after the Hunt Score pill, added later) */
 .player-text { flex: 1; min-width: 0; }   /* the whole width, so the line has a far right */
 .medal--empty { color: var(--text-muted); opacity: 0.55; }
@@ -3010,6 +3036,26 @@ html.hunted { overflow-x: clip; }
 .social-person { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--text); text-decoration: none; font-weight: 600; font-size: 0.88rem; }
 .social-person:hover .social-person-name { text-decoration: underline; }
 .social-person--inline { margin-right: 0.1rem; }
+/* A hunter's card on hover of their name (js/app.js: addPersonCard): on the window, by the name. */
+.person-card { position: fixed; z-index: 70; width: 17rem; box-sizing: border-box; padding: 0.85rem 0.95rem; border: 1px solid var(--line-hover);
+  border-radius: 12px; background: var(--panel); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); color: var(--text-soft); font-size: 0.8rem;
+  animation: person-card-in 0.15s ease-out; }
+@keyframes person-card-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .person-card { animation: none; } }
+.person-card-top { display: flex; align-items: center; gap: 0.7rem; }
+.person-card-avatar { flex: none; width: 2.6rem; height: 2.6rem; border-radius: 8px; background: var(--panel-hover); object-fit: cover; }
+.person-card-who { min-width: 0; display: grid; gap: 0.1rem; }
+.person-card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 0.95rem; }
+.person-card-online { color: var(--text-muted); font-size: 0.72rem; }
+.person-card-online.is-online { color: #4ade80; }
+.person-card-facts { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; margin: 0.7rem 0 0; padding: 0; list-style: none; }
+.person-card-facts b { color: var(--text); }
+.person-card-steam { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.7rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
+.person-card-score { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.person-card-rank { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.person-card .medals { margin-left: auto; padding: 0.1rem 0.5rem; gap: 0.4rem; }
+.person-card .medal-icon { width: 0.88rem; height: 1.1rem; }
+.person-card .medal-count { font-size: 0.68rem; }
 .social-gg { flex: none; min-width: 3rem; min-height: 1.5rem; padding: 0.25rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--text-muted); font: inherit; font-size: 0.72rem; font-weight: 600; cursor: pointer; transition: color 0.15s, border-color 0.15s; }
 .social-gg:hover:not(:disabled) { color: var(--text); border-color: var(--line-hover); }
 .social-gg[aria-pressed="true"] { color: #fff; border-color: var(--perfect); background: color-mix(in srgb, var(--brand) 30%, transparent); }
