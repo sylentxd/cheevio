@@ -8203,15 +8203,14 @@ Type the name to confirm:`) !== row.name) return;
       tile(format.completion(average), "Avg. completion", "Average completion of the games you've started"),
       tile(format.number(started.length), "Games started", "Games with at least one achievement"),
       makeScoreTile(summaries),
-      makeValueTile(value),
+      makeValueTile(value, summaries, perfect),
       makePlaytimeBar(summaries, perfect),
     );
   }
 
-  // The Library value tile: a click shows the value as something else instead (coffees, pizzas…), round and round;
-  // which one stays for this visit. [cents each, one, many]; the first is the value itself.
+  // Under the Library value: facts about the library (libraryFacts), then what it comes to in something else (coffees,
+  // pizzas…); a click shows the next, round and round, and which one stays for this visit. [cents each, one, many]
   const VALUE_AS = [
-    [0, "Library value", "Library value"],
     [300, "coffee", "coffees"],
     [1000, "pizza", "pizzas"],
     [1200, "cinema ticket", "cinema tickets"],
@@ -8236,35 +8235,84 @@ Type the name to confirm:`) !== row.name) return;
     [300, "fidget spinner", "fidget spinners"],
     [10, "LEGO brick", "LEGO bricks"],   // a single brick
     [10, "potato", "potatoes"],
+    [2995, "WinRAR license", "WinRAR licenses"],   // one user, before tax (December 2026)
     [1700000, "honey badger", "honey badgers"],   // a $20,000 listing (exoticanimalsforsale.net, November 2026)
     [600000, "otter", "otters"],   // a pet otter in Japan, about ¥1 million
   ];
-  let valueView = 0;
+  let valueView = "";   // the line shown: a fact's name, or an item's ("": the first)
 
-  function makeValueTile(value) {
+  /** Cents as euros: "€0.87", "€59.99", from €100 on whole ("€2,140"), under a cent "€0.008". */
+  function euro(cents) {
+    if (cents > 0 && cents < 1) return cents < 0.1 ? "<€0.001" : `€${(cents / 100).toFixed(3)}`;
+    return cents >= 10000 ? `€${format.number(Math.round(cents / 100))}` : `€${(cents / 100).toFixed(2)}`;
+  }
+
+  /**
+   * Facts about a library for its value's tile, from its games' full prices: [{ id, text, title, label, name }].
+   * With a `name` (a game's): the label says what it is, and the line is the name with `text` after it.
+   * One that can't be said (no play time shown, nothing perfect…) is left out.
+   */
+  function libraryFacts(value, summaries, perfect) {
+    const price = (game) => storeFacts.get(game.appid)?.price ?? 0;
+    const sum = (games) => games.reduce((total, game) => total + price(game), 0);
+    const hours = summaries.reduce((total, game) => total + (Number(game.playtime) || 0), 0) / 60;
+    const facts = [];
+    if (hours >= 1) {
+      facts.push({ id: "per-hour", text: `${euro(value / hours)} per hour played`,
+        title: `The library's value, shared out over the ${format.number(Math.round(hours))} hours played in it.` });
+      // (Without any play time Steam keeps it hidden, and every game would look never played.)
+      const unplayed = summaries.filter((game) => !game.playtime && price(game) > 0);
+      if (unplayed.length) facts.push({ id: "unplayed", text: `${euro(sum(unplayed))} never played`, title: `${counted(unplayed.length, "paid game")} never started, at full price.` });
+    }
+    const done = perfect.filter((game) => price(game) > 0);
+    if (done.length) facts.push({ id: "perfected", text: `${euro(sum(done))} perfected`, title: `What the ${counted(done.length, "perfect game")} that cost money come to, at full price.` });
+    const dearest = summaries.reduce((best, game) => (price(game) > (best ? price(best) : 0) ? game : best), null);
+    if (dearest) facts.push({ id: "dearest", label: "Library value · priciest", name: dearest.name, text: euro(price(dearest)),
+      title: `The most expensive game: ${dearest.name}, ${euro(price(dearest))} at full price.` });
+    const perHour = (game) => price(game) / (game.playtime / 60);
+    const deal = summaries.filter((game) => price(game) > 0 && game.playtime >= 60)
+      .reduce((best, game) => (!best || perHour(game) < perHour(best) ? game : best), null);
+    if (deal) facts.push({ id: "deal", label: "Library value · best deal", name: deal.name, text: `${euro(perHour(deal))}/h`,
+      title: `The best deal: ${deal.name}, ${euro(price(deal))} for ${format.playtime(deal.playtime)} of play: ${euro(perHour(deal))} an hour.` });
+    return facts;
+  }
+
+  function makeValueTile(value, summaries, perfect) {
     const about = "What the whole library costs at full price on the Steam store today, in euros: each game's cheapest edition "
       + "sold on its own, before any sale. Free games and games no longer sold count as nothing.";
     const known = api.enabled && typeof value === "number" && value >= 0;
-    if (!known) {
+    if (!known || !value) {   // (€0: nothing to turn into anything)
       const item = make("div", "stat stat--value");
-      item.append(make("span", "stat-value", !api.enabled || value < 0 ? "—" : "…"), make("span", "stat-label", "Library value"));
+      item.append(make("span", "stat-value", known ? "€0" : !api.enabled || value < 0 ? "—" : "…"), make("span", "stat-label", "Library value"));
       item.title = about;
       return item;
     }
     const euros = `€${format.number(Math.round(value / 100))}`;
     const item = make("button", "stat stat--value stat--link");
     item.type = "button";
+    const views = [...libraryFacts(value, summaries, perfect), ...VALUE_AS];
+    const idOf = (view) => view.id ?? view[1];
+    const at = () => Math.max(0, views.findIndex((view) => idOf(view) === valueView));
     const show = () => {
-      const [cents, one, many] = VALUE_AS[valueView];
+      const view = views[at()];
+      if (view.id) {
+        const line = make("span", "stat-extra", view.name ? "" : view.text);
+        if (view.name) {
+          line.classList.add("stat-extra--game");
+          line.append(make("span", "stat-extra-name", view.name), make("span", "", view.text));
+        }
+        item.replaceChildren(make("span", "stat-value", euros), make("span", "stat-label", view.label ?? "Library value"), line);
+        item.title = `${about}\n\n${view.title} Click for something else.`;
+        return;
+      }
+      const [cents, one, many] = view;
       // Under 1 (bitcoin): decimals instead of 0.
-      const exact = cents ? value / cents : 0;
+      const exact = value / cents;
       const count = exact >= 1 ? Math.floor(exact) : exact;
       const shown = exact >= 1 ? format.number(count) : exact.toFixed(exact < 0.01 ? 4 : 3);
-      item.replaceChildren(make("span", "stat-value", cents ? `≈ ${shown}` : euros),
-        make("span", "stat-label", cents ? (count === 1 ? one : many) : "Library value"));
-      item.title = cents
-        ? `The library's ${euros}, in ${many} at about €${cents >= 10000 ? format.number(cents / 100) : (cents / 100).toFixed(2)} each. Click for another.`
-        : `${about} Click to see it in coffees, pizzas and more.`;
+      item.replaceChildren(make("span", "stat-value", euros), make("span", "stat-label", "Library value"),
+        make("span", "stat-extra", `≈ ${shown} ${count === 1 ? one : many}`));
+      item.title = `${about}\n\n${many[0].toUpperCase()}${many.slice(1)}: at about €${cents >= 10000 ? format.number(cents / 100) : (cents / 100).toFixed(2)} each. Click for something else.`;
     };
     // The tile keeps its size whatever it shows: text too wide for it is drawn smaller instead (not under
     // 60%; past that, cut with "…"). Again when the tile itself changes size.
@@ -8278,7 +8326,7 @@ Type the name to confirm:`) !== row.name) return;
       }
     };
     new ResizeObserver(fit).observe(item);
-    item.addEventListener("click", () => { valueView = (valueView + 1) % VALUE_AS.length; show(); fit(); });
+    item.addEventListener("click", () => { valueView = idOf(views[(at() + 1) % views.length]); show(); fit(); });
     show();
     return item;
   }
