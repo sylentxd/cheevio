@@ -147,6 +147,7 @@
     clearInterval(viewTimer);
     clearTimeout(personCardTimer);
     closePersonCard();   // (a hunter's card left open over the page that was)
+    closeOnlineList();
     placeCat();
     openTopMenu(false);
     // The top bar's link to this page (?board, ?features) is marked, so you can see where you are.
@@ -7042,6 +7043,11 @@ Type the name to confirm:`) !== row.name) return;
       ? [[members, "online-dot", some(members, "member", "members")], [guests, "offline-dot", some(guests, "guest", "guests")]].filter(([count]) => count > 0)
       : online > 0 ? [[online, "online-dot", `${format.number(online)} online`]] : [];
     box.hidden = !parts.length;
+    if (!members) closeOnlineList();   // (nobody left to name)
+    else if (onlineListBox && onlineList && box.dataset.drawn !== parts.map(([, , words]) => words).join(" · ")) {
+      onlineList = null;   // the count changed under an open list: ask again
+      showOnlineList(box);
+    }
     const text = parts.map(([, , words]) => words).join(" · ");
     if (!parts.length || box.dataset.drawn === text) return;   // (the same: the dot goes on breathing)
     box.dataset.drawn = text;
@@ -7050,7 +7056,119 @@ Type the name to confirm:`) !== row.name) return;
       part.append(make("i", dot), make("span", "online-count", words));
       return part;
     }));
-    box.title = `${onlineNow ? "On Cheevio right now. Members are signed in, guests aren't." : "On Cheevio right now."} (Updates every minute)`;
+    // With members here: hover (or focus, or tap) shows who (showOnlineList); its own words say what the pill is then.
+    const listable = members > 0;
+    box.title = listable ? "" : `${onlineNow ? "On Cheevio right now. Members are signed in, guests aren't." : "On Cheevio right now."} (Updates every minute)`;
+    box.tabIndex = listable ? 0 : -1;
+    box.classList.toggle("online--listable", listable);
+    if (listable) box.setAttribute("aria-label", `${text}. Show which members are online`); else box.removeAttribute("aria-label");
+    wireOnlineList(box);
+  }
+
+  // --- Who's online: the members, named, under the top bar's pill ------------------------------------------
+  // (Asked of worker/social.js, "who-online": not members who hide being online, nor anyone you blocked or who
+  // blocked you. Kept ONLINE_LIST_MS, so moving the mouse over and off again doesn't ask each time.)
+  const ONLINE_LIST_MS = 30 * 1000;
+  let onlineList = null;        // { at, answer } (answer: { people, more }, or null when it failed)
+  let onlineListBox = null;     // the list on screen
+  let onlineListTimer = 0;
+
+  function closeOnlineList() {
+    clearTimeout(onlineListTimer);
+    onlineListBox?.remove();
+    onlineListBox = null;
+    document.querySelector("[data-online]")?.setAttribute("aria-expanded", "false");
+  }
+
+  function wireOnlineList(box) {
+    if (box.dataset.wired) return;
+    box.dataset.wired = "1";
+    box.setAttribute("aria-haspopup", "true");
+    box.setAttribute("aria-expanded", "false");
+    const open = () => { clearTimeout(onlineListTimer); if (box.classList.contains("online--listable")) showOnlineList(box); };
+    const leave = () => { clearTimeout(onlineListTimer); onlineListTimer = setTimeout(closeOnlineList, 250); };
+    box.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse") open(); });
+    box.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse") leave(); });
+    box.addEventListener("focus", open);
+    box.addEventListener("blur", (event) => { if (!onlineListBox?.contains(event.relatedTarget)) leave(); });
+    // A tap (no hover on a phone): open or close.
+    box.addEventListener("click", () => { if (onlineListBox) closeOnlineList(); else open(); });
+    box.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeOnlineList();
+      else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (onlineListBox) closeOnlineList(); else open(); }
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (onlineListBox && !box.contains(event.target) && !onlineListBox.contains(event.target)) closeOnlineList();
+    });
+    window.addEventListener("scroll", () => { if (onlineListBox) place(box); }, { passive: true });
+    window.addEventListener("resize", () => { if (onlineListBox) place(box); });
+  }
+
+  /** Under the pill, kept inside the window. */
+  function place(box) {
+    const at = box.getBoundingClientRect();
+    const width = onlineListBox.offsetWidth;
+    onlineListBox.style.top = `${Math.round(at.bottom + 8)}px`;
+    onlineListBox.style.left = `${Math.round(Math.max(8, Math.min(at.left, window.innerWidth - width - 8)))}px`;
+  }
+
+  async function showOnlineList(box) {
+    if (!onlineListBox) {
+      onlineListBox = make("div", "online-list");
+      onlineListBox.id = "online-list";
+      onlineListBox.setAttribute("role", "dialog");
+      onlineListBox.setAttribute("aria-label", "Members online");
+      onlineListBox.addEventListener("pointerenter", () => clearTimeout(onlineListTimer));
+      onlineListBox.addEventListener("pointerleave", (event) => {
+        if (event.pointerType === "mouse") onlineListTimer = setTimeout(closeOnlineList, 250);
+      });
+      onlineListBox.addEventListener("focusout", (event) => {
+        if (!onlineListBox?.contains(event.relatedTarget) && event.relatedTarget !== box) onlineListTimer = setTimeout(closeOnlineList, 250);
+      });
+      onlineListBox.addEventListener("keydown", (event) => { if (event.key === "Escape") { closeOnlineList(); box.focus(); } });
+      // (A name opens that hunter's page: the list goes with the page it was on.)
+      onlineListBox.addEventListener("click", (event) => { if (event.target.closest("a")) closeOnlineList(); });
+      document.body.appendChild(onlineListBox);
+      box.setAttribute("aria-controls", onlineListBox.id);
+      box.setAttribute("aria-expanded", "true");
+    }
+    const shown = onlineListBox;
+    const fresh = onlineList && Date.now() - onlineList.at < ONLINE_LIST_MS;
+    if (!fresh) {
+      drawOnlineList(shown, undefined);
+      place(box);
+      const answer = await api.account("who-online").catch(() => null);
+      onlineList = { at: answer ? Date.now() : 0, answer };
+      if (onlineListBox !== shown) return;   // closed (or opened again) meanwhile
+    }
+    drawOnlineList(shown, onlineList.answer);
+    place(box);
+  }
+
+  /** The list's insides: the members' names (links to their pages), then how many more. `answer` undefined: still asking. */
+  function drawOnlineList(list, answer) {
+    const members = onlineNow?.members ?? 0;
+    const title = make("p", "online-list-title");
+    title.append(make("i", "online-dot"), `${format.number(members)} ${members === 1 ? "member" : "members"} online`);
+    if (answer === undefined) return list.replaceChildren(title, make("p", "online-list-note", "Looking…"));
+    if (!answer) return list.replaceChildren(title, make("p", "online-list-note", "Couldn't get the list just now."));
+    const names = make("ul", "online-list-people");
+    for (const person of answer.people) {
+      const item = make("li");
+      const link = makeNavLink("online-list-name", hunterTo(person.name));
+      link.textContent = person.name;
+      if (person.name === accountInfo?.name) link.append(make("span", "online-list-you", "you"));
+      item.appendChild(link);
+      names.appendChild(item);
+    }
+    // The rest: past the list's length, keeping it to themselves, or blocked (counted, never named).
+    const rest = Math.max(answer.more ?? 0, members - answer.people.length);
+    const parts = [title];
+    if (answer.people.length) parts.push(names);
+    if (rest > 0) parts.push(make("p", "online-list-note", answer.people.length ? `and ${format.number(rest)} more` : "Nobody who shows it right now."));
+    parts.push(make("p", "online-list-note online-list-guests", onlineNow?.guests
+      ? `Plus ${format.number(onlineNow.guests)} ${onlineNow.guests === 1 ? "guest" : "guests"}, not signed in.` : "Updates every minute."));
+    list.replaceChildren(...parts);
   }
 
   /** Signed in with Cheevio open, on any page: online on your Cheevio profile (worker/social.js: noteHere). */

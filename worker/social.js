@@ -103,7 +103,7 @@ const STEAM_SHOW = ["everyone", "friends", "nobody"];
 const ALERT_DAYS = 30;                // how far back notifications go (friend requests waiting: however old)
 const ALERTS_SHOWN = 60;
 // Actions that can't change anyone's notifications: the counts kept in memory stay (alertCount).
-const ALERT_READS = ["profile", "people", "by-steam", "friends", "feed", "here", "online", "banner", "showcase",
+const ALERT_READS = ["profile", "people", "by-steam", "who-online", "friends", "feed", "here", "online", "banner", "showcase",
   "favorite-add", "favorite-remove", "buddies", "my-games", "gg-list", "comment-pin", "layout", "steam-show", "steam-code", "steam-verify", "steam-unlink"];
 // The notifications, a query each (one UNION of them all is too much for Cloudflare's SQLite: at most 5 parts).
 // ?1: the account, ?2: only after this.
@@ -136,6 +136,7 @@ const FEED_SOCIAL = {
   comment: "SELECT author AS who, profile AS whom, created AS at, text FROM comments WHERE author != profile AND parent IS NULL AND created > ?2",
 };
 const ONLINE_SECONDS = 180;           // the page says "here" every minute: three missed and they're offline
+const ONLINE_LISTED = 30;             // members named in the top bar's "who's online" (the rest: "and N more")
 const LAST_SEEN_EVERY = 600;          // seconds between writes of when an account was last here (in between: in memory)
 const ITEM = /^(feat:[a-z0-9-]{1,40}|perfect:\d{1,10})$/;
 
@@ -218,7 +219,7 @@ export function dropSocial(sql, id) {
   sql.exec("DELETE FROM helped WHERE account = ? OR author = ?", id, id);
 }
 
-const PUBLIC_ACTIONS = ["profile", "people", "by-steam", "gg-list"];
+const PUBLIC_ACTIONS = ["profile", "people", "by-steam", "gg-list", "who-online"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
   "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online",
   "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show"];
@@ -246,6 +247,7 @@ export const socialMethods = {
       case "people": return this.peopleOf(body, me);
       case "by-steam": return this.bySteam(body, me);
       case "gg-list": return this.ggList(body, me);
+      case "who-online": return this.whoOnline(me, now);
       case "friends": return this.friendLists(me);
       case "comment": return this.addComment(me, body, now);
       case "comment-delete": return this.deleteComment(me, body);
@@ -592,6 +594,24 @@ export const socialMethods = {
     (this.hereAt ??= new Map()).set(me.id, now);
     if (now - (me.last_seen ?? 0) >= LAST_SEEN_EVERY) this.sql.exec("UPDATE accounts SET last_seen = ? WHERE id = ?", now, me.id);
     return { body, account: me.id };
+  },
+
+  /**
+   * The members online right now, for the top bar's list: { people: [card], more } (the most recently here first,
+   * at most ONLINE_LISTED; `more`: the others). Not a member who hides being online (noteHere doesn't note them
+   * here), nor one who blocked you, or whom you blocked.
+   */
+  whoOnline(me, now) {
+    const here = [...(this.hereAt ?? new Map())].filter(([, at]) => now - at < ONLINE_SECONDS).sort((a, b) => b[1] - a[1]);
+    const people = [];
+    let more = 0;
+    for (const [id] of here) {
+      if (me && id !== me.id && (this.blocks(id, me.id) || this.blocks(me.id, id))) continue;
+      if (people.length >= ONLINE_LISTED) { more++; continue; }
+      const row = this.sql.exec("SELECT id, name, number FROM accounts WHERE id = ? AND COALESCE(hide_online, 0) = 0", id).toArray()[0];
+      if (row) people.push(this.card(row, me));
+    }
+    return { body: { people, more } };
   },
 
   /** An account's online status: { now, last (Unix seconds, or null) }; hidden: null, or { hidden } to themselves. */

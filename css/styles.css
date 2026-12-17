@@ -2585,6 +2585,22 @@ a.challenge-name:hover { color: var(--perfect); }
 .online-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #4ade80; animation: online-breathe 2.4s ease-out infinite; }
 @keyframes online-breathe { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(2.6); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .online-dot::after { animation: none; } }
+/* With members here, the pill shows who on hover, focus or a tap (js/app.js: showOnlineList). */
+.online--listable { cursor: pointer; }
+.online--listable:hover { border-color: var(--line-hover); color: var(--text); }
+.online--listable:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.online-list { position: fixed; z-index: 70; width: 15rem; max-height: min(24rem, 70vh); overflow-y: auto; box-sizing: border-box;
+  padding: 0.75rem 0.85rem; border: 1px solid var(--line-hover); border-radius: 12px; background: var(--panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); color: var(--text-soft); font-size: 0.8rem; animation: person-card-in 0.15s ease-out; }
+@media (prefers-reduced-motion: reduce) { .online-list { animation: none; } }
+.online-list-title { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.5rem; color: var(--text); font-weight: 600; }
+.online-list-people { display: grid; gap: 0.1rem; margin: 0; padding: 0; list-style: none; }
+.online-list-name { display: flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.45rem; margin: 0 -0.45rem; border-radius: 6px;
+  overflow: hidden; color: var(--text-soft); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.online-list-name:hover, .online-list-name:focus-visible { background: var(--panel-hover); color: var(--text); }
+.online-list-you { color: #4ade80; font-size: 0.7rem; }
+.online-list-note { margin: 0.4rem 0 0; color: var(--text-muted); font-size: 0.75rem; }
+.online-list-guests { padding-top: 0.5rem; border-top: 1px solid var(--line); }
 
 /* The home page logo's secret (js/app.js: logoClicked): it pops, sparks fly from the click. */
 .hero-logo { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
