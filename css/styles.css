@@ -523,6 +523,19 @@ a.segmented-button { text-decoration: none; }
 .board-pick-note { margin-top: 1rem; font-size: 0.78rem; }
 /* Profiles on the home page: "My profile" (the heart), then saved ones (the pin), then recent ones.
    Heart and pin are outlined when off, filled in when on: pink for the heart, gold for the pin. */
+/* The home page's cheevo of the day (js/app.js: makeCheevoOfDay): one card, under Recent. */
+.cheevo-day { display: flex; align-items: center; gap: 0.85rem; width: min(26rem, 100%); box-sizing: border-box; margin: 1.5rem auto 0; padding: 0.75rem 0.95rem;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text-soft); text-align: left; text-decoration: none; }
+.cheevo-day:hover, .cheevo-day:focus-visible { border-color: var(--line-hover); background: var(--panel-hover); }
+.cheevo-day-icon { flex: none; width: 2.6rem; height: 2.6rem; color: var(--text-soft); }
+.cheevo-day-icon svg { width: 100%; height: 100%; }
+.cheevo-day-words { display: grid; gap: 0.1rem; min-width: 0; flex: 1; }
+.cheevo-day-kicker { color: var(--perfect); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.cheevo-day-name { color: var(--text); font-size: 0.95rem; }
+.cheevo-day-text { color: var(--text-muted); font-size: 0.78rem; line-height: 1.4; }
+.cheevo-day-progress { display: flex; align-items: center; gap: 0.6rem; }
+.cheevo-day-progress .feat-bar { flex: 1; margin-top: 0; }
+.cheevo-day-count { color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
 .recent-profiles { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem; margin-top: 1.25rem; }
 .recent-profiles:empty { display: none; }
 .recent-profiles .again { margin-top: 0; }
@@ -1821,6 +1834,9 @@ a.segmented-button { text-decoration: none; }
   transition: color 0.2s, border-color 0.2s, background 0.2s;
 }
 .board-tab:hover, .board-tab:focus-visible { color: var(--text); border-color: var(--line-hover); }
+/* The weekly challenge's time left, inside its tab (js/app.js: makeBoardTabs). */
+.board-tab-left { margin-left: 0.4rem; padding: 0.05rem 0.4rem; border-radius: 999px; background: var(--panel-hover); color: var(--text-muted); font-size: 0.7rem; font-variant-numeric: tabular-nums; }
+.board-tab--on .board-tab-left { background: rgba(0, 0, 0, 0.35); color: var(--text-soft); }
 .board-tab--on { color: var(--text); border-color: rgba(255, 92, 134, 0.55); background: rgba(170, 0, 48, 0.16); }
 
 /* The weekly challenge: "Biggest gains" */
@@ -3668,3 +3684,7 @@ button.comment-reaction:hover, button.comment-reaction:focus-visible { border-co
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* A member's name while they're online (js/app.js: refreshOnlineDots): a small green dot after it. */
+[data-person].is-online::after { content: ""; display: inline-block; width: 0.4rem; height: 0.4rem; margin-left: 0.35rem; border-radius: 50%;
+  background: #4ade80; box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.18); vertical-align: middle; }

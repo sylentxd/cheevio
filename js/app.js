@@ -242,9 +242,31 @@
       if (location.href === under) return;
     }
     const scroll = Number(event.state?.scroll) || 0;
-    await route();
-    if (scroll) requestAnimationFrame(() => window.scrollTo(0, scroll));
+    route();
+    if (scroll) restoreScroll(scroll);
   });
+
+  /**
+   * Back to a page: down to where it was. A profile draws a moment later (its saved stats, then the games list),
+   * so it tries again every 100 ms until the page is tall enough, for up to 4 seconds. Not once the visitor
+   * scrolls themselves, or goes on to another page.
+   */
+  function restoreScroll(y) {
+    const turn = routeTurn;
+    const until = Date.now() + 4000;
+    let moved = false;
+    const stop = () => { moved = true; };
+    const events = ["wheel", "touchstart", "keydown", "pointerdown"];
+    for (const type of events) addEventListener(type, stop, { passive: true, capture: true });
+    const done = () => { for (const type of events) removeEventListener(type, stop, { capture: true }); };
+    const attempt = () => {
+      if (moved || turn !== routeTurn) return done();
+      window.scrollTo(0, y);
+      if (Math.abs(window.scrollY - y) <= 2 || Date.now() > until) return done();
+      setTimeout(attempt, 100);
+    };
+    requestAnimationFrame(attempt);
+  }
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";   // the page does it itself
 
   // --- Loading a player -------------------------------------------------------------------------------
@@ -3608,7 +3630,9 @@
   }
   /** Who an account is, as a label: their name. */
   function makeHunter(person, className = "") {
-    return make("span", `hunter ${className}`.trim(), person?.name ?? "");
+    const name = make("span", `hunter ${className}`.trim(), person?.name ?? "");
+    if (person?.name) name.dataset.person = person.name;   // its green dot while they're online (refreshOnlineDots)
+    return name;
   }
   /** Your own name ("": signed out). */
   function myHunter() {
@@ -4869,6 +4893,7 @@
     function makeFace(person) {
       const link = makeNavLink("social-face", hunterTo(person.name));
       link.textContent = person.name;
+      link.dataset.person = person.name;
       return link;
     }
     /** A card of hunters' chips ({ count, list }), "+N" for the ones not shown, and a note under them. */
@@ -5931,6 +5956,36 @@
     return label;
   }
 
+  /**
+   * The home page's cheevo of the day: one you don't have yet, the same all day (picked by the date), with its
+   * progress, or a hidden one's clue (never its name). Not one that needs a linked Steam profile you haven't linked.
+   * null when every one is unlocked.
+   */
+  function makeCheevoOfDay() {
+    const state = siteState();
+    const left = SITE_ACHIEVEMENTS.filter(([id, , , hidden]) => !state.unlocked[id] && (!PROVEN_FEATS.has(id) || steamProven())
+      && (!hidden || CLUES[id]));
+    if (!left.length) return null;
+    const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);   // this computer's day
+    const [id, name, text, hidden] = left[(Math.imul(day, 2654435761) >>> 0) % left.length];   // (spread out: not just the next one each day)
+    const card = makeNavLink("cheevo-day", { achievements: "" });
+    const icon = make("span", "cheevo-day-icon");
+    icon.innerHTML = featIcon(id, hidden);   // our own SVG (js/feat-icons.js)
+    const words = make("span", "cheevo-day-words");
+    words.append(make("span", "cheevo-day-kicker", "Cheevo of the day"), make("strong", "cheevo-day-name", hidden ? "???" : name),
+      make("span", "cheevo-day-text", hidden ? `Clue: ${CLUES[id]}` : text));
+    const progress = hidden ? null : siteProgress(id, state);
+    if (progress) {
+      const [have, goal] = progress;
+      const bar = make("span", "cheevo-day-progress");
+      bar.append(makeProgressBar((have / goal) * 100, "feat-bar"), make("span", "cheevo-day-count", `${format.number(have)} / ${format.number(goal)}`));
+      words.appendChild(bar);
+    }
+    card.append(icon, words);
+    card.title = "Cheevos are Cheevio's own achievements: see them all";
+    return card;
+  }
+
   function makeTagline() {
     const tagline = make("p", "hero-tagline");
     // The closing line on its own, centred, in the brand gradient.
@@ -5968,6 +6023,8 @@
 
     const recent = makeRecent();
     hero.appendChild(recent);
+    const daily = makeCheevoOfDay();
+    if (daily) hero.appendChild(daily);
 
 
     const note = make("p", "hero-note");
@@ -7133,7 +7190,7 @@ Type the name to confirm:`) !== row.name) return;
       box.setAttribute("aria-expanded", "true");
     }
     const shown = onlineListBox;
-    const fresh = onlineList && Date.now() - onlineList.at < ONLINE_LIST_MS;
+    const fresh = onlineList?.answer && Date.now() - onlineList.at < ONLINE_LIST_MS;   // (a failed answer: asked again)
     if (!fresh) {
       drawOnlineList(shown, undefined);
       place(box);
@@ -7144,6 +7201,30 @@ Type the name to confirm:`) !== row.name) return;
     drawOnlineList(shown, onlineList.answer);
     place(box);
   }
+
+  // --- A green dot on the names of members online, wherever names are on the page --------------------------
+  // (Guestbooks, followers, the feed…: every name drawn by makeHunter or makeFace carries data-person. The same
+  // "who-online" answer as the list, asked again only once it's ONLINE_LIST_MS old, and only with names on screen.
+  // Members past its ONLINE_LISTED get no dot.)
+  let onlineNames = new Set();
+  let onlineAsking = null;
+  async function refreshOnlineDots() {
+    if (!app.querySelector("[data-person]")) return;
+    if (!(onlineNow?.members > 0)) onlineNames = new Set();
+    else {
+      if (!onlineList || Date.now() - onlineList.at >= ONLINE_LIST_MS) {
+        onlineAsking ??= api.account("who-online").then((answer) => { onlineList = { at: Date.now(), answer }; },
+          () => { onlineList = { at: Date.now(), answer: null }; }).finally(() => { onlineAsking = null; });
+        await onlineAsking;
+      }
+      if (onlineList?.answer) onlineNames = new Set(onlineList.answer.people.map((person) => person.name));
+    }
+    for (const element of app.querySelectorAll("[data-person]")) element.classList.toggle("is-online", onlineNames.has(element.dataset.person));
+  }
+  // Names drawn later (a tab opened, the feed arriving) get theirs too: a moment after the page changes.
+  let onlineDotsTimer = 0;
+  new MutationObserver(() => { clearTimeout(onlineDotsTimer); onlineDotsTimer = setTimeout(refreshOnlineDots, 200); })
+    .observe(app, { childList: true, subtree: true });
 
   /** The list's insides: the members' names (links to their pages), then how many more. `answer` undefined: still asking. */
   function drawOnlineList(list, answer) {
@@ -7186,6 +7267,7 @@ Type the name to confirm:`) !== row.name) return;
       if (Number.isFinite(answer?.online)) online = answer.online;
       onlineNow = Number.isFinite(answer?.members) && Number.isFinite(answer?.guests) ? { members: answer.members, guests: answer.guests } : null;
       renderOnline();
+      refreshOnlineDots();
       if (online === 1) unlockSite("home-alone");
       if (online >= 6) unlockSite("group-activity");
       if (online >= 7) unlockSite("blake");
@@ -10147,6 +10229,8 @@ Type the name to confirm:`) !== row.name) return;
   }
 
   const GAMES_PAGE = 100;   // games list rows shown at first, and added by "Show more"
+  // How far "Show more" went on each profile's list this visit (steamid → rows), so Back from a game finds its row again.
+  const gamesShown = new Map();
 
   function makeGamesSection() {
     const settings = { filter: "all", sort: "completion", ...memory.get(LIST_KEY, {}), search: "" };
@@ -10192,7 +10276,8 @@ Type the name to confirm:`) !== row.name) return;
     const list = make("ol", "game-list");
     const empty = make("p", "games-empty");
     // Big libraries: the first GAMES_PAGE rows, then more on request (thousands of rows at once is slow).
-    let limit = GAMES_PAGE;
+    const shownKey = player.profile?.steamid ?? player.input;
+    let limit = gamesShown.get(shownKey) ?? GAMES_PAGE;
     const more = make("button", "button games-more");
     more.type = "button";
     more.addEventListener("click", () => { limit += GAMES_PAGE; render(latest); });
@@ -10235,6 +10320,7 @@ Type the name to confirm:`) !== row.name) return;
           || (settings.filter === "none" && !game.unlocked))
         .sort((a, b) => SORTERS[settings.sort](a, b) || a.name.localeCompare(b.name));
 
+      gamesShown.set(shownKey, limit);
       list.replaceChildren(...shown.slice(0, limit).map(makeGameRow));
       const hidden = shown.length - limit;
       more.hidden = hidden <= 0;
@@ -10318,6 +10404,7 @@ Type the name to confirm:`) !== row.name) return;
 
   const GAME_SORTS = [
     ["unlocked", "Unlocked first"],
+    ["missing", "Missing first"],   // what's left, the easiest first (the most players have it), then what you have
     ["rarest", "Rarest first"],
     ["common", "Most common first"],
   ];
@@ -10587,6 +10674,7 @@ Type the name to confirm:`) !== row.name) return;
       empty.textContent = sorted.length ? "" : "No achievements match.";
       if (sortBy === "rarest") sorted.sort((a, b) => -byPercent(a, b));
       else if (sortBy === "common") sorted.sort(byPercent);
+      else if (sortBy === "missing") sorted.sort((a, b) => (a.achieved - b.achieved) || (a.achieved ? b.time - a.time : byPercent(a, b)));
       else {
         sorted.sort((a, b) => (b.achieved - a.achieved)
           || (a.achieved ? b.time - a.time : byPercent(a, b)));
@@ -10888,9 +10976,34 @@ Type the name to confirm:`) !== row.name) return;
       const link = makeNavLink(`board-tab${among === current ? " board-tab--on" : ""}`, among ? { board: "", among } : { board: "" });
       link.textContent = label;
       if (among === current) link.setAttribute("aria-current", "page");
+      if (among === "challenge") {
+        // How long this week's challenge has left (weeks end Monday 00:00 UTC, as in worker/cheevio.js): "2d 4h".
+        const end = challengeWeekEnd();
+        const left = make("span", "board-tab-left", shortUntil(end));
+        left.title = `This week's challenge ends in ${timeUntil(end)}`;
+        link.appendChild(left);
+      }
       tabs.appendChild(link);
     }
     return tabs;
+  }
+
+  /** When this week's challenge ends: the next Monday, 00:00 UTC (Unix seconds). */
+  function challengeWeekEnd() {
+    const now = new Date();
+    const daysToMonday = (8 - now.getUTCDay()) % 7 || 7;   // (on a Monday: the next one)
+    return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + daysToMonday) / 1000;
+  }
+
+  /** "2d 4h", "5h 12m", "12m": how long until `seconds` (Unix), short. */
+  function shortUntil(seconds) {
+    const left = Math.max(0, Math.round(seconds - Date.now() / 1000));
+    const days = Math.floor(left / 86400);
+    const hours = Math.floor((left % 86400) / 3600);
+    const minutes = Math.floor((left % 3600) / 60);
+    if (days) return `${days}d ${hours}h`;
+    if (hours) return `${hours}h ${minutes}m`;
+    return `${Math.max(1, minutes)}m`;
   }
 
   /** The title for the friends or group board: the trophy, "Scoreboard", and whose board it is
