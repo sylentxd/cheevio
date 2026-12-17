@@ -398,6 +398,7 @@ export default {
     })());
     // The weekly challenge's honours: last week's top 3, once it's closed (see HONOURS_GRACE).
     ctx.waitUntil(closeLastWeek(env, ctx).catch((error) => console.error("honours:", error)));
+    ctx.waitUntil(catchUpGains(env, ctx).catch((error) => console.error("gains catch-up:", error)));
   },
 
   async fetch(request, env, ctx) {
@@ -1108,15 +1109,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
         const rarity = rarityOf(mine, rates);
         if (rarity && (rarity.got > 0 || rated[appid]) && !sameRarity(rated[appid], rarity)) toRate.push([appid, rarity]);
       }
-      return {
-        appid,
-        achievements: mine.map((item) => ({
-          ...item,
-          percent: Number.isFinite(rates[item.id]) ? rates[item.id] : null,
-          ...(sets.extra?.[item.id] ? { set: sets.extra[item.id] } : {}),
-          ...(sets.archived?.includes(item.id) ? { archived: true } : {}),
-        })),
-      };
+      return { appid, achievements: withRates(mine, rates, sets) };
     }));
     if (store && (toStore.length || failedNow.length || callsNow || toRate.length)) {
       // (The slower check's calls aren't one of an expedition's stretches.)
@@ -1126,8 +1119,8 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     const failed = appids.filter((_, i) => settled[i].status === "rejected");
     // The site-wide guard stopped some: the page says Cheevio is busy today, not that Steam failed.
     const busy = appids.filter((_, i) => settled[i].status === "rejected" && settled[i].reason?.busy);
-    const quiet = (reason) => reason?.busy || reason?.outage || reason?.keyDown || reason?.held;   // paused on purpose: logged once
-    for (const item of settled) if (item.status === "rejected" && !quiet(item.reason)) console.warn(String(item.reason));
+    const onPurpose = (reason) => reason?.busy || reason?.outage || reason?.keyDown || reason?.held;   // paused on purpose: logged once
+    for (const item of settled) if (item.status === "rejected" && !onPurpose(item.reason)) console.warn(String(item.reason));
     if (!games.length && !busy.length && !settled.every((item) => item.reason?.held)) {
       // Steam paused (see steamGate): throw that, so the page is told how long to wait.
       const paused = settled.find((item) => item.reason?.keyDown || item.reason?.outage)?.reason;
@@ -1845,6 +1838,18 @@ export class Scoreboard extends DurableObject {
     // Weeks older than CHALLENGE_WEEKS: not shown any more.
     const oldest = new Date(Date.parse(week) - CHALLENGE_WEEKS * 7 * DAY * 1000).toISOString().slice(0, 10);
     this.sql.exec("DELETE FROM gains WHERE week < ?", oldest);
+  }
+
+  /** Up to `limit` of these players, on the scoreboard, whose gains weren't caught up yet (see catchUpGains). */
+  catchUpOwed(steamids, limit) {
+    return this.sql.exec(`SELECT steamid FROM players WHERE steamid IN (SELECT value FROM json_each(?))
+      AND 'catch-up-' || steamid NOT IN (SELECT key FROM guard) LIMIT ?`, JSON.stringify(steamids), limit).toArray().map((row) => row.steamid);
+  }
+
+  /** Note a player's caught-up gains, and that it's done. */
+  catchUp(week, steamid, games) {
+    this.gainsNote(week, steamid, games);
+    this.sql.exec("INSERT OR IGNORE INTO guard (key, value) VALUES (?, ?)", `catch-up-${steamid}`, week);
   }
 
   /** A profile loading on the page just now (`size`: its games): active again (and not done: it may have new games). */
@@ -2733,6 +2738,14 @@ function challengeWeek(at = Date.now() / 1000) {
   return { key: new Date(start * 1000).toISOString().slice(0, 10), start, end: start + 7 * DAY, index, challenge: challengeOf(index) };
 }
 
+/** A player's achievements in a game with what the score needs: each one's percentage, its set (DLC), and whether it's archived (see gameSets). */
+const withRates = (mine, rates, sets) => mine.map((item) => ({
+  ...item,
+  percent: Number.isFinite(rates[item.id]) ? rates[item.id] : null,
+  ...(sets.extra?.[item.id] ? { set: sets.extra[item.id] } : {}),
+  ...(sets.archived?.includes(item.id) ? { archived: true } : {}),
+}));
+
 /**
  * What one game added to the player's Hunt Score in `week`: { points, unlocks, last, perfect, best }. The
  * points of each achievement unlocked that week (as gamePoints counts them), plus the bonus of each set
@@ -2757,6 +2770,30 @@ function weekGain(achievements, week) {
   const finished = finishedSets(achievements).filter((set) => set.newest >= week.start && set.newest < week.end);
   points += finished.reduce((sum, set) => sum + set.bonus, 0);
   return { points, unlocks, last, perfect: finished.some((set) => set.main) ? 1 : 0, best };
+}
+
+// Nobody's gains were noted from 2026-12-13 until the fix of 2026-12-17, and the page doesn't ask again for a
+// game it has. So for that week only, the group's players' gains are counted from their kept achievements
+// (no calls with the key), each player once, CATCH_UP_PLAYERS a run. Does nothing after that week: safe to delete then.
+const CATCH_UP_WEEK = "2026-12-14";
+const CATCH_UP_PLAYERS = 5;
+
+async function catchUpGains(env, ctx) {
+  const week = challengeWeek();
+  if (week.key !== CATCH_UP_WEEK || !env.ACHIEVEMENTS) return;
+  const members = await groupIds(ctx);
+  const slots = limiter(6);
+  for (const steamid of (await board(env, (it) => it.catchUpOwed(members.ids, CATCH_UP_PLAYERS))) ?? []) {
+    const kept = await achievementStore(env, steamid).unlockedSince(week.start);
+    const gained = await Promise.all(kept.map(({ appid, data }) => slots(async () => {
+      const [percents, sets] = await Promise.all([
+        globalPercents(appid, ctx).catch(() => ({})),
+        gameSets(appid, ctx).catch(() => ({})),
+      ]);
+      return { appid, ...weekGain(withRates(data, { ...sets.rates, ...percents }, sets), week) };
+    })));
+    await board(env, (it) => it.catchUp(week.key, steamid, gained.filter((item) => item.unlocks > 0)));
+  }
 }
 
 async function challenge(url, env, ctx, cors) {
@@ -3079,6 +3116,13 @@ export class AchievementStore extends DurableObject {
         AND EXISTS (SELECT 1 FROM json_each(games.data) WHERE json_extract(value, '$.achieved'))
       ORDER BY (SELECT MAX(json_extract(value, '$.time')) FROM json_each(games.data)) DESC LIMIT ?`, limit).toArray()
       .map((row) => ({ appid: row.appid, data: JSON.parse(row.data).map(({ id, achieved, time }) => ({ id, achieved, time })) }));
+  }
+
+  /** Kept games with an unlock since `start` (Unix seconds): [{ appid, data }] (see catchUpGains). */
+  async unlockedSince(start) {
+    return this.sql.exec(`SELECT appid, data FROM games WHERE EXISTS (SELECT 1 FROM json_each(games.data)
+        WHERE json_extract(value, '$.achieved') AND json_extract(value, '$.time') >= ?)`, start).toArray()
+      .map((row) => ({ appid: row.appid, data: JSON.parse(row.data) }));
   }
 
   /** Keep these games' rarity ([[appid, { got, rare }], …]: see rarityOf), replacing older. */
