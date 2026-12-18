@@ -5956,34 +5956,11 @@
     return label;
   }
 
-  /**
-   * The home page's cheevo of the day: one you don't have yet, the same all day (picked by the date), with its
-   * progress, or a hidden one's clue (never its name). Not one that needs a linked Steam profile you haven't linked.
-   * null when every one is unlocked.
-   */
-  function makeCheevoOfDay() {
-    const state = siteState();
-    const left = SITE_ACHIEVEMENTS.filter(([id, , , hidden]) => !state.unlocked[id] && (!PROVEN_FEATS.has(id) || steamProven())
-      && (!hidden || CLUES[id]));
-    if (!left.length) return null;
-    const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);   // this computer's day
-    const [id, name, text, hidden] = left[(Math.imul(day, 2654435761) >>> 0) % left.length];   // (spread out: not just the next one each day)
-    // One line: "Cheevo of the day: The Dark Passenger · 3 / 25". What it takes (or a hidden one's clue) on hover.
-    const card = makeNavLink("cheevo-day", { achievements: "" });
-    const icon = make("span", "cheevo-day-icon");
-    icon.innerHTML = featIcon(id, hidden);   // our own SVG (js/feat-icons.js)
-    card.append(icon, make("span", "cheevo-day-kicker", "Cheevo of the day:"), make("strong", "cheevo-day-name", hidden ? "???" : name));
-    const progress = hidden ? null : siteProgress(id, state);
-    if (progress) card.appendChild(make("span", "cheevo-day-count", `${format.number(progress[0])} / ${format.number(progress[1])}`));
-    card.title = `${hidden ? `Clue: ${CLUES[id]}` : text} (Cheevos are Cheevio's own achievements: click to see them all.)`;
-    return card;
-  }
-
   // --- The home page's extras -------------------------------------------------------------------------------
 
   // The search box's placeholder, a different example every few seconds while it's empty: the three ways in.
   const PLACEHOLDERS = ["Profile link, id/name or SteamID64", "steamcommunity.com/id/yourname", "76561198012345678",
-    "steamcommunity.com/profiles/76561198…", "or just your custom name"];
+    "steamcommunity.com/profiles/76561198…", "custom name"];
   function rotatePlaceholder(input) {
     let at = 0;
     const timer = setInterval(() => {
@@ -6104,14 +6081,20 @@
     }
     if (answer.latest?.appid && answer.latest.name) {
       const { steamid, appid, name, at } = answer.latest;
-      const card = makeNavLink("home-side home-side--perfect", { u: steamid, app: appid });
+      // (Two links in it: the game, on their profile; and their name, to their stats.)
+      const card = make("div", "home-side home-side--perfect");
+      const gameLink = makeNavLink("home-side-game", { u: steamid, app: appid });
       const game = make("strong", "home-side-title", "a game");
+      gameLink.append(makeArt("home-side-art", appid), game);
+      gameLink.title = "The latest perfect game on Cheevio's scoreboard";
+      const player = makeNavLink("home-side-who", { u: steamid });
+      player.textContent = name;
+      player.title = `${name}'s stats`;
       const who = make("span", "home-side-meta");
-      who.append(make("span", "home-side-who", name), ` perfected it${at ? ` · ${format.ago(at)}` : ""}`);
-      card.append(make("span", "home-side-kicker", "★ Latest perfect"), makeArt("home-side-art", appid), game, who);
-      card.title = "The latest perfect game on Cheevio's scoreboard";
+      who.append(player, ` perfected it${at ? ` · ${format.ago(at)}` : ""}`);
+      card.append(make("span", "home-side-kicker", "★ Latest perfect"), gameLink, who);
       lines.appendChild(card);
-      gameList(appid).then((info) => { if (info?.name) { game.textContent = info.name; card.title = `${name} perfected ${info.name}`; } }).catch(() => {});
+      gameList(appid).then((info) => { if (info?.name) { game.textContent = info.name; gameLink.title = `${name} perfected ${info.name}`; } }).catch(() => {});
     }
     if (Number.isFinite(answer.players) && answer.players > 0) {
       const board = makeNavLink("", { board: "" });
@@ -6162,8 +6145,6 @@
     if (paste) hero.appendChild(paste);
     rotatePlaceholder(form.elements.profile);
     hero.appendChild(makeLookups("lookups--home"));
-    const daily = makeCheevoOfDay();   // one line, under the lookups
-    if (daily) hero.appendChild(daily);
 
     const recent = makeRecent();
     hero.appendChild(recent);
