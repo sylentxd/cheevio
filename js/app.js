@@ -1947,7 +1947,62 @@
     const flags = Object.fromEntries(Object.entries(SYNC_FLAGS).filter(([, [key, done]]) => memory.get(key) === done).map(([name]) => [name, true]));
     return { feats, mine: memory.get(MINE_KEY) ?? null, saved: memory.get(SAVED_KEY, []), prefsAt: Number(memory.get(PREFS_AT_KEY, 0)) || 0,
       recent: memory.get(RECENT_KEY, []), recentGames: memory.get(RECENT_GAMES_KEY, []),
-      recentGone: memory.get(RECENT_GONE_KEY, {}), settings, settingsAt: Number(memory.get(SETTINGS_AT_KEY, 0)) || 0, flags };
+      recentGone: memory.get(RECENT_GONE_KEY, {}), settings, settingsAt: Number(memory.get(SETTINGS_AT_KEY, 0)) || 0, flags, wheel: localWheel() };
+  }
+
+  // The wheel (Hunt next): its accepted pick, the picks taken before (its cheevos), the day's Hardcore spins and the
+  // last spins follow the account, for its linked Steam profile only (the only one a pick can be accepted on).
+  let redrawHunt = null;   // Hunt next on screen: drawn again when another device's wheel data comes in
+
+  /** The linked Steam profile's wheel data, to sync: { steamid, accepted, acceptedAt, taken, spins, history }; null: none. */
+  function localWheel() {
+    const steamid = String(memory.get(ACCOUNT_STEAM_KEY) ?? "");
+    const data = steamid ? (memory.get(WHEEL_DATA_KEY, {}) ?? {})[steamid] : null;
+    if (!data) return null;
+    return { steamid, accepted: data.accepted ?? null, acceptedAt: Number(data.acceptedAt ?? data.accepted?.at) || 0,
+      taken: data.taken ?? [], spins: data.spins ?? null, history: data.history ?? [] };
+  }
+
+  /**
+   * Two devices' wheel data as one: the pick accepted (or dropped) last wins; the picks taken and the last spins
+   * from both (each once, the latest first, an accepted mark kept); today's Hardcore spins, the most either counted.
+   */
+  function mergeWheel(a, b) {
+    const valid = (copy) => (copy && typeof copy === "object" && /^7656\d{13}$/.test(String(copy.steamid)) ? copy : null);
+    a = valid(a);
+    b = valid(b);
+    if (!a || !b || a.steamid !== b.steamid) {
+      const linked = String(memory.get(ACCOUNT_STEAM_KEY) ?? "");
+      return [a, b].find((copy) => copy?.steamid === linked) ?? a ?? b;
+    }
+    const latest = (Number(b.acceptedAt) || 0) > (Number(a.acceptedAt) || 0) ? b : a;
+    const both = (key, max) => {
+      const seen = new Map();
+      for (const item of [...(Array.isArray(a[key]) ? a[key] : []), ...(Array.isArray(b[key]) ? b[key] : [])]) {
+        if (!item || typeof item !== "object") continue;
+        const id = `${item.appid ?? item.game?.appid}|${item.at}`;
+        const before = seen.get(id);
+        seen.set(id, before ? { ...before, ...(item.accepted || before.accepted ? { accepted: true } : {}) } : item);
+      }
+      return [...seen.values()].sort((x, y) => (Number(y.at) || 0) - (Number(x.at) || 0)).slice(0, max);
+    };
+    const day = (spins) => Date.parse(spins?.day ?? "") || 0;
+    const spins = !a.spins ? b.spins : !b.spins ? a.spins : day(a.spins) !== day(b.spins) ? (day(b.spins) > day(a.spins) ? b.spins : a.spins)
+      : { day: a.spins.day, count: Math.max(Number(a.spins.count) || 0, Number(b.spins.count) || 0) };
+    return { steamid: a.steamid, accepted: latest.accepted ?? null, acceptedAt: Number(latest.acceptedAt) || 0,
+      taken: both("taken", WHEEL_TAKEN), spins: spins ?? null, history: both("history", WHEEL_HISTORY) };
+  }
+
+  /** The merged wheel data, kept here (and Hunt next drawn again when it changed). */
+  function applyWheel(wheel) {
+    if (!wheel?.steamid) return;
+    const { steamid, ...copy } = wheel;
+    const all = memory.get(WHEEL_DATA_KEY, {}) ?? {};
+    const before = all[steamid] ?? {};
+    const after = { ...before, ...copy, spins: copy.spins ?? before.spins ?? { day: "", count: 0 }, touched: before.touched ?? Date.now() };
+    if (JSON.stringify(after) === JSON.stringify(before)) return;
+    memory.set(WHEEL_DATA_KEY, { ...all, [steamid]: after });
+    setTimeout(() => redrawHunt?.());
   }
 
   /** Two copies of the cheevos' state as one (`mine`: this device's; `theirs`: the account's). Keys in order, so equal copies compare equal. */
@@ -2008,7 +2063,8 @@
       recent: mergeRecent(local.recent, theirs.recent, recentProfileKey, RECENT_MAX).filter(stays(recentProfileKey)),
       recentGames: mergeRecent(local.recentGames, theirs.recentGames, recentGameKey, RECENT_GAMES_MAX).filter(stays(recentGameKey)),
       recentGone,
-      settings: settings.settings && typeof settings.settings === "object" ? settings.settings : {}, settingsAt: settings.settingsAt || 0, flags };
+      settings: settings.settings && typeof settings.settings === "object" ? settings.settings : {}, settingsAt: settings.settingsAt || 0, flags,
+      wheel: mergeWheel(local.wheel, theirs.wheel) };
   }
 
   /** The merge, here: kept in this browser (this device's own fields stay as they are). */
@@ -2025,6 +2081,7 @@
     for (const [name, key] of Object.entries(SYNC_SETTINGS)) if (name in merged.settings) memory.set(key, merged.settings[name]);
     memory.set(SETTINGS_AT_KEY, merged.settingsAt);
     for (const [name, [key, done]] of Object.entries(SYNC_FLAGS)) if (merged.flags[name]) memory.set(key, done);
+    applyWheel(merged.wheel);
     setTimeout(checkSetComplete);   // (a group's last cheevo may have come from another device)
   }
 
@@ -11117,6 +11174,7 @@ Type the name to confirm:`) !== row.name) return;
     let picked = { ...huntPicks()[steamid] };   // kind → appid on screen
     let wish = null;        // a wishlist deal from Dealium (setWish), shown after the others
     let games = [];         // the summaries, as loaded so far (for the wheel)
+    let rendered = false;   // (drawn only once there are summaries)
     const wheel = makeHuntWheel(() => games, () => draw());
 
     const shuffle = make("button", "button button--small", "Shuffle");
@@ -11141,9 +11199,13 @@ Type the name to confirm:`) !== row.name) return;
     }
 
     function draw() {
+      if (!rendered) return;
       const kinds = HUNT_ORDER.filter((kind) => picked[kind]);
       const pick = wheel.pinned();   // the wheel's accepted pick, pinned above the cards
-      if (!kinds.length && !wish && !pick) return section.replaceChildren();
+      // Nothing to hunt in the library: still the wheel (the store and friends' games), once the library's all in.
+      const nothing = !kinds.length && !wish && !pick;
+      const loaded = player.checked >= (player.profile?.games?.length ?? 0);
+      if (nothing && !loaded) return section.replaceChildren();
       shuffle.hidden = HUNT_ORDER.every((kind) => pools[kind].size <= 1);
       const head = make("div", "games-head");
       const actions = make("div", "hunt-actions");
@@ -11156,10 +11218,13 @@ Type the name to confirm:`) !== row.name) return;
       // (The wheel stays put, not taken out and back: that would cut a spin short.)
       for (const child of [...section.children]) if (child !== wheel.panel) child.remove();
       if (wheel.panel.parentNode !== section) section.append(wheel.panel);
-      wheel.panel.before(head, ...(pick ? [pick] : []), ...(kinds.length ? [note] : []), list);
+      const empty = make("p", "hunt-note", "Nothing in this library to hunt right now. Spin the wheel for something new.");
+      wheel.panel.before(head, ...(pick ? [pick] : []), ...(kinds.length ? [note] : []), ...(list.children.length ? [list] : nothing ? [empty] : []));
     }
+    redrawHunt = () => { if (section.isConnected) draw(); };
 
     function render(summaries) {
+      rendered = true;
       games = summaries;
       pools = huntPools(summaries);
       // Keep the picks that still fit their kind (sizes shift a little as games load), fill the rest.
@@ -11263,6 +11328,7 @@ Type the name to confirm:`) !== row.name) return;
     const all = { ...memory.get(WHEEL_DATA_KEY, {}), [steamid]: { ...data, touched: Date.now() } };
     const kept = Object.entries(all).sort(([, a], [, b]) => (b.touched ?? 0) - (a.touched ?? 0)).slice(0, WHEEL_DATA_PROFILES);
     memory.set(WHEEL_DATA_KEY, Object.fromEntries(kept));
+    if (steamid === memory.get(ACCOUNT_STEAM_KEY)) syncSoon();   // (the linked profile's follows the account: localWheel)
   }
 
   /** The library's games worth a spin: with achievements, not endless, nothing as good as unobtainable (as huntPools). */
@@ -11350,7 +11416,8 @@ Type the name to confirm:`) !== row.name) return;
     let turned = 0;           // the disc's rotation now (degrees)
     let spinning = false;
     let run = 0;              // spins in a row without accepting, since the popup opened (Gambler)
-    let picked = null;        // the last pick: { source, game }
+    let picked = null;        // the last pick: { source, game, hardcore }
+    let pending = false;      // games came in while a spin or its pick was on: they join on the next spin (or New games)
 
     // Sound on or off: a small button by the title.
     const sound = make("button", "hunt-wheel-sound");
@@ -11456,7 +11523,7 @@ Type the name to confirm:`) !== row.name) return;
       if (panel.open) return;
       run = 0;
       ask();
-      if (!slices.length) fill();
+      if (!slices.length || pending) fill();
       drawHistory();
       drawSpinState();
       panel.showModal();
@@ -11467,9 +11534,13 @@ Type the name to confirm:`) !== row.name) return;
 
     /** Ask for the chosen sources that come from the helper or Dealium (once a visit each), then fill the wheel again. */
     function ask() {
+      // (Not while the wheel turns or shows its pick: filling now would leave them out, or wipe the pick.)
       const settle = (source) => (answer) => {
         answers[source] = answer ?? false;
-        if (!spinning && chosen.has(source)) fill();
+        if (!chosen.has(source)) return;
+        if (!spinning && !result.childElementCount) return fill();
+        pending = true;
+        note.replaceChildren(make("span", "hunt-wheel-note-line", "More games are in: they join the wheel on the next spin."));
       };
       if (chosen.has("store") && answers.store === null) {
         storeGamesAsked ??= api.storeGames().catch(() => null);
@@ -11508,6 +11579,7 @@ Type the name to confirm:`) !== row.name) return;
 
     /** Pick new games for the wheel and draw it. */
     function fill() {
+      pending = false;
       const ids = chosenIds();
       const each = ids.length === 1 ? WHEEL_ALONE : WHEEL_EACH;
       const used = new Set();   // (a game in two sources, e.g. started and close to perfect: once)
@@ -11654,7 +11726,10 @@ Type the name to confirm:`) !== row.name) return;
 
     /** Spin: the winner is drawn first, then the disc turns to bring it under the pointer (at the top). */
     function spinIt() {
-      if (spinning || slices.length < 2 || spinsLeft() === 0) return;
+      if (spinning) return;
+      if (pending && spinsLeft() > 0) fill();   // (the games that came in since)
+      if (slices.length < 2 || spinsLeft() === 0) return;
+      const hardcore = Boolean(wheelPrefs().hardcore);   // (what this spin was: switching Hardcore on later doesn't make it one)
       spinning = true;
       result.replaceChildren();
       markWinner(null);
@@ -11668,11 +11743,13 @@ Type the name to confirm:`) !== row.name) return;
       turned += (still ? 0 : WHEEL_TURNS * 360) + ((target - (turned % 360)) + 360) % 360;
       disc.style.transitionDuration = still ? "0.3s" : `${WHEEL_SECONDS}s`;
       disc.style.transform = `rotate(${turned}deg)`;
-      // Counted now: this profile's spins today (Hardcore), and yours (Wheel of Fortune, Spin Doctor, Gambler).
-      const data = wheelData(steamid);
-      const today = new Date().toDateString();
-      data.spins = { day: today, count: (data.spins.day === today ? data.spins.count : 0) + 1 };
-      saveWheelData(steamid, data);
+      // Counted now: this profile's Hardcore spins today (only those), and yours (Wheel of Fortune, Spin Doctor, Gambler).
+      if (hardcore) {
+        const data = wheelData(steamid);
+        const today = new Date().toDateString();
+        data.spins = { day: today, count: (data.spins.day === today ? data.spins.count : 0) + 1 };
+        saveWheelData(steamid, data);
+      }
       const state = siteState();
       state.wheelSpins = (state.wheelSpins || 0) + 1;
       memory.set(SITE_KEY, state);
@@ -11702,11 +11779,14 @@ Type the name to confirm:`) !== row.name) return;
         requestAnimationFrame(follow);
       }
       let done = false;
+      // Only the disc's own turn: the slices' fades (the last winner's dimming going) end long before it, and bubble up.
+      const turnedOver = (event) => { if (event.target === disc && event.propertyName === "transform") land(); };
       const land = () => {
         if (done) return;
         done = true;
+        disc.removeEventListener("transitionend", turnedOver);
         spinning = false;
-        picked = slices[winner];
+        picked = { ...slices[winner], hardcore };
         lockBoxes();
         drawSpinState();
         markWinner(winner);
@@ -11718,7 +11798,7 @@ Type the name to confirm:`) !== row.name) return;
         showResult(picked);
         drawHistory();
       };
-      disc.addEventListener("transitionend", land, { once: true });
+      disc.addEventListener("transitionend", turnedOver);
       setTimeout(land, (still ? 0.3 : WHEEL_SECONDS) * 1000 + 300);   // (in case transitionend never comes)
     }
 
@@ -11744,8 +11824,9 @@ Type the name to confirm:`) !== row.name) return;
       accept.addEventListener("click", () => {
         const data = wheelData(steamid);
         const at = Math.floor(Date.now() / 1000);
-        const hardcore = Boolean(wheelPrefs().hardcore);
+        const hardcore = Boolean(slice.hardcore);   // (spun under Hardcore, not just Hardcore on now)
         data.accepted = { source: slice.source, game: wheelSnapshot(slice.game), at, hardcore };
+        data.acceptedAt = at;
         if (data.history[0]?.game.appid === slice.game.appid) data.history[0].accepted = true;
         // Every pick accepted (not only the pinned one): what the wheel's cheevos are checked against (checkWheelFeats).
         data.taken = [{ source: slice.source, appid: slice.game.appid, at, hardcore }, ...(data.taken ?? [])].slice(0, WHEEL_TAKEN);
@@ -11856,10 +11937,11 @@ Type the name to confirm:`) !== row.name) return;
       const data = wheelData(steamid);
       checkWheelFeats(data);
       if (!data.accepted) return null;
-      const { source, game: kept } = data.accepted;
+      const { source, game: kept, at } = data.accepted;
       const game = getGames().find((item) => item.appid === kept.appid);
       if (game?.perfect) {
         data.accepted = null;
+        data.acceptedAt = Math.floor(Date.now() / 1000);
         saveWheelData(steamid, data);
         return null;
       }
@@ -11873,6 +11955,7 @@ Type the name to confirm:`) !== row.name) return;
       drop.addEventListener("click", () => {
         const now = wheelData(steamid);
         now.accepted = null;
+        now.acceptedAt = Math.floor(Date.now() / 1000);
         saveWheelData(steamid, now);
         redraw();
       });
