@@ -600,11 +600,12 @@ a.segmented-button { text-decoration: none; }
 .home-side-art { display: block; width: 100%; aspect-ratio: 460 / 215; border-radius: 6px; background: #111; object-fit: cover; }
 .home-side-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-side-who { color: var(--text-soft); }
-@media (min-width: 76rem) {
+@media (min-width: 84rem) {
   .home-search .home-lines { position: absolute; top: 50%; left: 0; right: 0; display: block; margin: 0; pointer-events: none; }
-  .home-search .home-side { position: absolute; top: 0; width: 14rem; pointer-events: auto; transform: translateY(-50%); }
-  .home-search .home-side--challenge { right: calc(100% + 3rem); }
-  .home-search .home-side--perfect { left: calc(100% + 3rem); }
+  /* (Raised, so its middle is level with the tagline above the search rather than the search itself.) */
+  .home-search .home-side { position: absolute; top: 0; width: 14rem; pointer-events: auto; transform: translateY(-80%); }
+  .home-search .home-side--challenge { right: calc(100% + 6rem); }
+  .home-search .home-side--perfect { left: calc(100% + 6rem); }
 }
 @media (prefers-reduced-motion: reduce) { .home-side { transition: none; } }
 .home-totals { margin: 0.4rem 0 0; color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }

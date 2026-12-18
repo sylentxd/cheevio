@@ -6067,7 +6067,7 @@
    * Where what's on goes: in the search's row on a wide window (CSS puts its two cards either side), after the shelf
    * otherwise. Moved again when the window crosses that width; it stops listening once the home page is gone.
    */
-  const HOME_SIDES = window.matchMedia("(min-width: 76rem)");
+  const HOME_SIDES = window.matchMedia("(min-width: 84rem)");
   function placeHomeSides(lines, searchRow) {
     const hero = searchRow.parentNode;
     let placed = false;
