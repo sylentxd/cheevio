@@ -140,7 +140,7 @@ const FEED_SOCIAL = {
     FROM friends WHERE status = 'friends' AND created > ?2`,
   comment: "SELECT author AS who, profile AS whom, created AS at, text FROM comments WHERE author != profile AND parent IS NULL AND created > ?2",
 };
-const ONLINE_SECONDS = 180;           // the page says "here" every minute: three missed and they're offline
+const ONLINE_SECONDS = 130;           // the page says "here" every minute: two missed and they're offline
 const ONLINE_LISTED = 30;             // members named in the top bar's "who's online" (the rest: "and N more")
 const LAST_SEEN_EVERY = 600;          // seconds between writes of when an account was last here (in between: in memory)
 const ITEM = /^(feat:[a-z0-9-]{1,40}|perfect:\d{1,10})$/;
@@ -170,7 +170,7 @@ export function commentFlag(text) {
 export function socialTables(sql) {
   for (const [column, type] of [["steamid", "TEXT"], ["steam_name", "TEXT"], ["steam_avatar", "TEXT"],
     ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"], ["banner", "TEXT"],
-    ["last_seen", "INTEGER"], ["hide_online", "INTEGER DEFAULT 0"],
+    ["last_seen", "INTEGER"], ["hide_online", "INTEGER DEFAULT 0"], ["here_at", "INTEGER"],
     ["bio", "TEXT"], ["title", "TEXT"], ["favorites", "TEXT"], ["alerts_seen", "INTEGER"], ["pinned", "INTEGER"], ["layout", "TEXT"], ["number", "INTEGER"], ["steam_show", "TEXT"],
     ["comment_ban", "INTEGER DEFAULT 0"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
@@ -178,6 +178,7 @@ export function socialTables(sql) {
     }
   }
   sql.exec("CREATE INDEX IF NOT EXISTS accounts_steamid ON accounts (steamid)");
+  sql.exec("CREATE INDEX IF NOT EXISTS accounts_here ON accounts (here_at)");   // who's online (whoOnline)
   sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS accounts_number ON accounts (number)");
   sql.exec("CREATE INDEX IF NOT EXISTS accounts_created ON accounts (created)");   // (Joined the same week: neighboursOf)
   sql.exec("CREATE TABLE IF NOT EXISTS hunter_numbers (last INTEGER)");
@@ -302,7 +303,7 @@ export const socialMethods = {
       case "here": return this.noteHere(me, now);
       case "online": {
         this.sql.exec("UPDATE accounts SET hide_online = ?, last_seen = ? WHERE id = ?", body.show ? 0 : 1, body.show ? now : null, me.id);
-        if (!body.show) this.hereAt?.delete(me.id);
+        if (!body.show) this.hereAt?.delete(me.id);   // (still counted as a member here, never named: here_at stays)
         return { body: { online: body.show ? { now: true, last: now } : { hidden: true } } };
       }
       case "steam-show": {
@@ -620,12 +621,17 @@ export const socialMethods = {
     };
   },
 
-  /** `me` has Cheevio open, on any page: kept in memory, and every LAST_SEEN_EVERY in the database. Hidden: not kept at all. */
+  /**
+   * `me` has Cheevio open, on any page. here_at, in the database, every time (who's online: whoOnline; it outlasts a
+   * restart, which memory doesn't); their public "last online" (last_seen) in memory, and every LAST_SEEN_EVERY in the
+   * database. Hidden: here_at only (counted, never named).
+   */
   noteHere(me, now) {
     // (`account`: for the top bar's count of members, in accounts.js; not in the answer. A hidden one counts too, unnamed.)
     const body = {};
     // (Never in the way of being online: a count that fails is only left out.)
     try { body.alerts = this.alertCount(me, now); } catch (error) { console.error("alerts:", error); }
+    this.sql.exec("UPDATE accounts SET here_at = ? WHERE id = ?", now, me.id);
     if (me.hide_online) return { body, account: me.id };
     (this.hereAt ??= new Map()).set(me.id, now);
     if (now - (me.last_seen ?? 0) >= LAST_SEEN_EVERY) this.sql.exec("UPDATE accounts SET last_seen = ? WHERE id = ?", now, me.id);
@@ -633,21 +639,23 @@ export const socialMethods = {
   },
 
   /**
-   * The members online right now, for the top bar's list: { people: [card], more } (the most recently here first,
-   * at most ONLINE_LISTED; `more`: the others). Not a member who hides being online (noteHere doesn't note them
-   * here), nor one who blocked you, or whom you blocked.
+   * The members online right now, for the top bar's list: { people: [card], more, members } (the most recently here
+   * first, at most ONLINE_LISTED; `more`: the others named; `members`: all of them, the unnamed too). Named: not a
+   * member who hides being online, nor one who blocked you, or whom you blocked. From here_at (noteHere), so the
+   * count and the names always agree.
    */
   whoOnline(me, now) {
-    const here = [...(this.hereAt ?? new Map())].filter(([, at]) => now - at < ONLINE_SECONDS).sort((a, b) => b[1] - a[1]);
+    const here = this.sql.exec(`SELECT id, name, number, COALESCE(hide_online, 0) AS hidden FROM accounts
+      WHERE here_at > ? ORDER BY here_at DESC`, now - ONLINE_SECONDS).toArray();
     const people = [];
     let more = 0;
-    for (const [id] of here) {
-      if (me && id !== me.id && (this.blocks(id, me.id) || this.blocks(me.id, id))) continue;
+    for (const row of here) {
+      if (row.hidden) continue;
+      if (me && row.id !== me.id && (this.blocks(row.id, me.id) || this.blocks(me.id, row.id))) continue;
       if (people.length >= ONLINE_LISTED) { more++; continue; }
-      const row = this.sql.exec("SELECT id, name, number FROM accounts WHERE id = ? AND COALESCE(hide_online, 0) = 0", id).toArray()[0];
-      if (row) people.push(this.card(row, me));
+      people.push(this.card(row, me));
     }
-    return { body: { people, more } };
+    return { body: { people, more, members: here.length } };
   },
 
   /** An account's online status: { now, last (Unix seconds, or null) }; hidden: null, or { hidden } to themselves. */
@@ -655,7 +663,7 @@ export const socialMethods = {
     const self = me?.id === row.id;
     if (row.hide_online) return self ? { hidden: true } : null;
     if (me && !self && this.blocks(row.id, me.id)) return null;
-    const last = Math.max(this.hereAt?.get(row.id) ?? 0, row.last_seen ?? 0);
+    const last = Math.max(this.hereAt?.get(row.id) ?? 0, row.last_seen ?? 0, row.here_at ?? 0);
     return { now: self || now - last < ONLINE_SECONDS, last: last || null };
   },
 

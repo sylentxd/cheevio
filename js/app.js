@@ -8279,10 +8279,6 @@ Type the name to confirm:`) !== row.name) return;
       : online > 0 ? [[online, "online-dot", `${format.number(online)} online`]] : [];
     box.hidden = !parts.length;
     if (!members) closeOnlineList();   // (nobody left to name)
-    else if (onlineListBox && onlineList && box.dataset.drawn !== parts.map(([, , words]) => words).join(" · ")) {
-      onlineList = null;   // the count changed under an open list: ask again
-      showOnlineList(box);
-    }
     const text = parts.map(([, , words]) => words).join(" · ");
     if (!parts.length || box.dataset.drawn === text) return;   // (the same: the dot goes on breathing)
     box.dataset.drawn = text;
@@ -8370,11 +8366,17 @@ Type the name to confirm:`) !== row.name) return;
     const shown = onlineListBox;
     const fresh = onlineList?.answer && Date.now() - onlineList.at < ONLINE_LIST_MS;   // (a failed answer: asked again)
     if (!fresh) {
-      drawOnlineList(shown, undefined);
+      if (!shown.childElementCount) drawOnlineList(shown, undefined);   // (asked again while open: the names stay meanwhile)
       place(box);
       const answer = await api.account("who-online").catch(() => null);
       onlineList = { at: answer ? Date.now() : 0, answer };
       if (onlineListBox !== shown) return;   // closed (or opened again) meanwhile
+      // Its count of members is the one the names come from: the pill takes it, so the two always agree.
+      if (onlineNow && Number.isFinite(answer?.members) && answer.members !== onlineNow.members) {
+        onlineNow.members = answer.members;
+        renderOnline();
+        if (onlineListBox !== shown) return;   // nobody left: the list went
+      }
     }
     drawOnlineList(shown, onlineList.answer);
     place(box);
@@ -8406,7 +8408,7 @@ Type the name to confirm:`) !== row.name) return;
 
   /** The list's insides: the members' names (links to their pages), then how many more. `answer` undefined: still asking. */
   function drawOnlineList(list, answer) {
-    const members = onlineNow?.members ?? 0;
+    const members = Number.isFinite(answer?.members) ? answer.members : onlineNow?.members ?? 0;
     const title = make("p", "online-list-title");
     title.append(make("i", "online-dot"), `${format.number(members)} ${members === 1 ? "member" : "members"} online`);
     if (answer === undefined) return list.replaceChildren(title, make("p", "online-list-note", "Looking…"));
@@ -8446,6 +8448,9 @@ Type the name to confirm:`) !== row.name) return;
       onlineNow = Number.isFinite(answer?.members) && Number.isFinite(answer?.guests) ? { members: answer.members, guests: answer.guests } : null;
       renderOnline();
       refreshOnlineDots();
+      // An open list asks again with every pulse: who came and who went, not only when the count changed.
+      const pill = document.querySelector("[data-online]");
+      if (onlineListBox && pill) { onlineList = null; showOnlineList(pill); }
       if (online === 1) unlockSite("home-alone");
       if (online >= 6) unlockSite("group-activity");
       if (online >= 7) unlockSite("blake");

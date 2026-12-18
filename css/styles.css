@@ -3782,7 +3782,7 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 
 /* The number, huge and outlined behind it all, cropped by the banner's corner, like on a jersey's back
    (over the banner's shade, ::after, under the rest). */
-.hunter-watermark { position: absolute; right: -0.04em; bottom: -0.26em; z-index: -1; font-size: min(var(--mark), 50vw); font-weight: 900;
+.hunter-watermark { position: absolute; right: -0.04em; bottom: -0.17em; z-index: -1; font-size: min(var(--mark), 50vw); font-weight: 900;
   line-height: 1; letter-spacing: -0.06em; white-space: nowrap; pointer-events: none; user-select: none;
   color: transparent; -webkit-text-stroke: 2px color-mix(in srgb, var(--number-b) 16%, transparent); }
 .hunter-watermark--one { right: 0.12em; }

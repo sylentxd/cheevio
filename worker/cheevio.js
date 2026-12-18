@@ -686,7 +686,7 @@ const lookupFields = ({ used, next, after }) => ({
 // how many visitors (networks, as the limits count them) had a page open in the last ONLINE_WINDOW_MS.
 // A household or office on one address counts once. Signed-in accounts are counted one by one, as they say
 // they're here (/account/here); a visitor with none is a guest. Kept in the Scoreboard's memory only (presence).
-const ONLINE_WINDOW_MS = 3 * 60 * 1000;   // the page asks every minute: three missed asks and it's gone
+const ONLINE_WINDOW_MS = 130 * 1000;     // the page asks every minute: two missed asks and it's gone (social.js: ONLINE_SECONDS)
 const ONLINE_MAX = 20000;                 // at most this many remembered (a flood can't fill the memory)
 
 async function pulse(env, ctx, cors, visitor) {
