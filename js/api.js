@@ -159,6 +159,8 @@
   const vipRemove = (steamid) => owned("/vips/remove", { steamid });
   /** The owner's friend loader: { player, friends: [{ steamid, name, avatar, public, status }], private, total }. */
   const vipFriends = (profile) => owned("/vips/friends", { profile });
+  /** How many games each of up to 10 profiles has: { sizes: { steamid: games or null } }. */
+  const vipSizes = (ids) => owned("/vips/sizes", { ids: ids.join(",") });
   const accountsList = (q = "") => owned("/vips/accounts", { q });
   const accountRename = (name, to) => owned("/vips/accounts/rename", { name, to });
   const accountDelete = (name) => owned("/vips/accounts/delete", { name });
@@ -331,7 +333,7 @@
   }
 
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, vipFriends, accountsList, accountRename, accountDelete,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
     accountDetails, accountSignOut, accountUnlink, accountBan, adminComments, adminCommentDelete, adminGuard, adminRecount, adminPreload,
     adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,

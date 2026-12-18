@@ -6573,7 +6573,12 @@
     for (const button of [pickNew, pickNone, load, stop]) button.type = "button";
     stop.hidden = true;
     const count = make("span", "loader-count");
-    tools.append(pickNew, pickNone, load, stop, count);
+    const order = make("select", "account-input loader-order");
+    order.setAttribute("aria-label", "Order");
+    for (const [value, label] of [["suggested", "Not loaded first"], ["fewest", "Fewest games first"], ["most", "Most games first"], ["name", "By name"]]) {
+      order.appendChild(Object.assign(make("option", "", label), { value }));
+    }
+    tools.append(order, pickNew, pickNone, load, stop, count);
     const list = make("ul", "vip-list loader-list");
     section.append(make("p", "vip-panel-text", "Paste a Steam profile: it's listed with its Steam friends. Tick the ones to load and they load here, "
         + "as if opened (keep this tab open), and go on the scoreboard once all their games are in. Private ones can't be loaded."),
@@ -6584,9 +6589,50 @@
     let stopped = false;
     const picked = () => rows.filter((row) => row.box.checked && !row.box.disabled);
     const recount = () => {
-      const n = picked().length;
-      count.textContent = `${n} selected`;
-      load.disabled = running || !n;
+      const chosen = picked();
+      const games = chosen.reduce((sum, row) => sum + (row.person.games ?? 0), 0);
+      const unknown = chosen.some((row) => row.person.games == null);
+      count.textContent = `${chosen.length} selected${chosen.length ? ` · ${unknown ? "at least " : ""}${format.number(games)} games` : ""}`;
+      load.disabled = running || !chosen.length;
+    };
+    // A row's game count: known, being asked, or private (0 from Steam: no games, or its game details are hidden).
+    const gamesText = (person) => person.games == null ? (canLoad(person) ? "counting games…" : "") : person.games === 0 ? "no games visible"
+      : `${format.number(person.games)} ${person.games === 1 ? "game" : "games"}`;
+    const sortRows = () => {
+      const [own, ...others] = rows;
+      if (!own) return;
+      const size = (row) => row.person.games ?? Infinity;
+      const byName = (a, b) => (a.person.name || "").localeCompare(b.person.name || "");
+      const ready = (row) => Number(canLoad(row.person)) * 2 - Number(row.person.status === "board");
+      const compare = {
+        suggested: (a, b) => ready(b) - ready(a) || byName(a, b),
+        fewest: (a, b) => Number(canLoad(b.person)) - Number(canLoad(a.person)) || size(a) - size(b) || byName(a, b),
+        most: (a, b) => Number(canLoad(b.person)) - Number(canLoad(a.person)) || (b.person.games ?? -1) - (a.person.games ?? -1) || byName(a, b),
+        name: byName,
+      }[order.value];
+      rows = [own, ...others.sort(compare)];
+      list.replaceChildren(...rows.map((row) => row.item));
+    };
+    order.addEventListener("change", sortRows);
+    // The counts Cheevio doesn't know yet: asked from Steam, a few profiles at a time (one call each), for this list only.
+    let sizeTurn = 0;
+    const fillSizes = async () => {
+      const turn = ++sizeTurn;
+      const todo = rows.filter((row) => row.person.games == null && canLoad(row.person));
+      for (let i = 0; i < todo.length; i += 10) {
+        if (turn !== sizeTurn || !section.isConnected) return;
+        const batch = todo.slice(i, i + 10);
+        const answer = await api.vipSizes(batch.map((row) => row.person.steamid)).catch(() => null);
+        if (turn !== sizeTurn) return;
+        for (const row of batch) {
+          const games = answer?.sizes?.[row.person.steamid];
+          if (games == null) { row.games.textContent = "games unknown"; continue; }
+          row.person.games = games;
+          row.games.textContent = gamesText(row.person);
+        }
+        recount();
+      }
+      if (order.value === "fewest" || order.value === "most") sortRows();
     };
     const canLoad = (person) => person.public && person.status !== "hidden";
 
@@ -6602,7 +6648,10 @@
       const words = make("span", "vip-words");
       const state = make("span", "vip-added loader-state");
       state.textContent = !person.public ? "Private" : STATUS[person.status] ?? "Not loaded yet";
-      words.append(make("strong", "", `${person.name || person.steamid}${own ? " (the profile you pasted)" : ""}`), state);
+      const games = make("span", "loader-games", gamesText(person));
+      const name = make("strong", "", `${person.name || person.steamid}${own ? " (the profile you pasted)" : ""}`);
+      name.append(" ", games);
+      words.append(name, state);
       pick.prepend(box);
       pick.appendChild(words);
       const open = makeNavLink("button vip-copy", { u: person.steamid });
@@ -6611,7 +6660,7 @@
       const recountButton = make("button", "button vip-copy", "Recount");
       recountButton.type = "button";
       recountButton.hidden = !canLoad(person);
-      const row = { person, box, state, item };
+      const row = { person, box, state, item, games };
       recountButton.addEventListener("click", async () => {
         if (running) return;
         recountButton.disabled = true;
@@ -6637,10 +6686,9 @@
       status.textContent = "Asking Steam for the profile and its friends…";
       try {
         const answer = await api.vipFriends(profile);
-        const others = [...answer.friends].sort((a, b) => Number(canLoad(b)) - Number(canLoad(a))
-          || Number(a.status === "board") - Number(b.status === "board") || (a.name || "").localeCompare(b.name || ""));
-        rows = [makeRow(answer.player, true), ...others.map((person) => makeRow(person, false))];
-        list.replaceChildren(...rows.map((row) => row.item));
+        rows = [makeRow(answer.player, true), ...answer.friends.map((person) => makeRow(person, false))];
+        sortRows();
+        fillSizes();
         const onBoard = answer.friends.filter((person) => person.status === "board").length;
         status.textContent = answer.private ? `${answer.player.name || "This profile"}'s friends list is private: only the profile itself can be loaded.`
           : `${answer.player.name || "This profile"} has ${format.number(answer.total)} Steam ${answer.total === 1 ? "friend" : "friends"}`
@@ -6667,6 +6715,7 @@
         const profile = state.profile;
         if (!profile) return;
         const total = profile.games?.length ?? 0;
+        if (row.person.games !== total) { row.person.games = total; row.games.textContent = gamesText(row.person); }
         const over = state.savedAt || !profile.public || !total || state.outForToday || state.checked >= total;
         row.state.textContent = !profile.public ? "Private" : !total ? "No games to count"
           : state.outForToday ? `Stopped at ${format.number(state.checked)} of ${format.number(total)} games (a limit): open it to carry on`

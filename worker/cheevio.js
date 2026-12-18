@@ -2429,6 +2429,18 @@ export class Scoreboard extends DurableObject {
     return out;
   }
 
+  /** The game counts already known for these players (the scoreboard's, a count's, the preload's): { steamid: games }. */
+  ownerSizes(ids) {
+    const out = {};
+    const json = JSON.stringify(ids);
+    for (const sql of ["SELECT steamid, games FROM players WHERE steamid IN (SELECT value FROM json_each(?)) AND games IS NOT NULL",
+      "SELECT steamid, games FROM counting WHERE steamid IN (SELECT value FROM json_each(?)) AND games IS NOT NULL",
+      "SELECT steamid, size AS games FROM preload WHERE steamid IN (SELECT value FROM json_each(?)) AND size IS NOT NULL"]) {
+      for (const row of this.sql.exec(sql, json)) out[row.steamid] ??= row.games;
+    }
+    return out;
+  }
+
   /** Whether this player hid themselves (selfHide). */
   veiled(steamid) {
     return this.sql.exec("SELECT 1 FROM veiled WHERE steamid = ?", steamid).toArray().length > 0;
@@ -4137,11 +4149,12 @@ async function vipIds(env, ctx, cors) {
 
 /**
  * The owner's panel: /vips/list, /vips/add?profile=<link, name or ID>, /vips/remove?steamid=, /vips/friends?profile=
- * (a profile and its Steam friends, with where each is: see Scoreboard.ownerStatus); and Cheevio
+ * (a profile and its Steam friends, with where each is: see Scoreboard.ownerStatus), /vips/sizes?ids= (their game counts); and Cheevio
  * accounts: /vips/accounts?q=, /vips/accounts/rename?name=&to=, /vips/accounts/delete?name=.
  */
 const OWNER_FRIENDS_MAX = 500;   // /vips/friends: the most friends listed (5 summary calls)
 const NOTICE_MAX = 240;          // the site notice's most characters
+const OWNER_SIZES_AT_ONCE = 10;  // /vips/sizes: profiles counted per request
 // The owner's Cheevio account (its name, lower case: name_key in accounts.js; the OWNER_ACCOUNT variable overrides it):
 // signed in to it, the owner's page answers from any address too. (Hiding a player and /guard stay the owner's address only.)
 const OWNER_ACCOUNT = "sylent";
@@ -4185,7 +4198,8 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
         }
       }
       const status = (await board(env, (it) => it.ownerStatus(ids))) ?? {};
-      const card = (id) => ({ steamid: id, name: "", avatar: "", public: false, ...people[id], status: status[id] ?? "" });
+      const sizes = (await board(env, (it) => it.ownerSizes(ids))) ?? {};
+      const card = (id) => ({ steamid: id, name: "", avatar: "", public: false, ...people[id], status: status[id] ?? "", games: sizes[id] ?? null });
       return done({ player: card(steamid), friends: ids.slice(1).map(card), private: Boolean(friends.private), total: friends.ids.length });
     } catch (error) {
       return reply({ error: `Steam didn't answer (${String(error.message ?? error)}). Try again in a minute.` }, 502, cors);
@@ -4234,6 +4248,13 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
     blocked.delete(visitor);   // this copy at once; the others within BLOCK_RECHECK_MS
     await board(env, (it) => it.unblock(visitor));
     return done({ blocks: (await board(env, (it) => it.blockList(utcToday()))) ?? [] });
+  }
+  if (url.pathname === "/vips/sizes") {
+    // How many games (with achievements) each of up to OWNER_SIZES_AT_ONCE profiles has: { steamid: games, or null
+    // when Steam didn't say }. 0: none, or its game details are private. One GetOwnedGames each.
+    const ids = String(url.searchParams.get("ids") ?? "").split(",").filter((id) => /^7656\d{13}$/.test(id)).slice(0, OWNER_SIZES_AT_ONCE);
+    const counts = await Promise.all(ids.map((id) => listedGames(id, env).then((games) => games.length, () => null)));
+    return done({ sizes: Object.fromEntries(ids.map((id, i) => [id, counts[i]])) });
   }
   if (url.pathname === "/vips/remove") {
     const steamid = url.searchParams.get("steamid") ?? "";
