@@ -1257,6 +1257,12 @@
     ["spin-doctor", "Spin Doctor", "Spun the wheel 25 times.", false, false, 25],
     ["fate-accepted", "Fate Accepted", "Perfected a game the wheel picked for you, after accepting the challenge.", false, true],
     ["gambler", "Gambler", "Re-spun the wheel 5 times in a row without accepting a pick.", true, false],
+    ["iron-will", "Iron Will", "Perfected a game you accepted from the wheel in Hardcore.", false, true],
+    ["window-shopping", "Window Shopping", "Accepted a wheel pick from your wishlist on sale.", false, false],
+    ["peer-pressure", "Peer Pressure", "Accepted a friend's game from the wheel, then got it.", false, false],
+    ["blind-date", "Blind Date", "Accepted a random store game from the wheel and unlocked an achievement in it.", false, false],
+    ["last-mile", "Last Mile", "Accepted a \"Close to perfect\" pick from the wheel and finished it.", false, false],
+    ["dj", "DJ", "Spun the wheel with the sound on 10 times.", true, false, 10],
     ["trophy-cabinet", "Trophy Cabinet", "Filled every spot in your cheevo showcase.", false, false],
     ["just-right", "Just Right", "Rearranged the cards on your profile's Overview. Everything in its place.", false, false],
     ["set-complete", "Set Complete", "Unlocked every cheevo in one group.", false, false],
@@ -1300,7 +1306,7 @@
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
   const FEAT_GROUPS = [
     ["Getting around", "first-hunt know-thyself lurker look-back explorer scholar fine-print detective credits better-call-saul lost redacted "
-      + "show-off business-card those-who-come-after desire wheel-of-fortune spin-doctor fate-accepted gambler spoiler dark-passenger time-traveller patience speedy-delivery videotapes thank-you mentalist "
+      + "show-off business-card those-who-come-after desire wheel-of-fortune spin-doctor fate-accepted gambler iron-will window-shopping peer-pressure blind-date last-mile dj spoiler dark-passenger time-traveller patience speedy-delivery videotapes thank-you mentalist "
       + "set-complete"],
     ["Profiles and pins", "collector collector-2 collector-3 blood-slides globetrotter north-remembers speedrunner eeny-meeny picking-favorites "
       + "shelby full-house precious mayhem-vote the-purge surprise imposter second-opinion press-f echo"],
@@ -1357,7 +1363,8 @@
   // list (PROVEN_FEATS) and drops new ones an account without a linked Steam profile sends.
   const PROVEN_FEATS = new Set([...FEAT_GROUPS.find(([name]) => name === "Your Steam profile")[1],
     ..."among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us squad-goals "
-      .concat("among-the-best very-best prime-asset champion podium group-effort aura-farming paul-allen").split(" ")]);
+      .concat("among-the-best very-best prime-asset champion podium group-effort aura-farming paul-allen ")
+      .concat("fate-accepted iron-will window-shopping peer-pressure blind-date last-mile").split(" ")]);
   /** Whether the ♡ profile is proven the visitor's own (see PROVEN_FEATS). */
   const steamProven = () => api.signedIn() && Boolean(myProfile()?.steamid) && memory.get("cheevio.accountSteam") === myProfile().steamid;
   // Added in the last batch: "New" on the cheevos page even for a browser that never had a list of the known ones.
@@ -1522,6 +1529,7 @@
       case "dark-passenger": return [state.reveals || 0, 25];
       case "business-card": return [state.shares || 0, 5];
       case "spin-doctor": return [state.wheelSpins || 0, 25];
+      case "dj": return [state.wheelSoundSpins || 0, 10];
       case "globetrotter": return [state.countries.length, 10];
       case "preem-choom": return [(state.comparedFriends ?? []).length, 3];
       case "five-nights": return [(state.nights ?? []).length, 5];
@@ -1955,7 +1963,7 @@
         case "pinned": return a;   // goes with the saved profiles (mergeSync)
         case "seen": return times(a, b, Math.max);
         case "firstVisit": return Math.min(a, b);
-        case "lastVisit": case "reveals": case "shares": case "typedNames": case "wheelSpins": return Math.max(Number(a) || 0, Number(b) || 0);
+        case "lastVisit": case "reveals": case "shares": case "typedNames": case "wheelSpins": case "wheelSoundSpins": return Math.max(Number(a) || 0, Number(b) || 0);
         case "streak": return b.day > a.day || (b.day === a.day && b.run > a.run) ? b : a;
         case "scoreRun": return Date.parse(b.day) > Date.parse(a.day) ? b : a;
         case "faithful": return (b.days?.length ?? 0) > (a.days?.length ?? 0) ? b : a;
@@ -11230,6 +11238,7 @@ Type the name to confirm:`) !== row.name) return;
   const WHEEL_DATA_KEY = "cheevio.wheelData";
   const WHEEL_DATA_PROFILES = 20;
   const WHEEL_HISTORY = 10;   // spins remembered per profile
+  const WHEEL_TAKEN = 30;     // accepted picks remembered per profile (the wheel's cheevos: checkWheelFeats)
   const WHEEL_EACH = 5;       // games from each chosen source…
   const WHEEL_ALONE = 10;     // …or this many when only one is chosen
   const WHEEL_TURNS = 6;      // whole turns before it settles
@@ -11330,6 +11339,8 @@ Type the name to confirm:`) !== row.name) return;
     const steamid = profile?.steamid ?? "";
     const own = Boolean(steamid) && steamid === myProfile()?.steamid;
     const whose = own ? "your" : `${profile?.name ?? "their"}'s`;
+    // Verified: signed in to Cheevio, with this Steam profile linked to the account. Only then can a pick be accepted and pinned.
+    const verified = () => Boolean(steamid) && api.signedIn() && memory.get(ACCOUNT_STEAM_KEY) === steamid;
 
     const kept = memory.get(WHEEL_KEY);
     const known = (id) => WHEEL_SOURCES.some(([source]) => source === id);
@@ -11668,6 +11679,12 @@ Type the name to confirm:`) !== row.name) return;
       unlockSite("wheel-of-fortune");
       if (state.wheelSpins >= 25) unlockSite("spin-doctor");
       if (++run >= WHEEL_GAMBLER) unlockSite("gambler");
+      if (wheelPrefs().sound) {
+        const fresh = siteState();   // (read again: the unlocks above saved theirs)
+        fresh.wheelSoundSpins = (fresh.wheelSoundSpins || 0) + 1;   // DJ
+        memory.set(SITE_KEY, fresh);
+        if (fresh.wheelSoundSpins >= 10) unlockSite("dj");
+      }
       // Sound: a tick each time a slice passes the pointer (read off the turning disc), a chime on the pick.
       if (wheelPrefs().sound && !still) {
         let last = null;
@@ -11726,9 +11743,14 @@ Type the name to confirm:`) !== row.name) return;
       accept.title = "Pins this game at the top of Hunt next until it's perfect, or until you accept another.";
       accept.addEventListener("click", () => {
         const data = wheelData(steamid);
-        data.accepted = { source: slice.source, game: wheelSnapshot(slice.game), at: Math.floor(Date.now() / 1000) };
+        const at = Math.floor(Date.now() / 1000);
+        const hardcore = Boolean(wheelPrefs().hardcore);
+        data.accepted = { source: slice.source, game: wheelSnapshot(slice.game), at, hardcore };
         if (data.history[0]?.game.appid === slice.game.appid) data.history[0].accepted = true;
+        // Every pick accepted (not only the pinned one): what the wheel's cheevos are checked against (checkWheelFeats).
+        data.taken = [{ source: slice.source, appid: slice.game.appid, at, hardcore }, ...(data.taken ?? [])].slice(0, WHEEL_TAKEN);
         saveWheelData(steamid, data);
+        if (slice.source === "wishlist") unlockSite("window-shopping");
         run = 0;
         accept.textContent = "Accepted ✓";
         accept.disabled = true;
@@ -11752,7 +11774,16 @@ Type the name to confirm:`) !== row.name) return;
         skip.textContent = skips.has(appid) ? "Hidden from the wheel · Undo" : "Never show this";
         drawHistory();
       });
-      actions.append(accept, shareIt, skip);
+      // Accepting (and the pin on Hunt next) only on a verified profile: your Cheevio account with this Steam profile linked.
+      if (verified()) actions.append(accept);
+      actions.append(shareIt, skip);
+      if (!verified() && own) {
+        const why = make("p", "hunt-wheel-verify");
+        const link = make("a", null, api.signedIn() ? "Link this Steam profile" : "Sign in and link this Steam profile");
+        link.href = "?account";
+        why.append(link, " to accept picks: they're pinned on Hunt next until you perfect them.");
+        actions.appendChild(why);
+      }
       return actions;
     }
 
@@ -11794,16 +11825,40 @@ Type the name to confirm:`) !== row.name) return;
     }
 
     /**
+     * The wheel's cheevos for accepted picks (`data.taken`, and the pinned one), checked as the library loads:
+     *   Fate Accepted, Last Mile, Iron Will  perfected since accepting: any pick, a "Close to perfect" one, one under Hardcore
+     *   Peer Pressure                        a friend's game, now in the library
+     *   Blind Date                           a store game, with an unlock since accepting
+     */
+    function checkWheelFeats(data) {
+      const games = new Map(getGames().map((game) => [game.appid, game]));
+      const owned = new Set((profile?.games ?? []).map((game) => game.appid));
+      const picks = [...(data.taken ?? [])];
+      if (data.accepted) picks.push({ source: data.accepted.source, appid: data.accepted.game.appid, at: data.accepted.at, hardcore: data.accepted.hardcore });
+      for (const pick of picks) {
+        const game = games.get(pick.appid);
+        if (game?.perfect && game.lastUnlock >= pick.at) {
+          unlockSite("fate-accepted");
+          if (pick.source === "close") unlockSite("last-mile");
+          if (pick.hardcore) unlockSite("iron-will");
+        }
+        if (pick.source === "friends" && owned.has(pick.appid)) unlockSite("peer-pressure");
+        if (pick.source === "store" && game?.unlocked && game.lastUnlock >= pick.at) unlockSite("blind-date");
+      }
+    }
+
+    /**
      * The accepted pick, pinned at the top of Hunt next: "The wheel's pick", since when, its card and "Drop".
-     * Done when it's perfect: then it's let go (and, on your own profile, Fate Accepted). null: none.
+     * Only on a verified profile (verified()). Done when it's perfect: then it's let go. null: none.
      */
     function pinned() {
+      if (!verified()) return null;
       const data = wheelData(steamid);
+      checkWheelFeats(data);
       if (!data.accepted) return null;
-      const { source, game: kept, at } = data.accepted;
+      const { source, game: kept } = data.accepted;
       const game = getGames().find((item) => item.appid === kept.appid);
       if (game?.perfect) {
-        if (own && game.lastUnlock >= at) unlockSite("fate-accepted");
         data.accepted = null;
         saveWheelData(steamid, data);
         return null;

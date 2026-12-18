@@ -191,7 +191,21 @@
   LINE["spin-doctor"] = "<circle cx=\"12\" cy=\"12\" r=\"5\"/><path d=\"M12 7v10M7 12h10\"/><path d=\"M20.3 9.2A8.8 8.8 0 0 0 5 6.2M3.7 14.8A8.8 8.8 0 0 0 19 17.8\"/><path d=\"M4.6 2.6v3.9h3.9M19.4 21.4v-3.9h-3.9\"/>";
   LINE["fate-accepted"] = "<path d=\"M9.5 2h5L12 5.5z\" fill=\"currentColor\" fill-opacity=\".35\"/><circle cx=\"12\" cy=\"14\" r=\"7.5\"/><path d=\"M8.5 14l2.5 2.5 4.5-5\"/>";
   LINE["gambler"] = "<rect x=\"2.5\" y=\"9.5\" width=\"10\" height=\"10\" rx=\"2\"/><path d=\"M14.2 4.2l5.9 1.3a2 2 0 0 1 1.5 2.4l-1.3 5.9a2 2 0 0 1-2.4 1.5l-1.4-.3\"/><circle cx=\"5.5\" cy=\"12.5\" r=\".9\" fill=\"currentColor\"/><circle cx=\"7.5\" cy=\"14.5\" r=\".9\" fill=\"currentColor\"/><circle cx=\"9.5\" cy=\"16.5\" r=\".9\" fill=\"currentColor\"/><circle cx=\"16.4\" cy=\"7.6\" r=\".9\" fill=\"currentColor\"/><circle cx=\"18.2\" cy=\"11.4\" r=\".9\" fill=\"currentColor\"/>";
+  // Iron Will (a shield on the wheel's pointer), Window Shopping (a price tag and a heart), Peer Pressure (two people, one
+  // pushing), Blind Date (a gift box with a question mark), Last Mile (a flag at the end of a road), DJ (a record and a note).
+  LINE["iron-will"] = "<path d=\"M12 2.5l7.5 3v5.5c0 5-3.3 8.6-7.5 10.5C7.8 19.6 4.5 16 4.5 11V5.5z\"/><path d=\"M9 9.5h6L12 14z\" fill=\"currentColor\" fill-opacity=\".35\"/>";
+  LINE["window-shopping"] = "<path d=\"M3 12.2V4.5A1.5 1.5 0 0 1 4.5 3h7.7l9 9-9.2 9.2z\"/><circle cx=\"7.5\" cy=\"7.5\" r=\"1.4\"/><path d=\"M12.3 16.2l-2.6-2.5a1.5 1.5 0 0 1 2.1-2.2l.5.5.5-.5a1.5 1.5 0 0 1 2.1 2.2z\" fill=\"currentColor\" fill-opacity=\".35\"/>";
+  LINE["peer-pressure"] = "<circle cx=\"8\" cy=\"6.5\" r=\"2.5\"/><circle cx=\"16.5\" cy=\"6.5\" r=\"2.5\"/><path d=\"M3.5 20.5v-3.5a4.5 4.5 0 0 1 9 0v3.5M14 11.5c2.7.2 5 2.4 5 5.2v3.8\"/><path d=\"M11.5 13.5h5M14.5 11.5l2 2-2 2\"/>";
+  LINE["blind-date"] = "<rect x=\"3.5\" y=\"9\" width=\"17\" height=\"12\" rx=\"1.5\"/><path d=\"M2.5 6.5h19V9h-19zM12 6.5V21\"/><path d=\"M12 6.5C10 3 7 3.5 7.5 5.5S12 6.5 12 6.5zM12 6.5c2-3.5 5-3 4.5-1S12 6.5 12 6.5z\"/><path d=\"M15.3 12.8a1.6 1.6 0 1 1 2.2 1.5c-.5.2-.8.6-.8 1.1M16.7 18h.01\"/>";
+  LINE["last-mile"] = "<path d=\"M3 21.5L9 3.5M21 21.5L15 3.5M12 6v2.5M12 12v2.5M12 18v3\"/><path d=\"M15.5 2.5v6\"/><path d=\"M15.5 2.5h5l-1.3 1.6 1.3 1.6h-5\" fill=\"currentColor\" fill-opacity=\".35\"/>";
+  LINE["dj"] = "<circle cx=\"10\" cy=\"13\" r=\"8\"/><circle cx=\"10\" cy=\"13\" r=\"2.5\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M10 7.5a5.5 5.5 0 0 1 5.5 5.5\"/><path d=\"M19.5 2.5v6.2\"/><circle cx=\"18\" cy=\"9\" r=\"1.6\" fill=\"currentColor\"/><path d=\"M19.5 2.5l2.5 1\"/>";
   const FEAT_LINE = {
+    "iron-will": "iron-will",
+    "window-shopping": "window-shopping",
+    "peer-pressure": "peer-pressure",
+    "blind-date": "blind-date",
+    "last-mile": "last-mile",
+    "dj": "dj",
     "wheel-of-fortune": "wheel-of-fortune",
     "spin-doctor": "spin-doctor",
     "fate-accepted": "fate-accepted",

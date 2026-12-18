@@ -1457,6 +1457,10 @@ a.segmented-button { text-decoration: none; }
 .hunt-wheel-hint kbd { padding: 0.05rem 0.35rem; border: 1px solid var(--line-hover); border-bottom-width: 2px; border-radius: 0.3rem; font: inherit; font-size: 0.68rem; color: var(--text-soft); }
 /* What to do with the pick. */
 .hunt-wheel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
+/* On your own profile, not verified yet: how to be able to accept picks. */
+.hunt-wheel-verify { flex-basis: 100%; margin: 0.1rem 0 0; color: var(--text-muted); font-size: 0.75rem; }
+.hunt-wheel-verify a { color: #ff8fa3; }
+.hunt-wheel-verify a:hover, .hunt-wheel-verify a:focus-visible { color: #ffccd5; }
 .hunt-wheel-accept { background: #c9184a; border-color: #c9184a; color: #fff0f3; }
 .hunt-wheel-accept:hover:not(:disabled) { background: #a4133c; border-color: #ff4d6d; }
 .hunt-wheel-accept:disabled { opacity: 1; background: rgba(89, 13, 34, 0.6); border-color: #a4133c; color: #ffb3c1; }
