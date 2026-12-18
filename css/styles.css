@@ -3328,9 +3328,9 @@ html.hunted { overflow-x: clip; }
 .admin-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.9rem; margin-bottom: 1rem; }
 .admin-title { margin: 0; font-size: 1.6rem; }
 .admin-only { color: var(--text-muted); font-size: 0.8rem; }
-.admin-tabs { display: flex; gap: 0.25rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--line); overflow-x: auto; }
-.admin-tab { padding: 0.6rem 0.9rem; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none;
-  color: var(--text-muted); font: inherit; font-size: 0.9rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.admin-tabs { display: flex; flex-wrap: wrap; gap: 0 0.1rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--line); }   /* (wraps on a narrow screen: no scrollbar) */
+.admin-tab { padding: 0.6rem 0.55rem; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none;
+  color: var(--text-muted); font: inherit; font-size: 0.875rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .admin-tab:hover { color: var(--text-soft); }
 .admin-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--perfect); }
 .admin-page .admin-accounts, .admin-page .admin-loader { margin-top: 0; padding-top: 0; border-top: 0; }
