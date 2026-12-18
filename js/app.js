@@ -6608,13 +6608,13 @@
       const open = makeNavLink("button vip-copy", { u: person.steamid });
       open.textContent = "Open";
       // Recount: its count started again on the helper, then loaded fresh from Steam here (a stuck count, a wrong score).
-      const recount = make("button", "button vip-copy", "Recount");
-      recount.type = "button";
-      recount.hidden = !canLoad(person);
+      const recountButton = make("button", "button vip-copy", "Recount");
+      recountButton.type = "button";
+      recountButton.hidden = !canLoad(person);
       const row = { person, box, state, item };
-      recount.addEventListener("click", async () => {
+      recountButton.addEventListener("click", async () => {
         if (running) return;
-        recount.disabled = true;
+        recountButton.disabled = true;
         try {
           await api.adminRecount(person.steamid);
           item.classList.remove("is-on", "is-done", "is-stopped");
@@ -6622,9 +6622,9 @@
         } catch (error) {
           state.textContent = error.message;
         }
-        recount.disabled = false;
+        recountButton.disabled = false;
       });
-      item.append(pick, recount, open);
+      item.append(pick, recountButton, open);
       if (person.status === "board") item.classList.add("is-on");
       return row;
     };
