@@ -1051,10 +1051,15 @@
   let logoClicks = 0;
 
   // You Bored?: the back-to-top button (js/to-top.js, which says so with a "cheevio:to-top" event) pressed
-  // TO_TOP_BORED times in one visit.
+  // TO_TOP_BORED times within TO_TOP_SECONDS: on purpose, over and over (scroll down, back up…), not now and then while browsing.
   const TO_TOP_BORED = 10;
-  let toTopPresses = 0;
-  window.addEventListener("cheevio:to-top", () => { if (++toTopPresses >= TO_TOP_BORED) unlockSite("you-bored"); });
+  const TO_TOP_SECONDS = 60;
+  let toTopPresses = [];   // when (ms) it was pressed, the last TO_TOP_SECONDS
+  window.addEventListener("cheevio:to-top", () => {
+    const now = Date.now();
+    toTopPresses = [...toTopPresses.filter((at) => now - at < TO_TOP_SECONDS * 1000), now];
+    if (toTopPresses.length >= TO_TOP_BORED) unlockSite("you-bored");
+  });
 
   function logoClicked(button, event) {
     if (event.target.closest?.(".hero-o")) return loadLogoRing(event.target.closest("svg"));
@@ -1118,7 +1123,7 @@
     ["group-activity", "Group Activity", "On Cheevio with at least 5 other hunters at once.", false, false],
     ["credits", "Curious", "Wondered who made this.", true, false],
     ["meow", "Meow!", "Found the hidden cat.", true, true],
-    ["you-bored", "You Bored?", "Pressed the back-to-top button 10 times in one visit.", true, false],
+    ["you-bored", "You Bored?", "Pressed the back-to-top button 10 times in a minute.", true, false],
     // From Sylent's other sites (a cookie on .sylent.eu they leave, read by readSiteCookie):
     ["ball-knower", "Ball-Knower", "Opened a deal on Dealium.", false, false],
     ["tanker", "Tanker", "Looked up a player on Spotted.", false, false],
