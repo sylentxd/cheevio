@@ -947,10 +947,15 @@ a.segmented-button { text-decoration: none; }
 .score-badge:empty { display: none; }
 .score-value { color: var(--text); font-weight: 600; }
 .score-label { color: var(--text-muted); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.68rem; }
-.player-links { margin: 0.4rem 0 0; font-size: 0.8125rem; }
+.player-links { margin: 0.25rem 0 0; font-size: 0.8125rem; }
 .player-links a { color: var(--text-muted); text-decoration: none; }
 .player-links a:hover { color: var(--text-soft); }
-.player-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; }   /* (all on one line on a computer: keep it tight) */
+/* Always one line, whatever the time and the countdown say: too narrow for all of it (a phone), it scrolls sideways,
+   without a scrollbar. (A little padding: focus rings aren't cut off by the scrolling.) */
+.player-links { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.75rem; overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none; padding: 0.15rem 0.2rem; margin-inline: -0.2rem; }
+.player-links::-webkit-scrollbar { display: none; }
+.player-links > * { flex: none; white-space: nowrap; }
 /* "2026 Wrapped" and "Share image" next to the Steam link. */
 .player-action {
   padding: 0;

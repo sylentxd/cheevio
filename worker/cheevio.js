@@ -687,14 +687,20 @@ const lookupFields = ({ used, next, after }) => ({
 // A household or office on one address counts once. Signed-in accounts are counted one by one, as they say
 // they're here (/account/here); a visitor with none is a guest. Kept in the Scoreboard's memory only (presence).
 const ONLINE_WINDOW_MS = 130 * 1000;     // the page asks every minute: two missed asks and it's gone (social.js: ONLINE_SECONDS)
+const PULSE_MEMBERS_SECONDS = 15;      // the members online, counted again at most this often per data centre
 const ONLINE_MAX = 20000;                 // at most this many remembered (a flood can't fill the memory)
 
 async function pulse(env, ctx, cors, visitor) {
-  const [fuel, online] = await Promise.all([
+  // The members: counted as the who's-online list counts them (social.js: membersHere), so the pill and the list
+  // agree; kept PULSE_MEMBERS_SECONDS in each data centre. (The Scoreboard's own count: only if that one fails.)
+  const [fuel, online, members] = await Promise.all([
     steamFuel(env, ctx).catch(() => null),
     board(env, (it) => it.presence(visitor, Date.now())),
+    env.ACCOUNTS ? cached(ctx, "members-here", async () => ({
+      n: await env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts")).membersHere(Math.floor(Date.now() / 1000)),
+    }), PULSE_MEMBERS_SECONDS).catch(() => null) : null,
   ]);
-  return reply({ fuel, online: online?.online ?? null, members: online?.members ?? null, guests: online?.guests ?? null,
+  return reply({ fuel, online: online?.online ?? null, members: members?.n ?? online?.members ?? null, guests: online?.guests ?? null,
     notice: online?.notice ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 

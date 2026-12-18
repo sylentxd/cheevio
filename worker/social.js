@@ -658,6 +658,11 @@ export const socialMethods = {
     return { body: { people, more, members: here.length } };
   },
 
+  /** How many members are online right now (the top bar's pill, through /pulse): the same count as whoOnline's. */
+  membersHere(now) {
+    return this.sql.exec("SELECT COUNT(*) AS n FROM accounts WHERE here_at > ?", now - ONLINE_SECONDS).one().n;
+  },
+
   /** An account's online status: { now, last (Unix seconds, or null) }; hidden: null, or { hidden } to themselves. */
   onlineOf(row, me, now) {
     const self = me?.id === row.id;
