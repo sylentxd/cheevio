@@ -8387,6 +8387,8 @@ Type the name to confirm:`) !== row.name) return;
    * it lasts. Closed with its ×: that notice stays closed in this browser (a new one shows again).
    */
   const NOTICE_CLOSED_KEY = "cheevio.noticeClosed";
+  // The owner's sign-off at the end of a notice: "… - Sylent" (a hyphen or a dash).
+  const NOTICE_SIGNED = /\s+[-–—]\s*(Sylent)\s*$/i;
   function siteNotice(notice) {
     let bar = document.querySelector(".site-notice");
     const id = notice ? `${notice.until}:${notice.text}` : "";
@@ -8400,18 +8402,45 @@ Type the name to confirm:`) !== row.name) return;
     close.type = "button";
     close.setAttribute("aria-label", "Close the notice");
     close.addEventListener("click", () => { memory.set(NOTICE_CLOSED_KEY, id); bar.remove(); });
-    // An exclamation mark, then the words gliding across from left to right (still and centred with reduced motion: see the CSS).
-    // The pace follows the length: about the same reading speed for a short notice and a long one.
-    const mark = make("span", "site-notice-mark");
-    mark.setAttribute("aria-hidden", "true");
-    mark.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">'
-      + '<path d="M12 4v10"/><path d="M12 20h.01"/></svg>';
+    // A thin strip across the page: the words in the middle, still. Only words too long for it glide across, left
+    // to right (siteNoticeFit; still and wrapped with reduced motion: see the CSS). A warning starts with its sign.
+    // A closing "- Sylent" is said apart, as who it's from (NOTICE_SIGNED).
+    const signed = notice.text.match(NOTICE_SIGNED);
+    const text = signed ? notice.text.slice(0, signed.index) : notice.text;
     const words = make("span", "site-notice-text");
-    const track = make("span", "site-notice-track", notice.text);
-    words.style.setProperty("--notice-seconds", `${Math.max(12, Math.min(40, 8 + notice.text.length * 0.18))}s`);
+    const track = make("span", "site-notice-track", text);
+    const seconds = Math.max(12, Math.min(40, 8 + text.length * 0.18));
+    words.style.setProperty("--notice-seconds", `${seconds}s`);
+    bar.dataset.seconds = seconds;
     words.appendChild(track);
-    bar.append(mark, words, close);
+    if (notice.tone === "warn") {
+      const mark = make("span", "site-notice-mark");
+      mark.setAttribute("aria-hidden", "true");
+      mark.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+        + '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>';
+      bar.appendChild(mark);
+    }
+    bar.appendChild(words);
+    if (signed) {
+      const who = make("span", "site-notice-who", "· ");
+      who.appendChild(make("strong", "", signed[1]));
+      bar.appendChild(who);
+    }
+    bar.appendChild(close);
     app.before(bar);
+    siteNoticeFit(bar);
+    new ResizeObserver(() => siteNoticeFit(bar)).observe(bar);
+  }
+  /** Glide only when the words don't fit the strip (measured still, at their own width). */
+  function siteNoticeFit(bar) {
+    const words = bar.querySelector(".site-notice-text");
+    bar.classList.remove("site-notice--glide");
+    if (words.scrollWidth <= words.clientWidth + 1) return;
+    bar.classList.add("site-notice--glide");
+    // Not from fully off the edge (an empty strip for seconds): from where the words start at the strip's left edge,
+    // their share of the whole glide (the strip's width plus theirs) already gone.
+    const track = words.firstElementChild, width = track.offsetWidth;
+    track.style.animationDelay = `${-(width / (words.clientWidth + width)) * Number(bar.dataset.seconds)}s`;
   }
 
   function startPulse() {
