@@ -3887,17 +3887,18 @@
     banner.style.setProperty("--number-b", found[5]);
   }
 
-  /** The banner colours to pick from (each shown as its number's): see it at once, kept with your account. */
+  /** The banner colours to pick from (each as its banner looks, ringed in its number's colour): see it at once, kept with your account. */
   function makeBannerSwatches(banner, profile) {
     const row = make("div", "banner-swatches");
     const status = make("span", "banner-swatches-status");
-    const swatch = ([id, label, , , from, to]) => {
+    const swatch = ([id, label, from, to, accent]) => {
       const button = make("button", `banner-swatch${(profile.banner || "") === id ? " is-current" : ""}`);
       button.type = "button";
       button.title = label;
       button.setAttribute("aria-label", label);
-      button.style.setProperty("--banner-a", from);
+      button.style.setProperty("--banner-a", from);   // (the banner's own colours, ringed in its number's)
       button.style.setProperty("--banner-b", to);
+      button.style.setProperty("--ring", accent);
       button.addEventListener("click", async () => {
         const before = profile.banner || "";
         paintBanner(banner, id);

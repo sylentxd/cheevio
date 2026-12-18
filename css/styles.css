@@ -4055,12 +4055,15 @@ button.want:disabled { opacity: 0.45; cursor: default; }
   radial-gradient(110% 130% at 100% 100%, var(--banner-b), transparent 70%), linear-gradient(120deg, var(--banner-a), var(--banner-b)); }
 .social-banner--colour::after { background: linear-gradient(0deg, rgba(6, 6, 8, 0.55), transparent 65%); }
 
-/* The banner colours to pick from (makeBannerSwatches), under Edit. */
+/* The banner colours to pick from (makeBannerSwatches), under Edit: each painted as its banner is (.social-banner--colour),
+   ringed in the colour its number gets, so the dark ones stay easy to tell apart. The current one: a white ring around it. */
 .banner-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.banner-swatch { width: 1.8rem; height: 1.8rem; padding: 0; border: 2px solid rgba(255, 255, 255, 0.14); border-radius: 50%; cursor: pointer;
-  background: linear-gradient(135deg, var(--banner-a), var(--banner-b)); transition: transform 0.15s, border-color 0.15s; }
-.banner-swatch:hover, .banner-swatch:focus-visible { transform: scale(1.1); border-color: rgba(255, 255, 255, 0.5); }
-.banner-swatch.is-current { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.18); }
+.banner-swatch { width: 1.8rem; height: 1.8rem; padding: 0; border: 2px solid var(--ring, rgba(255, 255, 255, 0.14)); border-radius: 50%; cursor: pointer;
+  background: radial-gradient(130% 150% at 0% 0%, var(--banner-a), transparent 62%),
+    radial-gradient(110% 130% at 100% 100%, var(--banner-b), transparent 70%), linear-gradient(120deg, var(--banner-a), var(--banner-b));
+  transition: transform 0.15s, box-shadow 0.15s; }
+.banner-swatch:hover, .banner-swatch:focus-visible { transform: scale(1.1); }
+.banner-swatch.is-current { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px #fff; }
 .banner-swatches-status { color: var(--perfect); font-size: 0.82rem; }
 
 /* Guestbook emojis (makeCommentReactions): chips under an entry, yours lit; "+" opens the picker. */
