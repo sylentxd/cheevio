@@ -569,6 +569,8 @@ async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip
   if (url.pathname === "/art") return art(url, ctx, cors);
   if (url.pathname === "/store") return storeFacts(url, ctx, cors);
   if (url.pathname === "/wishlist") return wishlist(url, env, ctx, cors);
+  if (url.pathname === "/friend-games") return friendGames(url, env, ctx, cors);
+  if (url.pathname === "/store-games") return storeGames(ctx, cors);
   if (url.pathname === "/scoreboard") return scoreboard(url, env, ctx, cors);
   if (url.pathname === "/history") return history(url, env, ctx, cors);
   if (url.pathname === "/libraries") return libraries(env, ctx, cors);
@@ -1511,6 +1513,125 @@ async function wishlist(url, env, ctx, cors) {
   return reply({ games, count: wished.size }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
+// --- /friend-games: games a player's friends hunted that the player doesn't own (Hunt next's wheel) ----
+
+// Only friends on the scoreboard (public games, counted on Cheevio): their games are read from what Cheevio
+// keeps for them, so the only Steam call is the friends list (kept for an hour, as for the friends' board).
+const FRIEND_GAMES_FRIENDS = 15;   // friends read, picked at random
+const FRIEND_GAMES_PICKS = 15;     // games answered (the wheel takes 5, Shuffle others)
+const FRIEND_GAMES_SECONDS = 3600;
+
+/**
+ * GET /friend-games?steamid=7656…
+ *   { games: [{ appid, name, header, total, friends: [{ steamid, name, avatar, got }] }], friends, private? }
+ *   Games the player's friends on Cheevio have unlocked something in and the player doesn't own; friends:
+ *   how many friends are on Cheevio; private: the friends list isn't public.
+ */
+async function friendGames(url, env, ctx, cors) {
+  const steamid = String(url.searchParams.get("steamid") ?? "");
+  if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "No Steam account in the request." }, 400, cors);
+  if (!env.ACHIEVEMENTS || !env.SCOREBOARD) return reply({ games: [], friends: 0 }, 200, cors);
+  let found;
+  try {
+    found = await cached(ctx, `friendgames/${steamid}`, async () => {
+      const circle = await friendIds(steamid, env, ctx);
+      if (circle.private) return { games: [], friends: 0, private: true };
+      const onBoard = circle.ids.length ? (await board(env, (it) => it.friendsOnBoard(circle.ids))) ?? [] : [];
+      const asked = randomOrder(onBoard).slice(0, FRIEND_GAMES_FRIENDS);
+      const [mine, ...theirs] = await Promise.all([achievementStore(env, steamid).ownedIds().catch(() => null),
+        ...asked.map((friend) => achievementStore(env, friend.steamid).huntable().catch(() => []))]);
+      const owned = new Set(mine ?? []);
+      // Each game, with every friend asked who hunted it.
+      const games = new Map();
+      asked.forEach((friend, index) => {
+        for (const row of theirs[index]) {
+          if (owned.has(row.appid)) continue;
+          if (!games.has(row.appid)) games.set(row.appid, { appid: row.appid, total: row.total, friends: [] });
+          games.get(row.appid).friends.push({ steamid: friend.steamid, name: friend.name, avatar: friend.avatar, got: row.got });
+        }
+      });
+      // Picked a friend at a time, so one big library doesn't fill the wheel.
+      const lists = asked.map((friend, index) => randomOrder(theirs[index].filter((row) => games.has(row.appid))));
+      const picked = new Set();
+      for (let round = 0; picked.size < FRIEND_GAMES_PICKS && lists.some((list) => list.length); round++) {
+        for (const list of lists) {
+          while (list.length && picked.has(list[0].appid)) list.shift();
+          if (list.length && picked.size < FRIEND_GAMES_PICKS) picked.add(list.shift().appid);
+        }
+      }
+      const named = await Promise.all([...picked].map(async (appid) => ({ ...games.get(appid), ...(await storeInfo(appid, ctx)) })));
+      return { games: named.filter((game) => game.name), friends: onBoard.length };
+    }, FRIEND_GAMES_SECONDS);
+  } catch (error) {
+    if (error.outage || error.keyDown) throw error;
+    console.error("friend games:", error);
+    return reply({ error: "Steam didn't answer. Try again in a minute." }, 502, cors);
+  }
+  return reply(found, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
+// --- /store-games: games with achievements from the Steam store, at random (Hunt next's wheel) ---------
+
+// From the store's own search (no key, so none of the key's calls): games only (category1 998), with Steam
+// achievements (category2 22), in its usual order, which puts the better-known ones first. A few pages at random
+// from the first STORE_GAMES_DEPTH, the same for everyone for an hour; the page leaves out the ones the player owns.
+const STORE_GAMES_DEPTH = 3000;
+const STORE_GAMES_PAGES = 2;
+const STORE_GAMES_PAGE = 50;
+const STORE_GAMES_SECONDS = 3600;
+
+/**
+ * GET /store-games
+ *   { games: [{ appid, name, image, price (euro cents; 0: free; null: not for sale), discount }] }
+ *   Adult-only games (content descriptors 3, 4) are left out.
+ */
+async function storeGames(ctx, cors) {
+  const hour = Math.floor(Date.now() / (STORE_GAMES_SECONDS * 1000));
+  const found = await cached(ctx, `storegames/${hour}`, async () => {
+    const starts = new Set();
+    while (starts.size < STORE_GAMES_PAGES) starts.add(Math.floor(Math.random() * (STORE_GAMES_DEPTH / STORE_GAMES_PAGE)) * STORE_GAMES_PAGE);
+    const pages = await Promise.all([...starts].map(async (start) => {
+      const response = await fetch("https://store.steampowered.com/search/results/?" + new URLSearchParams({
+        query: "", start: String(start), count: String(STORE_GAMES_PAGE), category1: "998", category2: "22", infinite: "1", cc: "de", l: "english",
+      })).catch(() => null);
+      if (!response?.ok) return [];
+      const html = String((await response.json().catch(() => null))?.results_html ?? "");
+      return html.split("<a ").slice(1).map(storeSearchRow).filter(Boolean);
+    }));
+    const games = [...new Map(pages.flat().map((game) => [game.appid, game])).values()];
+    return games.length ? { games } : null;   // null: not kept, asked again next time
+  }, STORE_GAMES_SECONDS);
+  if (!found) return reply({ error: "The Steam store didn't answer. Try again in a minute." }, 502, cors);
+  return reply(found, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
+/** One row of the store's search results (its HTML): { appid, name, image, price, discount }, or null. */
+function storeSearchRow(row) {
+  const appid = Number(row.match(/data-ds-appid="(\d+)"/)?.[1]);
+  const name = decodeEntities(row.match(/<span class="title">([^<]*)<\/span>/)?.[1] ?? "").trim();
+  if (!appid || !name) return null;
+  const descriptors = JSON.parse(row.match(/data-ds-descids="(\[[\d,]*\])"/)?.[1] ?? "[]");
+  if (descriptors.includes(3) || descriptors.includes(4)) return null;
+  const image = row.match(/<img src="(https:\/\/[^"]+)"/)?.[1] ?? "";
+  const cents = row.match(/data-price-final="(\d+)"/)?.[1];
+  return { appid, name, image, price: cents == null ? null : Number(cents), discount: Number(row.match(/data-discount="(\d+)"/)?.[1]) || 0 };
+}
+
+/** The few HTML entities a game's name has in the store's markup. */
+function decodeEntities(text) {
+  return text.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+}
+
+/** The items in a random order (a copy). */
+function randomOrder(items) {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
 // --- Hunt Score -------------------------------------------------------------------------------------
 
 // The same rules as the page's js/score.js (keep the two in step): points for an achievement grow
@@ -2441,6 +2562,12 @@ export class Scoreboard extends DurableObject {
     return out;
   }
 
+  /** Which of these players are on the scoreboard (and not hidden there): [{ steamid, name, avatar }] (/friend-games). */
+  friendsOnBoard(ids) {
+    return this.sql.exec(`SELECT steamid, name, avatar FROM players WHERE steamid IN (SELECT value FROM json_each(?))
+      AND rules = ? AND score > 0 AND ${SHOWN} AND steamid NOT IN (SELECT steamid FROM hidden)`, JSON.stringify(ids), SCORE_RULES).toArray();
+  }
+
   /** Whether this player hid themselves (selfHide). */
   veiled(steamid) {
     return this.sql.exec("SELECT 1 FROM veiled WHERE steamid = ?", steamid).toArray().length > 0;
@@ -3326,6 +3453,19 @@ export class AchievementStore extends DurableObject {
         ON CONFLICT (appid) DO UPDATE SET stamp = excluded.stamp, count = excluded.count, until = excluded.until`,
         Number(appid), String(stamp), count, until);
     }
+  }
+
+  /** The player's games as last listed (appids), or null when no list was kept yet (/friend-games). */
+  async ownedIds() {
+    const list = this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games;
+    return list == null ? null : Object.keys(JSON.parse(list)).map(Number);
+  }
+
+  /** The kept games with something unlocked: [{ appid, total, got }], at most `limit`, the furthest along first (/friend-games). */
+  async huntable(limit = 200) {
+    return this.sql.exec(`SELECT appid, total, got FROM (SELECT appid, json_array_length(data) AS total,
+        (SELECT COUNT(*) FROM json_each(games.data) WHERE json_extract(value, '$.achieved')) AS got FROM games)
+      WHERE total > 0 AND got > 0 ORDER BY got * 1.0 / total DESC LIMIT ?`, limit).toArray();
   }
 
   /** Which of these games are in the player's library, as last listed (accounts.js: Hunting buddies); `listed`: whether it ever was. */

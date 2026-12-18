@@ -136,6 +136,21 @@
     return { games: body.games ?? [], count: Number(body.count) || 0 };
   };
 
+  /**
+   * Games the player's friends on Cheevio hunted and the player doesn't own (Hunt next's wheel):
+   * { games: [{ appid, name, header, total, friends: [{ steamid, name, avatar, got }] }], friends, private }.
+   */
+  const friendGames = async (steamid) => {
+    const body = await request("/friend-games", { steamid });
+    return { games: Array.isArray(body.games) ? body.games : [], friends: Number(body.friends) || 0, private: Boolean(body.private) };
+  };
+
+  /** Games with achievements from the Steam store, at random (Hunt next's wheel): [{ appid, name, image, price, discount }]. */
+  const storeGames = async () => {
+    const body = await request("/store-games", {});
+    return Array.isArray(body.games) ? body.games : [];
+  };
+
   /** A game's header picture from the Steam store ("" when none): for the newer games whose picture isn't at the usual address. */
   const art = async (appid) => String((await request("/art", { appid }))?.header ?? "");
 
@@ -334,7 +349,7 @@
   }
 
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
     accountDetails, accountSignOut, accountUnlink, accountBan, adminComments, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
     adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,

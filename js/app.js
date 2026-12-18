@@ -11041,6 +11041,12 @@ Type the name to confirm:`) !== row.name) return;
     },
   };
   const HUNT_ORDER = ["big", "small", "past"];
+  // (Only the wheel's: a game never played, picked by its "Not played yet" choice.)
+  HUNT_KINDS.unplayed = {
+    label: "Not played yet",
+    about: (game) => `In the library and never played: ${size(game)}.`,
+    tag: "unplayed",
+  };
 
   /** "120 achievements, 15 h played" (play time only when there is some). */
   const size = (game) =>
@@ -11091,6 +11097,8 @@ Type the name to confirm:`) !== row.name) return;
     const steamid = player.profile?.steamid ?? "";
     let picked = { ...huntPicks()[steamid] };   // kind → appid on screen
     let wish = null;        // a wishlist deal from Dealium (setWish), shown after the others
+    let games = [];         // the summaries, as loaded so far (for the wheel)
+    const wheel = makeHuntWheel(() => games);
 
     const shuffle = make("button", "button button--small", "Shuffle");
     shuffle.type = "button";
@@ -11118,15 +11126,21 @@ Type the name to confirm:`) !== row.name) return;
       if (!kinds.length && !wish) return section.replaceChildren();
       shuffle.hidden = HUNT_ORDER.every((kind) => pools[kind].size <= 1);
       const head = make("div", "games-head");
-      head.append(make("h2", "section-title", "Hunt next"), shuffle);
+      const actions = make("div", "hunt-actions");
+      actions.append(wheel.toggle, shuffle);
+      head.append(make("h2", "section-title", "Hunt next"), actions);
       const list = make("ol", `hunt-list${wish ? " hunt-list--wish" : ""}`);
       for (const kind of kinds) list.appendChild(makeHuntCard(pools[kind].get(picked[kind]), kind));
       if (wish) list.appendChild(wish.none ? makeWishNone(wish) : makeWishCard(wish));
       const note = make("p", "hunt-note", `Quick: up to ${HUNT_QUICK} achievements. Big: ${HUNT_QUICK + 1} to ${HUNT_MOST}. New picks every day.`);
-      section.replaceChildren(head, ...(kinds.length ? [note] : []), list);
+      // (The wheel stays put, not taken out and back: that would cut a spin short.)
+      for (const child of [...section.children]) if (child !== wheel.panel) child.remove();
+      if (wheel.panel.parentNode !== section) section.append(wheel.panel);
+      wheel.panel.before(head, ...(kinds.length ? [note] : []), list);
     }
 
     function render(summaries) {
+      games = summaries;
       pools = huntPools(summaries);
       // Keep the picks that still fit their kind (sizes shift a little as games load), fill the rest.
       for (const kind of HUNT_ORDER) if (!pools[kind].has(picked[kind])) delete picked[kind];
@@ -11168,6 +11182,334 @@ Type the name to confirm:`) !== row.name) return;
     text.append(title, makeHuntLeft(game.total - game.unlocked, game.completion));
     head.appendChild(text);
     card.append(head, makeProgressBar(game.completion));
+    item.appendChild(card);
+    return item;
+  }
+
+  // --- Hunt next: the wheel ---------------------------------------------------------------------------
+
+  /**
+   * Where the wheel's games come from, each a choice under it: [id, label, what it says in the legend].
+   *   unplayed  games in the library never played, with achievements (sensible ones: see huntPools)
+   *   store     games with achievements from the Steam store, at random (/store-games), not owned
+   *   friends   games a friend on Cheevio has unlocked something in, not owned (/friend-games)
+   */
+  const WHEEL_SOURCES = [
+    ["unplayed", "Not played yet", "In the library, never played"],
+    ["store", "From the Steam store", "From the Steam store"],
+    ["friends", "Friends' games you don't own", "Friends' games, not owned"],
+  ];
+  const WHEEL_DEFAULT = ["unplayed", "store"];
+  const WHEEL_KEY = "cheevio.wheelSources";   // the choices, kept for next time
+  const WHEEL_EACH = 5;       // games from each chosen source…
+  const WHEEL_ALONE = 10;     // …or this many when only one is chosen
+  const WHEEL_TURNS = 6;      // whole turns before it settles
+  const WHEEL_SECONDS = 5;
+  const friendGamesOf = new Map();   // steamid → the promise of its friends' games, asked once per visit
+  let storeGamesAsked = null;        // the promise of the store's games, asked once per visit
+
+  /** The library's never-played games worth a spin: with achievements, not endless, nothing as good as unobtainable. */
+  const unplayedGames = (summaries) => summaries.filter((game) => game.loaded && game.total && !game.playtime && !game.unlocked
+    && game.total <= HUNT_MOST && !missingOf(game).some((item) => item.percent != null && item.percent < HUNT_RAREST));
+
+  /**
+   * "Spin the wheel" in Hunt next, a popup: games from the chosen sources (WHEEL_SOURCES), taken in turn round the
+   * wheel, and a spin that picks one. A source short of games leaves its place to the others. `getGames`:
+   * the library's game summaries as loaded so far.
+   */
+  function makeHuntWheel(getGames) {
+    const toggle = make("button", "button button--small hunt-wheel-toggle", "Spin the wheel");
+    toggle.type = "button";
+    toggle.setAttribute("aria-haspopup", "dialog");
+    // A popup (kept in the section while closed, so the wheel and its games stay as they were for the next open).
+    const panel = make("dialog", "hunt-wheel-dialog");
+    panel.setAttribute("aria-labelledby", "hunt-wheel-title");
+    const title = make("h2", "hunt-wheel-title", "Spin the wheel");
+    title.id = "hunt-wheel-title";
+    const shut = make("button", "account-dialog-close hunt-wheel-close", "×");
+    shut.type = "button";
+    shut.setAttribute("aria-label", "Close");
+    shut.addEventListener("click", () => panel.close());
+    // A click on the dimmed page around it closes it too (not one that started inside, e.g. selecting text).
+    let downOutside = false;
+    panel.addEventListener("pointerdown", (event) => { downOutside = event.target === panel; });
+    panel.addEventListener("click", (event) => { if (event.target === panel && downOutside) panel.close(); });
+    const body = make("div", "hunt-wheel");
+    const profile = player.profile;
+    const own = profile?.steamid && profile.steamid === myProfile()?.steamid;
+    const whose = own ? "your" : `${profile?.name ?? "their"}'s`;
+
+    const kept = memory.get(WHEEL_KEY);
+    const chosen = new Set(Array.isArray(kept) && kept.some((id) => WHEEL_SOURCES.some(([source]) => source === id)) ? kept : WHEEL_DEFAULT);
+    const answers = { friends: null, store: null };   // what /friend-games and /store-games said (false: failed)
+    let slices = [];          // [{ source, game }]
+    let turned = 0;           // the disc's rotation now (degrees)
+    let spinning = false;
+
+    // The choices: one checkbox each (at least one stays chosen).
+    const sources = make("fieldset", "hunt-wheel-sources");
+    sources.appendChild(make("legend", "hunt-wheel-sources-title", "On the wheel"));
+    const boxes = WHEEL_SOURCES.map(([id, label]) => {
+      const choice = make("label", `hunt-wheel-source hunt-wheel-source--${id}`);
+      const box = make("input");
+      box.type = "checkbox";
+      box.checked = chosen.has(id);
+      box.addEventListener("change", () => {
+        if (box.checked) chosen.add(id); else chosen.delete(id);
+        memory.set(WHEEL_KEY, [...chosen]);
+        lockLast();
+        ask();
+        if (!spinning) fill();
+      });
+      choice.append(box, make("span", "hunt-wheel-swatch"), label);
+      sources.appendChild(choice);
+      return box;
+    });
+    /** The last chosen source can't be unchosen: the wheel needs something on it. */
+    const lockLast = () => boxes.forEach((box) => { box.disabled = box.checked && chosen.size === 1; });
+    lockLast();
+
+    const disc = make("div", "hunt-wheel-disc");
+    const stage = make("div", "hunt-wheel-stage");
+    stage.append(disc, make("span", "hunt-wheel-pointer"));
+    stage.setAttribute("aria-hidden", "true");
+    const legend = make("ul", "hunt-wheel-legend");
+    const note = make("p", "hunt-wheel-note");
+    const spin = make("button", "button hunt-wheel-spin", "Spin");
+    spin.type = "button";
+    const again = make("button", "button button--small", "New games");
+    again.type = "button";
+    const buttons = make("div", "hunt-wheel-buttons");
+    buttons.append(spin, again);
+    const result = make("div", "hunt-wheel-result");
+    result.setAttribute("role", "status");
+    const side = make("div", "hunt-wheel-side");
+    side.append(sources, legend, buttons, note, result);
+    body.append(stage, side);
+    panel.append(shut, title, body);
+    // Opening the game the wheel picked: the popup closes as the page moves on.
+    result.addEventListener("click", (event) => { if (event.target.closest("a")) panel.close(); });
+
+    toggle.addEventListener("click", () => {
+      if (panel.open) return;
+      ask();
+      if (!slices.length) fill();
+      panel.showModal();
+      spin.focus();
+    });
+    again.addEventListener("click", () => { if (!spinning) fill(); });
+    spin.addEventListener("click", spinIt);
+
+    /** Ask for the chosen sources that come from the helper (once a visit each), then fill the wheel again. */
+    function ask() {
+      const settle = (source) => (answer) => {
+        answers[source] = answer ?? false;
+        if (!spinning && chosen.has(source)) fill();
+      };
+      if (chosen.has("store") && answers.store === null) {
+        storeGamesAsked ??= api.storeGames().catch(() => null);
+        storeGamesAsked.then(settle("store"));
+      }
+      if (chosen.has("friends") && answers.friends === null && profile?.steamid) {
+        if (!friendGamesOf.has(profile.steamid)) friendGamesOf.set(profile.steamid, api.friendGames(profile.steamid).catch(() => null));
+        friendGamesOf.get(profile.steamid).then(settle("friends"));
+      }
+    }
+
+    /** Each chosen source's games: [{ source, game }], or null while it's still being asked. */
+    function candidates(source) {
+      const owned = new Set((profile?.games ?? []).map((game) => game.appid));
+      if (source === "unplayed") return unplayedGames(getGames()).map((game) => ({ source, game }));
+      if (!answers[source]) return answers[source] === false ? [] : null;
+      const games = source === "store" ? answers.store : answers.friends.games;
+      return games.filter((game) => !owned.has(game.appid)).map((game) => ({ source, game }));
+    }
+
+    /** Pick new games for the wheel and draw it. */
+    function fill() {
+      const ids = WHEEL_SOURCES.map(([id]) => id).filter((id) => chosen.has(id));
+      const each = ids.length === 1 ? WHEEL_ALONE : WHEEL_EACH;
+      const lists = Object.fromEntries(ids.map((id) => [id, candidates(id)]));
+      const picked = Object.fromEntries(ids.map((id) => [id, pickRandom(lists[id] ?? [], each)]));
+      // A source short of games: the others fill its places (when they can).
+      let short = ids.length * each - ids.reduce((sum, id) => sum + picked[id].length, 0);
+      for (const id of ids) {
+        if (short <= 0) break;
+        const more = pickRandom((lists[id] ?? []).filter((item) => !picked[id].includes(item)), short);
+        picked[id].push(...more);
+        short -= more.length;
+      }
+      // In turn round the wheel, so no source bunches up.
+      slices = [];
+      for (let i = 0; i < Math.max(0, ...ids.map((id) => picked[id].length)); i++) {
+        for (const id of ids) if (picked[id][i]) slices.push(picked[id][i]);
+      }
+      result.replaceChildren();
+      spin.textContent = "Spin";
+      drawWheel();
+      drawLegend();
+      spin.disabled = slices.length < 2;
+      note.replaceChildren(...ids.map((id) => sourceNote(id, lists[id], each)).filter(Boolean).map((text) => make("span", "hunt-wheel-note-line", text)));
+    }
+
+    /** Why a source has fewer games than it should (nothing when it has enough). */
+    function sourceNote(source, list, each) {
+      if (list === null) return source === "store" ? "Picking games from the Steam store…" : `Looking through ${whose} friends' games…`;
+      if (list.length >= each) return "";
+      if (source === "unplayed") {
+        return list.length ? `Only ${counted(list.length, "game")} with achievements never played.`
+          : `Every game with achievements in ${whose} library has been played.`;
+      }
+      if (source === "store") return answers.store === false ? "Couldn't reach the Steam store just now." : "";
+      const friends = answers.friends;
+      if (friends === false) return "Couldn't look through the friends' games just now.";
+      if (friends.private) return `${own ? "Your" : `${profile.name}'s`} Steam friends list is private, so there are no friends' games.`;
+      if (!friends.friends) return `None of ${whose} Steam friends are on Cheevio yet, so there are no friends' games.`;
+      return list.length ? `Only ${counted(list.length, "game")} from friends that ${own ? "you don't" : "they don't"} own.`
+        : `No games from friends that ${own ? "you don't" : "they don't"} own yet.`;
+    }
+
+    function drawLegend() {
+      legend.replaceChildren();
+      for (const [id, , label] of WHEEL_SOURCES) {
+        const count = slices.filter((slice) => slice.source === id).length;
+        if (!count) continue;
+        const item = make("li", `hunt-wheel-key hunt-wheel-key--${id}`);
+        item.append(make("span", "hunt-wheel-swatch"), `${label} · ${count}`);
+        legend.appendChild(item);
+      }
+    }
+
+    /** The disc: one slice per game, its name along the slice. */
+    function drawWheel() {
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", "-100 -100 200 200");
+      const count = slices.length;
+      const step = 360 / Math.max(count, 1);
+      const point = (deg, r) => {
+        const rad = (deg - 90) * Math.PI / 180;
+        return `${(Math.cos(rad) * r).toFixed(2)} ${(Math.sin(rad) * r).toFixed(2)}`;
+      };
+      const shades = {};
+      if (!count) {
+        const empty = document.createElementNS(ns, "circle");
+        empty.setAttribute("r", "96");
+        empty.setAttribute("class", "hunt-wheel-slice hunt-wheel-slice--empty");
+        svg.appendChild(empty);
+      }
+      slices.forEach((slice, index) => {
+        const from = index * step, to = from + step;
+        const path = document.createElementNS(ns, count === 1 ? "circle" : "path");
+        if (count === 1) path.setAttribute("r", "96");
+        else path.setAttribute("d", `M 0 0 L ${point(from, 96)} A 96 96 0 ${step > 180 ? 1 : 0} 1 ${point(to, 96)} Z`);
+        shades[slice.source] = (shades[slice.source] ?? 0) + 1;
+        path.setAttribute("class", `hunt-wheel-slice hunt-wheel-slice--${slice.source}${shades[slice.source] % 2 ? "" : "-2"}`);
+        svg.appendChild(path);
+        // The name: from near the rim towards the middle, read from the outside in.
+        const label = document.createElementNS(ns, "text");
+        label.setAttribute("class", `hunt-wheel-label${slice.source === "friends" ? " hunt-wheel-label--dark" : ""}`);   // (dark on the light slices)
+        label.setAttribute("transform", `rotate(${from + step / 2 - 90}) translate(88 0)`);
+        label.setAttribute("text-anchor", "end");
+        label.setAttribute("dominant-baseline", "central");
+        const name = slice.game.name ?? "";
+        label.textContent = name.length > 17 ? `${name.slice(0, 16).trimEnd()}…` : name;
+        svg.appendChild(label);
+      });
+      const hub = document.createElementNS(ns, "circle");
+      hub.setAttribute("r", "14");
+      hub.setAttribute("class", "hunt-wheel-hub");
+      svg.appendChild(hub);
+      disc.replaceChildren(svg);
+    }
+
+    /** Spin: the winner is drawn first, then the disc turns to bring it under the pointer (at the top). */
+    function spinIt() {
+      if (spinning || slices.length < 2) return;
+      spinning = true;
+      spin.disabled = again.disabled = true;
+      boxes.forEach((box) => { box.disabled = true; });
+      result.replaceChildren();
+      const step = 360 / slices.length;
+      const winner = Math.floor(Math.random() * slices.length);
+      const jitter = (Math.random() - 0.5) * step * 0.7;   // not always dead centre
+      const target = (360 - (winner * step + step / 2) + jitter + 360) % 360;
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      turned += (still ? 0 : WHEEL_TURNS * 360) + ((target - (turned % 360)) + 360) % 360;
+      disc.style.transitionDuration = still ? "0.3s" : `${WHEEL_SECONDS}s`;
+      disc.style.transform = `rotate(${turned}deg)`;
+      let done = false;
+      const land = () => {
+        if (done) return;
+        done = true;
+        spinning = false;
+        spin.disabled = again.disabled = false;
+        boxes.forEach((box) => { box.disabled = false; });
+        lockLast();
+        spin.textContent = "Spin again";
+        showResult(slices[winner]);
+      };
+      disc.addEventListener("transitionend", land, { once: true });
+      setTimeout(land, (still ? 0.3 : WHEEL_SECONDS) * 1000 + 300);   // (in case transitionend never comes)
+    }
+
+    function showResult(slice) {
+      const list = make("ol", "hunt-list hunt-wheel-picked");
+      list.appendChild(slice.source === "unplayed" ? makeHuntCard(slice.game, "unplayed")
+        : slice.source === "store" ? makeStoreGameCard(slice.game) : makeFriendGameCard(slice.game));
+      result.replaceChildren(make("p", "hunt-wheel-says", "The wheel says:"), list);
+    }
+
+    return { toggle, panel };
+  }
+
+  /** A store game on the wheel: opens it (not owned: every achievement, to size it up), with its price. */
+  function makeStoreGameCard(game) {
+    const item = make("li");
+    const card = makeNavLink("hunt-card hunt-card--store", { u: player.input, app: game.appid });
+    const head = make("span", "hunt-head");
+    head.appendChild(makeImage("hunt-icon hunt-icon--wide", game.image || headerImage(game.appid)));
+    const text = make("span", "hunt-text");
+    const title = make("span", "hunt-title");
+    const tag = make("span", "hunt-tag hunt-tag--store", "Steam store");
+    tag.title = "Not in this library: a game with achievements from the Steam store, picked at random. Opens its achievements, to size it up before buying.";
+    const name = make("span", "hunt-name", game.name);
+    name.title = game.name;
+    title.append(name, tag);
+    const line = make("span", "hunt-left");
+    const price = game.price == null ? "" : game.price === 0 ? "Free" : `€${(game.price / 100).toFixed(2)}`;
+    line.append(price ? make("span", "hunt-price", price) : "Not for sale right now", game.discount ? ` −${game.discount}%` : "", " · has achievements");
+    text.append(title, line);
+    head.appendChild(text);
+    card.appendChild(head);
+    item.appendChild(card);
+    return item;
+  }
+
+  /** A friend's game on the wheel: opens it (not owned: every achievement, to size it up), with who hunted it. */
+  function makeFriendGameCard(game) {
+    const item = make("li");
+    const card = makeNavLink("hunt-card hunt-card--friend", { u: player.input, app: game.appid });
+    const head = make("span", "hunt-head");
+    head.appendChild(makeImage("hunt-icon hunt-icon--wide", game.header || headerImage(game.appid)));
+    const text = make("span", "hunt-text");
+    const title = make("span", "hunt-title");
+    const tag = make("span", "hunt-tag hunt-tag--friend", "Friend's game");
+    tag.title = "Not in this library: a friend on Cheevio has hunted it. Opens its achievements, to size it up before buying.";
+    const name = make("span", "hunt-name", game.name);
+    name.title = game.name;
+    title.append(name, tag);
+    const best = [...game.friends].sort((a, b) => b.got - a.got)[0];
+    const line = make("span", "hunt-left");
+    const faces = make("span", "hunt-friend-faces");
+    for (const friend of game.friends.slice(0, 3)) faces.appendChild(makeImage("hunt-friend-face", friend.avatar, ""));
+    const others = game.friends.length - 1;
+    line.append(faces, `${best.name}: `, make("span", "hunt-left-count", `${format.number(best.got)}/${format.number(game.total)}`),
+      best.got >= game.total ? " · perfect" : "", others ? ` · +${others} ${others === 1 ? "friend" : "friends"}` : "");
+    line.title = game.friends.map((friend) => `${friend.name}: ${friend.got}/${game.total}`).join("\n");
+    text.append(title, line);
+    head.appendChild(text);
+    card.append(head, makeProgressBar(Math.round(best.got / game.total * 1000) / 10));
     item.appendChild(card);
     return item;
   }
