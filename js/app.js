@@ -4411,7 +4411,7 @@
         button.hidden = answer.by === "owner";
         button.textContent = hidden ? "Put me back on it" : "Hide me from it";
         line.textContent = answer.by === "owner" ? "Cheevio took your profile off the scoreboard. Send a message to have it back."
-          : hidden ? "You're hidden from the scoreboards and the weekly challenge. You're still counted and keep your rosettes, so you come back right where you'd be."
+          : hidden ? "You're hidden from the scoreboards and the weekly challenge. You're still counted and keep your rosettes, so you come back right where you'd be. (The boards catch up within a minute.)"
           : "You're on the scoreboard. Only verified profiles like yours can take themselves off.";
       };
       const ask = async (body) => {
@@ -11063,15 +11063,22 @@ Type the name to confirm:`) !== row.name) return;
       about.append(country
         ? `Public Steam profiles from ${countryName(country)} looked up on Cheevio, ranked by Hunt Score once all their games are counted.`
         : "Public Steam profiles looked up on Cheevio, ranked by Hunt Score once all their games are counted.");
-      // Rather not be here: the way off is a verified account (worker/social.js: board-hide).
-      const own = Boolean(accountInfo?.name);
-      about.append(" Rather not be listed? ", own
-        ? makeNavLink("", { p: accountInfo.name })
-        : makeNavLink("", { account: "" }));
-      about.lastChild.textContent = own ? "Hide yourself from your profile's Edit panel." : "Make a Cheevio account";
-      if (!own) about.append(", link your Steam profile, and hide yourself.");
     }
     intro.appendChild(about);
+    // Rather not be listed: its own line, the way off (a verified account: worker/social.js, board-hide).
+    if (!among) {
+      const own = Boolean(accountInfo?.name);
+      const unlist = make("p", "board-unlist");
+      const go = own ? makeNavLink("button button--small board-unlist-go", { p: accountInfo.name })
+        : makeNavLink("button button--small board-unlist-go", { account: "" });
+      go.textContent = own ? "Hide me →" : "Make an account →";
+      unlist.append(make("strong", "board-unlist-title", "Rather not be listed?"),
+        make("span", "board-unlist-text", own
+          ? "Hide yourself from your profile's Edit panel (Steam profile linked). You stay counted and keep your rosettes."
+          : "Make a free Cheevio account, link your Steam profile, and hide yourself. You stay counted and keep your rosettes."),
+        go);
+      intro.appendChild(unlist);
+    }
 
     // Only you on your friends board: say why it's lonely, and how to fill it.
     const friendsHint = () => make("p", "board-mine-hint", hidden

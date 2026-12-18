@@ -1942,6 +1942,12 @@ a.challenge-name:hover { color: var(--perfect); }
 .challenge-nudge .button { flex: none; }
 .board-about { margin: 0; color: var(--text-muted); font-size: 0.875rem; line-height: 1.5; }
 .board-about a { color: var(--text-soft); }
+/* "Rather not be listed?": its own line, an outlined box with the way off */
+.board-unlist { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; margin: 0.75rem 0 0; padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line-hover); border-left: 3px solid var(--perfect); border-radius: 8px; background: var(--panel); font-size: 0.875rem; line-height: 1.45; }
+.board-unlist-title { color: var(--text); }
+.board-unlist-text { flex: 1 1 18rem; color: var(--text-soft); }
+.board-unlist-go { margin-left: auto; white-space: nowrap; }
 /* The title: a crimson trophy tile beside a big "Scoreboard", and under it where (globe or flag, name)
    and how many hunters. */
 .board-heading { display: flex; align-items: center; gap: 1rem; min-width: 0; }
