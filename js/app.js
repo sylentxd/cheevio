@@ -3882,6 +3882,12 @@
     ["violet", "Violet", "#2c1460", "#0c0720", "#8b5cff", "#d0bcff"], ["plum", "Plum", "#47123f", "#140512", "#e04fc4", "#ffb8ef"],
     ["slate", "Slate", "#232c3a", "#0a0d12", "#8195b5", "#dbe5f5"], ["midnight", "Midnight", "#12123a", "#040410", "#6a6cff", "#c0c1ff"],
     ["aurora", "Aurora", "#063a36", "#2a0e4e", "#19d3b0", "#b794ff"], ["dusk", "Dusk", "#4a0d2a", "#3a2408", "#ff4f8b", "#ffb96f"],
+    ["rose", "Rose", "#4a1a24", "#16080b", "#ff7a93", "#ffd0da"], ["copper", "Copper", "#3d1f12", "#120806", "#d9774a", "#ffc9ab"],
+    ["lime", "Lime", "#25360a", "#0b1104", "#9bd61e", "#e2ff9f"], ["ice", "Ice", "#16384a", "#060f15", "#7fd4ff", "#dcf4ff"],
+    ["blood-moon", "Blood moon", "#3a0606", "#0a0202", "#e0261f", "#ff9b8f"], ["toxic", "Toxic", "#123d14", "#2a3304", "#3dff6a", "#e7ff5c"],
+    ["sunset", "Sunset", "#4a1a10", "#2a0a2e", "#ff7a3d", "#ff9fe0"], ["steel", "Steel", "#2a2f36", "#0b0c0e", "#a9b3c2", "#f1f4f8"],
+    ["sakura", "Sakura", "#3e1a2e", "#120810", "#ff8cc6", "#ffe0f0"], ["deep-sea", "Deep sea", "#04283a", "#01060d", "#1aa0c8", "#9ff0ff"],
+    ["mint", "Mint", "#0d3a2e", "#04110d", "#3ee6b0", "#c8ffee"], ["mono", "Mono", "#1d1d1f", "#050506", "#d8d8d8", "#ffffff"],
   ];
 
   /** Colour a banner with one of BANNERS (black when it's none of them). */

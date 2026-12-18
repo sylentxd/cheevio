@@ -73,7 +73,8 @@ const KNOWN_NAME = /^(?=.{1,32}$)[\p{L}\p{N}_.-]+(?: [\p{L}\p{N}_.-]+)*$/u;   //
 export const OWNER_STEAMID = "76561198236452270";
 export const SHOWCASE = 6;
 // The banner colours an account can pick (js/app.js: BANNERS has the colours themselves).
-const BANNERS = ["crimson", "ember", "gold", "forest", "teal", "ocean", "violet", "plum", "slate", "midnight", "aurora", "dusk"];            // cheevos an account can feature at the top of its profile
+const BANNERS = ["crimson", "ember", "gold", "forest", "teal", "ocean", "violet", "plum", "slate", "midnight", "aurora", "dusk",
+  "rose", "copper", "lime", "ice", "blood-moon", "toxic", "sunset", "steel", "sakura", "deep-sea", "mint", "mono"];
 const COMMENT_MAX = 280;              // characters
 const COMMENTS_SHOWN = 50;
 const COMMENT_GAP = 15;               // seconds between one account's comments
