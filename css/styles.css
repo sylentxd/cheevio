@@ -1446,9 +1446,57 @@ a.segmented-button { text-decoration: none; }
 .hunt-wheel-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .hunt-wheel-note { display: grid; gap: 0.15rem; margin: 0; color: var(--text-muted); font-size: 0.78rem; }
 .hunt-wheel-note:empty, .hunt-wheel-result:empty { display: none; }
-.hunt-wheel-says { margin: 0 0 0.4rem; color: var(--text-soft); font-size: 0.78rem; }
-.hunt-wheel-picked { grid-template-columns: minmax(0, 1fr); max-width: 26rem; animation: hunt-wheel-in 0.4s ease-out; }
+/* The pick: its slice lit up and pulsing (the rest dimmed), then its card popping in with a glow and confetti. */
+.hunt-wheel-slice, .hunt-wheel-label { transition: opacity 0.35s; }
+.has-winner .hunt-wheel-slice:not(.is-winner), .has-winner .hunt-wheel-label:not(.is-winner) { opacity: 0.3; }
+.hunt-wheel-slice.is-winner { stroke: #fff0f3; stroke-opacity: 1; stroke-width: 1.6; animation: hunt-wheel-win 0.8s ease-in-out 3; }
+@keyframes hunt-wheel-win { 50% { filter: brightness(1.45) drop-shadow(0 0 4px #ff4d6d); } }
+.hunt-wheel-reveal { position: relative; }
+.hunt-wheel-says {
+  margin: 0 0 0.5rem;
+  color: #ff8fa3;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  animation: hunt-wheel-in 0.3s ease-out;
+}
+.hunt-wheel-picked { grid-template-columns: minmax(0, 1fr); max-width: 28rem; animation: hunt-wheel-pop 0.55s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+.hunt-wheel-picked .hunt-card {
+  gap: 0.6rem;
+  padding: 0.8rem 0.9rem 0.85rem 0.75rem;
+  border-color: #a4133c;
+  background: linear-gradient(135deg, rgba(89, 13, 34, 0.55), var(--panel) 70%);
+  animation: hunt-wheel-glow 1.6s ease-out 0.3s both;
+}
+.hunt-wheel-picked .hunt-head { grid-template-columns: 2.8rem minmax(0, 1fr); gap: 0.75rem; }
+.hunt-wheel-picked .hunt-card--friend .hunt-head, .hunt-wheel-picked .hunt-card--store .hunt-head { grid-template-columns: 6rem minmax(0, 1fr); }
+.hunt-wheel-picked .hunt-icon { width: 2.8rem; height: 2.8rem; }
+.hunt-wheel-picked .hunt-icon--wide { width: 6rem; }
+.hunt-wheel-picked .hunt-name { font-size: 1.05rem; font-weight: 700; color: #fff0f3; }
+.hunt-wheel-picked .hunt-left { font-size: 0.78rem; }
 @keyframes hunt-wheel-in { from { opacity: 0; transform: translateY(0.3rem); } }
+@keyframes hunt-wheel-pop { from { opacity: 0; transform: scale(0.7); } }
+@keyframes hunt-wheel-glow {
+  0% { box-shadow: 0 0 0 0 rgba(255, 77, 109, 0.7), 0 0 2rem rgba(255, 77, 109, 0.45); }
+  100% { box-shadow: 0 0 0 0.9rem rgba(255, 77, 109, 0), 0 0 1.2rem rgba(255, 77, 109, 0.15); }
+}
+/* Confetti: from the card's middle, out in every direction, turning and fading. */
+.hunt-wheel-burst { position: absolute; left: 50%; top: 60%; width: 0; height: 0; pointer-events: none; z-index: 2; }
+.hunt-wheel-piece {
+  position: absolute;
+  width: 0.45rem;
+  height: 0.7rem;
+  border-radius: 0.1rem;
+  opacity: 0;
+  animation: hunt-wheel-piece 1.2s cubic-bezier(0.15, 0.7, 0.3, 1) both;
+}
+.hunt-wheel-piece:nth-child(3n) { width: 0.5rem; height: 0.5rem; border-radius: 50%; }
+@keyframes hunt-wheel-piece {
+  0% { opacity: 1; transform: rotate(var(--angle)) translateY(0) rotate(0); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--angle)) translateY(calc(-1 * var(--distance))) rotate(var(--spin)); }
+}
 .hunt-card--friend .hunt-head, .hunt-card--store .hunt-head { grid-template-columns: 4.3rem minmax(0, 1fr); }
 .hunt-card--store:hover, .hunt-card--store:focus-visible { border-color: rgba(201, 24, 74, 0.6); }
 .hunt-tag--store {
@@ -1487,7 +1535,7 @@ a.segmented-button { text-decoration: none; }
   .hunt-wheel-picked { width: 100%; text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hunt-wheel-picked, .hunt-wheel-dialog[open] { animation: none; }
+  .hunt-wheel-picked, .hunt-wheel-picked .hunt-card, .hunt-wheel-says, .hunt-wheel-dialog[open], .hunt-wheel-slice.is-winner { animation: none; }
 }
 .bar--wish .bar-fill { background: linear-gradient(90deg, #ff6fa5, #ffb3cf); }
 .button--small { padding: 0.35rem 0.85rem; font-size: 0.75rem; }

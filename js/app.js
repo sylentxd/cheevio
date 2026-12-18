@@ -11405,6 +11405,7 @@ Type the name to confirm:`) !== row.name) return;
         else path.setAttribute("d", `M 0 0 L ${point(from, 96)} A 96 96 0 ${step > 180 ? 1 : 0} 1 ${point(to, 96)} Z`);
         shades[slice.source] = (shades[slice.source] ?? 0) + 1;
         path.setAttribute("class", `hunt-wheel-slice hunt-wheel-slice--${slice.source}${shades[slice.source] % 2 ? "" : "-2"}`);
+        path.dataset.slice = String(index);
         svg.appendChild(path);
         // The name: from near the rim towards the middle, read from the outside in.
         const label = document.createElementNS(ns, "text");
@@ -11414,6 +11415,7 @@ Type the name to confirm:`) !== row.name) return;
         label.setAttribute("dominant-baseline", "central");
         const name = slice.game.name ?? "";
         label.textContent = name.length > 17 ? `${name.slice(0, 16).trimEnd()}…` : name;
+        label.dataset.slice = String(index);
         svg.appendChild(label);
       });
       const hub = document.createElementNS(ns, "circle");
@@ -11430,6 +11432,7 @@ Type the name to confirm:`) !== row.name) return;
       spin.disabled = again.disabled = true;
       boxes.forEach((box) => { box.disabled = true; });
       result.replaceChildren();
+      markWinner(null);
       const step = 360 / slices.length;
       const winner = Math.floor(Math.random() * slices.length);
       const jitter = (Math.random() - 0.5) * step * 0.7;   // not always dead centre
@@ -11447,20 +11450,55 @@ Type the name to confirm:`) !== row.name) return;
         boxes.forEach((box) => { box.disabled = false; });
         lockLast();
         spin.textContent = "Spin again";
+        markWinner(winner);
         showResult(slices[winner]);
       };
       disc.addEventListener("transitionend", land, { once: true });
       setTimeout(land, (still ? 0.3 : WHEEL_SECONDS) * 1000 + 300);   // (in case transitionend never comes)
     }
 
+    /** The winning slice lit up (and pulsing), the rest dimmed; null: none (a spin under way). */
+    function markWinner(index) {
+      const svg = disc.querySelector("svg");
+      svg?.classList.toggle("has-winner", index != null);
+      for (const part of svg?.querySelectorAll("[data-slice]") ?? []) part.classList.toggle("is-winner", Number(part.dataset.slice) === index);
+    }
+
+    /** The pick: a heading, its card popping in with a glow, and a burst of confetti (none with reduced motion). */
     function showResult(slice) {
       const list = make("ol", "hunt-list hunt-wheel-picked");
       list.appendChild(slice.source === "unplayed" ? makeHuntCard(slice.game, "unplayed")
         : slice.source === "store" ? makeStoreGameCard(slice.game) : makeFriendGameCard(slice.game));
-      result.replaceChildren(make("p", "hunt-wheel-says", "The wheel says:"), list);
+      const reveal = make("div", "hunt-wheel-reveal");
+      reveal.append(make("p", "hunt-wheel-says", "The wheel picked"), list);
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) reveal.appendChild(makeWheelBurst());
+      result.replaceChildren(reveal);
     }
 
     return { toggle, panel };
+  }
+
+  const BURST_COLOURS = ["#ff4d6d", "#ff758f", "#ff8fa3", "#ffb3c1", "#ffccd5", "#c9184a"];
+  const BURST_PIECES = 18;
+
+  /**
+   * Confetti for the wheel's pick: pieces flying out from the card in the wheel's pinks, then gone. Only up and
+   * to the sides (a fan of 200°), so none falls past the popup's bottom and makes it scroll.
+   */
+  function makeWheelBurst() {
+    const burst = make("span", "hunt-wheel-burst");
+    burst.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < BURST_PIECES; i++) {
+      const piece = make("span", "hunt-wheel-piece");
+      piece.style.setProperty("--angle", `${(i / (BURST_PIECES - 1)) * 200 - 100 + (Math.random() - 0.5) * 8}deg`);
+      piece.style.setProperty("--distance", `${3.5 + Math.random() * 3.5}rem`);
+      piece.style.setProperty("--spin", `${Math.round(Math.random() * 540 - 270)}deg`);
+      piece.style.background = BURST_COLOURS[i % BURST_COLOURS.length];
+      piece.style.animationDelay = `${(Math.random() * 0.12).toFixed(2)}s`;
+      burst.appendChild(piece);
+    }
+    setTimeout(() => burst.remove(), 1600);   // (after the pieces have faded)
+    return burst;
   }
 
   /** A store game on the wheel: opens it (not owned: every achievement, to size it up), with its price. */
