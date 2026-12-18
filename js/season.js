@@ -1,5 +1,5 @@
 /* Cheevio: season.js (the same as Dealium's)
-   Turns on the christmas background (css/christmas.css) from 1 December to 6 January,
+   Turns on the christmas background and the lights on the top bar (css/christmas.css) from 1 December to 6 January,
    by giving <html> the "christmas" class. Loaded in <head> so the snow is there from
    the first paint. */
 

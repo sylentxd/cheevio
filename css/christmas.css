@@ -4,7 +4,7 @@
    Snow falling slowly over the black page, in three layers (far, middle, near)
    that fall at different speeds, and a faint drift of settled snow at the bottom.
    The page stays black: the flakes are small and dim, and everything sits behind
-   the content.
+   the content. Christmas lights hang along the top bar too.
 
    Only on while <html> has the "christmas" class: js/season.js sets it from
    1 December to 6 January. To turn it off, remove the class (or this file).
@@ -83,6 +83,23 @@ html.christmas body::after {
   pointer-events: none;
   background: url("../assets/christmas/drift.svg") bottom center / 100% 100% no-repeat;
 }
+
+/* Christmas lights strung along the bottom edge of the top bar: a tile repeated across the window, the bulbs
+   twinkling inside it (assets/christmas/lights.svg; still with reduced motion). Over the page, but never in the way of a click. */
+html.christmas .topbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% - 3px);
+  height: 28px;
+  z-index: 1;
+  pointer-events: none;
+  background: url("../assets/christmas/lights.svg") 0 0 / 140px 28px repeat-x;
+}
+
+/* The site notice (js/app.js: siteNotice) clears the lights hanging over the page. */
+html.christmas .site-notice { margin-top: 2rem; }
 
 /* No falling snow for people who asked for less motion: the flakes stay still. */
 @media (prefers-reduced-motion: reduce) {

@@ -6137,7 +6137,7 @@
       const board = makeNavLink("", { board: "" });
       board.textContent = `${format.number(answer.players)} ${answer.players === 1 ? "hunter" : "hunters"}`;
       totals.append(board);
-      if (answer.games > 0) totals.append(` · ${compactNumber.format(answer.games)} games counted`);
+      if (answer.games > 0) totals.append(` · ${format.number(answer.games)} games counted`);
       totals.title = "Steam profiles on Cheevio's scoreboard, and the games in their libraries";
     }
   }
