@@ -36,7 +36,9 @@
      react    { name, item, on }    → { count, mine }
      showcase { ids }               → { showcase }
      favorite-add { appid } / favorite-remove { appid } → { favorites: [{ appid, name, header }] }   at most FAVORITES
-     hunt-add { appid } / hunt-remove { appid } → { hunts: [{ appid, name, header }] }   "Hunting right now": at most HUNTS
+     hunt-add { appid } / hunt-remove { appid } → { hunts: [{ appid, name, header, wants }] }   "Hunting right now": at most HUNTS
+     hunt-wants { appid, achievements } → { hunts }   the achievements shown under a pinned game: up to HUNT_WANTS picked
+                                       (their ids; none: the next ones, picked by accounts.js). Named by accounts.js, and kept.
      perfects-show { mode, appids } → { perfectsShow }   which perfect games the Overview shows: "recent" (the usual),
                                        "oldest", or "chosen" (appids: at most PERFECT_PICKS, in order; accounts.js keeps
                                        only the ones that are perfect)
@@ -98,6 +100,7 @@ const OLD_EMOJIS = { rage: "angry", shock: "surprised", champ: "trophy" };
 const LEFT_ON_READ = 30 * 86400;      // seconds a friend request waited (Left on Read)
 const FAVORITES = 12;                 // (js/app.js: FAVORITES is the same)
 const HUNTS = 4;                      // games pinned as "Hunting right now" (js/app.js: HUNTS is the same)
+export const HUNT_WANTS = 4;          // achievements picked under one of them (js/app.js: HUNT_WANTS is the same)
 const PERFECT_PICKS = 7;              // perfect games picked for the Overview's wall (js/app.js: PERFECT_PICKS is the same)
 const PERFECTS_MODES = ["recent", "oldest", "chosen"];
 const REPLIES_MAX = 50;               // under one guestbook entry
@@ -117,7 +120,7 @@ const ALERTS_SHOWN = 60;
 // Actions that can't change anyone's notifications: the counts kept in memory stay (alertCount).
 const ALERT_READS = ["profile", "people", "by-steam", "who-online", "friends", "feed", "here", "online", "banner", "showcase",
   "favorite-add", "favorite-remove", "buddies", "my-games", "gg-list", "comment-pin", "layout", "steam-show", "steam-code", "steam-verify", "steam-unlink", "board-hide",
-  "hunt-add", "hunt-remove", "perfects-show"];
+  "hunt-add", "hunt-remove", "hunt-wants", "perfects-show"];
 // The notifications, a query each (one UNION of them all is too much for Cloudflare's SQLite: at most 5 parts).
 // ?1: the account, ?2: only after this.
 const ALERTS = {
@@ -259,14 +262,26 @@ const PUBLIC_ACTIONS = ["profile", "people", "by-steam", "gg-list", "who-online"
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
   "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online",
   "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show",
-  "board-hide", "hunt-add", "hunt-remove", "perfects-show"];
+  "board-hide", "hunt-add", "hunt-remove", "hunt-wants", "perfects-show"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
-/** An Overview as its owner arranged it: every card of LAYOUT once, in its own column. null: the usual one. */
+/**
+ * An Overview as its owner arranged it: every card of LAYOUT once, in its own column. null: the usual one. A card
+ * their layout doesn't have yet (new since they arranged it): right after the one it follows in LAYOUT, so
+ * "Hunting right now" comes under "Perfect games".
+ */
 function cleanLayout(asked) {
   const list = (value) => (Array.isArray(value) ? value.map(String) : []);
-  const order = (column) => [...new Set([...list(asked?.[column]).filter((id) => LAYOUT[column].includes(id)), ...LAYOUT[column]])];
+  const order = (column) => {
+    const ids = [...new Set(list(asked?.[column]).filter((id) => LAYOUT[column].includes(id)))];
+    LAYOUT[column].forEach((id, at) => {
+      if (ids.includes(id)) return;
+      const after = LAYOUT[column].slice(0, at).reverse().find((other) => ids.includes(other));
+      ids.splice(after ? ids.indexOf(after) + 1 : 0, 0, id);
+    });
+    return ids;
+  };
   const layout = { main: order("main"), side: order("side"), off: [...LAYOUT.main, ...LAYOUT.side].filter((id) => list(asked?.off).includes(id)) };
   return JSON.stringify(layout) === JSON.stringify({ ...LAYOUT, off: [] }) ? null : layout;
 }
@@ -346,6 +361,16 @@ export const socialMethods = {
       case "favorite-remove": return this.setFavorite(me, body, false);
       case "hunt-add": return this.setHunt(me, body, true);
       case "hunt-remove": return this.setHunt(me, body, false);
+      case "hunt-wants": {
+        const appid = Number(body.appid) || 0;
+        const list = this.huntsOf(me);
+        const game = list.find((item) => item.appid === appid);
+        if (!game) return { status: 404, body: { error: "That game isn't one you're hunting." } };
+        game.wants = (Array.isArray(body.wants) ? body.wants : []).slice(0, HUNT_WANTS);   // (named by accounts.js)
+        if (!game.wants.length) delete game.wants;
+        this.sql.exec("UPDATE accounts SET hunts = ? WHERE id = ?", JSON.stringify(list), me.id);
+        return { body: { hunts: list } };
+      }
       case "perfects-show": {
         const perfectsShow = cleanPerfectsShow(body);
         this.sql.exec("UPDATE accounts SET perfects_show = ? WHERE id = ?", perfectsShow.mode === "recent" ? null : JSON.stringify(perfectsShow), me.id);

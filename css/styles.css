@@ -3951,6 +3951,16 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .hunting-bar i { display: block; height: 100%; background: var(--progress-gradient); }
 .hunting-meta { display: flex; justify-content: space-between; gap: 0.5rem; color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
 .hunting-meta strong { color: var(--progress); font-weight: 600; }
+/* The achievements under a pinned game (makeHuntCheevos): icons ringed in their rarity's colour; a tick on one they have. */
+.hunting-cheevos { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin-top: 0.15rem; }
+.hunting-cheevo { position: relative; display: block; width: 1.75rem; height: 1.75rem; border-radius: 5px; overflow: hidden; background: #16161a;
+  box-shadow: inset 0 0 0 1.5px var(--ring, var(--common)); cursor: default; }
+.hunting-cheevo-icon { display: block; width: 100%; height: 100%; object-fit: cover; padding: 2px; border-radius: 5px; box-sizing: border-box; }
+.hunting-cheevo.is-got::after { content: "✓"; position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 0.8rem; height: 0.8rem;
+  border-radius: 4px 0 4px 0; background: var(--progress); color: #000; font-size: 0.55rem; font-weight: 800; line-height: 1; }
+.hunting-cheevos-more { color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+.hunting-edit { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; }
+.hunting-edit .social-link-button { margin-left: 0; }
 /* Perfect games, editing: the order (Most recent, Oldest, Pick my own) over the wall. */
 .perfect-wall-modes { margin-bottom: 0.9rem; }
 .perfect-wall-error:empty { display: none; }

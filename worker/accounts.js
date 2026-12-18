@@ -45,7 +45,7 @@ import {
   generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import { isoBase64URL } from "@simplewebauthn/server/helpers";
-import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction, giveNumbers, HELP_WANTS, OWNER_STEAMID } from "./social.js";
+import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction, giveNumbers, HELP_WANTS, HUNT_WANTS, OWNER_STEAMID } from "./social.js";
 import { hashPassword, passwordParams, attemptHash, storedHash, sameHash, weakPassword, normalPassword, PASSWORD_MAX } from "./passwords.js";
 import { FEAT_IDS } from "./feat-ids.js";
 
@@ -65,6 +65,7 @@ const BODY_MAX = 96 * 1024;
 export const ACCOUNT_STRICT = ["register-options", "register-verify", "login-options", "login-verify", "recover",
   "passkey-options", "passkey-verify", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set", "rename", "export"];
 const FRESH_SECONDS = 15 * 60;   // a first password, added to a passkey account: only this soon after signing in
+const HUNT_NEXT = 4;            // locked achievements shown under a pinned game when none are picked ("Hunting right now")
 const PERFECT_WALL_SHOWN = 8;   // perfect games on an Overview's wall (cheevio.js: PERFECT_WALL; the last place: "+N more")
 const OLD_NAME_SECONDS = 30 * 86400;   // a name given up (renamed, or the account deleted) stays held this long: old ?p= links don't open a stranger
 const FEATS_SINCE = Date.UTC(2026, 11, 1) / 1000;   // no cheevo was unlocked before Cheevio had them
@@ -132,6 +133,18 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
         if (!all?.length) return json({ error: "Steam didn't give that game's achievements. Try again in a minute." }, 502, headers);
         body.wants = ids.map((id) => all.find((item) => item.id === id)).filter(Boolean).map((item) => ({ id: item.id, name: String(item.name).slice(0, 120),
           text: String(item.description ?? "").slice(0, 240), icon: /^https:\/\//.test(item.icon) ? item.icon : "", percent: item.percent ?? null }));
+      }
+    }
+    // The achievements picked under a pinned game ("Hunting right now"): by id, their names and pictures from Steam.
+    if (action === "hunt-wants") {
+      const appid = Number(body.appid) || 0;
+      const ids = Array.isArray(body.achievements) ? [...new Set(body.achievements.map(String))].slice(0, HUNT_WANTS) : [];
+      body.wants = [];
+      if (ids.length) {
+        const all = await Promise.resolve(helpers.achievements?.(appid)).catch(() => null);
+        if (!all?.length) return json({ error: "Steam didn't give that game's achievements. Try again in a minute." }, 502, headers);
+        body.wants = ids.map((id) => all.find((item) => item.id === id)).filter(Boolean).map((item) => ({ id: item.id, name: String(item.name).slice(0, 120),
+          icon: /^https:\/\//.test(item.icon) ? item.icon : "", percent: item.percent ?? null }));
       }
     }
     // Passwords: hashed here, so the store only ever gets (and keeps) the hash. See passwords.js.
@@ -299,10 +312,27 @@ async function withSteam(action, body, helpers) {
           ...(body.viewer?.self ? { perfectIds: every.map((game) => game.appid) } : {}),
           hunting: library.hunting ? named([library.hunting])[0] : null, rarity: library.rarity ?? null,
         };
-        // "Hunting right now": how far they are in each pinned game, as kept.
+        // "Hunting right now": how far they are in each pinned game, as kept, and the achievements under it: the ones
+        // they picked (each with whether they have it now), or else the next ones, the most common first (HUNT_NEXT;
+        // `left`: all those still locked).
         if (body.profile.hunts?.length) {
           const progress = await Promise.resolve(helpers.steamProgress?.(steamid, body.profile.hunts.map((game) => game.appid))).catch(() => null);
-          body.profile.hunts = body.profile.hunts.map((game) => ({ ...game, ...(progress?.[game.appid] ?? {}) }));
+          body.profile.hunts = await Promise.all(body.profile.hunts.map(async (game) => {
+            const { have, ...mine } = progress?.[game.appid] ?? {};
+            const got = new Set(have ?? []);
+            const out = { ...game, ...mine };
+            if (game.wants?.length) {
+              out.cheevos = game.wants.map((want) => ({ ...want, achieved: got.has(want.id) }));
+              out.picked = true;
+            } else if (have) {
+              const all = await Promise.resolve(helpers.achievements?.(game.appid)).catch(() => null) ?? [];
+              const locked = all.filter((item) => !got.has(item.id)).sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
+              out.cheevos = locked.slice(0, HUNT_NEXT).map((item) => ({ id: item.id, name: String(item.name ?? ""),
+                icon: /^https:\/\//.test(item.icon) ? item.icon : "", percent: item.percent ?? null, achieved: false }));
+              out.left = locked.length;
+            }
+            return out;
+          }));
         }
         // Games kept before rarity was (or whose percentages Steam didn't give): rated after this answer.
         if (library.unrated > 0) helpers.rate?.(steamid);

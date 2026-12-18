@@ -3600,14 +3600,16 @@ export class AchievementStore extends DurableObject {
     return { totals, games, hunting, perfects, perfectAll, rarity, unrated };
   }
 
-  /** Their progress in these games, as kept: { <appid>: { got, total } } (a game not kept: left out). */
+  /** Their progress in these games, as kept: { <appid>: { got, total, have: [the ids they have] } } (a game not kept: left out). */
   async progressOf(appids) {
     const out = {};
     for (const appid of appids.slice(0, 20)) {
       const row = this.sql.exec(`SELECT json_array_length(data) AS total,
-          (SELECT COUNT(*) FROM json_each(games.data) WHERE json_extract(value, '$.achieved')) AS got
+          (SELECT json_group_array(json_extract(value, '$.id')) FROM json_each(games.data) WHERE json_extract(value, '$.achieved')) AS have
         FROM games WHERE appid = ?`, appid).toArray()[0];
-      if (row?.total > 0) out[appid] = { got: row.got, total: row.total };
+      if (!(row?.total > 0)) continue;
+      const have = JSON.parse(row.have || "[]").map(String);
+      out[appid] = { got: have.length, total: row.total, have };
     }
     return out;
   }

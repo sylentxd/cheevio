@@ -4281,6 +4281,7 @@
 
   const FAVORITES = 12;   // favorite games on a profile, at most (worker/social.js: FAVORITES is the same)
   const HUNTS = 4;        // games pinned as "Hunting right now", at most (worker/social.js: HUNTS is the same)
+  const HUNT_WANTS = 4;   // achievements picked under one of them, at most (worker/social.js: HUNT_WANTS is the same)
   const PERFECT_PICKS = 7;   // perfect games picked for a profile's wall, at most (worker/social.js: PERFECT_PICKS is the same)
   // The pictures beside some of a profile's card titles: our own SVG.
   const CARD_ICONS = {
@@ -5276,11 +5277,34 @@
       return box;
     }
 
+    /**
+     * The achievements under a pinned game: the ones they picked (a tick on those they have), or else the next ones
+     * (the most common they don't have), "+N" for the rest. Their icons, ringed in their rarity's colour.
+     */
+    function makeHuntCheevos(game) {
+      const row = make("div", "hunting-cheevos");
+      for (const cheevo of game.cheevos) {
+        const level = cheevo.percent != null ? rarity(Number(cheevo.percent))?.id ?? "common" : "common";
+        const item = make("span", `hunting-cheevo${cheevo.achieved ? " is-got" : ""}`);
+        item.style.setProperty("--ring", `var(--${level})`);
+        if (cheevo.icon) item.appendChild(makeImage("hunting-cheevo-icon", cheevo.icon, ""));
+        const share = cheevo.percent != null ? ` · ${cheevo.percent < 10 ? Number(cheevo.percent).toFixed(1) : Math.round(cheevo.percent)}% of players` : "";
+        item.title = `${cheevo.name}${share}${cheevo.achieved ? " · unlocked" : ""}`;
+        item.setAttribute("role", "img");
+        item.setAttribute("aria-label", item.title);
+        row.appendChild(item);
+      }
+      const rest = !game.picked && game.left > game.cheevos.length ? game.left - game.cheevos.length : 0;
+      if (rest) row.appendChild(make("span", "hunting-cheevos-more", `+${format.number(rest)}`));
+      return row;
+    }
+
     /** "Hunting right now": up to HUNTS games they pinned, each with how far they are in it (as Cheevio last loaded it). */
     function makeHunting() {
       const box = card("");
       box.classList.add("social-card--hunting");
       let editing = false;
+      let picking = 0;   // the game whose achievements are being picked
       const draw = () => {
         const games = profile.hunts ?? [];
         const grid = make("div", "game-tiles hunting-tiles");
@@ -5297,7 +5321,15 @@
             meta.append(make("span", "", `${format.number(game.got)} / ${format.number(game.total)}`), make("strong", "", `${Math.floor(share * 100)}%`));
             cell.append(bar, meta);
           }
-          if (editing) cell.appendChild(makeTakeOut(game, "hunt-remove", (answer) => { profile.hunts = answer.hunts; draw(); }));
+          if (game.cheevos?.length) cell.appendChild(makeHuntCheevos(game));
+          if (editing) {
+            const actions = make("div", "hunting-edit");
+            const pick = make("button", "social-link-button", game.picked ? "Change achievements" : "Pick achievements");
+            pick.type = "button";
+            pick.addEventListener("click", () => { picking = picking === game.appid ? 0 : game.appid; draw(); });
+            actions.append(pick, makeTakeOut(game, "hunt-remove", (answer) => { profile.hunts = answer.hunts; picking = 0; draw(); }));
+            cell.appendChild(actions);
+          }
           grid.appendChild(cell);
         }
         const head = make("div", "social-card-head");
@@ -5305,17 +5337,30 @@
         if (self) {
           const edit = make("button", "button button--small", editing ? "Done" : games.length ? "Edit" : "Pin games");
           edit.type = "button";
-          edit.addEventListener("click", () => { editing = !editing; draw(); });
+          edit.addEventListener("click", () => { editing = !editing; picking = 0; draw(); });
           head.appendChild(edit);
         }
         box.replaceChildren(head, games.length ? grid : make("p", "social-empty", `Pin up to ${HUNTS} games you're going for right now.`));
+        // Picking the achievements under one of them (none: the next ones, as Cheevio picks them).
+        const chosen = editing && games.find((game) => game.appid === picking);
+        if (chosen) {
+          box.appendChild(makeWantPicker({ appid: chosen.appid, name: chosen.name, ids: (chosen.wants ?? []).map((want) => want.id) }, async () => {
+            // (Shown as the profile shows them: whether you have each, or the next ones again.)
+            const answer = await api.account("profile", { name: profile.name }).catch(() => null);
+            if (answer?.profile?.hunts) profile.hunts = answer.profile.hunts;
+            picking = 0;
+            draw();
+          }, () => { picking = 0; draw(); }, { max: HUNT_WANTS, action: "hunt-wants", note: false, send: "Save",
+            none: "None picked: the next ones show by themselves.", take: (answer) => answer }));
+          return;
+        }
         if (self && editing && games.length < HUNTS) {
           box.appendChild(makeGamePicker(library?.games?.filter((game) => game.got < game.total) ?? [], async (appid) => {
             const answer = await api.account("hunt-add", { appid });
-            // (Its progress: from the games Cheevio has of theirs, when it's one of them; the rest with the next visit.)
-            const known = new Map((library?.games ?? []).map((game) => [game.appid, game]));
-            profile.hunts = answer.hunts.map((game) => ({ ...game, ...(known.has(game.appid) ? { got: known.get(game.appid).got, total: known.get(game.appid).total } : {}),
-              ...(profile.hunts ?? []).find((old) => old.appid === game.appid) }));
+            profile.hunts = answer.hunts;
+            // (Its progress and achievements, as the profile shows them: asked again; failing that, just the game.)
+            const fresh = await api.account("profile", { name: profile.name }).catch(() => null);
+            if (fresh?.profile?.hunts) profile.hunts = fresh.profile.hunts;
             draw();
           }, games));
         }
@@ -5485,9 +5530,11 @@
     /**
      * Which achievements of a game you need help with (up to HELP_WANTS of the ones you don't have; none: the whole
      * game), and a note. `asked`: { appid, name, note, ids, changing }. done(help): your help list, as kept now.
+     * `as`: the same picker for something else: { max, action, note (false: no note), send, none, take(answer) }
+     * ("Hunting right now": the achievements under a pinned game).
      */
-    function makeWantPicker(asked, done, cancel) {
-      const HELP_WANTS = 3, SHOWN = 60;
+    function makeWantPicker(asked, done, cancel, as = {}) {
+      const HELP_WANTS = as.max ?? 3, SHOWN = 60;
       const picker = make("div", "want-picker");
       const title = make("strong", "want-picker-title", "Which achievements?");
       const find = make("input", "account-input");
@@ -5501,14 +5548,14 @@
       Object.assign(note, { type: "text", maxLength: 140, value: asked.note ?? "", placeholder: "Anything to add? (optional)", autocomplete: "off" });
       note.setAttribute("aria-label", "A note for your friends");
       const problem = make("p", "social-error game-picker-error");
-      const send = make("button", "button button--small button--primary", asked.changing ? "Save" : "Ask for help");
+      const send = make("button", "button button--small button--primary", as.send ?? (asked.changing ? "Save" : "Ask for help"));
       const back = make("button", "button button--small", "Cancel");
       send.type = back.type = "button";
       const buttons = make("div", "account-actions");
       buttons.append(send, back);
       const picked = new Set(asked.ids);
       let items = [];
-      const tell = () => { count.textContent = picked.size ? `${picked.size} of ${HELP_WANTS} picked` : "None picked: you need help with the whole game."; };
+      const tell = () => { count.textContent = picked.size ? `${picked.size} of ${HELP_WANTS} picked` : as.none ?? "None picked: you need help with the whole game."; };
       const draw = () => {
         const text = find.value.trim().toLowerCase();
         const found = items.filter((item) => `${item.name} ${item.text}`.toLowerCase().includes(text));
@@ -5538,10 +5585,11 @@
         send.disabled = true;
         problem.textContent = "";
         try {
-          done((await api.account("help-add", { appid: asked.appid, note: note.value, achievements: [...picked] })).help);
+          const answer = await api.account(as.action ?? "help-add", { appid: asked.appid, ...(as.note === false ? {} : { note: note.value }), achievements: [...picked] });
+          done(as.take ? as.take(answer) : answer.help);
         } catch (error) { problem.textContent = error.message; send.disabled = false; }
       });
-      picker.append(title, find, list, count, note, problem, buttons);
+      picker.append(...[title, find, list, count, ...(as.note === false ? [] : [note]), problem, buttons]);
       tell();
       // Its achievements, the most common first, without the ones you have (when Cheevio can see which).
       Promise.all([api.game(asked.appid),
