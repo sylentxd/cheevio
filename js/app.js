@@ -8116,7 +8116,7 @@ Type the name to confirm:`) !== row.name) return;
     // The pace follows the length: about the same reading speed for a short notice and a long one.
     const mark = make("span", "site-notice-mark");
     mark.setAttribute("aria-hidden", "true");
-    mark.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round">'
+    mark.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">'
       + '<path d="M12 4v10"/><path d="M12 20h.01"/></svg>';
     const words = make("span", "site-notice-text");
     const track = make("span", "site-notice-track", notice.text);
