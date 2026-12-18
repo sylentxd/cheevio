@@ -1378,7 +1378,7 @@ a.segmented-button { text-decoration: none; }
 .hunt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 /* The popup: dimmed page behind, the wheel on the left, the choices and the result on the right. */
 .hunt-wheel-dialog {
-  width: min(54rem, calc(100vw - 2rem));
+  width: min(58rem, calc(100vw - 2rem));
   max-width: none;
   max-height: calc(100dvh - 2rem);
   padding: 1.3rem 1.5rem 1.5rem;
@@ -1399,7 +1399,7 @@ a.segmented-button { text-decoration: none; }
 .hunt-wheel-sound[aria-pressed="true"] { color: #ff4d6d; border-color: rgba(164, 19, 60, 0.7); }
 .hunt-wheel {
   display: grid;
-  grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 27rem) minmax(0, 1fr);
   align-items: center;
   gap: 1.5rem 2.25rem;
 }
@@ -1586,7 +1586,7 @@ a.segmented-button { text-decoration: none; }
   .hunt-wheel-dialog { padding: 1.1rem 1rem 1.2rem; }
   .hunt-wheel-head { justify-content: center; margin-left: 2.2rem; }
   .hunt-wheel { grid-template-columns: minmax(0, 1fr); justify-items: center; }
-  .hunt-wheel-stage { max-width: min(18rem, 72vw); }
+  .hunt-wheel-stage { max-width: min(20rem, 80vw); }
   .hunt-wheel-side { justify-items: center; text-align: center; width: 100%; }
   .hunt-wheel-sources, .hunt-wheel-legend, .hunt-wheel-filters, .hunt-wheel-buttons, .hunt-wheel-actions { justify-content: center; }
   .hunt-wheel-history { width: 100%; text-align: left; }
