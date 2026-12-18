@@ -3386,11 +3386,11 @@ html.hunted { overflow-x: clip; }
 .admin-deploy--failed { color: var(--perfect); }
 
 /* The owner's site notice, above every page (js/app.js: siteNotice) */
-.site-notice { display: flex; align-items: center; gap: 0.7rem; width: min(100% - 2 * var(--page-pad), var(--content-width)); margin: 0.75rem auto 0;
-  padding: 0.6rem 0.75rem 0.6rem 0.9rem; border: 1px solid var(--line-hover); border-left: 3px solid var(--rare); border-radius: 10px;
-  background: var(--panel); color: var(--text); font-size: 0.9rem; line-height: 1.45; }
+.site-notice { display: flex; align-items: center; gap: 0.55rem; width: min(100% - 2 * var(--page-pad), var(--content-width)); margin: 0.5rem auto 0;
+  padding: 0.25rem 0.4rem 0.25rem 0.6rem; border: 1px solid var(--line-hover); border-left: 3px solid var(--rare); border-radius: 8px;
+  background: var(--panel); color: var(--text); font-size: 0.82rem; line-height: 1.4; }
 .site-notice--warn { border-left-color: var(--legendary); }
-.site-notice-mark { flex: none; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%;
+.site-notice-mark { flex: none; display: grid; place-items: center; width: 1.15rem; height: 1.15rem; border-radius: 50%;
   background: var(--line-hover); color: var(--text); font-size: 0.75rem; font-weight: 700; }
 /* The words glide across, left to right, like a ticker (paused under the pointer, so they can be read). */
 .site-notice-text { position: relative; flex: 1; min-width: 0; height: 1.45em; overflow: hidden; container-type: inline-size;
@@ -3406,7 +3406,7 @@ html.hunted { overflow-x: clip; }
   .site-notice-text { height: auto; mask-image: none; text-align: center; }
   .site-notice-track { position: static; animation: none; white-space: normal; }
 }
-.site-notice-close { flex: none; padding: 0.1rem 0.45rem; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font-size: 1.2rem; line-height: 1; cursor: pointer; }
+.site-notice-close { flex: none; padding: 0 0.35rem; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font-size: 1rem; line-height: 1; cursor: pointer; }
 .site-notice-close:hover { color: var(--text); background: var(--panel-hover); }
 /* Password fields (makeAccountBox): the box with its Show button inside. */
 .account-form { display: block; }
