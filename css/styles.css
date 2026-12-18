@@ -571,6 +571,31 @@ a.segmented-button { text-decoration: none; }
   font: inherit; font-size: 0.72rem; cursor: pointer; }
 .shelf-edit:hover, .shelf-edit:focus-visible { color: var(--text); }
 .shelf-edit[aria-pressed="true"] { color: #ff5c86; }
+.shelf-place { margin-top: -0.2rem; color: var(--text-soft); font-size: 0.66rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Went up since you last looked (js/app.js: decorateShelf): a small green dot on the avatar's top right. */
+.shelf-up { position: absolute; top: -0.1rem; right: -0.1rem; width: 0.65rem; height: 0.65rem; border-radius: 50%; background: #4ade80;
+  box-shadow: 0 0 0 2px var(--bg); }
+
+/* Under the search box while it's empty and in use (js/app.js: makePasteHint). */
+.paste-hint { margin: 0.5rem auto 0; padding: 0.2rem 0.7rem; border: 1px dashed var(--line-hover); border-radius: 999px; background: none;
+  color: var(--text-muted); font: inherit; font-size: 0.75rem; cursor: pointer; }
+.paste-hint:hover, .paste-hint:focus-visible { color: var(--text); border-color: var(--text-muted); }
+.paste-hint[hidden] { display: none; }
+
+/* What's on (js/app.js: fillHome): this week's challenge and the latest perfect game, one quiet line each; the totals last. */
+.home-lines { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; margin-top: 1.6rem; }
+.home-lines:empty { display: none; }
+.home-line { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; overflow: hidden; color: var(--text-muted);
+  font-size: 0.78rem; text-decoration: none; white-space: nowrap; text-overflow: ellipsis; }
+.home-line strong { overflow: hidden; color: var(--text-soft); font-weight: 600; text-overflow: ellipsis; }
+.home-line:hover, .home-line:focus-visible { color: var(--text-soft); }
+.home-line:hover strong, .home-line:focus-visible strong { color: var(--text); }
+.home-line-icon { flex: none; }
+.home-line-icon--perfect { color: #f5c542; }
+.home-totals { margin: 0.4rem 0 0; color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+.home-totals:empty { display: none; }
+.home-totals a { color: inherit; }
+.home-totals a:hover, .home-totals a:focus-visible { color: var(--text-soft); }
 @media (prefers-reduced-motion: reduce) { .shelf-ring, .shelf-cover { transition: none; } .shelf-link:hover .shelf-ring, .shelf-link--game:hover .shelf-cover { transform: none; } }
 .recent-profiles { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem; margin-top: 1.25rem; }
 .recent-profiles:empty { display: none; }

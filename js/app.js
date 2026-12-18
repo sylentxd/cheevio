@@ -5979,6 +5979,126 @@
     return card;
   }
 
+  // --- The home page's extras -------------------------------------------------------------------------------
+
+  // The search box's placeholder, a different example every few seconds while it's empty: the three ways in.
+  const PLACEHOLDERS = ["Profile link, id/name or SteamID64", "steamcommunity.com/id/yourname", "76561198012345678",
+    "steamcommunity.com/profiles/76561198…", "or just your custom name"];
+  function rotatePlaceholder(input) {
+    let at = 0;
+    const timer = setInterval(() => {
+      if (!input.isConnected) return clearInterval(timer);
+      if (input.value) return;
+      at = (at + 1) % PLACEHOLDERS.length;
+      input.placeholder = PLACEHOLDERS[at];
+    }, 3500);
+  }
+
+  /** A Steam profile in some text: a profile link (id or profiles, or s.team), or a SteamID64. */
+  const looksLikeProfile = (text) => /^(https?:\/\/)?(www\.)?(steamcommunity\.com\/(id|profiles)\/[^\s/]+|s\.team\/p\/\S+)/i.test(text)
+    || /^7656119\d{10}$/.test(text);
+
+  /**
+   * Under the search box while it's in use and empty: "Paste a Steam link", which reads the clipboard (the browser
+   * asks once, or shows its own Paste button) and, a profile there, opens it at once. null where there's no clipboard to read.
+   */
+  function makePasteHint(form) {
+    if (!navigator.clipboard?.readText) return null;
+    const input = form.elements.profile;
+    const hint = make("button", "paste-hint", "📋 Paste a Steam link");
+    hint.type = "button";
+    hint.hidden = true;
+    const show = () => { hint.hidden = Boolean(input.value); hint.textContent = "📋 Paste a Steam link"; };
+    input.addEventListener("focus", show);
+    input.addEventListener("input", show);
+    input.addEventListener("blur", (event) => { if (event.relatedTarget !== hint) setTimeout(() => { if (document.activeElement !== hint) hint.hidden = true; }, 150); });
+    hint.addEventListener("pointerdown", (event) => event.preventDefault());   // (the box keeps its focus)
+    hint.addEventListener("click", async () => {
+      const text = (await navigator.clipboard.readText().catch(() => "")).trim();
+      if (!looksLikeProfile(text)) {
+        hint.textContent = text ? "That isn't a Steam profile link" : "Nothing to paste (or not allowed)";
+        return;
+      }
+      input.value = text;
+      form.dataset.pasted = "1";   // (pasted, not typed: Patrick Jane)
+      hint.hidden = true;
+      form.requestSubmit();
+    });
+    return hint;
+  }
+
+  // Your ♡ profile's place, and who on the shelf climbed since you last looked (GET /home, once per home page).
+  // SHELF_SEEN_KEY: { steamid: the Hunt Score when you last looked }, a profile opened since: none (its next is the one).
+  const SHELF_SEEN_KEY = "cheevio.shelfSeen";
+  const SHELF_SEEN_MAX = 60;
+  let homeAnswer = null;
+  const compactNumber = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+
+  function forgetShelfSeen(steamid) {
+    const seen = memory.get(SHELF_SEEN_KEY, {});
+    if (seen && steamid in seen) { delete seen[steamid]; memory.set(SHELF_SEEN_KEY, seen); }
+  }
+
+  /** Put the answer on the shelf: "#212 · 48K" under You, a dot on everyone else who went up since. */
+  function decorateShelf(shelf, answer) {
+    const mine = shelf.querySelector(".shelf-person--mine");
+    if (mine && answer.me && !mine.querySelector(".shelf-place")) {
+      const place = make("span", "shelf-place", `#${format.number(answer.me.rank)} · ${compactNumber.format(answer.me.score)}`);
+      place.title = `#${format.number(answer.me.rank)} on the scoreboard, with ${format.number(answer.me.score)} Hunt Score`;
+      mine.querySelector(".shelf-link").appendChild(place);
+    }
+    const seen = memory.get(SHELF_SEEN_KEY, {}) || {};
+    for (const cell of shelf.querySelectorAll(".shelf-person[data-steamid]:not(.shelf-person--mine)")) {
+      const id = cell.dataset.steamid;
+      const now = answer.scores?.[id];
+      if (!Number.isFinite(now)) continue;
+      if (!Number.isFinite(seen[id])) { seen[id] = now; continue; }   // the first look: nothing to compare with yet
+      if (now <= seen[id] || cell.querySelector(".shelf-up")) continue;
+      const up = make("span", "shelf-up");
+      up.title = `Up ${format.number(now - seen[id])} Hunt Score since you last looked`;
+      cell.querySelector(".shelf-ring").appendChild(up);
+      const link = cell.querySelector(".shelf-link");
+      link.title = `${link.title} · ${up.title}`;
+    }
+    memory.set(SHELF_SEEN_KEY, Object.fromEntries(Object.entries(seen).slice(-SHELF_SEEN_MAX)));
+  }
+
+  /** The home page's facts: the shelf's place and dots, this week's challenge, the latest perfect game, the totals. */
+  async function fillHome(lines, totals) {
+    if (!api.enabled) return;
+    const shelf = () => app.querySelector(".shelf");
+    const ids = [...(shelf()?.querySelectorAll(".shelf-person[data-steamid]") ?? [])].map((cell) => cell.dataset.steamid);
+    let answer;
+    try { answer = await api.home(ids, myProfile()?.steamid ?? ""); } catch { return; }
+    if (!lines.isConnected) return;   // left the home page meanwhile
+    homeAnswer = answer;
+    if (shelf()) decorateShelf(shelf(), answer);
+
+    if (answer.challenge?.name) {
+      const link = makeNavLink("home-line", { board: "", among: "challenge" });
+      link.append(make("span", "home-line-icon", answer.challenge.emblem ?? "📈"), "This week: ",
+        make("strong", "", answer.challenge.name), ` · ends in ${shortUntil(answer.challenge.end)}`);
+      link.title = "Cheevio's weekly challenge: any game counts";
+      lines.appendChild(link);
+    }
+    if (answer.latest?.appid && answer.latest.name) {
+      const { steamid, appid, name, at } = answer.latest;
+      const link = makeNavLink("home-line", { u: steamid, app: appid });
+      const game = make("strong", "", "a game");
+      link.append(make("span", "home-line-icon home-line-icon--perfect", "★"), `${name} perfected `, game, at ? ` · ${format.ago(at)}` : "");
+      link.title = "The latest perfect game on Cheevio's scoreboard";
+      lines.appendChild(link);
+      gameList(appid).then((info) => { if (info?.name) game.textContent = info.name; }).catch(() => {});
+    }
+    if (Number.isFinite(answer.players) && answer.players > 0) {
+      const board = makeNavLink("", { board: "" });
+      board.textContent = `${format.number(answer.players)} ${answer.players === 1 ? "hunter" : "hunters"}`;
+      totals.append(board);
+      if (answer.games > 0) totals.append(` · ${compactNumber.format(answer.games)} games counted`);
+      totals.title = "Steam profiles on Cheevio's scoreboard, and the games in their libraries";
+    }
+  }
+
   function makeTagline() {
     const tagline = make("p", "hero-tagline");
     // The closing line on its own, centred, in the brand gradient.
@@ -6012,18 +6132,26 @@
       </button>`;
     wireSearch(form);
     hero.appendChild(form);
+    const paste = makePasteHint(form);
+    if (paste) hero.appendChild(paste);
+    rotatePlaceholder(form.elements.profile);
     hero.appendChild(makeLookups("lookups--home"));
     const daily = makeCheevoOfDay();   // one line, under the lookups
     if (daily) hero.appendChild(daily);
 
     const recent = makeRecent();
     hero.appendChild(recent);
-
+    // What's on on Cheevio (this week's challenge, the latest perfect game) and its totals: from /home.
+    const lines = make("div", "home-lines");
+    hero.appendChild(lines);
 
     const note = make("p", "hero-note");
     note.append("Your Steam profile and its game details need to be public: ");
     note.appendChild(makeLink("", STEAM_PRIVACY_URL, "privacy settings ↗"));
     hero.appendChild(note);
+    const totals = make("p", "home-totals");
+    hero.appendChild(totals);
+    fillHome(lines, totals);
 
     if (!api.enabled) hero.appendChild(make("p", "hero-note hero-note--warn", "Cheevio's Steam helper is not set up yet (js/config.js)."));
     app.replaceChildren(hero);
@@ -7803,6 +7931,7 @@ Type the name to confirm:`) !== row.name) return;
     // Your own profile (the ♡) owns Deep Rock Galactic: Found Carl!
     if (myProfile()?.steamid === profile.steamid && profile.games?.some((game) => game.appid === DRG_APPID)) unlockSite("carl");
     const entry = { input, steamid: profile.steamid, name: profile.name, avatar: profile.avatar };
+    forgetShelfSeen(profile.steamid);   // looked at now: its next Hunt Score is the one to compare with
     const recent = memory.get(RECENT_KEY, []).filter((item) => item?.steamid && item.steamid !== entry.steamid);
     memory.set(RECENT_KEY, [{ ...entry, at: Math.floor(Date.now() / 1000) }, ...recent].slice(0, RECENT_MAX));
     syncSoon();   // (to your other devices too)
@@ -7925,6 +8054,7 @@ Type the name to confirm:`) !== row.name) return;
     /** One person: the avatar (or their first letter), the name under it, and the tools over it. */
     const person = (item, where) => {
       const cell = make("div", `shelf-person shelf-person--${where}`);
+      if (item.steamid) cell.dataset.steamid = item.steamid;
       // (Your ♡, when your signed-in account is linked to it: your Cheevio profile, its Stats a click away.)
       const accountName = where === "mine" && api.signedIn() && item.steamid && memory.get(ACCOUNT_STEAM_KEY) === item.steamid
         ? myHunter() : null;
@@ -8019,6 +8149,7 @@ Type the name to confirm:`) !== row.name) return;
     edit.setAttribute("aria-pressed", String(editing));
     edit.addEventListener("click", () => { makeRecent.editing = !editing; redraw(); });
     box.appendChild(edit);
+    if (homeAnswer) decorateShelf(box, homeAnswer);   // (redrawn: its place and dots again)
     return box;
   }
 

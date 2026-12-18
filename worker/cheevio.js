@@ -168,6 +168,10 @@
            token with no permissions is enough: the repository is public) GitHub allows 5,000 an hour.
            Served before the limits (no Steam calls, nothing to abuse).
 
+     GET /home?ids=<steamid,…>&me=<steamid>
+       200 { "players", "games", "latest": { steamid, name, avatar, appid, at } | null, "challenge": { name, emblem, end },
+             "scores": { steamid: score }, "me": { score, rank } | null }
+           The home page in one ask (see home).
      GET /libraries
        200 { "players", "split": [under 300, 300–999, 1,000–2,499, 2,500+] (players in each), "median" }
            How big the libraries on the scoreboard are (its own count of each player's games): for the
@@ -562,6 +566,7 @@ async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip
   if (url.pathname === "/scoreboard") return scoreboard(url, env, ctx, cors);
   if (url.pathname === "/history") return history(url, env, ctx, cors);
   if (url.pathname === "/libraries") return libraries(env, ctx, cors);
+  if (url.pathname === "/home") return home(url, env, ctx, cors);
   if (url.pathname === "/vips") return vipIds(env, ctx, cors);
   if (url.pathname.startsWith("/vips/")) return vipsAdmin(url, env, ctx, cors, ownerIp, request);
   if (url.pathname === "/challenge") return challenge(url, env, ctx, cors);
@@ -2362,6 +2367,33 @@ export class Scoreboard extends DurableObject {
     return { players: row.players, split: [row.a ?? 0, row.b ?? 0, row.c ?? 0, row.d ?? 0], median };
   }
 
+  /**
+   * The home page's shared facts: how many players are on the scoreboard and the games they have counted
+   * between them, and the latest game someone on it perfected (this week or last: { steamid, name, avatar,
+   * appid, at }), or null.
+   */
+  homeFacts(weekKey) {
+    const { players, games } = this.sql.exec(`SELECT COUNT(*) AS players, COALESCE(SUM(games), 0) AS games FROM players
+      WHERE rules = ? AND score > 0`, SCORE_RULES).one();
+    const lastWeek = new Date(Date.parse(weekKey) - 7 * DAY * 1000).toISOString().slice(0, 10);
+    const latest = this.sql.exec(`SELECT g.steamid, g.appid, g.last AS at, p.name, p.avatar FROM gains g
+      JOIN players p ON p.steamid = g.steamid WHERE g.week IN (?, ?) AND g.perfect = 1 AND p.rules = ? AND p.score > 0
+      ORDER BY g.last DESC LIMIT 1`, weekKey, lastWeek, SCORE_RULES).toArray()[0] ?? null;
+    return { players, games, latest };
+  }
+
+  /** Hunt Scores now for these profiles ({ steamid: score }, the ones on the scoreboard), and `me`'s { score, rank }. */
+  homeScores(ids, me) {
+    const scores = {};
+    for (const steamid of ids) {
+      const row = this.sql.exec("SELECT score FROM players WHERE steamid = ? AND rules = ? AND score > 0", steamid, SCORE_RULES).toArray()[0];
+      if (row) scores[steamid] = row.score;
+    }
+    const row = me ? this.sql.exec("SELECT score FROM players WHERE steamid = ? AND rules = ? AND score > 0", me, SCORE_RULES).toArray()[0] : null;
+    const rank = row ? this.sql.exec("SELECT COUNT(*) AS n FROM players WHERE rules = ? AND score > ?", SCORE_RULES, row.score).one().n + 1 : 0;
+    return { scores, me: row ? { score: row.score, rank } : null };
+  }
+
   total() {
     return { ...this.sql.exec("SELECT COUNT(*) AS players, MAX(counted) AS latest FROM players WHERE rules = ? AND score > 0",
       SCORE_RULES).one(), since: this.weekAgo() };
@@ -2710,6 +2742,30 @@ async function libraries(env, ctx, cors) {
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
   const answer = await cached(ctx, "libraries", () => board(env, (it) => it.librarySplit()), LIBRARIES_SECONDS);
   return reply(answer ?? { players: 0, split: [0, 0, 0, 0], median: 0 }, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
+// --- The home page (/home) ---------------------------------------------------------------------------
+// What the home page shows under the search, in one ask: the site's totals and its latest perfect game (the same
+// for everyone: kept HOME_SECONDS), this week's challenge, and for the profiles on the visitor's shelf (`ids`, at
+// most HOME_IDS) their Hunt Scores now, with `me` (their ♡ profile) its place too. Only what the scoreboard
+// shows anyway: a profile that isn't on it is left out.
+const HOME_SECONDS = 300;
+const HOME_IDS = 24;
+
+async function home(url, env, ctx, cors) {
+  if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
+  const steamid = (value) => /^7656\d{13}$/.test(value);
+  const ids = [...new Set(String(url.searchParams.get("ids") ?? "").split(",").filter(steamid))].slice(0, HOME_IDS);
+  const me = String(url.searchParams.get("me") ?? "");
+  const week = challengeWeek();
+  const [shared, mine] = await Promise.all([
+    cached(ctx, `home/${SCORE_RULES}/${week.key}`, () => board(env, (it) => it.homeFacts(week.key)), HOME_SECONDS),
+    ids.length || steamid(me) ? board(env, (it) => it.homeScores(ids, steamid(me) ? me : "")) : null,
+  ]);
+  const { name, emblem } = week.challenge;
+  return reply({ players: shared?.players ?? null, games: shared?.games ?? null, latest: shared?.latest ?? null,
+    challenge: { name, emblem, end: week.end }, scores: mine?.scores ?? {}, me: mine?.me ?? null },
+  200, { ...cors, "Cache-Control": "no-store" });
 }
 
 // --- Weekly challenge (/challenge) ------------------------------------------------------------------

@@ -182,6 +182,8 @@
    * 2,500+] (players in each), median } (for the expedition card).
    */
   const libraries = () => request("/libraries", {});
+  /** The home page's facts in one ask (/home in the worker): ids, the shelf's Steam IDs; me, the ♡ profile's. */
+  const home = (ids = [], me = "") => request("/home", { ids: ids.join(","), me });
 
   /** Confirms a passed human check (a Cloudflare Turnstile token): { human: true }, or throws (error.human: try again). */
   const human = (token) => request("/human", { token });
@@ -306,7 +308,7 @@
   }
 
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, accountsList, accountRename, accountDelete, history, challenge, libraries, human, puzzle,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, accountsList, accountRename, accountDelete, history, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
   };
 })();
