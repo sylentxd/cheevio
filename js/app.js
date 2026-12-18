@@ -8017,7 +8017,7 @@ Type the name to confirm:`) !== row.name) return;
 
   /**
    * On the home page, each one click away: "My profile" (the heart), the pinned profiles (the pin, at
-   * most SAVED_MAX), then the recent ones not pinned, then the recent games. On each, the heart makes it "My profile"
+   * most SAVED_MAX), then the recent ones not pinned. On each, the heart makes it "My profile"
    * (or stops it being that) and the pin pins it (or unpins it); a recent one can be removed (the ×).
    * Nothing inside when there are none.
    */
@@ -8031,12 +8031,11 @@ Type the name to confirm:`) !== row.name) return;
     const isSaved = (item) => saved.some((other) => same(other, item));
     const others = saved.filter((item) => !same(item, mine));
     const unsaved = recent.filter((item) => !same(item, mine) && !isSaved(item));
-    const games = memory.get(RECENT_GAMES_KEY, []).filter((item) => Number(item?.appid) > 0 && item.input);
     // A shelf of pictures: people as round avatars with their names under them (yours first, ringed; then the pinned,
-    // then the recent), games as small covers. The ♡, pin and × show on hover or focus, or all at once with "Edit"
-    // (a phone has no hover). It stays in Edit when redrawn after one of them.
+    // then the recent). Profiles only: the recent games aren't on it. The ♡, pin and × show on hover or focus, or all
+    // at once with "Edit" (a phone has no hover). It stays in Edit when redrawn after one of them.
     const box = make("div", "recent-profiles shelf");
-    if (!mine && !others.length && !unsaved.length && !games.length) return box;
+    if (!mine && !others.length && !unsaved.length) return box;
     const editing = makeRecent.editing === true;
     box.classList.toggle("is-editing", editing);
     const redraw = () => box.replaceWith(makeRecent());
@@ -8131,26 +8130,6 @@ Type the name to confirm:`) !== row.name) return;
     for (const item of others) people.appendChild(person(item, "saved"));
     for (const item of unsaved.slice(0, RECENT_MAX)) people.appendChild(person(item, "recent"));
     if (people.childElementCount) box.appendChild(people);
-
-    // The games opened lately (on any of your devices, signed in): covers, each on to that profile's page for it.
-    if (games.length) {
-      const row = make("div", "shelf-row shelf-row--games");
-      row.setAttribute("role", "group");
-      row.setAttribute("aria-label", "Recent games");
-      for (const item of games) {
-        const name = item.name || `App ${item.appid}`;
-        const cell = make("div", "shelf-game");
-        const link = makeNavLink("shelf-link shelf-link--game", { u: item.input, app: item.appid });
-        link.appendChild(makeArt("shelf-cover", item.appid, name));
-        link.title = item.owner ? `${name} · ${item.owner}` : name;
-        link.setAttribute("aria-label", link.title);
-        const tools = make("div", "shelf-tools");
-        tools.appendChild(makeForget(recentGameKey(item), name));
-        cell.append(link, tools);
-        row.appendChild(cell);
-      }
-      box.appendChild(row);
-    }
 
     const edit = make("button", "shelf-edit", editing ? "Done" : "Edit");
     edit.type = "button";

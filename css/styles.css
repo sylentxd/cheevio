@@ -524,12 +524,11 @@ a.segmented-button { text-decoration: none; }
 /* Profiles on the home page: "My profile" (the heart), then saved ones (the pin), then recent ones.
    Heart and pin are outlined when off, filled in when on: pink for the heart, gold for the pin. */
 /* The home page's shelf (js/app.js: makeRecent): people as round avatars, names under them (you first, ringed in
-   pink; pinned ones with a pin), then the recent games as small covers. Their ♡, pin and × float over each one on
+   pink; pinned ones with a pin). Their ♡, pin and × float over each one on
    hover or focus, or on every one with Edit (a phone has no hover). */
 .recent-profiles.shelf { flex-direction: column; flex-wrap: nowrap; gap: 1.1rem; margin-top: 1.75rem; }
 .shelf-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 0.9rem 1.1rem; }
-.shelf-row--games { gap: 0.6rem; }
-.shelf-person, .shelf-game { position: relative; display: flex; flex-direction: column; align-items: center; }
+.shelf-person { position: relative; display: flex; flex-direction: column; align-items: center; }
 .shelf-link { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; color: var(--text-muted); text-decoration: none; border-radius: 10px; }
 .shelf-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .shelf-ring { position: relative; display: block; width: 2.9rem; height: 2.9rem; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--line-hover);
@@ -546,16 +545,13 @@ a.segmented-button { text-decoration: none; }
 .shelf-stats { margin-top: 0.2rem; padding: 0.05rem 0.5rem; border: 1px solid var(--line); border-radius: 999px; color: var(--text-muted); font-size: 0.68rem; text-decoration: none; }
 .shelf-stats:hover, .shelf-stats:focus-visible { color: var(--text); border-color: var(--line-hover); }
 .shelf-divider { align-self: center; width: 1px; height: 2.4rem; margin-bottom: 1.1rem; background: var(--line); }
-.shelf-cover { display: block; width: 5.75rem; aspect-ratio: 460 / 215; border-radius: 6px; background: #111; object-fit: cover; opacity: 0.85;
-  box-shadow: 0 0 0 1px var(--line); transition: opacity 0.15s, transform 0.15s, box-shadow 0.15s; }
-.shelf-link--game:hover .shelf-cover, .shelf-link--game:focus-visible .shelf-cover { opacity: 1; transform: translateY(-2px); box-shadow: 0 0 0 1px var(--line-hover); }
 /* The tools: a small bar over the top of the picture. */
 .shelf-tools { position: absolute; top: -0.85rem; left: 50%; z-index: 2; display: flex; gap: 0.1rem; padding: 0.05rem 0.2rem;
   border: 1px solid var(--line-hover); border-radius: 999px; background: var(--panel); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.6);
   transform: translateX(-50%); opacity: 0; pointer-events: none; transition: opacity 0.12s; }
 .shelf-tools .again-pin { padding: 0.15rem 0.25rem; }
-@media (hover: hover) { .shelf-person:hover .shelf-tools, .shelf-game:hover .shelf-tools { opacity: 1; pointer-events: auto; } }
-.shelf-person:focus-within .shelf-tools, .shelf-game:focus-within .shelf-tools, .shelf.is-editing .shelf-tools { opacity: 1; pointer-events: auto; }
+@media (hover: hover) { .shelf-person:hover .shelf-tools { opacity: 1; pointer-events: auto; } }
+.shelf-person:focus-within .shelf-tools, .shelf.is-editing .shelf-tools { opacity: 1; pointer-events: auto; }
 .shelf.is-editing .shelf-row { row-gap: 1.6rem; padding-top: 0.6rem; }
 .shelf-edit { align-self: center; padding: 0.15rem 0.6rem; border: 0; border-radius: 999px; background: none; color: var(--text-muted);
   font: inherit; font-size: 0.72rem; cursor: pointer; }
@@ -608,7 +604,7 @@ a.segmented-button { text-decoration: none; }
 .home-totals:empty { display: none; }
 .home-totals a { color: inherit; }
 .home-totals a:hover, .home-totals a:focus-visible { color: var(--text-soft); }
-@media (prefers-reduced-motion: reduce) { .shelf-ring, .shelf-cover { transition: none; } .shelf-link:hover .shelf-ring, .shelf-link--game:hover .shelf-cover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .shelf-ring { transition: none; } .shelf-link:hover .shelf-ring { transform: none; } }
 .recent-profiles { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem; margin-top: 1.25rem; }
 .recent-profiles:empty { display: none; }
 .recent-profiles .again { margin-top: 0; }
