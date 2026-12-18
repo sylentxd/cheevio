@@ -977,7 +977,8 @@
   function makeHeroTitle() {
     const title = make("h1", "hero-title");
     const lockup = make("img", "hero-lockup");
-    lockup.src = "assets/logo/cheevio-lowercase-for-dark-bg.svg";
+    const build = document.querySelector('meta[name="cheevio-build"]')?.content ?? "";   // new logo with each deploy
+    lockup.src = `assets/logo/cheevio-lowercase-for-dark-bg.svg${/^\d+$/.test(build) ? `?v=${build}` : ""}`;
     lockup.alt = "Cheevio";
     lockup.width = 3408;
     lockup.height = 866;
@@ -3634,7 +3635,7 @@
     }
 
     function showSignIn() {
-      const [nameField, name] = field("Account name", "Your account name", { maxLength: 20, autocomplete: "username" });
+      const [nameField, name] = field("Account name", "Your account name", { maxLength: 32, autocomplete: "username" });
       const [passwordBox, password] = passwordField("Password", "current-password");
       const go = action("Sign in", true, async () => {
         if (!name.value.trim() || !password.value) throw new Error("Your account name and password, please.");
@@ -3702,7 +3703,7 @@
     }
 
     function showRecover() {
-      const [nameField, name] = field("Account name", "Your account name", { maxLength: 20 });
+      const [nameField, name] = field("Account name", "Your account name", { maxLength: 32 });
       const [codeField, code] = field("Recovery code", "XXXX-XXXX-XXXX-XXXX-XXXX", { maxLength: 40 });
       show(title("Sign in with a recovery code"),
         words("The code works once: you'll get a new one. Then you can set a new password (or add a passkey) in your account."),
@@ -7487,7 +7488,7 @@
         const rename = make("button", "button vip-copy", "Rename");
         rename.type = "button";
         rename.addEventListener("click", async () => {
-          const to = window.prompt(`Rename ${row.name} to (3–20 letters, numbers, - or _):`, row.name);
+          const to = window.prompt(`Rename ${row.name} to (1–32 letters, numbers, _ . - or spaces between; only you can go past the usual 3–20):`, row.name);
           if (!to || to.trim() === row.name) return;
           rename.disabled = true;
           try {

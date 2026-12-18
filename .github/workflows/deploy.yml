@@ -58,6 +58,7 @@ jobs:
             -e 's/(name="cheevio-build" content=")dev"/\1'"$GITHUB_RUN_ID"'"/' \
             -e 's/(href="css\/[^"?]+\.css)"/\1?v='"$GITHUB_RUN_ID"'"/g' \
             -e 's/(src="js\/[^"?]+\.js)"/\1?v='"$GITHUB_RUN_ID"'"/g' \
+            -e 's/(src="assets\/[^"?]+\.svg)"/\1?v='"$GITHUB_RUN_ID"'"/g' \
             _site/index.html
           grep -c "v=$GITHUB_RUN_ID" _site/index.html
 

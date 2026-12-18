@@ -54,6 +54,9 @@ import { FEAT_IDS } from "./feat-ids.js";
 const ACCOUNT_SITES = { "https://cheevio.sylent.eu": "cheevio.sylent.eu", "http://localhost:8000": "localhost" };
 const RP_NAME = "Cheevio";
 const NAME = /^[A-Za-z0-9_-]{3,20}$/;
+// Names only the owner can give (adminRename): 1 to 32 letters (any language), digits, _ . - and single spaces
+// between. Sign-in, recovery and profile links take these too; sign-up and self-rename keep NAME.
+export const KNOWN_NAME = /^(?=.{1,32}$)[\p{L}\p{N}_.-]+(?: [\p{L}\p{N}_.-]+)*$/u;
 const CHALLENGE_SECONDS = 300;
 const SESSION_SECONDS = 180 * 86400;   // a sign-in not used for this long ends
 const DATA_MAX = 64 * 1024;            // what an account keeps in sync, at most (JSON text)
@@ -182,7 +185,7 @@ async function withPasswordHashes(action, body, store, token, env) {
   }
   if (action === "login-password") {
     const name = String(body.name ?? "").trim();
-    if (!NAME.test(name) || !body.password || tooLong(body.password)) return { error: "Wrong name or password.", status: 401 };
+    if (!KNOWN_NAME.test(name) || !body.password || tooLong(body.password)) return { error: "Wrong name or password.", status: 401 };
     const params = await store.passwordParamsFor(name);
     return { body: { name, attempt: await attemptHash(body.password, params, name, pepper) } };
   }
@@ -599,7 +602,7 @@ export class Accounts extends DurableObject {
     const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
     if (!account) return { status: 404, body: { error: "No account with that name." } };
     const wanted = String(to ?? "").trim();
-    if (!NAME.test(wanted)) return { status: 400, body: { error: "A name of 3 to 20 letters, digits, _ or -." } };
+    if (!KNOWN_NAME.test(wanted)) return { status: 400, body: { error: "A name of 1 to 32 letters, digits, _ . - or spaces between." } };
     if (this.nameTaken(wanted, account.id)) return { status: 409, body: { error: "That name is taken, or looks like one that is." } };
     this.sql.exec("UPDATE accounts SET name = ?, name_key = ?, name_look = ? WHERE id = ?", wanted, wanted.toLowerCase(), nameLook(wanted), account.id);
     return { body: { renamed: { from: account.name, to: wanted } } };
@@ -973,7 +976,7 @@ export class Accounts extends DurableObject {
   async recover(body, now, net) {
     const name = String(body.name ?? "").trim().toLowerCase();
     const code = plainCode(body.code);
-    const account = NAME.test(name) ? this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", name).toArray()[0] : null;
+    const account = KNOWN_NAME.test(name) ? this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", name).toArray()[0] : null;
     const who = failKey(account, name);
     const wait = this.lockedFor(who, now, net, "code");
     if (wait) return { status: 429, body: { error: `Too many wrong tries for this account. Try again in ${Math.ceil(wait / 60)} minute${wait > 60 ? "s" : ""}.` } };

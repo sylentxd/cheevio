@@ -61,6 +61,7 @@
 import { RegExpMatcher, englishDataset, englishRecommendedTransformers } from "obscenity";
 
 const NAME = /^[A-Za-z0-9_-]{3,20}$/;
+const KNOWN_NAME = /^(?=.{1,32}$)[\p{L}\p{N}_.-]+(?: [\p{L}\p{N}_.-]+)*$/u;   // any name an account can have (accounts.js: KNOWN_NAME)
 // The owner's Steam profile (cheevio.js and js/app.js use it too): the account linked to it is the owner's,
 // badge or not (their mark as its picture, everywhere).
 export const OWNER_STEAMID = "76561198236452270";
@@ -458,7 +459,7 @@ export const socialMethods = {
 
   byName(name) {
     const key = String(name ?? "").trim().toLowerCase();
-    if (!NAME.test(key)) return null;
+    if (!KNOWN_NAME.test(key)) return null;
     // (A name given up lately still leads to the account that had it: old ?p= links. See accounts.js holdName.)
     return this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", key).toArray()[0]
       ?? this.sql.exec(`SELECT accounts.* FROM old_names JOIN accounts ON accounts.id = old_names.account

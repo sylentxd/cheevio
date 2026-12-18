@@ -1742,6 +1742,7 @@ async function scoreboard(url, env, ctx, cors) {
 const GROUP = "cheevio";
 const GROUP_PAGES = 10;           // its member list comes 1,000 a page: at most this many pages read
 const CIRCLE_SECONDS = 3600;      // the group's members are kept for an hour (no key: a new member shows soon)
+const GROUP_RETRY_SECONDS = 300;  // Steam refused the list: the saved one is used, and Steam asked again after this
 const FRIENDS_SECONDS = 3600;     // a friends list (with the key) is kept for an hour
 
 /** A board of only some players: someone's Steam friends (`among=friends&of=`), or the group's members. */
@@ -1751,7 +1752,7 @@ async function circleBoard(url, among, env, ctx, cors) {
   if (among === "friends" && !/^7656\d{13}$/.test(of)) return reply({ error: "No profile in the request." }, 400, cors);
   let circle;
   try {
-    circle = among === "friends" ? await friendIds(of, env, ctx) : await groupIds(ctx);
+    circle = among === "friends" ? await friendIds(of, env, ctx) : await groupIds(env, ctx);
   } catch (error) {
     if (error.outage || error.keyDown) throw error;
     console.error("scoreboard circle:", error);
@@ -1785,9 +1786,17 @@ function friendIds(steamid, env, ctx) {
   }, FRIENDS_SECONDS);
 }
 
-/** The members of Cheevio's Steam group: { ids }, from its public member list (no key). */
-function groupIds(ctx) {
-  return cached(ctx, `group/${GROUP}`, async () => {
+/**
+ * The members of Cheevio's Steam group: { ids }, from its public member list (no key). Steam often
+ * refuses that list to Cloudflare's servers (HTTP 429), so the last list that came is kept in the
+ * scoreboard and answered while Steam says no (Steam is asked again after GROUP_RETRY_SECONDS).
+ */
+async function groupIds(env, ctx) {
+  const key = `group/${GROUP}`;
+  const hit = await cacheGet(key);
+  if (hit) return hit;
+  const board = () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global"));
+  try {
     const ids = [];
     for (let page = 1; page <= GROUP_PAGES; page++) {
       const response = await fetch(`https://steamcommunity.com/groups/${GROUP}/memberslistxml/?xml=1&p=${page}`);
@@ -1797,8 +1806,16 @@ function groupIds(ctx) {
       const pages = Number(xml.match(/<totalPages>(\d+)<\/totalPages>/)?.[1]) || 1;
       if (page >= pages) break;
     }
+    ctx.waitUntil(cachePut(key, { ids }, CIRCLE_SECONDS));
+    if (ids.length) ctx.waitUntil(board().saveGroup(ids).catch((error) => console.error("save group:", error)));
     return { ids };
-  }, CIRCLE_SECONDS);
+  } catch (error) {
+    const saved = await board().savedGroup().catch(() => null);
+    if (!saved?.length) throw error;
+    console.error(`${error.message}: the saved list instead`);
+    ctx.waitUntil(cachePut(key, { ids: saved }, GROUP_RETRY_SECONDS));
+    return { ids: saved };
+  }
 }
 
 /**
@@ -2283,6 +2300,18 @@ export class Scoreboard extends DurableObject {
     return this.noticeKept && this.noticeKept.until > now ? this.noticeKept : null;
   }
 
+  /** The last member list of Cheevio's Steam group that came (groupIds), or null. */
+  savedGroup() {
+    const row = this.sql.exec("SELECT value FROM settings WHERE key = 'group'").toArray()[0];
+    try { return row ? JSON.parse(row.value) : null; } catch { return null; }
+  }
+
+  /** Keep the group's member list, for when Steam refuses it (groupIds). */
+  saveGroup(ids) {
+    if (!Array.isArray(ids) || !ids.every((id) => /^7656\d{13}$/.test(id))) return;
+    this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('group', ?)", JSON.stringify(ids));
+  }
+
   /** Put up the site notice, or take it down (null). */
   setNotice(notice) {
     if (notice) this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('notice', ?)", JSON.stringify(notice));
@@ -2691,7 +2720,7 @@ async function history(url, env, ctx, cors) {
   const honours = withHonours({ steamid }, await honoursMap(env, ctx));
   // Medals: null (all three empty) only for the group's members, who can enter the challenge; others get none
   // unless they won some (and left the group since).
-  const member = !honours.medals && (await groupIds(ctx).catch(() => null))?.ids.includes(steamid);
+  const member = !honours.medals && (await groupIds(env, ctx).catch(() => null))?.ids.includes(steamid);
   return reply({ ...answer, champion: honours.champion ?? false, championFor: honours.championFor ?? "",
     ...(honours.medals ? { medals: honours.medals } : member ? { medals: null } : {}) }, 200, { ...cors, "Cache-Control": "no-store" });
 }
@@ -2881,7 +2910,7 @@ async function findPreloads(env, ctx, day) {
       console.warn("preload list:", String(error));
     }
   };
-  await add(1, async () => (await groupIds(ctx)).ids);
+  await add(1, async () => (await groupIds(env, ctx)).ids);
   await add(2, async () => (await friendIds(OWNER_STEAMID, env, ctx)).ids);
   const visitors = await board(env, (it) => it.recentVisitors(Date.now() - NIGHT_ACTIVE_DAYS * DAY * 1000, PRELOAD_FRIENDS_OF)) ?? [];
   for (const steamid of visitors) await add(3, async () => (await friendIds(steamid, env, ctx)).ids);
@@ -3144,7 +3173,7 @@ const CATCH_UP_PLAYERS = 5;
 async function catchUpGains(env, ctx) {
   const week = challengeWeek();
   if (week.key !== CATCH_UP_WEEK || !env.ACHIEVEMENTS) return;
-  const members = await groupIds(ctx);
+  const members = await groupIds(env, ctx);
   const slots = limiter(6);
   for (const steamid of (await board(env, (it) => it.catchUpOwed(members.ids, CATCH_UP_PLAYERS, week.start))) ?? []) {
     const kept = await achievementStore(env, steamid).unlockedSince(week.start);
@@ -3164,7 +3193,7 @@ async function challenge(url, env, ctx, cors) {
   const week = challengeWeek();
   const before = challengeWeek(week.start - 1);
   const it = () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global"));
-  const members = await groupIds(ctx);
+  const members = await groupIds(env, ctx);
   // &me=: that player's own week, member or not (a non-member sees where they'd place: the page's nudge to join).
   const me = url.searchParams.get("me") ?? "";
   const kind = week.challenge.id, lastKind = before.challenge.id;
@@ -3193,7 +3222,7 @@ async function closeLastWeek(env, ctx) {
   const week = challengeWeek();
   if (Date.now() / 1000 < week.start + HONOURS_GRACE) return;
   const before = challengeWeek(week.start - 1);
-  const members = await groupIds(ctx);
+  const members = await groupIds(env, ctx);
   if (!members.ids.length) return;   // the group's list didn't come: try again at the next run
   await board(env, (it) => it.closeWeek(before.key, members.ids, before.challenge.id));
 }
