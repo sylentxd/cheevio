@@ -8112,7 +8112,17 @@ Type the name to confirm:`) !== row.name) return;
     close.type = "button";
     close.setAttribute("aria-label", "Close the notice");
     close.addEventListener("click", () => { memory.set(NOTICE_CLOSED_KEY, id); bar.remove(); });
-    bar.append(make("span", "site-notice-mark", notice.tone === "warn" ? "!" : "i"), make("span", "site-notice-text", notice.text), close);
+    // A megaphone, then the words gliding across from left to right (still and centred with reduced motion: see the CSS).
+    // The pace follows the length: about the same reading speed for a short notice and a long one.
+    const mark = make("span", "site-notice-mark");
+    mark.setAttribute("aria-hidden", "true");
+    mark.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+      + '<path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M19 6.5a8 8 0 0 1 0 11"/></svg>';
+    const words = make("span", "site-notice-text");
+    const track = make("span", "site-notice-track", notice.text);
+    words.style.setProperty("--notice-seconds", `${Math.max(12, Math.min(40, 8 + notice.text.length * 0.18))}s`);
+    words.appendChild(track);
+    bar.append(mark, words, close);
     app.before(bar);
   }
 

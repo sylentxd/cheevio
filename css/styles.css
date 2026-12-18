@@ -3390,9 +3390,22 @@ html.hunted { overflow-x: clip; }
   padding: 0.6rem 0.75rem 0.6rem 0.9rem; border: 1px solid var(--line-hover); border-left: 3px solid var(--rare); border-radius: 10px;
   background: var(--panel); color: var(--text); font-size: 0.9rem; line-height: 1.45; }
 .site-notice--warn { border-left-color: var(--legendary); }
-.site-notice-mark { flex: none; display: grid; place-items: center; width: 1.3rem; height: 1.3rem; border-radius: 50%;
+.site-notice-mark { flex: none; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%;
   background: var(--line-hover); color: var(--text); font-size: 0.75rem; font-weight: 700; }
-.site-notice-text { flex: 1; min-width: 0; }
+/* The words glide across, left to right, like a ticker (paused under the pointer, so they can be read). */
+.site-notice-text { position: relative; flex: 1; min-width: 0; height: 1.45em; overflow: hidden; container-type: inline-size;
+  mask-image: linear-gradient(90deg, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent); }
+/* From fully off the left edge to fully off the right one, whatever its length (cqw: the box's width). */
+.site-notice-track { position: absolute; top: 0; left: 50%; white-space: nowrap; animation: site-notice-glide var(--notice-seconds, 18s) linear infinite; }
+.site-notice:hover .site-notice-track { animation-play-state: paused; }
+@keyframes site-notice-glide {
+  from { transform: translateX(calc(-50cqw - 100%)); }
+  to { transform: translateX(50cqw); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-notice-text { height: auto; mask-image: none; text-align: center; }
+  .site-notice-track { position: static; animation: none; white-space: normal; }
+}
 .site-notice-close { flex: none; padding: 0.1rem 0.45rem; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font-size: 1.2rem; line-height: 1; cursor: pointer; }
 .site-notice-close:hover { color: var(--text); background: var(--panel-hover); }
 /* Password fields (makeAccountBox): the box with its Show button inside. */
