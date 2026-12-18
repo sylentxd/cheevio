@@ -8386,8 +8386,8 @@ Type the name to confirm:`) !== row.name) return;
    * The owner's site notice (worker: Scoreboard.notice, through /pulse): a line above the page, for everyone, while
    * it lasts. It can't be closed: it stays until the owner takes it down.
    */
-  // The owner's sign-off at the end of a notice: "… - Sylent" (a hyphen or a dash).
-  const NOTICE_SIGNED = /\s+[-–—]\s*(Sylent)\s*$/i;
+  // The owner's sign-off at the end of a notice, "… - Sylent" (a hyphen, any dash or a minus): left off, the notice is just its words.
+  const NOTICE_SIGNED = /\s*[-‐‑‒–—―−~]\s*(Sylent)\s*$/iu;
   function siteNotice(notice) {
     let bar = document.querySelector(".site-notice");
     const id = notice ? `${notice.until}:${notice.text}` : "";
@@ -8399,7 +8399,7 @@ Type the name to confirm:`) !== row.name) return;
     bar.setAttribute("role", "status");
     // A thin strip across the page: the words in the middle, still. Only words too long for it glide across, left
     // to right (siteNoticeFit; still and wrapped with reduced motion: see the CSS). A warning starts with its sign.
-    // A closing "- Sylent" is said apart, as who it's from (NOTICE_SIGNED).
+    // A closing "- Sylent" isn't shown (NOTICE_SIGNED).
     const signed = notice.text.match(NOTICE_SIGNED);
     const text = signed ? notice.text.slice(0, signed.index) : notice.text;
     const words = make("span", "site-notice-text");
@@ -8416,11 +8416,6 @@ Type the name to confirm:`) !== row.name) return;
       bar.appendChild(mark);
     }
     bar.appendChild(words);
-    if (signed) {
-      const who = make("span", "site-notice-who", "· ");
-      who.appendChild(make("strong", "", signed[1]));
-      bar.appendChild(who);
-    }
     app.before(bar);
     siteNoticeFit(bar);
     new ResizeObserver(() => siteNoticeFit(bar)).observe(bar);

@@ -3613,7 +3613,7 @@ html.hunted { overflow-x: clip; }
 .admin-deploy--failed { color: var(--perfect); }
 
 /* The owner's site notice, above every page (js/app.js: siteNotice): a slim strip across the page, a crimson glow
-   in its middle (gold for a warning), the words centred and still; who it's from after them. No ×: it stays while it lasts. */
+   in its middle (gold for a warning), the words centred and still. No ×: it stays while it lasts. */
 .site-notice { --notice-tone: var(--brand); position: relative; display: flex; justify-content: center; align-items: center; gap: 0.45rem;
   width: 100%; box-sizing: border-box; margin: 0.75rem 0 0; padding: 0.45rem var(--page-pad); border-block: 1px solid var(--line);
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--notice-tone) 22%, transparent), transparent);
@@ -3621,8 +3621,6 @@ html.hunted { overflow-x: clip; }
 .site-notice--warn { --notice-tone: var(--legendary); }
 .site-notice-mark { flex: none; display: inline-flex; color: var(--legendary); }
 .site-notice-text { min-width: 0; overflow: hidden; white-space: nowrap; }
-.site-notice-who { flex: none; color: var(--text-muted); }
-.site-notice-who strong { color: var(--text-soft); font-weight: 600; }
 /* Too long to fit: the words glide across, left to right, like a ticker (paused under the pointer, so they can be read). */
 .site-notice--glide .site-notice-text { position: relative; flex: 1; height: 1.45em; container-type: inline-size;
   mask-image: linear-gradient(90deg, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent); }
