@@ -148,7 +148,7 @@ img.is-broken { visibility: hidden; }
 .topbar-slider--on { opacity: 1; transform: scaleX(1); }
 @media (prefers-reduced-motion: reduce) { .topbar-slider { transition: none; } }
 
-/* The logo: "cheevio" with its ring "o" (assets/cheevio-lowercase-for-dark-bg.svg), sized by the .logo's font size. */
+/* The logo: "cheevio" with its ring "o" (assets/logo/cheevio-lowercase-for-dark-bg.svg), sized by the .logo's font size. */
 .wordmark { display: block; height: 0.95em; width: auto; }
 
 /* Footer bar, as on Dealium: "Made by Sylent with ♥" exactly in the middle, "Report an issue" under it. */
@@ -1065,7 +1065,7 @@ a.segmented-button { text-decoration: none; }
 .loader-mark { display: flex; justify-content: center; margin-bottom: 1.25rem; color: var(--brand); }
 .loader-mark svg { overflow: visible; }
 .loader-ring { transform-box: view-box; transform-origin: 50% 50%; animation: loader-spin 1.6s cubic-bezier(0.6, 0, 0.4, 1) infinite; }
-.loader-track { stroke: #2a2a2f; }   /* as in the logo (assets/cheevio-lowercase-for-dark-bg.svg) */
+.loader-track { stroke: #2a2a2f; }   /* as in the mark (assets/mark/cheevio-mark-for-dark-bg.svg) */
 @keyframes loader-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .loader-ring { animation: loader-fade 2.4s ease-in-out infinite; }
