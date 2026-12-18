@@ -6064,18 +6064,19 @@
   }
 
   /**
-   * Where what's on goes: in the search's row on a wide window (CSS puts its two cards either side), after the shelf
-   * otherwise. Moved again when the window crosses that width; it stops listening once the home page is gone.
+   * Where what's on goes: on a wide window, the page's top corners (home-lines--sides: CSS puts its two cards there),
+   * after the shelf otherwise. Moved again when the window crosses that width; it stops listening once the home page is gone.
    */
-  const HOME_SIDES = window.matchMedia("(min-width: 84rem)");
+  const HOME_SIDES = window.matchMedia("(min-width: 80rem)");
   function placeHomeSides(lines, searchRow) {
     const hero = searchRow.parentNode;
     let placed = false;
     const place = () => {
       if (placed && !hero.isConnected) return HOME_SIDES.removeEventListener("change", place);   // another page now
       placed = true;
-      if (HOME_SIDES.matches) searchRow.appendChild(lines);
-      else hero.insertBefore(lines, hero.querySelector(".hero-note"));   // after the shelf (none yet: at the end)
+      // (Wide: CSS takes it out of the flow, up into the page's top corners; where it sits in the page doesn't matter.)
+      lines.classList.toggle("home-lines--sides", HOME_SIDES.matches);
+      if (!HOME_SIDES.matches) hero.insertBefore(lines, hero.querySelector(".hero-note"));   // after the shelf (none yet: at the end)
     };
     HOME_SIDES.addEventListener("change", place);
     place();
@@ -6153,7 +6154,7 @@
         <span class="hunt-go-spark hunt-go-spark--3" aria-hidden="true">✦</span>
       </button>`;
     wireSearch(form);
-    // (The search with room around it: on a wide window, what's on sits either side of it: see placeHomeSides.)
+    // (The search in a row of its own.)
     const searchRow = make("div", "home-search");
     searchRow.appendChild(form);
     hero.appendChild(searchRow);

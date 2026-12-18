@@ -600,12 +600,15 @@ a.segmented-button { text-decoration: none; }
 .home-side-art { display: block; width: 100%; aspect-ratio: 460 / 215; border-radius: 6px; background: #111; object-fit: cover; }
 .home-side-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-side-who { color: var(--text-soft); }
-@media (min-width: 84rem) {
-  .home-search .home-lines { position: absolute; top: 50%; left: 0; right: 0; display: block; margin: 0; pointer-events: none; }
-  /* (Raised, so its middle is level with the tagline above the search rather than the search itself.) */
-  .home-search .home-side { position: absolute; top: 0; width: 14rem; pointer-events: auto; transform: translateY(-80%); }
-  .home-search .home-side--challenge { right: calc(100% + 6rem); }
-  .home-search .home-side--perfect { left: calc(100% + 6rem); }
+@media (min-width: 80rem) {
+  /* Up in the page's top corners, both at the same height, near the window's edges (at most 40rem out from the
+     centre column, so a very wide window doesn't send them out of sight). */
+  .hero { position: relative; }
+  .home-lines--sides { position: absolute; top: -1.5rem; left: 0; right: 0; display: block; height: 0; margin: 0; pointer-events: none; }
+  .home-lines--sides .home-side { position: absolute; top: 0; width: 14rem; pointer-events: auto; }
+  .home-lines--sides .home-side--challenge { left: max(calc(50% - 50vw + 2.5rem), -40rem); }
+  .home-lines--sides .home-side--perfect { right: max(calc(50% - 50vw + 2.5rem), -40rem); }
+}
 }
 @media (prefers-reduced-motion: reduce) { .home-side { transition: none; } }
 .home-totals { margin: 0.4rem 0 0; color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
