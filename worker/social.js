@@ -58,6 +58,8 @@
    about two accounts that you have earned (js/app.js unlocks them: noteEarned).
    Steam facts (Hunt Score, perfected games, game names) are added by cheevio.js, which has the Scoreboard. */
 
+import { RegExpMatcher, englishDataset, englishRecommendedTransformers } from "obscenity";
+
 const NAME = /^[A-Za-z0-9_-]{3,20}$/;
 // The owner's Steam profile (cheevio.js and js/app.js use it too): the account linked to it is the owner's,
 // badge or not (their mark as its picture, everywhere).
@@ -146,6 +148,23 @@ const ITEM = /^(feat:[a-z0-9-]{1,40}|perfect:\d{1,10})$/;
 const cleanText = (text, max) => String(text ?? "").replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "")
   .replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
 
+// --- The word filter on guestbook comments ---------------------------------------------------------------------
+// The obscenity package's English list (it sees through l33t, s p a c e s and r-e-p-e-a-t-s, and leaves words that
+// only contain one alone, like Scunthorpe). A match flags the comment for the owner's page (?admin=comments): it's
+// still posted. "serious": a slur (SLURS); "language": the rest (swearing, sex words). English only.
+const SLURS = new Set(["abo", "abeed", "africoon", "arabush", "boonga", "chingchong", "chink", "dyke", "fag", "kike", "negro", "nigger",
+  "retard", "spastic", "tranny", "rape"]);
+let wordMatcher = null;
+
+/** The filter's verdict on a comment: "" when clean, else JSON { level: "serious" or "language", words }. */
+export function commentFlag(text) {
+  wordMatcher ??= new RegExpMatcher({ ...englishDataset.build(), ...englishRecommendedTransformers });
+  const words = [...new Set(wordMatcher.getAllMatches(String(text ?? ""), true)
+    .map((match) => englishDataset.getPayloadWithPhraseMetadata(match).phraseMetadata?.originalWord).filter(Boolean))];
+  if (!words.length) return "";
+  return JSON.stringify({ level: words.some((word) => SLURS.has(word)) ? "serious" : "language", words });
+}
+
 /** The social tables (called from the Accounts constructor). */
 export function socialTables(sql) {
   for (const [column, type] of [["steamid", "TEXT"], ["steam_name", "TEXT"], ["steam_avatar", "TEXT"],
@@ -171,6 +190,10 @@ export function socialTables(sql) {
   sql.exec("CREATE INDEX IF NOT EXISTS comments_author ON comments (author, created)");
   if (!sql.exec("SELECT 1 FROM pragma_table_info('comments') WHERE name = 'parent'").toArray().length) sql.exec("ALTER TABLE comments ADD COLUMN parent INTEGER");
   sql.exec("CREATE INDEX IF NOT EXISTS comments_parent ON comments (parent)");
+  // The word filter's verdict on each comment (commentFlag): NULL not checked yet, "" clean, else JSON { level, words };
+  // flag_ok: the owner looked and let it be.
+  if (!sql.exec("SELECT 1 FROM pragma_table_info('comments') WHERE name = 'flag'").toArray().length) sql.exec("ALTER TABLE comments ADD COLUMN flag TEXT");
+  if (!sql.exec("SELECT 1 FROM pragma_table_info('comments') WHERE name = 'flag_ok'").toArray().length) sql.exec("ALTER TABLE comments ADD COLUMN flag_ok INTEGER DEFAULT 0");
   sql.exec("CREATE TABLE IF NOT EXISTS reactions (target TEXT, item TEXT, author TEXT, created INTEGER, PRIMARY KEY (target, item, author))");
   sql.exec("CREATE INDEX IF NOT EXISTS reactions_author ON reactions (author)");
   sql.exec("CREATE TABLE IF NOT EXISTS comment_reactions (comment INTEGER, emoji TEXT, author TEXT, created INTEGER, PRIMARY KEY (comment, emoji, author))");
@@ -762,17 +785,38 @@ export const socialMethods = {
     if (this.count("SELECT COUNT(*) AS n FROM comments WHERE author = ? AND created > ?", me.id, now - 86400) >= COMMENTS_A_DAY) {
       return { status: 429, body: { error: "That's enough comments for today." } };
     }
-    this.sql.exec("INSERT INTO comments (profile, author, text, created, parent) VALUES (?, ?, ?, ?, ?)", other.id, me.id, text, now, parent);
+    this.sql.exec("INSERT INTO comments (profile, author, text, created, parent, flag) VALUES (?, ?, ?, ?, ?, ?)", other.id, me.id, text, now, parent, commentFlag(text));
     const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
     return { body: { comment: { id, text, created: now, author: this.card(me, me), canDelete: true }, earned: this.earnedBy(me) } };
   },
 
-  /** The owner's page: the newest comments anywhere (before `before`, an id, for the next page), with who wrote them where. */
-  adminComments(before = 0) {
-    const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, w.name AS author, w.comment_ban AS banned, p.name AS profile
+  /**
+   * The owner's page: the newest comments anywhere (before `before`, an id, for the next page), with who wrote them
+   * where and the word filter's flag; `flagged`: only the flagged ones nobody let be yet. Comments from before the
+   * filter are checked first (a few thousand at a time).
+   */
+  adminComments(before = 0, flagged = false) {
+    for (const row of this.sql.exec("SELECT id, text FROM comments WHERE flag IS NULL LIMIT 3000").toArray()) {
+      this.sql.exec("UPDATE comments SET flag = ? WHERE id = ?", commentFlag(row.text), row.id);
+    }
+    const from = Number(before) || 0;
+    const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, c.flag, w.name AS author, w.comment_ban AS banned, p.name AS profile
       FROM comments c LEFT JOIN accounts w ON w.id = c.author LEFT JOIN accounts p ON p.id = c.profile
-      WHERE ? = 0 OR c.id < ? ORDER BY c.id DESC LIMIT 50`, Number(before) || 0, Number(before) || 0).toArray();
-    return { comments: rows.map((row) => ({ ...row, banned: Boolean(row.banned) })), total: this.count("SELECT COUNT(*) AS n FROM comments") };
+      WHERE (? = 0 OR c.id < ?) AND (? = 0 OR (c.flag <> '' AND COALESCE(c.flag_ok, 0) = 0))
+      ORDER BY c.id DESC LIMIT 50`, from, from, flagged ? 1 : 0).toArray();
+    const parse = (flag) => { try { return flag ? JSON.parse(flag) : null; } catch { return null; } };
+    return {
+      comments: rows.map(({ flag, ...row }) => ({ ...row, banned: Boolean(row.banned), flag: parse(flag) })),
+      total: this.count("SELECT COUNT(*) AS n FROM comments"),
+      flagged: this.count("SELECT COUNT(*) AS n FROM comments WHERE flag <> '' AND COALESCE(flag_ok, 0) = 0"),
+      serious: this.count(`SELECT COUNT(*) AS n FROM comments WHERE flag LIKE '%"serious"%' AND COALESCE(flag_ok, 0) = 0`),
+    };
+  },
+
+  /** The owner looked at a flagged comment and lets it be (off the flagged list). */
+  adminCommentOk(id) {
+    this.sql.exec("UPDATE comments SET flag_ok = 1 WHERE id = ?", Number(id) || 0);
+    return { body: { ok: true } };
   },
 
   /** The owner deletes a comment (and its replies), as its writer could. */

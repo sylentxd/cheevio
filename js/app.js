@@ -6489,6 +6489,7 @@
     for (const [id, label] of ADMIN_TABS) {
       const button = make("button", "admin-tab", label);
       button.type = "button";
+      button.dataset.tab = id;
       button.setAttribute("role", "tab");
       button.addEventListener("click", () => open(id, true));
       button.addEventListener("keydown", (event) => {   // ← → between the tabs
@@ -6505,6 +6506,10 @@
     open(ADMIN_TABS.some(([id]) => id === asked) ? asked : "load", true);
     app.replaceChildren(page);   // (shown now: bringing in the earlier friends below can take a while)
     holder.querySelector("input")?.focus();
+    // Flagged comments waiting: their count on the Comments tab, whichever tab is open.
+    if (!panes.has("comments")) {
+      api.adminComments(0, true).then((answer) => adminTabCount("comments", answer.flagged ?? 0, answer.serious > 0), () => {});
+    }
 
     // Friends of Cheevio from before the panel (hand-written in FLAIRS, their links in the VIP_CODES
     // secrets): brought in once, so every friend is listed here. Their old links keep working too.
@@ -6790,9 +6795,25 @@
     const list = make("ul", "vip-list admin-comment-list");
     const more = adminButton("Older comments");
     more.hidden = true;
+    // All of them, or only the ones the word filter flagged (worker/social.js: commentFlag) that nobody let be yet.
+    const filter = make("div", "hunter-edit-choices admin-comment-filter");
+    let onlyFlagged = false;
+    const allChip = adminButton("All", "social-pick-chip");
+    const flaggedChip = adminButton("Flagged", "social-pick-chip");
+    const drawFilter = () => {
+      allChip.setAttribute("aria-pressed", String(!onlyFlagged));
+      flaggedChip.setAttribute("aria-pressed", String(onlyFlagged));
+    };
+    filter.append(allChip, flaggedChip);
     section.append(make("p", "vip-panel-text", "The newest comments from every guestbook. Delete one (its replies go with it), "
-      + "or stop its writer commenting anywhere (their account stays)."), status, list, more);
+      + "or stop its writer commenting anywhere (their account stays). The word filter flags slurs and swearing (English only): "
+      + "flagged comments are still posted, for you to look at."), filter, status, list, more);
     let last = 0;
+    const counts = (answer) => {
+      flaggedChip.textContent = answer.flagged ? `Flagged · ${format.number(answer.flagged)}` : "Flagged";
+      flaggedChip.classList.toggle("is-alert", answer.serious > 0);
+      adminTabCount("comments", answer.flagged ?? 0, answer.serious > 0);
+    };
 
     const banButton = (name, banned) => {
       const button = adminButton(banned ? "Let them comment" : "Ban from commenting", `button button--small${banned ? "" : " vip-remove"}`);
@@ -6818,6 +6839,12 @@
         if (row.profile) where.textContent = row.profile;
         head.append(who, row.parent ? " replied on " : " on ", where, "'s guestbook · ", format.ago(row.created));
         words.append(head, make("p", "admin-comment-text", row.text));
+        if (row.flag) {
+          const label = make("span", `admin-flag admin-flag--${row.flag.level}`,
+            `${row.flag.level === "serious" ? "Slur" : "Swearing"}: ${row.flag.words.join(", ")}`);
+          words.insertBefore(label, words.lastChild);
+          item.classList.add(`admin-comment--${row.flag.level}`);
+        }
         const tools = make("div", "admin-row-tools");
         const remove = adminButton("Delete", "button button--small vip-remove");
         remove.addEventListener("click", () => adminDo(remove, status, async () => {
@@ -6827,6 +6854,18 @@
           status.textContent = "Deleted.";
         }));
         tools.append(remove);
+        if (row.flag) {
+          const ok = adminButton("Looks fine");
+          ok.addEventListener("click", () => adminDo(ok, status, async () => {
+            await api.adminCommentOk(row.id);
+            item.querySelector(".admin-flag")?.remove();
+            item.classList.remove("admin-comment--serious", "admin-comment--language");
+            ok.remove();
+            if (onlyFlagged) item.remove();
+            status.textContent = "Off the flagged list.";
+          }));
+          tools.append(ok);
+        }
         if (row.author) tools.append(banButton(row.author, row.banned));
         item.append(words, tools);
         list.appendChild(item);
@@ -6836,18 +6875,38 @@
     const load = async () => {
       status.textContent = "Loading…";
       try {
-        const answer = await api.adminComments(last);
+        const answer = await api.adminComments(last, onlyFlagged);
         draw(answer.comments ?? []);
-        status.textContent = `${format.number(answer.total ?? 0)} comments in all.`;
+        counts(answer);
+        status.textContent = onlyFlagged ? `${format.number(answer.flagged ?? 0)} flagged, of ${format.number(answer.total ?? 0)} comments.`
+          : `${format.number(answer.total ?? 0)} comments in all.`;
         more.hidden = (answer.comments ?? []).length < 50;
-        if (!list.children.length) list.appendChild(make("li", "vip-empty", "No comments yet."));
+        if (!list.children.length) list.appendChild(make("li", "vip-empty", onlyFlagged ? "Nothing flagged." : "No comments yet."));
       } catch (error) {
         status.textContent = error.message;
       }
     };
     more.addEventListener("click", () => adminDo(more, status, load));
+    const show = (flaggedOnly) => {
+      onlyFlagged = flaggedOnly;
+      drawFilter();
+      last = 0;
+      list.replaceChildren();
+      load();
+    };
+    allChip.addEventListener("click", () => show(false));
+    flaggedChip.addEventListener("click", () => show(true));
+    drawFilter();
     load();
     return section;
+  }
+
+  /** A count on an admin tab's label (the flagged comments, on Comments), red when `alert`. */
+  function adminTabCount(id, n, alert = false) {
+    const tab = document.querySelector(`.admin-tab[data-tab="${id}"]`);
+    if (!tab) return;
+    tab.querySelector(".admin-tab-count")?.remove();
+    if (n > 0) tab.appendChild(make("span", `admin-tab-count${alert ? " is-alert" : ""}`, format.number(n)));
   }
 
   // --- Steam & costs: the /guard report, readable --------------------------------------------------------------

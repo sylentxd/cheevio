@@ -3347,6 +3347,15 @@ html.hunted { overflow-x: clip; }
 .admin-details-head { color: var(--text); font-weight: 600; }
 .admin-sessions { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.2rem; }
 
+/* Comments: the word filter's flags */
+.admin-flag { display: inline-block; margin-top: 0.35rem; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+.admin-flag--serious { background: rgba(255, 92, 134, 0.15); color: var(--perfect); }
+.admin-flag--language { background: var(--line); color: var(--text-soft); }
+.admin-comment--serious { border-color: rgba(255, 92, 134, 0.45); }
+.admin-comment-filter { margin-bottom: 0.25rem; }
+.social-pick-chip.is-alert { color: var(--perfect); }
+.admin-tab-count { margin-left: 0.35rem; padding: 0 0.4rem; border-radius: 999px; background: var(--line-hover); color: var(--text); font-size: 0.72rem; }
+.admin-tab-count.is-alert { background: var(--brand); }
 /* Comments */
 .admin-comment { align-items: flex-start; }
 .admin-comment-words { flex: 1; min-width: 0; }

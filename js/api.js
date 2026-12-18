@@ -168,7 +168,8 @@
   const accountSignOut = (name) => owned("/vips/accounts/signout", { name });
   const accountUnlink = (name) => owned("/vips/accounts/unlink", { name });
   const accountBan = (name, on) => owned("/vips/accounts/ban", { name, on: on ? "1" : "0" });
-  const adminComments = (before = 0) => owned("/vips/accounts/comments", { before: String(before || 0) });
+  const adminComments = (before = 0, flagged = false) => owned("/vips/accounts/comments", { before: String(before || 0), flagged: flagged ? "1" : "0" });
+  const adminCommentOk = (id) => owned("/vips/accounts/comments/ok", { id: String(id) });
   const adminCommentDelete = (id) => owned("/vips/accounts/comments/delete", { id: String(id) });
   const adminGuard = () => owned("/vips/guard", {});
   const adminRecount = (profile) => owned("/vips/recount", { profile });
@@ -334,7 +335,7 @@
 
   window.cheevio.api = {
     enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
-    accountDetails, accountSignOut, accountUnlink, accountBan, adminComments, adminCommentDelete, adminGuard, adminRecount, adminPreload,
+    accountDetails, accountSignOut, accountUnlink, accountBan, adminComments, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
     adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
   };

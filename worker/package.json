@@ -4,6 +4,7 @@
   "description": "Cheevio's Steam helper (cheevio.js). wrangler bundles the dependencies on deploy.",
   "type": "module",
   "dependencies": {
-    "@simplewebauthn/server": "^13.3.3"
+    "@simplewebauthn/server": "^13.3.3",
+    "obscenity": "^0.4.6"
   }
 }

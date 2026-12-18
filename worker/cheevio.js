@@ -4288,7 +4288,8 @@ async function accountsAdmin(url, env, cors, request) {
     delete answer.unhide;
     return done(answer);
   }
-  if (url.pathname === "/vips/accounts/comments") return done(await accounts.adminComments(url.searchParams.get("before") ?? 0));
+  if (url.pathname === "/vips/accounts/comments") return done(await accounts.adminComments(url.searchParams.get("before") ?? 0, url.searchParams.get("flagged") === "1"));
+  if (url.pathname === "/vips/accounts/comments/ok") return done(await accounts.adminCommentOk(url.searchParams.get("id")));
   if (url.pathname === "/vips/accounts/comments/delete") return done(await accounts.adminDeleteComment(url.searchParams.get("id")));
   if (url.pathname === "/vips/accounts/delete") {
     const answer = await accounts.adminDelete(name);
