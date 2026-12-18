@@ -475,6 +475,14 @@ export default {
     // towards the visitor's daily requests (a tab left open all day would use them up). The limit per
     // minute above still holds.
     if (url.pathname === "/pulse") return pulse(env, ctx, cors, visitor);
+    // Whether a Steam profile is in Cheevio's Steam group (the page then doesn't ask them to join): the group's
+    // public list, kept an hour (groupIds), so not counted either. { member: true | false | null (unknown) }.
+    if (url.pathname === "/member") {
+      const steamid = url.searchParams.get("steamid") ?? "";
+      if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "Not a Steam profile." }, 400, cors);
+      const members = await groupIds(env, ctx).catch(() => null);
+      return reply({ member: members ? members.ids.includes(steamid) : null }, 200, cors);
+    }
     // The cheevos' rarity: asked once a visit and by the cheevos page, so not counted either.
     if (url.pathname === "/feats") return feats(request, url, env, ctx, cors, visitor);
     // Cheevio accounts (accounts.js): not counted towards the daily requests; signing in has the stricter limit above.

@@ -8869,6 +8869,7 @@ Type the name to confirm:`) !== row.name) return;
   const SUGGESTION_DELAY_MS = 1500;
   let suggested = false;   // this visit had its suggestion
   function offerSuggestion() {
+    checkGroupMember();   // (for this visit's suggestion, when it comes to the group's: answered by then, mostly)
     if (suggested) return;
     let words;
     if (memory.get(BOOKMARK_KEY) === "due") {
@@ -8886,7 +8887,7 @@ Type the name to confirm:`) !== row.name) return;
         openSignIn();
       });
       words = ["Your ", make("strong", "", `${count} cheevos`), " live only in this browser. Clearing it erases them. ", link, "."];
-    } else if (memory.get(GROUP_KEY) !== "joined" && Math.random() < GROUP_CHANCE) {
+    } else if (!inGroupKnown() && Math.random() < GROUP_CHANCE) {
       const link = make("a", "bookmark-link", "Cheevio's group");
       link.href = GROUP_URL;
       link.target = "_blank";
@@ -8894,8 +8895,10 @@ Type the name to confirm:`) !== row.name) return;
       link.addEventListener("click", () => memory.set(GROUP_KEY, "joined"));
       words = ["Your Steam profile looks lonely without ", link, " on it."];
     } else return;
+    const forGroup = words.some((part) => part?.href === GROUP_URL);
     suggested = true;
     setTimeout(() => {
+      if (forGroup && inGroupKnown()) return;   // the helper said they're in it meanwhile (checkGroupMember)
       const bar = make("aside", "bookmark-bar");
       bar.setAttribute("aria-label", "Suggestion");
       const inner = make("div", "bookmark-bar-inner");
@@ -8918,6 +8921,17 @@ Type the name to confirm:`) !== row.name) return;
       requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.add("bookmark-bar--open")));
     }, SUGGESTION_DELAY_MS);
   }
+
+  // Whether your ♡ profile is in Cheevio's Steam group: asked of the helper (/member) once a visit, ahead of the
+  // suggestions; a member is remembered (GROUP_KEY "joined") and never asked to join. Until it answers: not known.
+  let groupAsked = "";
+  function checkGroupMember() {
+    const steamid = myProfile()?.steamid ?? "";
+    if (!api.enabled || !steamid || memory.get(GROUP_KEY) === "joined" || groupAsked === steamid) return;
+    groupAsked = steamid;
+    api.member(steamid).then(({ member }) => { if (member === true) memory.set(GROUP_KEY, "joined"); }).catch(() => {});
+  }
+  const inGroupKnown = () => memory.get(GROUP_KEY) === "joined";
 
   /** How many cheevos this browser has (the ones there still are). */
   const siteCheevoCount = () => { const { unlocked } = siteState(); return SITE_ACHIEVEMENTS.filter(([id]) => unlocked[id]).length; };

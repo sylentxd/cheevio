@@ -202,6 +202,9 @@
   /** { fuel, online }: today's server load (as quota's fuel) and how many visitors are on Cheevio right now (null: unknown). */
   const pulse = () => request("/pulse", {});
 
+  /** { member }: whether this Steam profile is in Cheevio's Steam group (true, false, or null: unknown). */
+  const member = (steamid) => request("/member", { steamid });
+
   /**
    * The player's Hunt Score history: { days: [[day, score, rank], …] (oldest first), now: { score, rank,
    * games } or null (not on the scoreboard), total: players on the scoreboard, champion (the weekly
@@ -349,7 +352,7 @@
   }
 
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, art, store, quota, pulse, member, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
     accountDetails, accountSignOut, accountUnlink, accountBan, adminComments, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
     adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
