@@ -6063,6 +6063,24 @@
     memory.set(SHELF_SEEN_KEY, Object.fromEntries(Object.entries(seen).slice(-SHELF_SEEN_MAX)));
   }
 
+  /**
+   * Where what's on goes: in the search's row on a wide window (CSS puts its two cards either side), after the shelf
+   * otherwise. Moved again when the window crosses that width; it stops listening once the home page is gone.
+   */
+  const HOME_SIDES = window.matchMedia("(min-width: 76rem)");
+  function placeHomeSides(lines, searchRow) {
+    const hero = searchRow.parentNode;
+    let placed = false;
+    const place = () => {
+      if (placed && !hero.isConnected) return HOME_SIDES.removeEventListener("change", place);   // another page now
+      placed = true;
+      if (HOME_SIDES.matches) searchRow.appendChild(lines);
+      else hero.insertBefore(lines, hero.querySelector(".hero-note"));   // after the shelf (none yet: at the end)
+    };
+    HOME_SIDES.addEventListener("change", place);
+    place();
+  }
+
   /** The home page's facts: the shelf's place and dots, this week's challenge, the latest perfect game, the totals. */
   async function fillHome(lines, totals) {
     if (!api.enabled) return;
@@ -6075,20 +6093,24 @@
     if (shelf()) decorateShelf(shelf(), answer);
 
     if (answer.challenge?.name) {
-      const link = makeNavLink("home-line", { board: "", among: "challenge" });
-      link.append(make("span", "home-line-icon", answer.challenge.emblem ?? "📈"), "This week: ",
-        make("strong", "", answer.challenge.name), ` · ends in ${shortUntil(answer.challenge.end)}`);
-      link.title = "Cheevio's weekly challenge: any game counts";
-      lines.appendChild(link);
+      const card = makeNavLink("home-side home-side--challenge", { board: "", among: "challenge" });
+      const top = make("span", "home-side-top");
+      top.append(make("span", "home-side-emblem", answer.challenge.emblem ?? "📈"), make("strong", "home-side-title", answer.challenge.name));
+      card.append(make("span", "home-side-kicker", "This week's challenge"), top,
+        make("span", "home-side-meta", `Ends in ${shortUntil(answer.challenge.end)} · any game counts`));
+      card.title = "Cheevio's weekly challenge, for the members of its Steam group";
+      lines.appendChild(card);
     }
     if (answer.latest?.appid && answer.latest.name) {
       const { steamid, appid, name, at } = answer.latest;
-      const link = makeNavLink("home-line", { u: steamid, app: appid });
-      const game = make("strong", "", "a game");
-      link.append(make("span", "home-line-icon home-line-icon--perfect", "★"), `${name} perfected `, game, at ? ` · ${format.ago(at)}` : "");
-      link.title = "The latest perfect game on Cheevio's scoreboard";
-      lines.appendChild(link);
-      gameList(appid).then((info) => { if (info?.name) game.textContent = info.name; }).catch(() => {});
+      const card = makeNavLink("home-side home-side--perfect", { u: steamid, app: appid });
+      const game = make("strong", "home-side-title", "a game");
+      const who = make("span", "home-side-meta");
+      who.append(make("span", "home-side-who", name), ` perfected it${at ? ` · ${format.ago(at)}` : ""}`);
+      card.append(make("span", "home-side-kicker", "★ Latest perfect"), makeArt("home-side-art", appid), game, who);
+      card.title = "The latest perfect game on Cheevio's scoreboard";
+      lines.appendChild(card);
+      gameList(appid).then((info) => { if (info?.name) { game.textContent = info.name; card.title = `${name} perfected ${info.name}`; } }).catch(() => {});
     }
     if (Number.isFinite(answer.players) && answer.players > 0) {
       const board = makeNavLink("", { board: "" });
@@ -6131,7 +6153,10 @@
         <span class="hunt-go-spark hunt-go-spark--3" aria-hidden="true">✦</span>
       </button>`;
     wireSearch(form);
-    hero.appendChild(form);
+    // (The search with room around it: on a wide window, what's on sits either side of it: see placeHomeSides.)
+    const searchRow = make("div", "home-search");
+    searchRow.appendChild(form);
+    hero.appendChild(searchRow);
     const paste = makePasteHint(form);
     if (paste) hero.appendChild(paste);
     rotatePlaceholder(form.elements.profile);
@@ -6141,9 +6166,11 @@
 
     const recent = makeRecent();
     hero.appendChild(recent);
-    // What's on on Cheevio (this week's challenge, the latest perfect game) and its totals: from /home.
+    // What's on on Cheevio (this week's challenge, the latest perfect game): from /home. Either side of the search
+    // on a wide window, under the shelf on a narrower one.
     const lines = make("div", "home-lines");
     hero.appendChild(lines);
+    placeHomeSides(lines, searchRow);
 
     const note = make("p", "hero-note");
     note.append("Your Steam profile and its game details need to be public: ");

@@ -582,16 +582,31 @@ a.segmented-button { text-decoration: none; }
 .paste-hint:hover, .paste-hint:focus-visible { color: var(--text); border-color: var(--text-muted); }
 .paste-hint[hidden] { display: none; }
 
-/* What's on (js/app.js: fillHome): this week's challenge and the latest perfect game, one quiet line each; the totals last. */
-.home-lines { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; margin-top: 1.6rem; }
+/* What's on (js/app.js: fillHome): this week's challenge and the latest perfect game, as two small cards. Under the
+   shelf, side by side; on a wide window, either side of the search (placeHomeSides moves them into its row). */
+.home-search { position: relative; width: 100%; }
+.home-lines { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 15rem)); justify-content: center; gap: 0.75rem;
+  width: 100%; margin-top: 1.6rem; }
 .home-lines:empty { display: none; }
-.home-line { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; overflow: hidden; color: var(--text-muted);
-  font-size: 0.78rem; text-decoration: none; white-space: nowrap; text-overflow: ellipsis; }
-.home-line strong { overflow: hidden; color: var(--text-soft); font-weight: 600; text-overflow: ellipsis; }
-.home-line:hover, .home-line:focus-visible { color: var(--text-soft); }
-.home-line:hover strong, .home-line:focus-visible strong { color: var(--text); }
-.home-line-icon { flex: none; }
-.home-line-icon--perfect { color: #f5c542; }
+.home-side { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; box-sizing: border-box; padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text-muted); font-size: 0.75rem;
+  text-align: left; text-decoration: none; transition: border-color 0.15s, background-color 0.15s; }
+.home-side:hover, .home-side:focus-visible { border-color: var(--line-hover); background: var(--panel-hover); }
+.home-side-kicker { color: var(--perfect); font-size: 0.66rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.home-side--perfect .home-side-kicker { color: #f5c542; }
+.home-side-top { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.home-side-emblem { flex: none; font-size: 1.4rem; line-height: 1; }
+.home-side-title { overflow: hidden; color: var(--text); font-size: 0.92rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.home-side-art { display: block; width: 100%; aspect-ratio: 460 / 215; border-radius: 6px; background: #111; object-fit: cover; }
+.home-side-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-side-who { color: var(--text-soft); }
+@media (min-width: 76rem) {
+  .home-search .home-lines { position: absolute; top: 50%; left: 0; right: 0; display: block; margin: 0; pointer-events: none; }
+  .home-search .home-side { position: absolute; top: 0; width: 14rem; pointer-events: auto; transform: translateY(-50%); }
+  .home-search .home-side--challenge { right: calc(100% + 3rem); }
+  .home-search .home-side--perfect { left: calc(100% + 3rem); }
+}
+@media (prefers-reduced-motion: reduce) { .home-side { transition: none; } }
 .home-totals { margin: 0.4rem 0 0; color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
 .home-totals:empty { display: none; }
 .home-totals a { color: inherit; }
