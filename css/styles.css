@@ -523,19 +523,55 @@ a.segmented-button { text-decoration: none; }
 .board-pick-note { margin-top: 1rem; font-size: 0.78rem; }
 /* Profiles on the home page: "My profile" (the heart), then saved ones (the pin), then recent ones.
    Heart and pin are outlined when off, filled in when on: pink for the heart, gold for the pin. */
-/* The home page's cheevo of the day (js/app.js: makeCheevoOfDay): one card, under Recent. */
-.cheevo-day { display: flex; align-items: center; gap: 0.85rem; width: min(26rem, 100%); box-sizing: border-box; margin: 1.5rem auto 0; padding: 0.75rem 0.95rem;
-  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text-soft); text-align: left; text-decoration: none; }
-.cheevo-day:hover, .cheevo-day:focus-visible { border-color: var(--line-hover); background: var(--panel-hover); }
-.cheevo-day-icon { flex: none; width: 2.6rem; height: 2.6rem; color: var(--text-soft); }
-.cheevo-day-icon svg { width: 100%; height: 100%; }
-.cheevo-day-words { display: grid; gap: 0.1rem; min-width: 0; flex: 1; }
-.cheevo-day-kicker { color: var(--perfect); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-.cheevo-day-name { color: var(--text); font-size: 0.95rem; }
-.cheevo-day-text { color: var(--text-muted); font-size: 0.78rem; line-height: 1.4; }
-.cheevo-day-progress { display: flex; align-items: center; gap: 0.6rem; }
-.cheevo-day-progress .feat-bar { flex: 1; margin-top: 0; }
-.cheevo-day-count { color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+/* The home page's cheevo of the day (js/app.js: makeCheevoOfDay): one quiet line under the lookups. */
+.cheevo-day { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; margin: 0.55rem auto 0; padding: 0.2rem 0.4rem;
+  border-radius: 999px; color: var(--text-muted); font-size: 0.78rem; text-decoration: none; white-space: nowrap; }
+.cheevo-day:hover, .cheevo-day:focus-visible { color: var(--text-soft); }
+.cheevo-day-icon { flex: none; width: 1.05rem; height: 1.05rem; color: var(--perfect); }
+.cheevo-day-icon svg { display: block; width: 100%; height: 100%; }
+.cheevo-day-name { overflow: hidden; color: #ff5c86; font-weight: 600; text-overflow: ellipsis; }
+.cheevo-day-count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cheevo-day-count::before { content: "· "; }
+
+/* The home page's shelf (js/app.js: makeRecent): people as round avatars, names under them (you first, ringed in
+   pink; pinned ones with a pin), then the recent games as small covers. Their ♡, pin and × float over each one on
+   hover or focus, or on every one with Edit (a phone has no hover). */
+.recent-profiles.shelf { flex-direction: column; flex-wrap: nowrap; gap: 1.1rem; margin-top: 1.75rem; }
+.shelf-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 0.9rem 1.1rem; }
+.shelf-row--games { gap: 0.6rem; }
+.shelf-person, .shelf-game { position: relative; display: flex; flex-direction: column; align-items: center; }
+.shelf-link { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; color: var(--text-muted); text-decoration: none; border-radius: 10px; }
+.shelf-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.shelf-ring { position: relative; display: block; width: 2.9rem; height: 2.9rem; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--line-hover);
+  transition: box-shadow 0.15s, transform 0.15s; }
+.shelf-link:hover .shelf-ring, .shelf-link:focus-visible .shelf-ring { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--text-soft); transform: translateY(-2px); }
+.shelf-person--mine .shelf-ring, .shelf-person--mine .shelf-link:hover .shelf-ring { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px #ff5c86; }
+.shelf-person--saved .shelf-ring { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px rgba(245, 197, 66, 0.55); }
+.shelf-avatar { display: block; width: 100%; height: 100%; border-radius: 50%; background: #111; object-fit: cover; }
+.shelf-avatar--letter { display: grid; place-items: center; color: var(--text-soft); font-weight: 700; }
+.shelf-badge { position: absolute; right: -0.3rem; bottom: -0.2rem; font-size: 0.75rem; line-height: 1; }
+.shelf-name { max-width: 4.6rem; overflow: hidden; font-size: 0.72rem; text-overflow: ellipsis; white-space: nowrap; }
+.shelf-link:hover .shelf-name { color: var(--text); }
+.shelf-person--mine .shelf-name { color: #ff5c86; font-weight: 600; }
+.shelf-stats { margin-top: 0.2rem; padding: 0.05rem 0.5rem; border: 1px solid var(--line); border-radius: 999px; color: var(--text-muted); font-size: 0.68rem; text-decoration: none; }
+.shelf-stats:hover, .shelf-stats:focus-visible { color: var(--text); border-color: var(--line-hover); }
+.shelf-divider { align-self: center; width: 1px; height: 2.4rem; margin-bottom: 1.1rem; background: var(--line); }
+.shelf-cover { display: block; width: 5.75rem; aspect-ratio: 460 / 215; border-radius: 6px; background: #111; object-fit: cover; opacity: 0.85;
+  box-shadow: 0 0 0 1px var(--line); transition: opacity 0.15s, transform 0.15s, box-shadow 0.15s; }
+.shelf-link--game:hover .shelf-cover, .shelf-link--game:focus-visible .shelf-cover { opacity: 1; transform: translateY(-2px); box-shadow: 0 0 0 1px var(--line-hover); }
+/* The tools: a small bar over the top of the picture. */
+.shelf-tools { position: absolute; top: -0.85rem; left: 50%; z-index: 2; display: flex; gap: 0.1rem; padding: 0.05rem 0.2rem;
+  border: 1px solid var(--line-hover); border-radius: 999px; background: var(--panel); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.6);
+  transform: translateX(-50%); opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+.shelf-tools .again-pin { padding: 0.15rem 0.25rem; }
+@media (hover: hover) { .shelf-person:hover .shelf-tools, .shelf-game:hover .shelf-tools { opacity: 1; pointer-events: auto; } }
+.shelf-person:focus-within .shelf-tools, .shelf-game:focus-within .shelf-tools, .shelf.is-editing .shelf-tools { opacity: 1; pointer-events: auto; }
+.shelf.is-editing .shelf-row { row-gap: 1.6rem; padding-top: 0.6rem; }
+.shelf-edit { align-self: center; padding: 0.15rem 0.6rem; border: 0; border-radius: 999px; background: none; color: var(--text-muted);
+  font: inherit; font-size: 0.72rem; cursor: pointer; }
+.shelf-edit:hover, .shelf-edit:focus-visible { color: var(--text); }
+.shelf-edit[aria-pressed="true"] { color: #ff5c86; }
+@media (prefers-reduced-motion: reduce) { .shelf-ring, .shelf-cover { transition: none; } .shelf-link:hover .shelf-ring, .shelf-link--game:hover .shelf-cover { transform: none; } }
 .recent-profiles { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem; margin-top: 1.25rem; }
 .recent-profiles:empty { display: none; }
 .recent-profiles .again { margin-top: 0; }

@@ -5968,21 +5968,14 @@
     if (!left.length) return null;
     const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);   // this computer's day
     const [id, name, text, hidden] = left[(Math.imul(day, 2654435761) >>> 0) % left.length];   // (spread out: not just the next one each day)
+    // One line: "Cheevo of the day: The Dark Passenger · 3 / 25". What it takes (or a hidden one's clue) on hover.
     const card = makeNavLink("cheevo-day", { achievements: "" });
     const icon = make("span", "cheevo-day-icon");
     icon.innerHTML = featIcon(id, hidden);   // our own SVG (js/feat-icons.js)
-    const words = make("span", "cheevo-day-words");
-    words.append(make("span", "cheevo-day-kicker", "Cheevo of the day"), make("strong", "cheevo-day-name", hidden ? "???" : name),
-      make("span", "cheevo-day-text", hidden ? `Clue: ${CLUES[id]}` : text));
+    card.append(icon, make("span", "cheevo-day-kicker", "Cheevo of the day:"), make("strong", "cheevo-day-name", hidden ? "???" : name));
     const progress = hidden ? null : siteProgress(id, state);
-    if (progress) {
-      const [have, goal] = progress;
-      const bar = make("span", "cheevo-day-progress");
-      bar.append(makeProgressBar((have / goal) * 100, "feat-bar"), make("span", "cheevo-day-count", `${format.number(have)} / ${format.number(goal)}`));
-      words.appendChild(bar);
-    }
-    card.append(icon, words);
-    card.title = "Cheevos are Cheevio's own achievements: see them all";
+    if (progress) card.appendChild(make("span", "cheevo-day-count", `${format.number(progress[0])} / ${format.number(progress[1])}`));
+    card.title = `${hidden ? `Clue: ${CLUES[id]}` : text} (Cheevos are Cheevio's own achievements: click to see them all.)`;
     return card;
   }
 
@@ -6020,11 +6013,11 @@
     wireSearch(form);
     hero.appendChild(form);
     hero.appendChild(makeLookups("lookups--home"));
+    const daily = makeCheevoOfDay();   // one line, under the lookups
+    if (daily) hero.appendChild(daily);
 
     const recent = makeRecent();
     hero.appendChild(recent);
-    const daily = makeCheevoOfDay();
-    if (daily) hero.appendChild(daily);
 
 
     const note = make("p", "hero-note");
@@ -7886,9 +7879,9 @@ Type the name to confirm:`) !== row.name) return;
 
   /**
    * On the home page, each one click away: "My profile" (the heart), the pinned profiles (the pin, at
-   * most SAVED_MAX), then the recent ones not pinned. On each, the heart makes it "My profile" (or
-   * stops it being that) and the pin pins it (or unpins it); a recent one can be removed (the ×).
-   * Nothing when there are none.
+   * most SAVED_MAX), then the recent ones not pinned, then the recent games. On each, the heart makes it "My profile"
+   * (or stops it being that) and the pin pins it (or unpins it); a recent one can be removed (the ×).
+   * Nothing inside when there are none.
    */
   function makeRecent() {
     let recent = memory.get(RECENT_KEY, []).filter((item) => item?.input);
@@ -7901,8 +7894,13 @@ Type the name to confirm:`) !== row.name) return;
     const others = saved.filter((item) => !same(item, mine));
     const unsaved = recent.filter((item) => !same(item, mine) && !isSaved(item));
     const games = memory.get(RECENT_GAMES_KEY, []).filter((item) => Number(item?.appid) > 0 && item.input);
-    const box = make("div", "recent-profiles");
+    // A shelf of pictures: people as round avatars with their names under them (yours first, ringed; then the pinned,
+    // then the recent), games as small covers. The ♡, pin and × show on hover or focus, or all at once with "Edit"
+    // (a phone has no hover). It stays in Edit when redrawn after one of them.
+    const box = make("div", "recent-profiles shelf");
     if (!mine && !others.length && !unsaved.length && !games.length) return box;
+    const editing = makeRecent.editing === true;
+    box.classList.toggle("is-editing", editing);
     const redraw = () => box.replaceWith(makeRecent());
 
     const button = (kind, on, title, onClick) => {
@@ -7924,23 +7922,27 @@ Type the name to confirm:`) !== row.name) return;
       it.addEventListener("click", () => { forgetRecent(key); redraw(); });
       return it;
     };
-    const chip = (item, where) => {
-      const row = make("div", `again-row again-row--${where}`);
+    /** One person: the avatar (or their first letter), the name under it, and the tools over it. */
+    const person = (item, where) => {
+      const cell = make("div", `shelf-person shelf-person--${where}`);
       // (Your ♡, when your signed-in account is linked to it: your Cheevio profile, its Stats a click away.)
       const accountName = where === "mine" && api.signedIn() && item.steamid && memory.get(ACCOUNT_STEAM_KEY) === item.steamid
         ? myHunter() : null;
-      const link = makeNavLink("again", accountName ? hunterTo(accountName) : { u: item.input });
-      if (item.avatar) link.appendChild(makeImage("again-avatar", item.avatar));
-      link.append(make("span", "again-name", item.name || item.input));
-      if (where === "mine") link.appendChild(make("span", "again-mine", "My profile"));
-      const stats = accountName ? makeNavLink("again-stats", { u: item.input }) : null;
-      if (stats) { stats.textContent = "Stats"; stats.title = "Your Steam stats"; }
+      const name = item.name || item.input;
+      const link = makeNavLink("shelf-link", accountName ? hunterTo(accountName) : { u: item.input });
+      link.title = where === "mine" ? `${name}: your profile` : where === "saved" ? `${name} (pinned)` : name;
+      const ring = make("span", "shelf-ring");
+      if (item.avatar) ring.appendChild(makeImage("shelf-avatar", item.avatar));
+      else ring.appendChild(make("span", "shelf-avatar shelf-avatar--letter", String(name).trim().charAt(0).toUpperCase() || "?"));
+      if (where === "saved") ring.appendChild(make("span", "shelf-badge", "📌"));
+      link.append(ring, make("span", "shelf-name", where === "mine" ? "You" : name));
+      cell.appendChild(link);
+      const tools = make("div", "shelf-tools");
       const isMine = where === "mine";
-      const heart = button("heart", isMine, isMine ? "Not my profile" : "This is my profile", () => {
+      tools.appendChild(button("heart", isMine, isMine ? "Not my profile" : "This is my profile", () => {
         setMine(isMine ? null : item);
         redraw();
-      });
-      row.append(link, ...(stats ? [stats] : []), heart);
+      }));
       if (!isMine) {
         const on = where === "saved";
         const full = !on && saved.length >= SAVED_MAX;
@@ -7967,34 +7969,56 @@ Type the name to confirm:`) !== row.name) return;
           notePrefsChanged();
           redraw();
         });
-        pin.setAttribute("aria-label", "Pin");   // (pressed or not says the rest)
+        pin.setAttribute("aria-label", `${on ? "Unpin" : "Pin"} ${name}`);
         if (full) pin.classList.add("is-full");
-        row.appendChild(pin);
-        if (!on) row.appendChild(makeForget(recentProfileKey(item), item.name || item.input));
+        tools.appendChild(pin);
+        if (!on) tools.appendChild(makeForget(recentProfileKey(item), name));
       }
-      return row;
+      cell.appendChild(tools);
+      if (accountName) {
+        const stats = makeNavLink("shelf-stats", { u: item.input });
+        stats.textContent = "Stats";
+        stats.title = "Your Steam stats";
+        cell.appendChild(stats);
+      }
+      return cell;
     };
-    const group = (label, items, where) => {
-      if (!items.length) return;
-      box.appendChild(make("span", "recent-label", label));
-      for (const item of items) box.appendChild(chip(item, where));
-    };
-    if (mine) box.appendChild(chip(mine, "mine"));
-    group(`Pinned (${others.length}/${SAVED_MAX})`, others, "saved");
-    group("Recent", unsaved.slice(0, RECENT_MAX), "recent");
-    // The games opened lately (on any of your devices, signed in), each on to that profile's page for it.
+
+    const people = make("div", "shelf-row shelf-row--people");
+    people.setAttribute("aria-label", "Your profile, pinned and recent profiles");
+    people.setAttribute("role", "group");
+    if (mine) people.appendChild(person(mine, "mine"));
+    if (mine && (others.length || unsaved.length)) people.appendChild(make("span", "shelf-divider"));
+    for (const item of others) people.appendChild(person(item, "saved"));
+    for (const item of unsaved.slice(0, RECENT_MAX)) people.appendChild(person(item, "recent"));
+    if (people.childElementCount) box.appendChild(people);
+
+    // The games opened lately (on any of your devices, signed in): covers, each on to that profile's page for it.
     if (games.length) {
-      box.appendChild(make("span", "recent-label", "Recent games"));
+      const row = make("div", "shelf-row shelf-row--games");
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", "Recent games");
       for (const item of games) {
-        const link = makeNavLink("again again--game", { u: item.input, app: item.appid });
-        link.appendChild(makeArt("again-game-art", item.appid));
-        link.append(make("span", "again-name", item.name || `App ${item.appid}`));
-        if (item.owner) link.title = `${item.name} · ${item.owner}`;
-        const row = make("div", "again-row again-row--game");
-        row.append(link, makeForget(recentGameKey(item), item.name || `App ${item.appid}`));
-        box.appendChild(row);
+        const name = item.name || `App ${item.appid}`;
+        const cell = make("div", "shelf-game");
+        const link = makeNavLink("shelf-link shelf-link--game", { u: item.input, app: item.appid });
+        link.appendChild(makeArt("shelf-cover", item.appid, name));
+        link.title = item.owner ? `${name} · ${item.owner}` : name;
+        link.setAttribute("aria-label", link.title);
+        const tools = make("div", "shelf-tools");
+        tools.appendChild(makeForget(recentGameKey(item), name));
+        cell.append(link, tools);
+        row.appendChild(cell);
       }
+      box.appendChild(row);
     }
+
+    const edit = make("button", "shelf-edit", editing ? "Done" : "Edit");
+    edit.type = "button";
+    edit.title = editing ? "Hide the ♡, pin and ×" : "Show the ♡ (your profile), pin and × on every one";
+    edit.setAttribute("aria-pressed", String(editing));
+    edit.addEventListener("click", () => { makeRecent.editing = !editing; redraw(); });
+    box.appendChild(edit);
     return box;
   }
 
