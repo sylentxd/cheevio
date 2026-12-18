@@ -1158,6 +1158,7 @@
     ["achievement-diet", "Achievement Diet", "Exactly one Steam achievement a day, 30 days in a row. Portion control.", false, true],
     ["snowball", "Snowball", "More Steam achievements every month than the month before, 3 months in a row.", false, false],
     ["speedrun", "Speedrun Any%", "Perfected a game on the same day you got its first achievement.", false, false],
+    ["not-quite-my-tempo", "Not Quite My Tempo", "Perfected one game within a day, and another over more than 5 years. Rushing or dragging?", false, false],
     ["balanced-diet", "Balanced Diet", "Unlocked achievements in 10 different games in a single month.", false, false],
     ["night-shift", "Night Shift", "100 Steam achievements unlocked between midnight and 6 in the morning.", false, false],
     ["fight-club", "Fight Club", "Perfected a fighting game. First rule: you do talk about it.", false, false],
@@ -1249,6 +1250,9 @@
     ["new-phone", "New Phone, Who Dis?", "Signed in on another device, and your cheevos were there waiting.", false, false],
     ["its-really-me", "It's Really Me", "Linked and verified your Steam profile.", false, false],
     ["fan-mail", "Fan Mail", "Messages in your guestbook from 5 different hunters.", false, false, 5],
+    ["witness-protection", "Witness Protection", "Hid yourself from the scoreboard. New name, new life.", true, false],
+    ["rebrand", "Rebrand", "Changed your Cheevio name.", false, false],
+    ["three-am-thoughts", "3 AM Thoughts", "Wrote a guestbook message between 3 and 4 in the morning.", true, false],
     ["trophy-cabinet", "Trophy Cabinet", "Filled every spot in your cheevo showcase.", false, false],
     ["just-right", "Just Right", "Rearranged the cards on your profile's Overview. Everything in its place.", false, false],
     ["set-complete", "Set Complete", "Unlocked every cheevo in one group.", false, false],
@@ -1299,14 +1303,14 @@
     ["Comparing", "rival self-love matchmaker underdog one-batch fist-my-bump preem-choom nemesis far-lands kindred-spirits great-minds generation-gap"],
     ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 conversation-starter ghost-mode caught-you doomscroller "
       + "i-got-you player-2 better-together identity-crisis top-5 left-on-read emoji-movie full-set new-phone its-really-me fan-mail "
-      + "trophy-cabinet just-right"],
+      + "trophy-cabinet just-right witness-protection rebrand three-am-thoughts"],
     ["Friends and scoreboards", "among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us "
       + "squad-goals among-the-best very-best prime-asset champion podium group-effort not-entertained ghost-town tourist aura-farming paul-allen"],
     ["Your Steam profile", "perfectionist perfectionist-2 full-stack perfectionist-3 needle addict fresh-unlock weekend-warrior on-fire grand-collector "
       + "saving-people over-9000 bay-harbor pure quality-time necromancer pile-of-shame bundle-victim window-shopper valve-time new-game-plus "
       + "pixel-perfect early-bird instant-classic birthday-gift free-spirit castaway butterfly-effect glass-half-full im-back-baby friday-hunter "
       + "day-one frank-castle fight-club float-down-here speed-freak one-more-run absolute-cinema coin carl long-haul so-close baby-steps "
-      + "achievement-diet snowball speedrun balanced-diet night-shift insomniac jack-of-all-trades jack-of-all-trades-2 jack-of-all-trades-3 "
+      + "achievement-diet snowball speedrun not-quite-my-tempo balanced-diet night-shift insomniac jack-of-all-trades jack-of-all-trades-2 jack-of-all-trades-3 "
       + "commitment-issues tutorial-expert alpha-omega sequel-hunter mastered-remaster deja-vu all-year-round combo-breaker library-card "
       + "main-character two-weeks-notice free-trial trusted-dealer patient-gamer short-king simulation-theory big-spender biome-hopper "
       + "old-faithful second-chance for-the-plot franchise-fan moving-target "
@@ -2269,7 +2273,10 @@
     if (all.filter((item) => item.time && new Date(item.time * 1000).getDay() === 5).length >= 100) unlockSite("friday-hunter");
     if (profile.country && siteState().myCountry !== profile.country) memory.set(SITE_KEY, { ...siteState(), myCountry: profile.country });   // for Tourist
     // Per game, the unlock times: Necromancer (today's unlock after a year's gap), I'm Back, Baby (perfect, 3+ years from first to last),
-    // Speedrun Any% (perfect, first to last on one day).
+    // Speedrun Any% (perfect, first to last on one day), Not Quite My Tempo (one perfect within 24 hours, at least 5
+    // achievements; another over more than 5 years, first to last).
+    let rushed = false;
+    let dragged = false;
     for (const game of summaries) {
       const times = (player.progress.get(game.appid) ?? []).filter((item) => item.achieved && item.time).map((item) => item.time).sort((a, b) => b - a);
       // (Against the last unlock before today: coming back usually brings more than one unlock that day.)
@@ -2278,7 +2285,10 @@
       if (game.perfect && times.length && times[0] - times[times.length - 1] >= 3 * 365 * 86400) unlockSite("im-back-baby");
       if (game.perfect && game.total >= 2 && times.length >= 2
         && new Date(times[0] * 1000).toDateString() === new Date(times[times.length - 1] * 1000).toDateString()) unlockSite("speedrun");
+      if (game.perfect && game.total >= 5 && times.length >= 5 && times[0] - times[times.length - 1] < 86400) rushed = true;
+      if (game.perfect && times.length >= 2 && times[0] - times[times.length - 1] > 5 * 365 * 86400) dragged = true;
     }
+    if (rushed && dragged) unlockSite("not-quite-my-tempo");
     // The average completion of the games started (at least 10 of them, so a handful can't do it).
     const started = summaries.filter((game) => game.unlocked > 0);
     const average = started.length >= 10 ? started.reduce((sum, game) => sum + game.completion, 0) / started.length : 0;
@@ -3465,7 +3475,9 @@
       const save = action("Save name", true, async () => {
         const wanted = name.value.trim();
         if (!/^[A-Za-z0-9_-]{3,20}$/.test(wanted)) throw new Error("A name is 3 to 20 letters, numbers, - or _.");
+        const was = accountInfo?.name;
         noteAccount({ ...accountInfo, ...(await api.account("rename", { name: wanted })).account });
+        if (wanted !== was) unlockSite("rebrand");
         showSignedIn();
         status.textContent = `You're ${wanted} now. Sign in with it from here on (a password manager may need it too).`;
       });
@@ -4416,7 +4428,11 @@
       };
       const ask = async (body) => {
         button.disabled = true;
-        try { draw(await api.account("board-hide", body)); } catch (error) { line.textContent = error.message; }
+        try {
+          const answer = await api.account("board-hide", body);
+          draw(answer);
+          if (body.hide === true && answer.hidden && answer.by === "self") unlockSite("witness-protection");
+        } catch (error) { line.textContent = error.message; }
         button.disabled = false;
       };
       button.addEventListener("click", () => {
@@ -4462,6 +4478,7 @@
         try {
           const answer = await api.account("rename", { name: wanted });
           noteAccount({ ...accountInfo, ...answer.account });
+          unlockSite("rebrand");
           profile.name = answer.account.name;
           const params = new URLSearchParams(location.search);
           params.set("p", profile.name);
@@ -5334,6 +5351,7 @@
             try {
               const { comment: reply } = noteEarned(await api.account("comment", { name: profile.name, text: box.value, reply: comment.id }));
               if (onlyEmojis(reply.text)) unlockSite("emoji-movie");
+              if (new Date().getHours() === 3) unlockSite("three-am-thoughts");
               replies.push(reply);
               form?.remove();
               form = null;
@@ -5384,6 +5402,7 @@
           try {
             const { comment } = noteEarned(await api.account("comment", { name: profile.name, text: box.value }));
             if (onlyEmojis(comment.text)) unlockSite("emoji-movie");
+            if (new Date().getHours() === 3) unlockSite("three-am-thoughts");
             profile.comments.unshift(comment);
             drawGuestbook();
           } catch (error) {
