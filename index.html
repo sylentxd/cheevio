@@ -14,7 +14,12 @@
   <meta name="theme-color" content="#000000">
   <!-- Which build this is: the deploy workflow writes its run id here (js/updating.js). -->
   <meta name="cheevio-build" content="dev">
-  <link rel="icon" href="assets/favicon.svg?v=2" type="image/svg+xml">
+  <!-- The icons: the ring (the logo's "o") for browsers that take SVG, pictures for the rest, home screens and Android. -->
+  <link rel="icon" href="assets/favicon.svg?v=3" type="image/svg+xml">
+  <link rel="icon" href="assets/favicon-32.png?v=3" type="image/png" sizes="32x32">
+  <link rel="icon" href="assets/favicon.ico?v=3" sizes="any">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=3">
+  <link rel="manifest" href="site.webmanifest">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cheevio">
@@ -39,8 +44,8 @@
 <body>
   <header class="topbar">
     <a class="logo" href="./" aria-label="Cheevio home (beta)">
-      <!-- The logo: "CHEEVI" in text, then the mark (assets/mark.svg) as the "O". -->
-      <span class="wordmark" aria-hidden="true">CHEEVI<img class="wordmark-o" src="assets/mark.svg" alt=""></span>
+      <!-- The logo: "cheevio", its "o" a progress ring (assets/cheevio-lowercase-for-dark-bg.svg). -->
+      <img class="wordmark" src="assets/cheevio-lowercase-for-dark-bg.svg" alt="" width="3504" height="866">
       <!-- Still in beta: said beside the logo, with what that means on hover. -->
       <span class="beta-tag" aria-hidden="true"
             title="Cheevio is still in beta: things may change, and now and then something may not work as it should.">Beta</span>

@@ -306,7 +306,7 @@
         .map((font) => document.fonts?.load(font).catch(() => null)));
     } catch { /* no web font: the fallback fonts will do */ }
     const [avatar, highlight, logo] = await Promise.all([
-      loadImage(card.avatar), loadImage(card.highlight?.image), loadImage("assets/cheevio-lockup.png"),
+      loadImage(card.avatar), loadImage(card.highlight?.image), loadImage("assets/cheevio-lowercase-for-dark-bg.svg"),
     ]);
     // With every picture; if one won't let the image be exported, with only Cheevio's own (the
     // logo); then with no pictures at all. Each failure goes to the console, to see what went wrong.
