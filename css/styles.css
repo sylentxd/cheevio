@@ -3334,6 +3334,67 @@ html.hunted { overflow-x: clip; }
 .admin-tab:hover { color: var(--text-soft); }
 .admin-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--perfect); }
 .admin-page .admin-accounts, .admin-page .admin-loader { margin-top: 0; padding-top: 0; border-top: 0; }
+.admin-pane-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.admin-sub { margin: 1.5rem 0 0.6rem; font-size: 1rem; }
+.admin-row-tools { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+
+/* Accounts: details under a row */
+.admin-account--open-able { flex-wrap: wrap; }
+.admin-details { flex: 1 0 100%; display: grid; gap: 0.5rem; margin-top: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--line); font-size: 0.85rem; color: var(--text-soft); }
+.admin-details p { margin: 0; }
+.admin-details-head { color: var(--text); font-weight: 600; }
+.admin-sessions { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.2rem; }
+
+/* Comments */
+.admin-comment { align-items: flex-start; }
+.admin-comment-words { flex: 1; min-width: 0; }
+.admin-comment-head { color: var(--text-muted); font-size: 0.8rem; }
+.admin-comment-head a { color: var(--text-soft); }
+.admin-comment-text { margin: 0.3rem 0 0; color: var(--text); font-size: 0.9rem; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* Steam & costs: stat tiles with a usage meter, and small tables */
+.admin-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.6rem; }
+.admin-tile { display: grid; gap: 0.3rem; padding: 0.8rem 0.9rem; border: 1px solid var(--line); border-radius: 12px; background: #0a0a0a; }
+.admin-tile-label { color: var(--text-muted); font-size: 0.78rem; }
+.admin-tile-value { color: var(--text); font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.admin-tile-note { color: var(--text-muted); font-size: 0.75rem; }
+.admin-meter { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.admin-meter-fill { display: block; height: 100%; border-radius: 3px; background: var(--progress); }
+.admin-meter--warn .admin-meter-fill { background: var(--legendary); }
+.admin-meter--high .admin-meter-fill { background: var(--perfect); }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.admin-table th { padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--line-hover); color: var(--text-muted); font-weight: 600; text-align: left; }
+.admin-table td { padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--line); color: var(--text-soft); overflow-wrap: anywhere; }
+.admin-table td.is-number, .admin-table th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.admin-table a { color: var(--text); }
+.admin-table-empty { color: var(--text-muted); }
+
+/* Preload */
+.admin-tonight { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; margin-bottom: 0.75rem; }
+.admin-tonight-state { color: var(--text); font-weight: 600; }
+
+/* Site */
+.admin-site-part + .admin-site-part { margin-top: 1.75rem; padding-top: 0.25rem; border-top: 1px solid var(--line); }
+.admin-notice-form { display: grid; gap: 0.5rem; }
+.admin-notice-text { width: 100%; resize: vertical; font: inherit; }
+.admin-notice-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.admin-notice-row select { width: auto; }
+.admin-people { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; margin: 0.75rem 0 0; padding: 0; list-style: none; font-size: 0.9rem; }
+.admin-people a { color: var(--text); }
+.admin-deploy--ok { color: var(--progress); }
+.admin-deploy--running { color: var(--legendary); }
+.admin-deploy--failed { color: var(--perfect); }
+
+/* The owner's site notice, above every page (js/app.js: siteNotice) */
+.site-notice { display: flex; align-items: center; gap: 0.7rem; width: min(100% - 2 * var(--page-pad), var(--content-width)); margin: 0.75rem auto 0;
+  padding: 0.6rem 0.75rem 0.6rem 0.9rem; border: 1px solid var(--line-hover); border-left: 3px solid var(--rare); border-radius: 10px;
+  background: var(--panel); color: var(--text); font-size: 0.9rem; line-height: 1.45; }
+.site-notice--warn { border-left-color: var(--legendary); }
+.site-notice-mark { flex: none; display: grid; place-items: center; width: 1.3rem; height: 1.3rem; border-radius: 50%;
+  background: var(--line-hover); color: var(--text); font-size: 0.75rem; font-weight: 700; }
+.site-notice-text { flex: 1; min-width: 0; }
+.site-notice-close { flex: none; padding: 0.1rem 0.45rem; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font-size: 1.2rem; line-height: 1; cursor: pointer; }
+.site-notice-close:hover { color: var(--text); background: var(--panel-hover); }
 /* Password fields (makeAccountBox): the box with its Show button inside. */
 .account-form { display: block; }
 .account-password { position: relative; display: block; }

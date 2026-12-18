@@ -624,6 +624,47 @@ export class Accounts extends DurableObject {
     return { body: { account: this.summary(this.sql.exec("SELECT * FROM accounts WHERE id = ?", account.id).toArray()[0]) } };
   }
 
+  /** The owner's look at one account: its facts and where it's signed in (no secrets). */
+  adminDetails(name) {
+    const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    const n = (query) => this.sql.exec(query, account.id).toArray()[0].n;
+    const sessions = this.sql.exec("SELECT device, created, seen FROM sessions WHERE account = ? ORDER BY seen DESC", account.id).toArray()
+      .map((row) => ({ device: row.device || "Unknown device", created: row.created, seen: row.seen }));
+    return { body: { account: {
+      name: account.name, number: account.number ?? null, created: account.created, renamed: account.renamed || null,
+      badge: account.badge || "", password: Boolean(account.password), commentBan: Boolean(account.comment_ban),
+      steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
+      passkeys: n("SELECT COUNT(*) AS n FROM passkeys WHERE account = ?"), comments: n("SELECT COUNT(*) AS n FROM comments WHERE author = ?"),
+      followers: n("SELECT COUNT(*) AS n FROM follows WHERE followee = ?"), sessions,
+    } } };
+  }
+
+  /** The owner signs an account out everywhere (a stolen sign-in): every session goes; passkeys and password stay. */
+  adminSignOut(name) {
+    const account = this.sql.exec("SELECT id, name FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    const n = this.sql.exec("SELECT COUNT(*) AS n FROM sessions WHERE account = ?", account.id).toArray()[0].n;
+    this.sql.exec("DELETE FROM sessions WHERE account = ?", account.id);
+    return { body: { signedOut: n } };
+  }
+
+  /** The owner unlinks an account's Steam profile (impersonation): its verified mark goes, and a hide of its own ends. */
+  adminUnlink(name) {
+    const account = this.sql.exec("SELECT id, steamid FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    this.sql.exec("UPDATE accounts SET steamid = NULL, steam_name = NULL, steam_avatar = NULL, steam_pending = NULL, steam_code = NULL WHERE id = ?", account.id);
+    return { body: { unlinked: account.steamid || null }, unhide: account.steamid || null };
+  }
+
+  /** The owner stops an account writing comments (or lets it again). */
+  adminCommentBan(name, on) {
+    const account = this.sql.exec("SELECT id FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    this.sql.exec("UPDATE accounts SET comment_ban = ? WHERE id = ?", on ? 1 : 0, account.id);
+    return { body: { commentBan: Boolean(on) } };
+  }
+
   /** The owner deletes an account: as its own Delete does (the hunter goes back, for the rarity counts). */
   adminDelete(name) {
     const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];

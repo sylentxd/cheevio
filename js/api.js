@@ -162,6 +162,24 @@
   const accountsList = (q = "") => owned("/vips/accounts", { q });
   const accountRename = (name, to) => owned("/vips/accounts/rename", { name, to });
   const accountDelete = (name) => owned("/vips/accounts/delete", { name });
+  const accountDetails = (name) => owned("/vips/accounts/details", { name });
+  const accountSignOut = (name) => owned("/vips/accounts/signout", { name });
+  const accountUnlink = (name) => owned("/vips/accounts/unlink", { name });
+  const accountBan = (name, on) => owned("/vips/accounts/ban", { name, on: on ? "1" : "0" });
+  const adminComments = (before = 0) => owned("/vips/accounts/comments", { before: String(before || 0) });
+  const adminCommentDelete = (id) => owned("/vips/accounts/comments/delete", { id: String(id) });
+  const adminGuard = () => owned("/vips/guard", {});
+  const adminRecount = (profile) => owned("/vips/recount", { profile });
+  const adminPreload = () => owned("/vips/preload", {});
+  const adminPreloadAdd = (profile) => owned("/vips/preload/add", { profile });
+  const adminPreloadRemove = (steamid) => owned("/vips/preload/remove", { steamid });
+  const adminPreloadTonight = (on) => owned("/vips/preload/tonight", { on });
+  const adminNotice = () => owned("/vips/notice", {});
+  const adminNoticeSet = (text, hours, tone) => owned("/vips/notice/set", { text, hours: String(hours), tone });
+  const adminBlocks = () => owned("/vips/blocks", {});
+  const adminBlockLift = (visitor) => owned("/vips/blocks/lift", { visitor });
+  /** The site's last deploy on GitHub: { id, status, conclusion, started } (worker: deployStatus). */
+  const deploy = () => request("/deploy", {});
 
   /** { fuel, online }: today's server load (as quota's fuel) and how many visitors are on Cheevio right now (null: unknown). */
   const pulse = () => request("/pulse", {});
@@ -313,7 +331,9 @@
   }
 
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, vipFriends, accountsList, accountRename, accountDelete, history, challenge, libraries, home, human, puzzle,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, vipFriends, accountsList, accountRename, accountDelete,
+    accountDetails, accountSignOut, accountUnlink, accountBan, adminComments, adminCommentDelete, adminGuard, adminRecount, adminPreload,
+    adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
   };
 })();

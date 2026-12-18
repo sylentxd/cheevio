@@ -371,11 +371,15 @@ function blockedReply(cors) {
 }
 
 /** Block `visitor` for the rest of the day (in memory too) and answer so. */
-function block(visitor, cors) {
+function block(visitor, cors, env = null, ctx = null) {
   if (blocked.size > 10000) blocked.clear();   // keep the memory small
-  blocked.set(visitor, Date.now() + secondsUntilMidnight() * 1000);
+  // (Remembered here for BLOCK_RECHECK_MS at most, then the visitor's DailyCounter is asked again: so a block the
+  // owner lifted ends in every copy. Kept in the owner's list of today's blocks too: see Scoreboard.noteBlock.)
+  blocked.set(visitor, Date.now() + Math.min(secondsUntilMidnight() * 1000, BLOCK_RECHECK_MS));
+  if (env?.SCOREBOARD && ctx) ctx.waitUntil(board(env, (it) => it.noteBlock(visitor, utcToday())));
   return blockedReply(cors);
 }
+const BLOCK_RECHECK_MS = 10 * 60 * 1000;
 
 // Without the AchievementStore: a player's achievements in one game are kept this long (per Cloudflare data centre), filed under when
 // the game was last played: achievements only change by playing, so until the game is played again
@@ -443,7 +447,7 @@ export default {
     // or stops after); the visitor's next request finds the block.
     const strike = () => {
       if (exempt) return;
-      ctx.waitUntil(strikeToday(env.DAILY_LIMIT, visitor, true).then((now) => { if (now) block(visitor, cors); }));
+      ctx.waitUntil(strikeToday(env.DAILY_LIMIT, visitor, true).then((now) => { if (now) block(visitor, cors, env, ctx); }));
     };
     // The owner may open /scoreboard and /scoreboard/hide straight in the browser (no Cheevio page around it).
     // (By address only: the owner's link code doesn't count here, so a leaked link can't hide players.)
@@ -459,7 +463,7 @@ export default {
         && !(await allowed(env.PROFILE_LIMIT, `profile:${visitor}`, LIMITS.profile))));
     if (limited) {
       // Cheevio's page waits when told to; carrying on regardless is spam, and enough of it blocks the day.
-      if (await strikeToday(env.DAILY_LIMIT, visitor)) return block(visitor, cors);
+      if (await strikeToday(env.DAILY_LIMIT, visitor)) return block(visitor, cors, env, ctx);
       return reply({ error: "Too many requests. Wait a minute and try again." }, 429,
         { ...cors, "Retry-After": "60", "Access-Control-Expose-Headers": "Retry-After" });
     }
@@ -513,7 +517,7 @@ export default {
       ? url.searchParams.get("steamid") : "";
     const player = vip ? "" : loading;
     const today = exempt ? true : await allowedToday(env.DAILY_LIMIT, visitor, player, loading);
-    if (today === "blocked") return block(visitor, cors);
+    if (today === "blocked") return block(visitor, cors, env, ctx);
     if (today === false || today === "big") {
       const big = today === "big";
       return reply({
@@ -688,7 +692,8 @@ async function pulse(env, ctx, cors, visitor) {
     steamFuel(env, ctx).catch(() => null),
     board(env, (it) => it.presence(visitor, Date.now())),
   ]);
-  return reply({ fuel, online: online?.online ?? null, members: online?.members ?? null, guests: online?.guests ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
+  return reply({ fuel, online: online?.online ?? null, members: online?.members ?? null, guests: online?.guests ?? null,
+    notice: online?.notice ?? null }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
 // --- /feats: how rare each of Cheevio's own cheevos is ----------------------------------------------
@@ -1737,6 +1742,9 @@ export class Scoreboard extends DurableObject {
     // Players who hid themselves (a verified Cheevio account: selfHide). Unlike hidden, everything about them is
     // kept and still counted (score, history, challenge weeks, rosettes): only the boards others see leave them out (SHOWN).
     this.sql.exec("CREATE TABLE IF NOT EXISTS veiled (steamid TEXT PRIMARY KEY)");
+    // The owner's page: small settings (the site notice, a day's preload forced on or off) and today's spam blocks.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS blocks (visitor TEXT, day TEXT, at INTEGER, PRIMARY KEY (visitor, day))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS counting (
       steamid TEXT PRIMARY KEY, pending TEXT, total INTEGER, games INTEGER, since INTEGER)`);
     // Each player's points per game, under the SCORE_RULES they were counted with. (New: counts begun
@@ -1821,6 +1829,7 @@ export class Scoreboard extends DurableObject {
 
   /** Everyone's score and place today (once a day: false when today's is taken already). */
   snapshot(day) {
+    this.sql.exec("DELETE FROM blocks WHERE day < ?", day);   // (the owner's list of spam blocks: never kept past its day)
     if (this.sql.exec("SELECT 1 FROM history WHERE day = ? LIMIT 1", day).toArray().length) return false;
     this.sql.exec(`INSERT INTO history (steamid, day, score, rank)
       SELECT steamid, ?, score, RANK() OVER (PARTITION BY ${VEILED} ORDER BY score DESC) FROM players
@@ -2141,7 +2150,76 @@ export class Scoreboard extends DurableObject {
     for (const [who, { at }] of this.online) if (now - at > ONLINE_WINDOW_MS) this.online.delete(who);
     for (const [who, at] of this.members) if (now - at > ONLINE_WINDOW_MS) this.members.delete(who);
     const guests = [...this.online.values()].filter(({ member }) => now - member > ONLINE_WINDOW_MS).length;
-    return { online: this.online.size, members: this.members.size, guests };
+    return { online: this.online.size, members: this.members.size, guests, notice: this.notice(now) };
+  }
+
+  /** The site notice the owner wrote ({ text, tone, until }), while it lasts; null otherwise. */
+  notice(now) {
+    if (this.noticeKept === undefined) {
+      const row = this.sql.exec("SELECT value FROM settings WHERE key = 'notice'").toArray()[0];
+      try { this.noticeKept = row ? JSON.parse(row.value) : null; } catch { this.noticeKept = null; }
+    }
+    return this.noticeKept && this.noticeKept.until > now ? this.noticeKept : null;
+  }
+
+  /** Put up the site notice, or take it down (null). */
+  setNotice(notice) {
+    if (notice) this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('notice', ?)", JSON.stringify(notice));
+    else this.sql.exec("DELETE FROM settings WHERE key = 'notice'");
+    this.noticeKept = notice;
+  }
+
+  /** A visitor blocked for spamming today (the owner's list: kept for the day only, as the block). */
+  noteBlock(visitor, day) {
+    this.sql.exec("DELETE FROM blocks WHERE day < ?", day);
+    this.sql.exec("INSERT OR IGNORE INTO blocks (visitor, day, at) VALUES (?, ?, ?)", visitor, day, Date.now());
+  }
+
+  /** Today's blocks, the latest first: [{ visitor, at }]. */
+  blockList(day) {
+    this.sql.exec("DELETE FROM blocks WHERE day < ?", day);
+    return this.sql.exec("SELECT visitor, at FROM blocks WHERE day = ? ORDER BY at DESC LIMIT 200", day).toArray();
+  }
+
+  /** A block the owner lifted: off the list. */
+  unblock(visitor) {
+    this.sql.exec("DELETE FROM blocks WHERE visitor = ?", visitor);
+  }
+
+  /**
+   * The preload for the owner's page: today's decision ({ day, on, forced, start }, null before its hour unless
+   * forced), its last days, the counts by state, and the queue (new and loading first, then the latest done or skipped).
+   */
+  preloadAdmin(day) {
+    const today = this.sql.exec("SELECT day, start, active, found FROM preload_days WHERE day = ?", day).toArray()[0] ?? null;
+    const forced = this.sql.exec("SELECT value FROM settings WHERE key = ?", `preload/${day}`).toArray()[0]?.value ?? "";
+    const states = Object.fromEntries(this.sql.exec("SELECT state, COUNT(*) AS n FROM preload GROUP BY state").toArray().map((row) => [row.state, row.n]));
+    const queue = this.sql.exec(`SELECT q.steamid, q.tier, q.state, q.size, q.added, q.ran, p.name, p.avatar, p.score
+      FROM preload q LEFT JOIN players p ON p.steamid = q.steamid
+      ORDER BY CASE WHEN q.state IN ('new', 'loading') THEN 0 ELSE 1 END, CASE WHEN q.state IN ('new', 'loading') THEN q.tier END, q.added DESC
+      LIMIT 150`).toArray();
+    return { hourUtc: PRELOAD_HOUR, today: today ? { on: today.active === 1, start: today.start, listMade: today.found === 1 } : null,
+      forced, states, queue, onWhenUnder: STEAM_DAILY_CALLS * PRELOAD_BELOW };
+  }
+
+  /** Take a profile out of the preload. */
+  preloadRemove(steamid) {
+    this.sql.exec("DELETE FROM preload WHERE steamid = ?", steamid);
+  }
+
+  /** Today's preload on ("on") or off ("off") whatever the rule says, or back to the rule ("auto"). */
+  preloadTonight(day, how, total) {
+    if (how === "auto") {
+      this.sql.exec("DELETE FROM settings WHERE key = ?", `preload/${day}`);
+      // Before the hour: no decision yet (the hour makes it, from the calls then); after: the rule, from the calls at the hour.
+      if (new Date().getUTCHours() < PRELOAD_HOUR) this.sql.exec("DELETE FROM preload_days WHERE day = ? AND found = 0", day);
+      else this.sql.exec("UPDATE preload_days SET active = CASE WHEN start < ? THEN 1 ELSE 0 END WHERE day = ?", STEAM_DAILY_CALLS * PRELOAD_BELOW, day);
+      return;
+    }
+    const on = how === "on" ? 1 : 0;
+    this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", `preload/${day}`, how === "on" ? "on" : "off");
+    this.sql.exec(`INSERT INTO preload_days (day, start, active, found) VALUES (?, ?, ?, 0)
+      ON CONFLICT (day) DO UPDATE SET active = excluded.active`, day, total, on);
   }
 
   steamCallsToday(day) {
@@ -3499,6 +3577,15 @@ export class DailyCounter extends DurableObject {
     return Boolean(today.blocked);
   }
 
+  /** The owner lifts today's block (and its strikes). */
+  async unblock() {
+    const today = await this.today();
+    today.blocked = false;
+    today.strikes = 0;
+    today.odd = 0;
+    await this.ctx.storage.put("today", today);
+  }
+
   /** A big library was looked up: remember its size for today, for take(). */
   async noteSize(steamid, games) {
     const today = await this.today();
@@ -4054,6 +4141,7 @@ async function vipIds(env, ctx, cors) {
  * accounts: /vips/accounts?q=, /vips/accounts/rename?name=&to=, /vips/accounts/delete?name=.
  */
 const OWNER_FRIENDS_MAX = 500;   // /vips/friends: the most friends listed (5 summary calls)
+const NOTICE_MAX = 240;          // the site notice's most characters
 // The owner's Cheevio account (its name, lower case: name_key in accounts.js; the OWNER_ACCOUNT variable overrides it):
 // signed in to it, the owner's page answers from any address too. (Hiding a player and /guard stay the owner's address only.)
 const OWNER_ACCOUNT = "sylent";
@@ -4103,6 +4191,50 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
       return reply({ error: `Steam didn't answer (${String(error.message ?? error)}). Try again in a minute.` }, 502, cors);
     }
   }
+  if (url.pathname === "/vips/guard") return guardReport(env, cors, true);
+  if (url.pathname === "/vips/recount") {
+    // A player's count started again (one stuck "being counted", or a score that looks wrong): the page then loads it fresh.
+    const steamid = await resolveSteamId(url.searchParams.get("profile") ?? "", env, ctx);
+    if (!steamid) return reply({ error: "No Steam profile found for that." }, 400, cors);
+    await board(env, (it) => it.unrank(steamid));
+    return done({ steamid });
+  }
+  if (url.pathname === "/vips/preload") return done((await board(env, (it) => it.preloadAdmin(utcToday()))) ?? {});
+  if (url.pathname === "/vips/preload/add") {
+    const steamid = await resolveSteamId(url.searchParams.get("profile") ?? "", env, ctx);
+    if (!steamid) return reply({ error: "No Steam profile found for that." }, 400, cors);
+    await board(env, (it) => it.preloadAdd([steamid], 0));   // tier 0: the owner's own picks, first in line
+    return done((await board(env, (it) => it.preloadAdmin(utcToday()))) ?? {});
+  }
+  if (url.pathname === "/vips/preload/remove") {
+    await board(env, (it) => it.preloadRemove(url.searchParams.get("steamid") ?? ""));
+    return done((await board(env, (it) => it.preloadAdmin(utcToday()))) ?? {});
+  }
+  if (url.pathname === "/vips/preload/tonight") {
+    // On or off for today's preload hour, whatever the day's use says (auto: as the rule decides at the hour).
+    const day = utcToday();
+    const total = await seedSteamCalls(env, day);
+    await board(env, (it) => it.preloadTonight(day, url.searchParams.get("on") ?? "auto", Number.isFinite(total) ? total : 0));
+    return done((await board(env, (it) => it.preloadAdmin(day))) ?? {});
+  }
+  if (url.pathname === "/vips/notice") return done({ notice: (await board(env, (it) => it.notice(Date.now()))) ?? null });
+  if (url.pathname === "/vips/notice/set") {
+    // The site notice (on every page, through /pulse): text, for `hours` (0 or no text: taken down).
+    const text = String(url.searchParams.get("text") ?? "").replace(/\s+/g, " ").trim().slice(0, NOTICE_MAX);
+    const hours = Math.min(Math.max(Number(url.searchParams.get("hours")) || 0, 0), 24 * 30);
+    const tone = url.searchParams.get("tone") === "warn" ? "warn" : "info";
+    await board(env, (it) => it.setNotice(text && hours ? { text, tone, until: Date.now() + hours * 3600 * 1000 } : null));
+    return done({ notice: (await board(env, (it) => it.notice(Date.now()))) ?? null });
+  }
+  if (url.pathname === "/vips/blocks") return done({ blocks: (await board(env, (it) => it.blockList(utcToday()))) ?? [], strikes: SPAM_STRIKES });
+  if (url.pathname === "/vips/blocks/lift") {
+    const visitor = url.searchParams.get("visitor") ?? "";
+    if (!visitor || !env.DAILY_LIMIT) return reply({ error: "Nothing to lift." }, 400, cors);
+    await dailyCounter(env.DAILY_LIMIT, visitor).unblock();
+    blocked.delete(visitor);   // this copy at once; the others within BLOCK_RECHECK_MS
+    await board(env, (it) => it.unblock(visitor));
+    return done({ blocks: (await board(env, (it) => it.blockList(utcToday()))) ?? [] });
+  }
   if (url.pathname === "/vips/remove") {
     const steamid = url.searchParams.get("steamid") ?? "";
     if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "Give ?steamid= (the 17-digit id)." }, 400, cors);
@@ -4126,6 +4258,17 @@ async function accountsAdmin(url, env, cors, request) {
   const name = url.searchParams.get("name") ?? "";
   if (url.pathname === "/vips/accounts") return done(await accounts.adminList(url.searchParams.get("q") ?? ""));
   if (url.pathname === "/vips/accounts/rename") return done(await accounts.adminRename(name, url.searchParams.get("to") ?? ""));
+  if (url.pathname === "/vips/accounts/details") return done(await accounts.adminDetails(name));
+  if (url.pathname === "/vips/accounts/signout") return done(await accounts.adminSignOut(name));
+  if (url.pathname === "/vips/accounts/ban") return done(await accounts.adminCommentBan(name, url.searchParams.get("on") === "1"));
+  if (url.pathname === "/vips/accounts/unlink") {
+    const answer = await accounts.adminUnlink(name);
+    if (answer.unhide) await board(env, (it) => it.selfHide(answer.unhide, false));   // (not verified now: a hide of its own ends)
+    delete answer.unhide;
+    return done(answer);
+  }
+  if (url.pathname === "/vips/accounts/comments") return done(await accounts.adminComments(url.searchParams.get("before") ?? 0));
+  if (url.pathname === "/vips/accounts/comments/delete") return done(await accounts.adminDeleteComment(url.searchParams.get("id")));
   if (url.pathname === "/vips/accounts/delete") {
     const answer = await accounts.adminDelete(name);
     if (answer.hunter) await board(env, (it) => it.dropHunter(answer.hunter));   // out of the rarity counts too

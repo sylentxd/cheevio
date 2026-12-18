@@ -151,7 +151,8 @@ export function socialTables(sql) {
   for (const [column, type] of [["steamid", "TEXT"], ["steam_name", "TEXT"], ["steam_avatar", "TEXT"],
     ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"], ["banner", "TEXT"],
     ["last_seen", "INTEGER"], ["hide_online", "INTEGER DEFAULT 0"],
-    ["bio", "TEXT"], ["title", "TEXT"], ["favorites", "TEXT"], ["alerts_seen", "INTEGER"], ["pinned", "INTEGER"], ["layout", "TEXT"], ["number", "INTEGER"], ["steam_show", "TEXT"]]) {
+    ["bio", "TEXT"], ["title", "TEXT"], ["favorites", "TEXT"], ["alerts_seen", "INTEGER"], ["pinned", "INTEGER"], ["layout", "TEXT"], ["number", "INTEGER"], ["steam_show", "TEXT"],
+    ["comment_ban", "INTEGER DEFAULT 0"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
       sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
     }
@@ -738,6 +739,7 @@ export const socialMethods = {
   },
 
   addComment(me, body, now) {
+    if (me.comment_ban) return { status: 403, body: { error: "You can't write comments on Cheevio." } };   // (the owner's: adminCommentBan)
     const other = this.findAccount(body.name);
     if (!other) return { status: 404, body: { error: "No such hunter." } };
     if (this.blocks(other.id, me.id)) return { status: 403, body: { error: "You can't write here." } };
@@ -763,6 +765,25 @@ export const socialMethods = {
     this.sql.exec("INSERT INTO comments (profile, author, text, created, parent) VALUES (?, ?, ?, ?, ?)", other.id, me.id, text, now, parent);
     const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
     return { body: { comment: { id, text, created: now, author: this.card(me, me), canDelete: true }, earned: this.earnedBy(me) } };
+  },
+
+  /** The owner's page: the newest comments anywhere (before `before`, an id, for the next page), with who wrote them where. */
+  adminComments(before = 0) {
+    const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, w.name AS author, w.comment_ban AS banned, p.name AS profile
+      FROM comments c LEFT JOIN accounts w ON w.id = c.author LEFT JOIN accounts p ON p.id = c.profile
+      WHERE ? = 0 OR c.id < ? ORDER BY c.id DESC LIMIT 50`, Number(before) || 0, Number(before) || 0).toArray();
+    return { comments: rows.map((row) => ({ ...row, banned: Boolean(row.banned) })), total: this.count("SELECT COUNT(*) AS n FROM comments") };
+  },
+
+  /** The owner deletes a comment (and its replies), as its writer could. */
+  adminDeleteComment(id) {
+    const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(id) || 0).toArray()[0];
+    if (!row) return { status: 404, body: { error: "No such comment." } };
+    this.sql.exec("DELETE FROM comment_reactions WHERE comment = ?", row.id);
+    this.sql.exec("DELETE FROM comment_reactions WHERE comment IN (SELECT id FROM comments WHERE parent = ?)", row.id);
+    this.sql.exec("DELETE FROM comments WHERE id = ? OR parent = ?", row.id, row.id);
+    this.sql.exec("UPDATE accounts SET pinned = NULL WHERE id = ? AND pinned = ?", row.profile, row.id);
+    return { body: { deleted: row.id } };
   },
 
   deleteComment(me, body) {

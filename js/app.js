@@ -6378,7 +6378,8 @@
   // gets a personal link, ?vip=<code>: unlimited lookups, no expedition stretch, the flair), and Cheevio accounts.
   // (Hiding a player and /guard stay typed into the address bar: the helper answers those only when typed.)
 
-  const ADMIN_TABS = [["load", "Load profiles"], ["friends", "Friends of Cheevio"], ["accounts", "Accounts"]];
+  const ADMIN_TABS = [["load", "Load profiles"], ["friends", "Friends of Cheevio"], ["accounts", "Accounts"], ["comments", "Comments"],
+    ["steam", "Steam & costs"], ["preload", "Preload"], ["site", "Site"]];
 
   const VIP_LINK = (code) => `https://cheevio.sylent.eu/?vip=${code}`;
 
@@ -6467,7 +6468,8 @@
     draw(vips ?? []);
 
     // The tabs: each pane made once, when first opened (Accounts asks for its list then), kept as it was after.
-    const makers = { load: makeFriendLoader, friends: () => friendsPane, accounts: makeAccountsAdmin };
+    const makers = { load: makeFriendLoader, friends: () => friendsPane, accounts: makeAccountsAdmin, comments: makeCommentsAdmin,
+      steam: makeSteamAdmin, preload: makePreloadAdmin, site: makeSiteAdmin };
     const panes = new Map();
     const buttons = new Map();
     const open = (id, focus = false) => {
@@ -6605,9 +6607,26 @@
       pick.appendChild(words);
       const open = makeNavLink("button vip-copy", { u: person.steamid });
       open.textContent = "Open";
-      item.append(pick, open);
+      // Recount: its count started again on the helper, then loaded fresh from Steam here (a stuck count, a wrong score).
+      const recount = make("button", "button vip-copy", "Recount");
+      recount.type = "button";
+      recount.hidden = !canLoad(person);
+      const row = { person, box, state, item };
+      recount.addEventListener("click", async () => {
+        if (running) return;
+        recount.disabled = true;
+        try {
+          await api.adminRecount(person.steamid);
+          item.classList.remove("is-on", "is-done", "is-stopped");
+          await loadOne(row, true);
+        } catch (error) {
+          state.textContent = error.message;
+        }
+        recount.disabled = false;
+      });
+      item.append(pick, recount, open);
       if (person.status === "board") item.classList.add("is-on");
-      return { person, box, state, item };
+      return row;
     };
 
     form.addEventListener("submit", async (event) => {
@@ -6642,7 +6661,7 @@
     stop.addEventListener("click", () => { stopped = true; stop.disabled = true; status.textContent = "Stopping after the ones loading now…"; });
 
     /** One profile, loaded as opening it would: resolves when all its games are in (or the load stopped). */
-    const loadOne = (row) => new Promise((resolve) => {
+    const loadOne = (row, fresh = false) => new Promise((resolve) => {
       const state = newLoad();
       const show = () => {
         const profile = state.profile;
@@ -6657,7 +6676,7 @@
       };
       state.onProgress = show;
       row.state.textContent = "Looking it up…";
-      loadInto(state, row.person.steamid).then(show, (error) => {
+      loadInto(state, row.person.steamid, { fresh }).then(show, (error) => {
         row.state.textContent = error.message || "Couldn't load it";
         row.item.classList.add("is-stopped");
         resolve();
@@ -6693,6 +6712,373 @@
       status.textContent = `${done} loaded${queue.length ? `, ${queue.length} left (stopped)` : ""}. The scoreboard catches up within a minute.`;
       recount();
     });
+    return section;
+  }
+
+  /** A small helper for the owner's tabs: a status line, and a button that keeps its own busy state. */
+  function adminStatus() {
+    const line = make("p", "vip-panel-status");
+    line.setAttribute("role", "status");
+    return line;
+  }
+  function adminButton(label, className = "button button--small") {
+    const button = make("button", className, label);
+    button.type = "button";
+    return button;
+  }
+  /** Run `work` with `button` disabled; its error (if any) into `status`. */
+  async function adminDo(button, status, work) {
+    button.disabled = true;
+    try { await work(); } catch (error) { status.textContent = error.message; }
+    button.disabled = false;
+  }
+  const adminWhen = (ms) => (ms ? format.ago(Math.floor(ms / 1000)) : "never");
+
+  // --- Comments: the newest anywhere, with delete and a ban on their writer ----------------------------------
+  function makeCommentsAdmin() {
+    const section = make("section", "admin-comments");
+    const status = adminStatus();
+    const list = make("ul", "vip-list admin-comment-list");
+    const more = adminButton("Older comments");
+    more.hidden = true;
+    section.append(make("p", "vip-panel-text", "The newest comments from every guestbook. Delete one (its replies go with it), "
+      + "or stop its writer commenting anywhere (their account stays)."), status, list, more);
+    let last = 0;
+
+    const banButton = (name, banned) => {
+      const button = adminButton(banned ? "Let them comment" : "Ban from commenting", `button button--small${banned ? "" : " vip-remove"}`);
+      button.addEventListener("click", () => adminDo(button, status, async () => {
+        if (!banned && !window.confirm(`Stop ${name} writing comments anywhere on Cheevio?`)) return;
+        await api.accountBan(name, !banned);
+        status.textContent = banned ? `${name} can comment again.` : `${name} can't comment any more.`;
+        for (const other of list.querySelectorAll(`[data-author="${CSS.escape(name)}"] .admin-ban`)) other.replaceWith(banButton(name, !banned));
+      }));
+      button.classList.add("admin-ban");
+      return button;
+    };
+
+    const draw = (comments) => {
+      for (const row of comments) {
+        const item = make("li", "vip-row admin-comment");
+        if (row.author) item.dataset.author = row.author;
+        const words = make("div", "admin-comment-words");
+        const head = make("div", "admin-comment-head");
+        const who = row.author ? makeNavLink("", hunterTo(row.author)) : make("span", "", "(deleted account)");
+        if (row.author) who.textContent = row.author;
+        const where = row.profile ? makeNavLink("", hunterTo(row.profile)) : make("span", "", "(deleted)");
+        if (row.profile) where.textContent = row.profile;
+        head.append(who, row.parent ? " replied on " : " on ", where, "'s guestbook · ", format.ago(row.created));
+        words.append(head, make("p", "admin-comment-text", row.text));
+        const tools = make("div", "admin-row-tools");
+        const remove = adminButton("Delete", "button button--small vip-remove");
+        remove.addEventListener("click", () => adminDo(remove, status, async () => {
+          if (!window.confirm("Delete this comment, and its replies?")) return;
+          await api.adminCommentDelete(row.id);
+          item.remove();
+          status.textContent = "Deleted.";
+        }));
+        tools.append(remove);
+        if (row.author) tools.append(banButton(row.author, row.banned));
+        item.append(words, tools);
+        list.appendChild(item);
+        last = row.id;
+      }
+    };
+    const load = async () => {
+      status.textContent = "Loading…";
+      try {
+        const answer = await api.adminComments(last);
+        draw(answer.comments ?? []);
+        status.textContent = `${format.number(answer.total ?? 0)} comments in all.`;
+        more.hidden = (answer.comments ?? []).length < 50;
+        if (!list.children.length) list.appendChild(make("li", "vip-empty", "No comments yet."));
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+    more.addEventListener("click", () => adminDo(more, status, load));
+    load();
+    return section;
+  }
+
+  // --- Steam & costs: the /guard report, readable --------------------------------------------------------------
+  /** A stat tile: a label, the number, and (with a limit) a meter of how much of it is used, with a word for its state. */
+  function adminTile(label, value, { used = null, note = "" } = {}) {
+    const tile = make("div", "admin-tile");
+    tile.append(make("span", "admin-tile-label", label), make("strong", "admin-tile-value", value));
+    if (used !== null && Number.isFinite(used)) {
+      const share = Math.max(0, Math.min(1, used));
+      const level = share >= 0.9 ? "high" : share >= 0.7 ? "warn" : "ok";
+      const meter = make("div", `admin-meter admin-meter--${level}`);
+      meter.setAttribute("role", "meter");
+      meter.setAttribute("aria-valuemin", "0");
+      meter.setAttribute("aria-valuemax", "100");
+      meter.setAttribute("aria-valuenow", String(Math.round(share * 100)));
+      meter.setAttribute("aria-label", label);
+      const fill = make("span", "admin-meter-fill");
+      fill.style.width = `${share * 100}%`;
+      meter.appendChild(fill);
+      tile.append(meter, make("span", "admin-tile-note", `${Math.round(share * 100)}% used${level === "high" ? " · near the limit" : level === "warn" ? " · getting close" : ""}`));
+    }
+    if (note) tile.appendChild(make("span", "admin-tile-note", note));
+    return tile;
+  }
+  /** A small table: `head` (column names), `rows` (arrays of cells); numbers right-aligned. */
+  function adminTable(head, rows) {
+    const table = make("table", "admin-table");
+    const top = make("tr");
+    for (const name of head) top.appendChild(make("th", "", name));
+    table.appendChild(make("thead")).appendChild(top);
+    const body = table.appendChild(make("tbody"));
+    for (const row of rows) {
+      const line = make("tr");
+      for (const cell of row) {
+        const td = make("td", typeof cell === "number" ? "is-number" : "");
+        td.append(typeof cell === "number" ? format.number(cell) : cell ?? "");
+        line.appendChild(td);
+      }
+      body.appendChild(line);
+    }
+    if (!rows.length) body.appendChild(make("tr")).appendChild(Object.assign(make("td", "admin-table-empty", "Nothing yet."), { colSpan: head.length }));
+    return table;
+  }
+
+  function makeSteamAdmin() {
+    const section = make("section", "admin-steam");
+    const status = adminStatus();
+    const refresh = adminButton("Refresh");
+    const body = make("div", "admin-steam-body");
+    const top = make("div", "admin-pane-top");
+    top.append(make("p", "vip-panel-text", "Steam's daily allowance and Cloudflare's monthly one, as the helper counts them."), refresh);
+    section.append(top, status, body);
+    const USAGE = { requests: "Worker requests", cpuMs: "Worker CPU time (ms)", objectRequests: "Durable Object requests",
+      objectGbSeconds: "Durable Object duration (GB-s)", rowsRead: "Rows read", rowsWritten: "Rows written" };
+    const load = async () => {
+      status.textContent = "Loading…";
+      try {
+        const report = await api.adminGuard();
+        const steam = report.steam ?? {};
+        const parts = [];
+        const tiles = make("div", "admin-tiles");
+        tiles.append(
+          adminTile("Steam calls today", format.number(steam.calls ?? 0), { used: steam.limit ? (steam.calls ?? 0) / steam.limit : null,
+            note: `of ${format.number(steam.limit ?? 0)} · resets in ${steam.resetsIn ?? "?"}` }),
+          adminTile("Site guard", format.number(steam.guard ?? 0), { note: "past this, only kept answers" }),
+          adminTile("Refused by Steam", format.number(steam.health?.refused ?? 0), { note: `${(steam.health?.pauses ?? []).length} pauses today` }),
+          adminTile("Yesterday", format.number(steam.yesterday?.calls ?? 0), { note: steam.yesterday?.day ?? "" }));
+        parts.push(tiles);
+
+        const methods = Object.entries(steam.byMethod ?? {}).sort((a, b) => b[1] - a[1]);
+        parts.push(make("h3", "admin-sub", "Calls by Steam method"), adminTable(["Method", "Calls"], methods.map(([name, n]) => [name, n])));
+        const players = (steam.topPlayers ?? []).map((row) => {
+          const link = makeNavLink("", { u: row.steamid });
+          link.textContent = row.name || row.steamid;
+          return [link, row.calls ?? 0];
+        });
+        parts.push(make("h3", "admin-sub", "Profiles that used the most"), adminTable(["Profile", "Calls"], players));
+        const pauses = steam.health?.pauses ?? [];
+        if (pauses.length) {
+          parts.push(make("h3", "admin-sub", "Pauses"), adminTable(["When", "Why"],
+            pauses.map((pause) => [format.ago(Math.floor(Date.parse(pause.at) / 1000)), pause.kind ?? pause.why ?? ""])));
+        }
+
+        parts.push(make("h3", "admin-sub", "Cloudflare this month"));
+        if (report.usage && report.included) {
+          const cost = make("div", "admin-tiles");
+          for (const [key, label] of Object.entries(USAGE)) {
+            const used = Number(report.usage[key]) || 0;
+            const included = Number(report.included[key]) || 0;
+            cost.appendChild(adminTile(label, format.number(Math.round(used)), { used: included ? used / included : null, note: `of ${format.number(included)} included` }));
+          }
+          parts.push(cost, make("p", "vip-panel-text", `${report.off ? "The spending guard switched the helper off this cycle." : "The spending guard hasn't switched anything off."} `
+            + `It switches off at ${Math.round((report.share ?? 0.9) * 100)}% of any of these. Cycle from ${report.cycleStart ? format.date(Math.floor(Date.parse(report.cycleStart) / 1000)) : "?"}.`));
+        } else {
+          parts.push(make("p", "vip-panel-text", typeof report.spending === "string" ? report.spending : report.error || "Not available."));
+        }
+        body.replaceChildren(...parts);
+        status.textContent = "";
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+    refresh.addEventListener("click", () => adminDo(refresh, status, load));
+    load();
+    return section;
+  }
+
+  // --- Preload: tonight's on or off, the queue, add and remove ----------------------------------------------------
+  function makePreloadAdmin() {
+    const TIERS = ["You", "Steam group", "Your friends", "Visitors' friends"];
+    const section = make("section", "admin-preload");
+    const status = adminStatus();
+    const tonight = make("div", "admin-tonight");
+    const counts = make("p", "vip-panel-text");
+    const form = make("form", "search vip-panel-add");
+    const input = make("input");
+    Object.assign(input, { type: "text", placeholder: "Add a Steam profile to tonight's preload", autocomplete: "off", spellcheck: false });
+    const add = make("button", "button button--primary", "Add");
+    add.type = "submit";
+    form.append(input, add);
+    const list = make("ul", "vip-list loader-list");
+    section.append(make("p", "vip-panel-text", "Each night, in the hour from 23:00 UTC, the helper loads profiles that nobody opened, when the day left "
+      + "Steam calls to spare. The ones you add go first."), tonight, counts, form, status, list);
+
+    const draw = (answer) => {
+      const today = answer.today;
+      const how = answer.forced || "auto";
+      const state = today ? (today.on ? "On tonight" : "Off tonight") : "Decided at 23:00 UTC";
+      tonight.replaceChildren(make("span", "admin-tonight-state", `${state}${answer.forced ? " (set by you)" : ""}`));
+      const choices = make("div", "hunter-edit-choices");
+      for (const [value, label] of [["on", "On"], ["off", "Off"], ["auto", "As the rule says"]]) {
+        const button = adminButton(label, "social-pick-chip");
+        button.setAttribute("aria-pressed", String(how === value));
+        button.addEventListener("click", () => adminDo(button, status, async () => { draw(await api.adminPreloadTonight(value)); status.textContent = "Saved."; }));
+        choices.appendChild(button);
+      }
+      tonight.appendChild(choices);
+      tonight.appendChild(make("span", "admin-tile-note", `The rule: on when the day used under ${format.number(answer.onWhenUnder ?? 0)} Steam calls by 23:00.`));
+      const s = answer.states ?? {};
+      counts.textContent = `Waiting ${format.number(s.new ?? 0)} · loading ${format.number(s.loading ?? 0)} · done ${format.number(s.done ?? 0)} · skipped ${format.number(s.skip ?? 0)} (private, or over 1,000 games).`;
+      list.replaceChildren(...(answer.queue ?? []).map((row) => {
+        const item = make("li", "vip-row");
+        const who = makeNavLink("vip-who", { u: row.steamid });
+        if (row.avatar) who.appendChild(makeImage("vip-avatar", row.avatar));
+        const words = make("span", "vip-words");
+        const facts = [TIERS[row.tier] ?? `Tier ${row.tier}`, { new: "waiting", loading: "loading", done: "done", skip: "skipped" }[row.state] ?? row.state,
+          row.size ? `${format.number(row.size)} games` : "", `added ${adminWhen(row.added)}`].filter(Boolean);
+        words.append(make("strong", "", row.name || row.steamid), make("span", "vip-added", facts.join(" · ")));
+        who.appendChild(words);
+        const remove = adminButton("Remove", "button vip-remove");
+        remove.addEventListener("click", () => adminDo(remove, status, async () => { draw(await api.adminPreloadRemove(row.steamid)); }));
+        item.append(who, remove);
+        return item;
+      }));
+      if (!(answer.queue ?? []).length) list.appendChild(make("li", "vip-empty", "Nothing in the preload yet."));
+    };
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const profile = input.value.trim();
+      if (!profile) return;
+      adminDo(add, status, async () => {
+        draw(await api.adminPreloadAdd(profile));
+        input.value = "";
+        status.textContent = "Added: it goes first tonight (if it isn't on the scoreboard already).";
+      });
+    });
+    api.adminPreload().then(draw, (error) => { status.textContent = error.message; });
+    return section;
+  }
+
+  // --- Site: the notice, who's online, spam blocks, the last deploy ----------------------------------------------
+  function makeSiteAdmin() {
+    const section = make("section", "admin-site");
+    const part = (title, ...content) => {
+      const box = make("div", "admin-site-part");
+      box.append(make("h3", "admin-sub", title), ...content);
+      section.appendChild(box);
+      return box;
+    };
+
+    // The notice
+    const noticeStatus = adminStatus();
+    const noticeNow = make("p", "vip-panel-text");
+    const noticeForm = make("form", "admin-notice-form");
+    const text = make("textarea", "account-input admin-notice-text");
+    Object.assign(text, { rows: 2, maxLength: 240, placeholder: "Steam is having a slow day: loading may take longer than usual." });
+    text.setAttribute("aria-label", "The notice");
+    const tone = make("select", "account-input");
+    tone.setAttribute("aria-label", "How it looks");
+    for (const [value, label] of [["info", "Note"], ["warn", "Warning"]]) tone.appendChild(Object.assign(make("option", "", label), { value }));
+    const hours = make("select", "account-input");
+    hours.setAttribute("aria-label", "For how long");
+    for (const [value, label] of [[1, "1 hour"], [6, "6 hours"], [24, "1 day"], [72, "3 days"], [168, "1 week"]]) hours.appendChild(Object.assign(make("option", "", label), { value: String(value) }));
+    hours.value = "24";
+    const put = make("button", "button button--primary button--small", "Put it up");
+    put.type = "submit";
+    const down = adminButton("Take it down");
+    const noticeRow = make("div", "admin-notice-row");
+    noticeRow.append(tone, hours, put, down);
+    noticeForm.append(text, noticeRow);
+    const showNotice = (notice) => {
+      noticeNow.textContent = notice ? `Up now, until ${new Date(notice.until).toLocaleString()}: "${notice.text}"` : "No notice up.";
+      down.hidden = !notice;
+      siteNotice(notice);   // this page too, at once
+    };
+    noticeForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!text.value.trim()) { noticeStatus.textContent = "Write the notice first."; return; }
+      adminDo(put, noticeStatus, async () => {
+        showNotice((await api.adminNoticeSet(text.value.trim(), Number(hours.value), tone.value)).notice);
+        noticeStatus.textContent = "Up: every open page shows it within a minute.";
+      });
+    });
+    down.addEventListener("click", () => adminDo(down, noticeStatus, async () => {
+      showNotice((await api.adminNoticeSet("", 0, "info")).notice);
+      noticeStatus.textContent = "Taken down.";
+    }));
+    part("Site notice", make("p", "vip-panel-text", "A line at the top of every page, for everyone, until it ends or you take it down."), noticeNow, noticeForm, noticeStatus);
+    api.adminNotice().then((answer) => showNotice(answer.notice), (error) => { noticeStatus.textContent = error.message; });
+
+    // Who's online
+    const onlineFacts = make("div", "admin-tiles");
+    const people = make("ul", "admin-people");
+    const onlineRefresh = adminButton("Refresh");
+    const onlineStatus = adminStatus();
+    const loadOnline = async () => {
+      const [pulse, who] = await Promise.all([api.pulse().catch(() => null), api.account("who-online").catch(() => null)]);
+      onlineFacts.replaceChildren(adminTile("On Cheevio now", format.number(pulse?.online ?? 0)),
+        adminTile("Members", format.number(pulse?.members ?? 0)), adminTile("Guests", format.number(pulse?.guests ?? 0)));
+      people.replaceChildren(...(who?.people ?? []).map((card) => {
+        const item = make("li");
+        const link = makeNavLink("", hunterTo(card.name));
+        link.textContent = card.name;
+        item.appendChild(link);
+        return item;
+      }));
+      if (who?.more) people.appendChild(make("li", "admin-tile-note", `and ${format.number(who.more)} more`));
+      if (!(who?.people ?? []).length) people.appendChild(make("li", "admin-tile-note", "No members showing as online."));
+    };
+    onlineRefresh.addEventListener("click", () => adminDo(onlineRefresh, onlineStatus, loadOnline));
+    const onlineTop = make("div", "admin-pane-top");
+    onlineTop.append(make("p", "vip-panel-text", "Over the last few minutes. Members who hide that they're online aren't listed."), onlineRefresh);
+    part("Who's online", onlineTop, onlineFacts, people, onlineStatus);
+    loadOnline();
+
+    // Spam blocks
+    const blockStatus = adminStatus();
+    const blockList = make("ul", "vip-list");
+    const drawBlocks = (rows) => {
+      blockList.replaceChildren(...rows.map((row) => {
+        const item = make("li", "vip-row");
+        const words = make("span", "vip-words");
+        words.append(make("strong", "", row.visitor), make("span", "vip-added", `blocked ${adminWhen(row.at)}`));
+        const lift = adminButton("Lift", "button vip-copy");
+        lift.addEventListener("click", () => adminDo(lift, blockStatus, async () => {
+          drawBlocks((await api.adminBlockLift(row.visitor)).blocks ?? []);
+          blockStatus.textContent = "Lifted: within 10 minutes everywhere.";
+        }));
+        item.append(words, lift);
+        return item;
+      }));
+      if (!rows.length) blockList.appendChild(make("li", "vip-empty", "Nobody is blocked today."));
+    };
+    const blockNote = make("p", "vip-panel-text", "Connections blocked until midnight UTC for too many requests. Kept for the day only.");
+    part("Spam blocks", blockNote, blockList, blockStatus);
+    api.adminBlocks().then((answer) => {
+      blockNote.textContent = `Connections blocked until midnight UTC after ${answer.strikes} refused requests in a day. Kept for the day only.`;
+      drawBlocks(answer.blocks ?? []);
+    }, (error) => { blockStatus.textContent = error.message; });
+
+    // The last deploy
+    const deploy = make("p", "vip-panel-text", "Asking GitHub…");
+    part("Last deploy", deploy);
+    api.deploy().then((run) => {
+      if (!run?.id) { deploy.textContent = "No deploys found."; return; }
+      const how = run.status !== "completed" ? "Running now" : run.conclusion === "success" ? "Succeeded" : `Failed (${run.conclusion})`;
+      const link = makeLink("", `https://github.com/sylentxd/cheevio/actions/runs/${run.id}`, "See it on GitHub ↗");
+      deploy.replaceChildren(make("strong", `admin-deploy admin-deploy--${run.status !== "completed" ? "running" : run.conclusion === "success" ? "ok" : "failed"}`, how),
+        ` · started ${format.ago(Math.floor(Date.parse(run.started) / 1000))} · `, link);
+    }, (error) => { deploy.textContent = error.message; });
     return section;
   }
 
@@ -6766,10 +7152,72 @@ Type the name to confirm:`) !== row.name) return;
             remove.disabled = false;
           }
         });
-        item.append(who, rename, remove);
+        const more = make("button", "button vip-copy", "Details");
+        more.type = "button";
+        more.setAttribute("aria-expanded", "false");
+        let details = null;
+        more.addEventListener("click", async () => {
+          if (details) { details.remove(); details = null; more.setAttribute("aria-expanded", "false"); return; }
+          details = make("div", "admin-details");
+          details.textContent = "Loading…";
+          item.appendChild(details);
+          more.setAttribute("aria-expanded", "true");
+          drawDetails(row.name, details);
+        });
+        item.classList.add("admin-account--open-able");
+        item.append(who, more, rename, remove);
         return item;
       }));
       if (!accounts.length) list.appendChild(make("li", "vip-empty", query.value.trim() ? "No account with that in its name." : "No accounts yet."));
+    };
+    /** One account's details under its row: its facts, where it's signed in, and the owner's tools for it. */
+    const drawDetails = async (name, box) => {
+      let account;
+      try { ({ account } = await api.accountDetails(name)); } catch (error) { box.textContent = error.message; return; }
+      if (!box.isConnected) return;
+      const facts = [`Joined ${format.date(account.created)}`, account.renamed ? `renamed ${format.ago(account.renamed)}` : "",
+        account.password ? "has a password" : "no password", `${account.passkeys} passkey${account.passkeys === 1 ? "" : "s"}`,
+        `${account.comments} comment${account.comments === 1 ? "" : "s"}`, account.badge ? `badge: ${account.badge}` : "",
+        account.commentBan ? "can't comment" : ""].filter(Boolean);
+      const sessions = make("ul", "admin-sessions");
+      for (const session of account.sessions) {
+        sessions.appendChild(make("li", "", `${session.device} · signed in ${format.ago(session.created)} · last used ${format.ago(session.seen)}`));
+      }
+      if (!account.sessions.length) sessions.appendChild(make("li", "", "Not signed in anywhere."));
+      const line = adminStatus();
+      const tools = make("div", "admin-row-tools");
+      const signOut = adminButton("Sign out everywhere", "button button--small vip-remove");
+      signOut.disabled = !account.sessions.length;
+      signOut.addEventListener("click", () => adminDo(signOut, line, async () => {
+        if (!window.confirm(`Sign ${name} out on every device? Their passkeys and password keep working.`)) return;
+        const { signedOut } = await api.accountSignOut(name);
+        sessions.replaceChildren(make("li", "", "Not signed in anywhere."));
+        line.textContent = `Signed out of ${signedOut} ${signedOut === 1 ? "device" : "devices"}.`;
+      }));
+      const ban = adminButton(account.commentBan ? "Let them comment" : "Ban from commenting", `button button--small${account.commentBan ? "" : " vip-remove"}`);
+      ban.addEventListener("click", () => adminDo(ban, line, async () => {
+        const { commentBan } = await api.accountBan(name, !account.commentBan);
+        account.commentBan = commentBan;
+        ban.textContent = commentBan ? "Let them comment" : "Ban from commenting";
+        ban.classList.toggle("vip-remove", !commentBan);
+        line.textContent = commentBan ? `${name} can't comment any more.` : `${name} can comment again.`;
+      }));
+      tools.append(signOut, ban);
+      const steamLine = make("p", "admin-details-steam");
+      if (account.steam) {
+        const link = makeNavLink("", { u: account.steam.steamid });
+        link.textContent = account.steam.name || account.steam.steamid;
+        steamLine.append("Steam (verified): ", link);
+        const unlink = adminButton("Unlink Steam", "button button--small vip-remove");
+        unlink.addEventListener("click", () => adminDo(unlink, line, async () => {
+          if (!window.confirm(`Unlink ${name}'s Steam profile? Their verified mark goes, and they'd have to prove it again.`)) return;
+          await api.accountUnlink(name);
+          steamLine.textContent = "Steam: not linked.";
+          line.textContent = "Unlinked.";
+        }));
+        tools.append(unlink);
+      } else steamLine.textContent = "Steam: not linked.";
+      box.replaceChildren(make("p", "vip-added", facts.join(" · ")), steamLine, make("p", "admin-details-head", "Signed in on"), sessions, tools, line);
     };
     search.addEventListener("submit", (event) => { event.preventDefault(); load(); });
     load();
@@ -7640,9 +8088,32 @@ Type the name to confirm:`) !== row.name) return;
       checkClock();
       if (Number.isFinite(answer?.fuel)) setFuel(answer.fuel);   // renders the meter
       else renderEnergy();
+      if (answer && "notice" in answer) siteNotice(answer.notice);
     } catch {
       // Quietly: the meter keeps its last reading, and the next pulse tries again.
     }
+  }
+
+  /**
+   * The owner's site notice (worker: Scoreboard.notice, through /pulse): a line above the page, for everyone, while
+   * it lasts. Closed with its ×: that notice stays closed in this browser (a new one shows again).
+   */
+  const NOTICE_CLOSED_KEY = "cheevio.noticeClosed";
+  function siteNotice(notice) {
+    let bar = document.querySelector(".site-notice");
+    const id = notice ? `${notice.until}:${notice.text}` : "";
+    if (!notice || memory.get(NOTICE_CLOSED_KEY, "") === id) { bar?.remove(); return; }
+    if (bar?.dataset.id === id) return;
+    bar?.remove();
+    bar = make("div", `site-notice site-notice--${notice.tone === "warn" ? "warn" : "info"}`);
+    bar.dataset.id = id;
+    bar.setAttribute("role", "status");
+    const close = make("button", "site-notice-close", "×");
+    close.type = "button";
+    close.setAttribute("aria-label", "Close the notice");
+    close.addEventListener("click", () => { memory.set(NOTICE_CLOSED_KEY, id); bar.remove(); });
+    bar.append(make("span", "site-notice-mark", notice.tone === "warn" ? "!" : "i"), make("span", "site-notice-text", notice.text), close);
+    app.before(bar);
   }
 
   function startPulse() {
