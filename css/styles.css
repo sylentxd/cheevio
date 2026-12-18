@@ -1081,7 +1081,7 @@ a.segmented-button { text-decoration: none; }
 .loader-arc { animation: loader-chase 1.6s ease-in-out infinite; }
 .loader-track { stroke: #2a2a2f; }   /* as in the mark (assets/mark/cheevio-mark-for-dark-bg.svg) */
 @keyframes loader-spin { to { transform: rotate(720deg); } }
-@keyframes loader-chase { 0%, 100% { stroke-dasharray: 4 59.69; } 50% { stroke-dasharray: 44 59.69; } }
+@keyframes loader-chase { 0%, 100% { stroke-dasharray: 4.7 70.686; } 50% { stroke-dasharray: 52.1 70.686; } }
 @media (prefers-reduced-motion: reduce) {
   .loader-ring, .loader-arc { animation: none; }
   .loader-mark svg, .loading-ring svg { animation: loader-fade 2.4s ease-in-out infinite; }
