@@ -3613,9 +3613,9 @@ html.hunted { overflow-x: clip; }
 .admin-deploy--failed { color: var(--perfect); }
 
 /* The owner's site notice, above every page (js/app.js: siteNotice): a slim strip across the page, a crimson glow
-   in its middle (gold for a warning), the words centred and still; who it's from after them; the × at the far right. */
+   in its middle (gold for a warning), the words centred and still; who it's from after them. No ×: it stays while it lasts. */
 .site-notice { --notice-tone: var(--brand); position: relative; display: flex; justify-content: center; align-items: center; gap: 0.45rem;
-  width: 100%; box-sizing: border-box; margin: 0.75rem 0 0; padding: 0.45rem 3rem; border-block: 1px solid var(--line);
+  width: 100%; box-sizing: border-box; margin: 0.75rem 0 0; padding: 0.45rem var(--page-pad); border-block: 1px solid var(--line);
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--notice-tone) 22%, transparent), transparent);
   color: var(--text); font-size: 0.85rem; line-height: 1.45; }
 .site-notice--warn { --notice-tone: var(--legendary); }
@@ -3637,9 +3637,6 @@ html.hunted { overflow-x: clip; }
   .site-notice-text, .site-notice--glide .site-notice-text { height: auto; mask-image: none; white-space: normal; text-align: center; container-type: normal; }
   .site-notice--glide .site-notice-track { position: static; animation: none; white-space: normal; }
 }
-.site-notice-close { position: absolute; top: 50%; right: 0.75rem; transform: translateY(-50%); padding: 0.1rem 0.45rem; border: 0; border-radius: 6px;
-  background: none; color: var(--text-muted); font-size: 1.2rem; line-height: 1; cursor: pointer; }
-.site-notice-close:hover { color: var(--text); background: var(--panel-hover); }
 /* Password fields (makeAccountBox): the box with its Show button inside. */
 .account-form { display: block; }
 .account-password { position: relative; display: block; }

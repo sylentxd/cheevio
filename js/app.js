@@ -8384,24 +8384,19 @@ Type the name to confirm:`) !== row.name) return;
 
   /**
    * The owner's site notice (worker: Scoreboard.notice, through /pulse): a line above the page, for everyone, while
-   * it lasts. Closed with its ×: that notice stays closed in this browser (a new one shows again).
+   * it lasts. It can't be closed: it stays until the owner takes it down.
    */
-  const NOTICE_CLOSED_KEY = "cheevio.noticeClosed";
   // The owner's sign-off at the end of a notice: "… - Sylent" (a hyphen or a dash).
   const NOTICE_SIGNED = /\s+[-–—]\s*(Sylent)\s*$/i;
   function siteNotice(notice) {
     let bar = document.querySelector(".site-notice");
     const id = notice ? `${notice.until}:${notice.text}` : "";
-    if (!notice || memory.get(NOTICE_CLOSED_KEY, "") === id) { bar?.remove(); return; }
+    if (!notice) { bar?.remove(); return; }
     if (bar?.dataset.id === id) return;
     bar?.remove();
     bar = make("div", `site-notice site-notice--${notice.tone === "warn" ? "warn" : "info"}`);
     bar.dataset.id = id;
     bar.setAttribute("role", "status");
-    const close = make("button", "site-notice-close", "×");
-    close.type = "button";
-    close.setAttribute("aria-label", "Close the notice");
-    close.addEventListener("click", () => { memory.set(NOTICE_CLOSED_KEY, id); bar.remove(); });
     // A thin strip across the page: the words in the middle, still. Only words too long for it glide across, left
     // to right (siteNoticeFit; still and wrapped with reduced motion: see the CSS). A warning starts with its sign.
     // A closing "- Sylent" is said apart, as who it's from (NOTICE_SIGNED).
@@ -8426,7 +8421,6 @@ Type the name to confirm:`) !== row.name) return;
       who.appendChild(make("strong", "", signed[1]));
       bar.appendChild(who);
     }
-    bar.appendChild(close);
     app.before(bar);
     siteNoticeFit(bar);
     new ResizeObserver(() => siteNoticeFit(bar)).observe(bar);
