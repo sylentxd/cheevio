@@ -48,6 +48,14 @@
   // with the bookmark one. "joined" once they've followed the link: then never again (see offerSuggestion).
   const GROUP_KEY = "cheevio.group";
   const GROUP_CHANCE = 0.2;
+  // OG Hunter: the hunters who joined after Sylent (#1), up to #1000, by their number (never given again: worker/social.js).
+  const OG_FIRST = 2, OG_LAST = 1000;
+  const isOgHunter = (number) => Number.isInteger(number) && number >= OG_FIRST && number <= OG_LAST;
+  // Signed out with cheevos only in this browser: now and then, a suggestion to keep them with an account
+  // (offerSuggestion). { at: when it was last shown (ms), count: how many cheevos then }.
+  const CLAIM_KEY = "cheevio.claimNudge";
+  const CLAIM_MIN = 5;                          // cheevos before the first one
+  const CLAIM_EVERY_MS = 3 * 24 * 3600 * 1000;  // and at most this often, only once there are more than last time
   const GROUP_URL = "https://steamcommunity.com/groups/cheevio";
   try {
     if (!Object.keys(localStorage).some((key) => key.startsWith("cheevio."))) memory.set(BOOKMARK_KEY, "due");
@@ -3276,6 +3284,39 @@
     box.hidden = false;
   }
 
+  // Suggest a password (makeAccountBox): four plain words and a number, picked by the browser's own
+  // cryptographic randomness (crypto.getRandomValues, what password managers and generators use), here,
+  // never sent anywhere until it's saved as your password. 256 words: 8 bits each, about 38 bits in all,
+  // plenty against guessing with the helper's lockout, and easy to type on a phone or a console.
+  const PASSPHRASE_WORDS = ("acorn amber anchor apple arcade arrow atlas aurora autumn badger bamboo banjo barrel basil beacon beaver "
+    + "berry bison blaze bloom bobcat bolt bonsai boulder bramble breeze brick bridge brook bubble buffalo cactus "
+    + "camel candle canyon canvas carrot castle cedar cello cherry chess cinder citrus clover cobalt comet compass "
+    + "copper coral cosmos cotton coyote crane crater cricket crimson crow crystal cuckoo daisy dawn delta denim "
+    + "desert dingo dolphin domino dragon drift drum dune eagle echo ember emerald falcon feather fennel fern "
+    + "ferret fiddle finch fjord flame flint forest fossil fox frost galaxy garden garnet gecko geyser ginger "
+    + "glacier glider goblin granite grape gravel griffin grove gull harbor harp hawk hazel heron hickory hollow "
+    + "honey horizon hornet husky iceberg igloo indigo iris island ivory jackal jade jaguar jasper jelly jungle "
+    + "kayak kelp kettle kiwi koala lagoon lantern lark lava lemon lilac lily lime lion lizard llama lobster lotus "
+    + "lunar lynx magma magnet mango maple marble marsh meadow melon meteor mint mirror mole monsoon moose moss "
+    + "moth mule nebula nectar nickel nova oak oasis ocean olive onyx opal orbit orca otter owl oyster panda "
+    + "panther papaya parrot peach pebble pelican pepper petal pine pixel planet plum polar pony poppy prairie "
+    + "prism puffin pumpkin python quartz quest quill rabbit radar raven reef ripple river robin rocket ruby "
+    + "saffron sage salmon sapphire saturn scarab shadow shark shell sierra silver sparrow spruce squid star storm "
+    + "summit sunset swan tango thistle thunder tiger timber toucan tulip tundra turtle valley velvet violet viper "
+    + "volcano walnut walrus wasp willow wizard wolf yak zebra zephyr zinc ").trim().split(" ");
+  /** A random whole number below `below`, without the bias of a plain modulo (draws again past the last full round). */
+  function randomBelow(below) {
+    const limit = Math.floor(0x100000000 / below) * below;
+    const draw = new Uint32Array(1);
+    do crypto.getRandomValues(draw); while (draw[0] >= limit);
+    return draw[0] % below;
+  }
+  /** e.g. "otter-lantern-comet-quest-42": four words and two digits. */
+  function suggestPassword() {
+    const words = Array.from({ length: 4 }, () => PASSPHRASE_WORDS[randomBelow(PASSPHRASE_WORDS.length)]);
+    return `${words.join("-")}-${10 + randomBelow(90)}`;
+  }
+
   /**
    * The account box on the cheevos page: make an account or sign in (a passkey: no password, no email,
    * nothing from Steam), and once signed in, sync, another passkey, a new recovery code, sign out, delete.
@@ -3315,19 +3356,35 @@
       return [wrap, input];
     };
     // A password box, with Show (password managers fill and save it: `autocomplete` says which it is).
+    // A new one ("new-password") also gets Suggest one under it: a passphrase (suggestPassword), shown.
     const passwordField = (label, autocomplete, hint = "") => {
       const [wrap, input] = field(label, hint, { type: "password", autocomplete, maxLength: 128 });
       const peek = make("button", "account-peek", "Show");
       peek.type = "button";
-      peek.addEventListener("click", () => {
-        const hidden = input.type === "password";
-        input.type = hidden ? "text" : "password";
-        peek.textContent = hidden ? "Hide" : "Show";
-      });
+      const reveal = (on) => {
+        input.type = on ? "text" : "password";
+        peek.textContent = on ? "Hide" : "Show";
+      };
+      peek.addEventListener("click", () => reveal(input.type === "password"));
       const line = make("span", "account-password");
       line.append(input, peek);
       wrap.appendChild(line);
-      return [wrap, input];
+      if (autocomplete !== "new-password") return [wrap, input];
+      const out = make("div", "account-password-new");
+      const suggest = make("button", "social-link-button account-suggest", "Suggest one for me");
+      suggest.type = "button";
+      const note = make("p", "account-suggest-note");
+      note.hidden = true;
+      suggest.addEventListener("click", () => {
+        input.value = suggestPassword();
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        reveal(true);
+        suggest.textContent = "Another one";
+        note.hidden = false;
+        note.textContent = "Made in your browser, never seen by anyone else. Your browser or password manager can save it when you go on, or write it down.";
+      });
+      out.append(wrap, suggest, note);
+      return [out, input];
     };
     // A form (Enter sends it; password managers see the name and password together): `primary` sends it.
     const form = (primary, ...parts) => {
@@ -3340,10 +3397,10 @@
       out.append(...parts);
       return out;
     };
-    const checkNew = (password, again, name = "") => {
+    // (One password box, no "again": Show and Suggest one let you see what you typed.)
+    const checkNew = (password, name = "") => {
       if ([...password.normalize("NFKC")].length < 6) throw new Error("Use at least 6 characters, with at least one number.");
       if (!/\p{Nd}/u.test(password.normalize("NFKC"))) throw new Error("Put at least one number in your password.");
-      if (password !== again) throw new Error("The two passwords aren't the same.");
       if (name && password.toLowerCase().includes(name.toLowerCase())) throw new Error("Don't put your account name in your password.");
     };
     const title = (text) => make("h2", "account-title", text);
@@ -3370,7 +3427,8 @@
         for (const other of box.querySelectorAll("button")) other.disabled = false;
       });
       show(title(isNew ? "Your recovery code" : "A new recovery code"),
-        words("Keep it somewhere safe. With your name and this code you can sign in if you forget your password or lose your passkey. It's shown only this once."
+        words("Keep it somewhere safe. With your name and this code you can sign in if you forget your password or lose your passkey. "
+          + "There's no email, so there's no reset link: this code is your way back in. It's shown only this once."
           + (isNew ? "" : " The old code no longer works.")),
         shown, row(copy, action("I've saved it", true, async () => (created ? showCreated() : isNew ? toProfile() : redraw()))));
     }
@@ -3407,7 +3465,7 @@
       if (!api.enabled) return box.remove();
       onName("");
       const intro = popup ? [title("Claim your profile"), makePerks()]
-        : [title("Your Cheevio profile"), words("Your own hunter page for your cheevos, friends and followers, and your progress on every device. You choose who sees your Steam stats. Sign in with a password or a passkey: no email, no Steam login. You get a recovery code instead.")];
+        : [title("Your Cheevio profile"), words("Your own hunter page for your cheevos, friends and followers, and your progress on every device. You choose who sees your Steam stats. Sign in with a password or a passkey: no email, no Steam login. You get a recovery code instead."), makeTrustLine()];
       show(...intro,
         row(action("Create account", true, async () => showCreate()),
           action("Sign in", false, async () => showSignIn())));
@@ -3435,14 +3493,23 @@
       lock.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11c0 3-1 6-3 8M8 7.5A5 5 0 0 1 17 10c0 2-.3 4-1 6M5 10a7 7 0 0 1 1-3.5M12 15c0 2-.5 3.5-1.5 5M19 13c0 1.5-.2 3-.6 4.5"/></svg>';
       key.append(lock, "Sign in with a password or a passkey. No email, no Steam login: you get a recovery code instead.");
       const out = make("div", "account-perks-wrap");
-      out.append(list, key);
+      out.append(list, key, makeTrustLine());
       return out;
+    }
+
+    // Why it's safe to try, in one line (each part true: worker/passwords.js, ?privacy), the Privacy page in a new tab
+    // (a form half filled in stays as it was).
+    function makeTrustLine() {
+      const line = make("p", "account-trust");
+      const link = make("a", "", "Privacy");
+      Object.assign(link, { href: "?privacy", target: "_blank", rel: "noopener" });
+      line.append("Your password is scrambled, even we can't read it · No trackers · Export or delete anytime · ", link);
+      return line;
     }
 
     function showCreate() {
       const [nameField, name] = field("Account name", "3–20 letters, numbers, - or _", { maxLength: 20, autocomplete: "username" });
-      const [passwordBox, password] = passwordField("Password", "new-password", "At least 6 characters and a number");
-      const [againBox, again] = passwordField("Password again", "new-password");
+      const [passwordBox, password] = passwordField("Password", "new-password", "A new one, never your Steam password");
       const wantedName = () => {
         const wanted = name.value.trim();
         if (!/^[A-Za-z0-9_-]{3,20}$/.test(wanted)) throw new Error("A name is 3 to 20 letters, numbers, - or _.");
@@ -3450,7 +3517,7 @@
       };
       const create = action("Create account", true, async () => {
         const wanted = wantedName();
-        checkNew(password.value, again.value, wanted);
+        checkNew(password.value, wanted);
         await afterSignIn(await api.account("register-password", { name: wanted, password: password.value }), true);
       });
       const buttons = [create];
@@ -3465,10 +3532,12 @@
       }
       buttons.push(action("Back", false, async () => showSignedOut()));
       show(title("Create an account"),
-        words("Your name is what everyone sees on your profile, and what you sign in with. You can change it later. Pick a password, or use a passkey instead: your device's fingerprint, face or PIN, no password to remember."),
-        form(create, nameField, passwordBox, againBox,
-          make("p", "account-warning", "No email means no password reset. Save your password or add a passkey, and keep the recovery code you get next: without them, nobody can let you back in."),
-          row(...buttons)));
+        words("Your name is what everyone sees on your profile, and what you sign in with. You can change it later. Pick a password (at least 6 characters and a number), or use a passkey instead: your device's fingerprint, face or PIN, no password to remember."),
+        form(create, nameField, passwordBox,
+          make("p", "account-steam-warning", "Cheevio never asks for your Steam login. Make a new password just for Cheevio. A site that asks for your Steam password isn't us."),
+          row(...buttons)),
+        make("p", "account-calm", "Nothing to lose by trying: your cheevos stay in this browser either way, and you can download or delete the account anytime."),
+        makeTrustLine());
       // The popup's card shows the name as it's typed, and a name someone already has is said at once.
       const taken = make("p", "account-name-taken");
       taken.hidden = true;
@@ -3523,11 +3592,10 @@
         current = input;
       }
       const [newBox, password] = passwordField(has ? "New password" : "Password", "new-password", "At least 6 characters and a number");
-      const [againBox, again] = passwordField("Again", "new-password");
       const hidden = make("input");   // (for password managers: whose password this is)
       Object.assign(hidden, { type: "text", autocomplete: "username", value: accountInfo?.name ?? "", hidden: true, tabIndex: -1 });
       const save = action("Save password", true, async () => {
-        checkNew(password.value, again.value, accountInfo?.name ?? "");
+        checkNew(password.value, accountInfo?.name ?? "");
         const answer = await api.account("password-set", { password: password.value, current: current?.value ?? "" });
         noteAccount({ ...accountInfo, ...answer.account });
         showSignedIn();
@@ -3535,7 +3603,7 @@
       });
       show(title(has ? "Change your password" : "Add a password"),
         words(has ? "Your other devices are signed out once it's changed." : "Then you can sign in with your name and this password too, on any device."),
-        form(save, hidden, ...parts, newBox, againBox, row(save, action("Back", false, async () => showSignedIn()))));
+        form(save, hidden, ...parts, newBox, row(save, action("Back", false, async () => showSignedIn()))));
       (current ?? password).focus();
     }
 
@@ -4347,6 +4415,11 @@
         link.append("✓ Steam: ", make("strong", "", steam.name || "profile"));
         link.title = "Verified Steam profile: open its Stats";
         badges.appendChild(link);
+      }
+      if (isOgHunter(profile.number)) {
+        const og = make("span", "social-badge social-badge--og", "OG Hunter");
+        og.title = `One of Cheevio's first ${format.number(OG_LAST)} hunters`;
+        badges.appendChild(og);
       }
       if (profile.badge === "vip") {
         const vip = make("span", "social-badge social-badge--vip", "★ Friend of Cheevio");
@@ -5772,6 +5845,24 @@
     openSignIn();
   }, true);
 
+  /**
+   * Where the cheevos are kept, on the cheevos page. Signed out with some: only in this browser, so a
+   * way to keep them (the sign-in popup).
+   */
+  function makeKeptNote(done) {
+    const note = make("p", "feats-note", `Cheevos are Cheevio's own achievements, kept ${api.signedIn() ? "with your Cheevio account" : "in this browser"}. Your Steam achievements live on your profile.`);
+    if (!api.enabled || api.signedIn() || !done) return note;
+    const link = make("a", "", "Make an account");
+    link.href = "?account";
+    link.addEventListener("click", (event) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      openSignIn();
+    });
+    note.append(" Clearing this browser would erase your ", make("strong", "", `${done}`), ". ", link, " to keep them on every device.");
+    return note;
+  }
+
   /** ?achievements: every site achievement, unlocked ones lit, locked ones greyed, hidden ones "???". */
   function showAchievementsPage() {
     setTitle("Cheevos");
@@ -5791,7 +5882,7 @@
     head.append(make("p", "why-kicker", "Your cheevos"),
       title,
       makeProgressBar(percent, "feats-bar"),
-      make("p", "feats-note", `Cheevos are Cheevio's own achievements, kept ${api.signedIn() ? "with your Cheevio account" : "in this browser"}. Your Steam achievements live on your profile.`),
+      makeKeptNote(done),
       make("p", "feats-note", "\u201c% of hunters\u201d counts everyone who has earned cheevos on Cheevio lately, not the Steam profiles on the scoreboard."),
       makeToastSwitch());
     // "New": cheevos this browser hadn't seen on this page (knownFeats, see noteSiteVisit). Seen from now on.
@@ -8483,8 +8574,8 @@ Type the name to confirm:`) !== row.name) return;
   /**
    * Once a profile is in, at most one quiet suggestion per visit, in a strip that slides open above the
    * top bar (pushing the page down), with a × to close it: a new visitor's first one is to bookmark
-   * Cheevio (a page can't add a bookmark itself); on later visits, now and then, to join Cheevio's
-   * Steam group.
+   * Cheevio (a page can't add a bookmark itself); signed out with CLAIM_MIN+ cheevos, now and then, to
+   * keep them with an account (claimDue); on other visits, now and then, to join Cheevio's Steam group.
    */
   const SUGGESTION_DELAY_MS = 1500;
   let suggested = false;   // this visit had its suggestion
@@ -8495,6 +8586,17 @@ Type the name to confirm:`) !== row.name) return;
       memory.set(BOOKMARK_KEY, "shown");
       words = ["Planning to come back? You could ", make("strong", "", "bookmark Cheevio"),
         ". Your profiles stay saved in this browser."];
+    } else if (claimDue()) {
+      const count = siteCheevoCount();
+      memory.set(CLAIM_KEY, { at: Date.now(), count });
+      const link = make("a", "bookmark-link", "Keep them safe with an account");
+      link.href = "?account";
+      link.addEventListener("click", (event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        openSignIn();
+      });
+      words = ["Your ", make("strong", "", `${count} cheevos`), " live only in this browser. Clearing it erases them. ", link, "."];
     } else if (memory.get(GROUP_KEY) !== "joined" && Math.random() < GROUP_CHANCE) {
       const link = make("a", "bookmark-link", "Cheevio's group");
       link.href = GROUP_URL;
@@ -8526,6 +8628,16 @@ Type the name to confirm:`) !== row.name) return;
       document.body.prepend(bar);
       requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.add("bookmark-bar--open")));
     }, SUGGESTION_DELAY_MS);
+  }
+
+  /** How many cheevos this browser has (the ones there still are). */
+  const siteCheevoCount = () => { const { unlocked } = siteState(); return SITE_ACHIEVEMENTS.filter(([id]) => unlocked[id]).length; };
+  /** Time to suggest an account: signed out, CLAIM_MIN+ cheevos, more than last time, and not in the last CLAIM_EVERY_MS. */
+  function claimDue() {
+    if (!api.enabled || api.signedIn()) return false;
+    const count = siteCheevoCount();
+    const last = memory.get(CLAIM_KEY, null);
+    return count >= CLAIM_MIN && (!last || (count > last.count && Date.now() - last.at > CLAIM_EVERY_MS));
   }
 
   const VIP_NOTE_MS = 6000;
