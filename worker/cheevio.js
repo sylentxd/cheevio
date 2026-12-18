@@ -41,7 +41,7 @@
 
      GET /vips
        200 { "ids": [steamid] }   the Friends of Cheevio (VIPs given in the owner's panel), for their flair.
-     GET /vips/list | /vips/add?profile= | /vips/remove?steamid=   the owner's panel (?vips): only from the
+     GET /vips/list | /vips/add?profile= | /vips/remove?steamid=   the owner's page (?admin): only from the
            owner's address; anyone else gets 404. See VIP_CODE_LENGTH.
 
      GET /pulse
@@ -2333,6 +2333,24 @@ export class Scoreboard extends DurableObject {
     return { hidden: veiled, who: veiled ? "self" : null };
   }
 
+  /**
+   * Where each of these players is, for the owner's friend loader (/vips/friends): { steamid: "board" (on the
+   * scoreboard, also one who hid themselves), "counting" (a count under way), "queued" (in the preload, not yet
+   * done), "hidden" (the owner took them off) }; nothing for the rest.
+   */
+  ownerStatus(ids) {
+    const out = {};
+    const json = JSON.stringify(ids);
+    const mark = (sql, state) => {
+      for (const row of this.sql.exec(sql, json)) out[row.steamid] ??= state;
+    };
+    mark("SELECT steamid FROM hidden WHERE steamid IN (SELECT value FROM json_each(?))", "hidden");
+    mark(`SELECT steamid FROM players WHERE steamid IN (SELECT value FROM json_each(?)) AND rules = '${SCORE_RULES}' AND score > 0`, "board");
+    mark("SELECT steamid FROM counting WHERE steamid IN (SELECT value FROM json_each(?))", "counting");
+    mark("SELECT steamid FROM preload WHERE steamid IN (SELECT value FROM json_each(?)) AND state IN ('new', 'loading')", "queued");
+    return out;
+  }
+
   /** Whether this player hid themselves (selfHide). */
   veiled(steamid) {
     return this.sql.exec("SELECT 1 FROM veiled WHERE steamid = ?", steamid).toArray().length > 0;
@@ -3994,7 +4012,7 @@ function network(address) {
 /** A setting with several values separated by commas → a list ("a, b" → ["a", "b"]). */
 const list = (setting) => String(setting ?? "").split(",").map((item) => item.trim()).filter(Boolean);
 
-// --- Friends of Cheevio (VIPs), managed in the owner's panel (?vips on the page) --------------------
+// --- Friends of Cheevio (VIPs), managed in the owner's page (?admin on the site) --------------------
 // Each one: a Steam profile and a personal link's code (VIP_CODE_LENGTH letters and digits, random),
 // kept in the Scoreboard's `vips` table. The code makes its browser a VIP (X-Cheevio-Vip); the Steam
 // ID gives the profile the Friend of Cheevio flair (GET /vips: the IDs only, never the codes).
@@ -4031,9 +4049,12 @@ async function vipIds(env, ctx, cors) {
 }
 
 /**
- * The owner's panel: /vips/list, /vips/add?profile=<link, name or ID>, /vips/remove?steamid=; and Cheevio
+ * The owner's panel: /vips/list, /vips/add?profile=<link, name or ID>, /vips/remove?steamid=, /vips/friends?profile=
+ * (a profile and its Steam friends, with where each is: see Scoreboard.ownerStatus); and Cheevio
  * accounts: /vips/accounts?q=, /vips/accounts/rename?name=&to=, /vips/accounts/delete?name=.
  */
+const OWNER_FRIENDS_MAX = 500;   // /vips/friends: the most friends listed (5 summary calls)
+
 async function vipsAdmin(url, env, ctx, cors, owner, request) {
   if (!owner) return reply({ error: "Not found." }, 404, cors);
   if (url.pathname.startsWith("/vips/accounts")) return accountsAdmin(url, env, cors, request);
@@ -4048,6 +4069,28 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
     const added = await board(env, (it) => it.vipAdd(steamid, summary?.name ?? "", summary?.avatar ?? "", newVipCode(),
       Math.floor(Date.now() / 1000)));
     return done({ added, vips: await all() });
+  }
+  if (url.pathname === "/vips/friends") {
+    // A profile and its Steam friends, for the owner to pick which to load (the page loads them, as visits do).
+    const steamid = await resolveSteamId(url.searchParams.get("profile") ?? "", env, ctx);
+    if (!steamid) return reply({ error: "No Steam profile found for that." }, 400, cors);
+    try {
+      const friends = await friendIds(steamid, env, ctx);
+      const ids = [steamid, ...friends.ids.slice(0, OWNER_FRIENDS_MAX)];
+      const people = {};
+      for (let i = 0; i < ids.length; i += 100) {   // (Steam: up to 100 a call)
+        const data = await steam("ISteamUser/GetPlayerSummaries/v2", { key: env.STEAM_API_KEY, steamids: ids.slice(i, i + 100).join(",") });
+        for (const item of data?.response?.players ?? []) {
+          people[item.steamid] = { name: String(item.personaname ?? ""), avatar: String(item.avatarmedium ?? item.avatarfull ?? ""),
+            public: item.communityvisibilitystate === 3 };
+        }
+      }
+      const status = (await board(env, (it) => it.ownerStatus(ids))) ?? {};
+      const card = (id) => ({ steamid: id, name: "", avatar: "", public: false, ...people[id], status: status[id] ?? "" });
+      return done({ player: card(steamid), friends: ids.slice(1).map(card), private: Boolean(friends.private), total: friends.ids.length });
+    } catch (error) {
+      return reply({ error: `Steam didn't answer (${String(error.message ?? error)}). Try again in a minute.` }, 502, cors);
+    }
   }
   if (url.pathname === "/vips/remove") {
     const steamid = url.searchParams.get("steamid") ?? "";

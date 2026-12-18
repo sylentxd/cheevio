@@ -153,6 +153,8 @@
   const vipAdd = (profile) => request("/vips/add", { profile });
   /** Take one back (their link stops working): { vips }. */
   const vipRemove = (steamid) => request("/vips/remove", { steamid });
+  /** The owner's friend loader: { player, friends: [{ steamid, name, avatar, public, status }], private, total }. */
+  const vipFriends = (profile) => request("/vips/friends", { profile });
   // Cheevio accounts, in the owner's panel (the header: see accountsAdmin in the worker).
   const OWNER = { "X-Cheevio-Owner": "1" };
   const accountsList = (q = "") => request("/vips/accounts", { q }, undefined, OWNER);
@@ -309,7 +311,7 @@
   }
 
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, accountsList, accountRename, accountDelete, history, challenge, libraries, home, human, puzzle,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, art, store, quota, pulse, vips, vipList, vipAdd, vipRemove, vipFriends, accountsList, accountRename, accountDelete, history, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
   };
 })();

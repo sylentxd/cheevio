@@ -164,7 +164,7 @@
     }
     if (params.has("features")) return showFeatures();
     if (params.has("expedition")) return showExpeditionInfo();
-    if (params.has("vips")) return showVipPanel();
+    if (params.has("admin")) return showAdmin();
     if (params.has("achievements")) return showAchievementsPage();
     if (params.has("p")) return showSocialProfile(params.get("p"));
     if (params.has("hunter")) return showSocialProfile(`Hunter #${params.get("hunter").replace(/\D/g, "")}`);   // (from when profiles went by number: on to ?p=)
@@ -6372,29 +6372,40 @@
     app.replaceChildren(page);
   }
 
-  // --- The owner's panel: Friends of Cheevio (?vips) -----------------------------------------------------
+  // --- The owner's page (?admin, ?admin=friends, ?admin=accounts) ----------------------------------------
   // Not linked anywhere. Only the owner's address gets an answer (worker/cheevio.js: vipsAdmin); anyone
-  // else sees "Page not found". Each friend gets a personal link (?vip=<code>): unlimited lookups, no
-  // expedition stretch, and the Friend of Cheevio flair.
+  // else sees "Page not found". Three tabs: loading a profile and its friends, the Friends of Cheevio (each
+  // gets a personal link, ?vip=<code>: unlimited lookups, no expedition stretch, the flair), and Cheevio accounts.
+  // (Hiding a player and /guard stay typed into the address bar: the helper answers those only when typed.)
+
+  const ADMIN_TABS = [["load", "Load profiles"], ["friends", "Friends of Cheevio"], ["accounts", "Accounts"]];
 
   const VIP_LINK = (code) => `https://cheevio.sylent.eu/?vip=${code}`;
 
-  async function showVipPanel() {
-    setTitle("Friends of Cheevio");
+  async function showAdmin() {
+    setTitle("Admin");
     app.replaceChildren(makeLoading("Loading…"));
     let vips;
     try {
       ({ vips } = await api.vipList());
     } catch {
-      if (new URLSearchParams(location.search).has("vips")) app.replaceChildren(makeMessage("Page not found", "There's nothing here."));
+      if (new URLSearchParams(location.search).has("admin")) app.replaceChildren(makeMessage("Page not found", "There's nothing here."));
       return;
     }
-    if (!new URLSearchParams(location.search).has("vips")) return;   // moved on meanwhile
+    if (!new URLSearchParams(location.search).has("admin")) return;   // moved on meanwhile
 
-    const page = make("section", "vip-panel");
-    page.append(make("h1", "vip-panel-title", "Friends of Cheevio"),
-      make("p", "vip-panel-text", "Each friend gets a personal link: unlimited profile lookups, no expedition stretch, "
-        + "and the Friend of Cheevio flair. Only you can see this page."));
+    const page = make("section", "vip-panel admin-page");
+    const head = make("div", "admin-head");
+    head.append(make("h1", "admin-title", "Admin"), make("span", "admin-only", "Only you can see this page"));
+    const tabBar = make("div", "admin-tabs");
+    tabBar.setAttribute("role", "tablist");
+    const holder = make("div", "admin-holder");
+    page.append(head, tabBar, holder);
+
+    // Friends of Cheevio: its tab's pane (the others are made when first opened).
+    const friendsPane = make("section", "admin-friends");
+    friendsPane.append(make("p", "vip-panel-text", "Each friend gets a personal link: unlimited profile lookups, no expedition stretch, "
+      + "and the Friend of Cheevio flair."));
 
     const form = make("form", "search vip-panel-add");
     const input = make("input");
@@ -6407,7 +6418,7 @@
     form.append(input, add);
     const status = make("p", "vip-panel-status");
     const list = make("ul", "vip-list");
-    page.append(form, status, list);
+    friendsPane.append(form, status, list);
 
     const copy = async (text, button) => {
       try {
@@ -6454,9 +6465,44 @@
       if (!rows.length) list.appendChild(make("li", "vip-empty", "No friends yet. Add one above."));
     };
     draw(vips ?? []);
-    page.appendChild(makeAccountsAdmin());
+
+    // The tabs: each pane made once, when first opened (Accounts asks for its list then), kept as it was after.
+    const makers = { load: makeFriendLoader, friends: () => friendsPane, accounts: makeAccountsAdmin };
+    const panes = new Map();
+    const buttons = new Map();
+    const open = (id, focus = false) => {
+      if (!panes.has(id)) panes.set(id, makers[id]());
+      for (const [key, button] of buttons) {
+        button.setAttribute("aria-selected", String(key === id));
+        button.tabIndex = key === id ? 0 : -1;
+      }
+      holder.replaceChildren(panes.get(id));
+      const params = new URLSearchParams(location.search);
+      if ((params.get("admin") || "load") !== id) {
+        params.set("admin", id === "load" ? "" : id);
+        history.replaceState(history.state, "", `?${params}`.replace(/=(&|$)/, "$1"));
+      }
+      if (focus) holder.querySelector("input")?.focus();
+    };
+    for (const [id, label] of ADMIN_TABS) {
+      const button = make("button", "admin-tab", label);
+      button.type = "button";
+      button.setAttribute("role", "tab");
+      button.addEventListener("click", () => open(id, true));
+      button.addEventListener("keydown", (event) => {   // ← → between the tabs
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        const ids = ADMIN_TABS.map(([key]) => key);
+        const next = ids[(ids.indexOf(id) + (event.key === "ArrowRight" ? 1 : ids.length - 1)) % ids.length];
+        open(next);
+        buttons.get(next).focus();
+      });
+      buttons.set(id, button);
+      tabBar.appendChild(button);
+    }
+    const asked = new URLSearchParams(location.search).get("admin");
+    open(ADMIN_TABS.some(([id]) => id === asked) ? asked : "load", true);
     app.replaceChildren(page);   // (shown now: bringing in the earlier friends below can take a while)
-    input.focus();
+    holder.querySelector("input")?.focus();
 
     // Friends of Cheevio from before the panel (hand-written in FLAIRS, their links in the VIP_CODES
     // secrets): brought in once, so every friend is listed here. Their old links keep working too.
@@ -6500,10 +6546,161 @@
     }
   }
 
+  /**
+   * The owner's panel: a Steam profile and its friends (worker/cheevio.js: /vips/friends), to pick which to load.
+   * Each loads here, as opening it would (two at a time): on the scoreboard once all its games are in.
+   */
+  function makeFriendLoader() {
+    const LOAD_AT_ONCE = 2;
+    const STATUS = { board: "On the scoreboard", counting: "Being counted", queued: "In tonight's preload", hidden: "Taken off (hidden)" };
+    const section = make("section", "admin-loader");
+    const form = make("form", "search vip-panel-add");
+    const input = make("input");
+    Object.assign(input, { type: "text", placeholder: "A Steam profile link, id/name or SteamID64", autocomplete: "off", spellcheck: false });
+    const find = make("button", "button button--primary", "Find friends");
+    find.type = "submit";
+    form.append(input, find);
+    const status = make("p", "vip-panel-status");
+    status.setAttribute("role", "status");
+    const tools = make("div", "loader-tools");
+    tools.hidden = true;
+    const pickNew = make("button", "button button--small", "Select all not on the scoreboard");
+    const pickNone = make("button", "button button--small", "Select none");
+    const load = make("button", "button button--primary button--small", "Load selected");
+    const stop = make("button", "button button--small", "Stop");
+    for (const button of [pickNew, pickNone, load, stop]) button.type = "button";
+    stop.hidden = true;
+    const count = make("span", "loader-count");
+    tools.append(pickNew, pickNone, load, stop, count);
+    const list = make("ul", "vip-list loader-list");
+    section.append(make("p", "vip-panel-text", "Paste a Steam profile: it's listed with its Steam friends. Tick the ones to load and they load here, "
+        + "as if opened (keep this tab open), and go on the scoreboard once all their games are in. Private ones can't be loaded."),
+      form, status, tools, list);
+
+    let rows = [];   // { person, box, state, line }
+    let running = false;
+    let stopped = false;
+    const picked = () => rows.filter((row) => row.box.checked && !row.box.disabled);
+    const recount = () => {
+      const n = picked().length;
+      count.textContent = `${n} selected`;
+      load.disabled = running || !n;
+    };
+    const canLoad = (person) => person.public && person.status !== "hidden";
+
+    const makeRow = (person, own) => {
+      const item = make("li", `vip-row loader-row${own ? " loader-row--own" : ""}`);
+      const pick = make("label", "loader-pick");
+      const box = make("input");
+      box.type = "checkbox";
+      box.disabled = !canLoad(person);
+      box.checked = own && canLoad(person) && person.status !== "board";
+      box.addEventListener("change", recount);
+      if (person.avatar) pick.appendChild(makeImage("vip-avatar", person.avatar));
+      const words = make("span", "vip-words");
+      const state = make("span", "vip-added loader-state");
+      state.textContent = !person.public ? "Private" : STATUS[person.status] ?? "Not loaded yet";
+      words.append(make("strong", "", `${person.name || person.steamid}${own ? " (the profile you pasted)" : ""}`), state);
+      pick.prepend(box);
+      pick.appendChild(words);
+      const open = makeNavLink("button vip-copy", { u: person.steamid });
+      open.textContent = "Open";
+      item.append(pick, open);
+      if (person.status === "board") item.classList.add("is-on");
+      return { person, box, state, item };
+    };
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const profile = input.value.trim();
+      if (!profile || running) return;
+      find.disabled = true;
+      status.textContent = "Asking Steam for the profile and its friends…";
+      try {
+        const answer = await api.vipFriends(profile);
+        const others = [...answer.friends].sort((a, b) => Number(canLoad(b)) - Number(canLoad(a))
+          || Number(a.status === "board") - Number(b.status === "board") || (a.name || "").localeCompare(b.name || ""));
+        rows = [makeRow(answer.player, true), ...others.map((person) => makeRow(person, false))];
+        list.replaceChildren(...rows.map((row) => row.item));
+        const onBoard = answer.friends.filter((person) => person.status === "board").length;
+        status.textContent = answer.private ? `${answer.player.name || "This profile"}'s friends list is private: only the profile itself can be loaded.`
+          : `${answer.player.name || "This profile"} has ${format.number(answer.total)} Steam ${answer.total === 1 ? "friend" : "friends"}`
+            + `${answer.total > answer.friends.length ? ` (the first ${answer.friends.length} listed)` : ""}, ${format.number(onBoard)} on the scoreboard already.`;
+        tools.hidden = false;
+        recount();
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        find.disabled = false;
+      }
+    });
+    pickNew.addEventListener("click", () => {
+      for (const row of rows) if (!row.box.disabled) row.box.checked = !["board", "counting"].includes(row.person.status);
+      recount();
+    });
+    pickNone.addEventListener("click", () => { for (const row of rows) row.box.checked = false; recount(); });
+    stop.addEventListener("click", () => { stopped = true; stop.disabled = true; status.textContent = "Stopping after the ones loading now…"; });
+
+    /** One profile, loaded as opening it would: resolves when all its games are in (or the load stopped). */
+    const loadOne = (row) => new Promise((resolve) => {
+      const state = newLoad();
+      const show = () => {
+        const profile = state.profile;
+        if (!profile) return;
+        const total = profile.games?.length ?? 0;
+        const over = state.savedAt || !profile.public || !total || state.outForToday || state.checked >= total;
+        row.state.textContent = !profile.public ? "Private" : !total ? "No games to count"
+          : state.outForToday ? `Stopped at ${format.number(state.checked)} of ${format.number(total)} games (a limit): open it to carry on`
+          : over ? `Loaded: ${format.number(total)} games. On the scoreboard in a minute`
+          : `Loading… ${format.number(state.checked)} of ${format.number(total)} games`;
+        if (over) { state.onProgress = null; row.item.classList.add(state.outForToday ? "is-stopped" : "is-done"); resolve(); }
+      };
+      state.onProgress = show;
+      row.state.textContent = "Looking it up…";
+      loadInto(state, row.person.steamid).then(show, (error) => {
+        row.state.textContent = error.message || "Couldn't load it";
+        row.item.classList.add("is-stopped");
+        resolve();
+      });
+    });
+
+    load.addEventListener("click", async () => {
+      const queue = picked();
+      if (!queue.length) return;
+      running = true;
+      stopped = false;
+      stop.hidden = false;
+      stop.disabled = false;
+      for (const button of [find, pickNew, pickNone]) button.disabled = true;
+      for (const row of rows) row.box.disabled = true;
+      recount();
+      let done = 0;
+      const next = async () => {
+        while (queue.length && !stopped && section.isConnected) {
+          const row = queue.shift();
+          row.box.checked = false;
+          await loadOne(row);
+          done++;
+          status.textContent = `Loaded ${done} of ${done + queue.length}…`;
+        }
+      };
+      status.textContent = "Loading…";
+      await Promise.all(Array.from({ length: LOAD_AT_ONCE }, next));
+      running = false;
+      stop.hidden = true;
+      for (const button of [find, pickNew, pickNone]) button.disabled = false;
+      for (const row of rows) row.box.disabled = !canLoad(row.person);
+      status.textContent = `${done} loaded${queue.length ? `, ${queue.length} left (stopped)` : ""}. The scoreboard catches up within a minute.`;
+      recount();
+    });
+    return section;
+  }
+
   /** The owner's panel: Cheevio accounts (worker/accounts.js), found by name, renamed or deleted. */
   function makeAccountsAdmin() {
     const section = make("section", "admin-accounts");
     const heading = make("h2", "vip-panel-title admin-accounts-title", "Cheevio accounts");
+    heading.hidden = true;   // (the tab says it)
     const search = make("form", "search vip-panel-add");
     const query = make("input");
     Object.assign(query, { type: "search", placeholder: "Find an account by name or hunter number", autocomplete: "off", spellcheck: false });
@@ -8694,7 +8891,7 @@ Type the name to confirm:`) !== row.name) return;
     "76561198085092150": [{ label: "Friend of Cheevio", kind: "friend", about: "A friend of Cheevio" }],
   };
 
-  // Friends of Cheevio given in the owner's panel (?vips; GET /vips): their Steam IDs, kept in this browser
+  // Friends of Cheevio given in the owner's page (?admin=friends; GET /vips): their Steam IDs, kept in this browser
   // so the flair shows at once, and asked again in the background on every visit.
   const VIPS_KEY = "cheevio.vips";
   let vipIds = new Set(memory.get(VIPS_KEY, []));

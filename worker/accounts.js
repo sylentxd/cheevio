@@ -579,7 +579,7 @@ export class Accounts extends DurableObject {
       String(name).toLowerCase(), nameLook(name), account, Math.floor(Date.now() / 1000) + OLD_NAME_SECONDS);
   }
 
-  // --- The owner's panel (?vips, see vipsAdmin in cheevio.js: the owner's address only) ----------------
+  // --- The owner's page (?admin, see vipsAdmin in cheevio.js: the owner's address only) ----------------
 
   /** The accounts, newest first (or those whose name has `query` in it, or that hunter number), with a few numbers each. */
   adminList(query = "") {
