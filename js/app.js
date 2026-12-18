@@ -1253,6 +1253,10 @@
     ["witness-protection", "Witness Protection", "Hid yourself from the scoreboard. New name, new life.", true, false],
     ["rebrand", "Rebrand", "Changed your Cheevio name.", false, false],
     ["three-am-thoughts", "3 AM Thoughts", "Wrote a guestbook message between 3 and 4 in the morning.", true, false],
+    ["wheel-of-fortune", "Wheel of Fortune", "Spun the wheel in Hunt next for the first time.", false, false],
+    ["spin-doctor", "Spin Doctor", "Spun the wheel 25 times.", false, false, 25],
+    ["fate-accepted", "Fate Accepted", "Perfected a game the wheel picked for you, after accepting the challenge.", false, true],
+    ["gambler", "Gambler", "Re-spun the wheel 5 times in a row without accepting a pick.", true, false],
     ["trophy-cabinet", "Trophy Cabinet", "Filled every spot in your cheevo showcase.", false, false],
     ["just-right", "Just Right", "Rearranged the cards on your profile's Overview. Everything in its place.", false, false],
     ["set-complete", "Set Complete", "Unlocked every cheevo in one group.", false, false],
@@ -1296,7 +1300,7 @@
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
   const FEAT_GROUPS = [
     ["Getting around", "first-hunt know-thyself lurker look-back explorer scholar fine-print detective credits better-call-saul lost redacted "
-      + "show-off business-card those-who-come-after desire spoiler dark-passenger time-traveller patience speedy-delivery videotapes thank-you mentalist "
+      + "show-off business-card those-who-come-after desire wheel-of-fortune spin-doctor fate-accepted gambler spoiler dark-passenger time-traveller patience speedy-delivery videotapes thank-you mentalist "
       + "set-complete"],
     ["Profiles and pins", "collector collector-2 collector-3 blood-slides globetrotter north-remembers speedrunner eeny-meeny picking-favorites "
       + "shelby full-house precious mayhem-vote the-purge surprise imposter second-opinion press-f echo"],
@@ -1517,6 +1521,7 @@
       case "detective": return [state.games.length, 25];
       case "dark-passenger": return [state.reveals || 0, 25];
       case "business-card": return [state.shares || 0, 5];
+      case "spin-doctor": return [state.wheelSpins || 0, 25];
       case "globetrotter": return [state.countries.length, 10];
       case "preem-choom": return [(state.comparedFriends ?? []).length, 3];
       case "five-nights": return [(state.nights ?? []).length, 5];
@@ -1635,7 +1640,7 @@
   // The settings that follow the account: the lists' filters and orders.
   const TOASTS_KEY = "cheevio.toasts";   // "off": no pop-up when a cheevo unlocks (the switch on the cheevos page)
   const SYNC_SETTINGS = { list: LIST_KEY, gameSort: GAME_SORT_KEY, featsFilter: "cheevio.featsFilter", featsSort: "cheevio.featsSort",
-    toasts: TOASTS_KEY };
+    toasts: TOASTS_KEY, wheelSources: "cheevio.wheelSources", wheelPrefs: "cheevio.wheelPrefs", wheelSkip: "cheevio.wheelSkip" };
   // And two "once done, done everywhere" notes: the Steam group joined, the bookmark tip seen.
   const SYNC_FLAGS = { group: ["cheevio.group", "joined"], bookmark: ["cheevio.bookmark", "shown"] };
   let accountInfo = null;   // the signed-in account ({ name, created, hunter, passkeys, synced, steam, showcase }), once known
@@ -1950,7 +1955,7 @@
         case "pinned": return a;   // goes with the saved profiles (mergeSync)
         case "seen": return times(a, b, Math.max);
         case "firstVisit": return Math.min(a, b);
-        case "lastVisit": case "reveals": case "shares": case "typedNames": return Math.max(Number(a) || 0, Number(b) || 0);
+        case "lastVisit": case "reveals": case "shares": case "typedNames": case "wheelSpins": return Math.max(Number(a) || 0, Number(b) || 0);
         case "streak": return b.day > a.day || (b.day === a.day && b.run > a.run) ? b : a;
         case "scoreRun": return Date.parse(b.day) > Date.parse(a.day) ? b : a;
         case "faithful": return (b.days?.length ?? 0) > (a.days?.length ?? 0) ? b : a;
@@ -9279,6 +9284,7 @@ Type the name to confirm:`) !== row.name) return;
 
   const DEALIUM = "https://dealium.sylent.eu";
   const wishDeals = new Map();   // steamid → the promise of its pick, asked once per visit
+  const wishLists = new Map();   // steamid → every game on its wishlist on sale (as the pick), once wishlistDeal is done
 
   /**
    * A game on the player's Steam wishlist that's on sale on Dealium right now and has achievements,
@@ -9310,6 +9316,8 @@ Type the name to confirm:`) !== row.name) return;
           noteOwnStats(profile.steamid, { wishlist: Number(count) || 0 });
           if (count >= 50) unlockSite("window-shopper");
         }
+        wishLists.set(profile.steamid, found.map((game) => ({ ...deals.get(game.appid), achievements: game.achievements, median: game.median,
+          name: deals.get(game.appid).title, steamid: profile.steamid })));
         const best = found.sort((a, b) => b.median - a.median
           || (deals.get(a.appid).eur ?? Infinity) - (deals.get(b.appid).eur ?? Infinity))[0];
         return best ? { ...deals.get(best.appid), achievements: best.achievements, median: best.median } : { none: true, count: Number(count) || 0 };
@@ -11047,6 +11055,9 @@ Type the name to confirm:`) !== row.name) return;
     about: (game) => `In the library and never played: ${size(game)}.`,
     tag: "unplayed",
   };
+  HUNT_KINDS.started = { label: "Started", about: (game) => `Started, not finished: ${size(game)}.`, tag: "unplayed" };
+  HUNT_KINDS.close = { label: "Close to perfect", about: (game) => `Nearly there: ${size(game)}.`, tag: "unplayed" };
+  HUNT_KINDS.pick = { label: "The wheel's pick", about: (game) => `The wheel picked it and you accepted: ${size(game)}.`, tag: "unplayed" };
 
   /** "120 achievements, 15 h played" (play time only when there is some). */
   const size = (game) =>
@@ -11098,7 +11109,7 @@ Type the name to confirm:`) !== row.name) return;
     let picked = { ...huntPicks()[steamid] };   // kind → appid on screen
     let wish = null;        // a wishlist deal from Dealium (setWish), shown after the others
     let games = [];         // the summaries, as loaded so far (for the wheel)
-    const wheel = makeHuntWheel(() => games);
+    const wheel = makeHuntWheel(() => games, () => draw());
 
     const shuffle = make("button", "button button--small", "Shuffle");
     shuffle.type = "button";
@@ -11123,7 +11134,8 @@ Type the name to confirm:`) !== row.name) return;
 
     function draw() {
       const kinds = HUNT_ORDER.filter((kind) => picked[kind]);
-      if (!kinds.length && !wish) return section.replaceChildren();
+      const pick = wheel.pinned();   // the wheel's accepted pick, pinned above the cards
+      if (!kinds.length && !wish && !pick) return section.replaceChildren();
       shuffle.hidden = HUNT_ORDER.every((kind) => pools[kind].size <= 1);
       const head = make("div", "games-head");
       const actions = make("div", "hunt-actions");
@@ -11136,7 +11148,7 @@ Type the name to confirm:`) !== row.name) return;
       // (The wheel stays put, not taken out and back: that would cut a spin short.)
       for (const child of [...section.children]) if (child !== wheel.panel) child.remove();
       if (wheel.panel.parentNode !== section) section.append(wheel.panel);
-      wheel.panel.before(head, ...(kinds.length ? [note] : []), list);
+      wheel.panel.before(head, ...(pick ? [pick] : []), ...(kinds.length ? [note] : []), list);
     }
 
     function render(summaries) {
@@ -11189,35 +11201,108 @@ Type the name to confirm:`) !== row.name) return;
   // --- Hunt next: the wheel ---------------------------------------------------------------------------
 
   /**
-   * Where the wheel's games come from, each a choice under it: [id, label, what it says in the legend].
-   *   unplayed  games in the library never played, with achievements (sensible ones: see huntPools)
+   * Where the wheel's games come from, each a choice in its popup: [id, label, what the legend says].
+   *   unplayed  in the library, never played, with achievements (sensible ones, as huntPools)
+   *   started   in the library, started and not finished
+   *   close     in the library, WHEEL_CLOSE % done or more, not finished
+   *   wishlist  on the Steam wishlist and on sale on Dealium (wishlistDeal's list)
    *   store     games with achievements from the Steam store, at random (/store-games), not owned
    *   friends   games a friend on Cheevio has unlocked something in, not owned (/friend-games)
+   * Up to WHEEL_MOST_SOURCES at once: more would crowd the wheel. The chosen ones take the wheel's three tones in
+   * this order (dark, middle, light), so the slices stay easy to tell apart.
    */
   const WHEEL_SOURCES = [
-    ["unplayed", "Not played yet", "In the library, never played"],
-    ["store", "From the Steam store", "From the Steam store"],
-    ["friends", "Friends' games you don't own", "Friends' games, not owned"],
+    ["unplayed", "Not played yet", "Never played"],
+    ["started", "Started, not finished", "Started"],
+    ["close", "Close to perfect", "Close to perfect"],
+    ["wishlist", "Wishlist on sale", "Wishlist on sale"],
+    ["store", "From the Steam store", "Steam store"],
+    ["friends", "Friends' games you don't own", "Friends' games"],
   ];
   const WHEEL_DEFAULT = ["unplayed", "store"];
-  const WHEEL_KEY = "cheevio.wheelSources";   // the choices, kept for next time
+  const WHEEL_MOST_SOURCES = 3;
+  const WHEEL_KEY = "cheevio.wheelSources";   // the choices (synced: SYNC_SETTINGS)
+  // { sound, hardcore, most (the most achievements; 0: any), easy } (synced: SYNC_SETTINGS)
+  const WHEEL_PREFS_KEY = "cheevio.wheelPrefs";
+  const WHEEL_SKIP_KEY = "cheevio.wheelSkip";   // [appid]: "Never show this" (synced: SYNC_SETTINGS)
+  const WHEEL_SKIP_MAX = 300;
+  // This browser's, per profile: { steamid: { accepted, history: [...], spins: { day, count } } } (see wheelData).
+  const WHEEL_DATA_KEY = "cheevio.wheelData";
+  const WHEEL_DATA_PROFILES = 20;
+  const WHEEL_HISTORY = 10;   // spins remembered per profile
   const WHEEL_EACH = 5;       // games from each chosen source…
   const WHEEL_ALONE = 10;     // …or this many when only one is chosen
   const WHEEL_TURNS = 6;      // whole turns before it settles
   const WHEEL_SECONDS = 5;
+  const WHEEL_CLOSE = 80;     // "Close to perfect": this % done or more
+  const WHEEL_EASY = 30;      // "Easy only": a typical achievement still to get is unlocked by this % of players or more
+  const WHEEL_HARDCORE_SPINS = 2;   // Hardcore: the day's spin and one re-spin
+  const WHEEL_GAMBLER = 6;    // spins in a row without accepting (5 re-spins): Gambler
+  const WHEEL_MOST_CHOICES = [[0, "Any number of achievements"], [30, "Up to 30 achievements"], [50, "Up to 50 achievements"], [100, "Up to 100 achievements"]];
   const friendGamesOf = new Map();   // steamid → the promise of its friends' games, asked once per visit
   let storeGamesAsked = null;        // the promise of the store's games, asked once per visit
 
-  /** The library's never-played games worth a spin: with achievements, not endless, nothing as good as unobtainable. */
-  const unplayedGames = (summaries) => summaries.filter((game) => game.loaded && game.total && !game.playtime && !game.unlocked
-    && game.total <= HUNT_MOST && !missingOf(game).some((item) => item.percent != null && item.percent < HUNT_RAREST));
+  const wheelPrefs = () => ({ sound: false, hardcore: false, most: 0, easy: false, ...memory.get(WHEEL_PREFS_KEY, {}) });
+  const wheelSkips = () => new Set((memory.get(WHEEL_SKIP_KEY, []) ?? []).map(Number));
+
+  /** One profile's wheel data in this browser: { accepted: { source, game, at } | null, history: [{ source, game, at, accepted? }], spins }. */
+  function wheelData(steamid) {
+    const all = memory.get(WHEEL_DATA_KEY, {}) ?? {};
+    return { accepted: null, history: [], spins: { day: "", count: 0 }, ...all[steamid] };
+  }
+  function saveWheelData(steamid, data) {
+    const all = { ...memory.get(WHEEL_DATA_KEY, {}), [steamid]: { ...data, touched: Date.now() } };
+    const kept = Object.entries(all).sort(([, a], [, b]) => (b.touched ?? 0) - (a.touched ?? 0)).slice(0, WHEEL_DATA_PROFILES);
+    memory.set(WHEEL_DATA_KEY, Object.fromEntries(kept));
+  }
+
+  /** The library's games worth a spin: with achievements, not endless, nothing as good as unobtainable (as huntPools). */
+  const wheelSensible = (game) => game.loaded && game.total && !game.perfect && game.total <= HUNT_MOST
+    && !missingOf(game).some((item) => item.percent != null && item.percent < HUNT_RAREST);
+  const WHEEL_PICKERS = {
+    unplayed: (games) => games.filter((game) => wheelSensible(game) && !game.playtime && !game.unlocked),
+    started: (games) => games.filter((game) => wheelSensible(game) && game.unlocked),
+    close: (games) => games.filter((game) => wheelSensible(game) && game.completion >= WHEEL_CLOSE),
+  };
+
+  /** How easy what's left of a game is: the middle global % of its locked achievements (null: not known). */
+  function leftEase(game) {
+    const percents = missingOf(game).map((item) => item.percent).filter(Number.isFinite).sort((a, b) => a - b);
+    if (!percents.length) return null;
+    const middle = percents.length >> 1;
+    return percents.length % 2 ? percents[middle] : (percents[middle - 1] + percents[middle]) / 2;
+  }
+
+  /** The wheel's sounds (WebAudio, made here): a tick as a slice passes the pointer, a chime on the pick. */
+  let wheelAudio = null;
+  function wheelSound(kind) {
+    try {
+      wheelAudio ??= new (window.AudioContext || window.webkitAudioContext)();
+      if (wheelAudio.state === "suspended") wheelAudio.resume();
+      const now = wheelAudio.currentTime;
+      const notes = kind === "tick" ? [[1500, 0, 0.035, 0.05]] : [[880, 0, 0.6, 0.14], [1320, 0.11, 0.7, 0.12], [1760, 0.22, 0.9, 0.1]];
+      for (const [frequency, at, length, volume] of notes) {
+        const tone = wheelAudio.createOscillator();
+        const gain = wheelAudio.createGain();
+        tone.type = kind === "tick" ? "triangle" : "sine";
+        tone.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.0001, now + at);
+        gain.gain.exponentialRampToValueAtTime(volume, now + at + 0.005);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + at + length);
+        tone.connect(gain).connect(wheelAudio.destination);
+        tone.start(now + at);
+        tone.stop(now + at + length + 0.02);
+      }
+    } catch { /* no sound in this browser */ }
+  }
 
   /**
    * "Spin the wheel" in Hunt next, a popup: games from the chosen sources (WHEEL_SOURCES), taken in turn round the
-   * wheel, and a spin that picks one. A source short of games leaves its place to the others. `getGames`:
-   * the library's game summaries as loaded so far.
+   * wheel, filtered (WHEEL_PREFS_KEY, WHEEL_SKIP_KEY), and a spin that picks one. The pick can be accepted (then
+   * pinned on Hunt next: pinned()), shared, or never shown again; the last spins are listed with how each went.
+   * `getGames`: the library's summaries as loaded so far; `redraw`: draws Hunt next again (a pick accepted or dropped).
    */
-  function makeHuntWheel(getGames) {
+  function makeHuntWheel(getGames, redraw) {
     const toggle = make("button", "button button--small hunt-wheel-toggle", "Spin the wheel");
     toggle.type = "button";
     toggle.setAttribute("aria-haspopup", "dialog");
@@ -11234,40 +11319,100 @@ Type the name to confirm:`) !== row.name) return;
     let downOutside = false;
     panel.addEventListener("pointerdown", (event) => { downOutside = event.target === panel; });
     panel.addEventListener("click", (event) => { if (event.target === panel && downOutside) panel.close(); });
+    // Space spins (unless a control has the focus: there it does what it always does).
+    panel.addEventListener("keydown", (event) => {
+      if (event.key !== " " || event.target.closest("button, a, input, select, summary, label")) return;
+      event.preventDefault();
+      spinIt();
+    });
     const body = make("div", "hunt-wheel");
     const profile = player.profile;
-    const own = profile?.steamid && profile.steamid === myProfile()?.steamid;
+    const steamid = profile?.steamid ?? "";
+    const own = Boolean(steamid) && steamid === myProfile()?.steamid;
     const whose = own ? "your" : `${profile?.name ?? "their"}'s`;
 
     const kept = memory.get(WHEEL_KEY);
-    const chosen = new Set(Array.isArray(kept) && kept.some((id) => WHEEL_SOURCES.some(([source]) => source === id)) ? kept : WHEEL_DEFAULT);
-    const answers = { friends: null, store: null };   // what /friend-games and /store-games said (false: failed)
-    let slices = [];          // [{ source, game }]
+    const known = (id) => WHEEL_SOURCES.some(([source]) => source === id);
+    const chosen = new Set(Array.isArray(kept) && kept.some(known) ? kept.filter(known).slice(0, WHEEL_MOST_SOURCES) : WHEEL_DEFAULT);
+    const answers = { friends: null, store: null, wishlist: null };   // what the helper said (false: failed)
+    let slices = [];          // [{ source, game, tone }]
     let turned = 0;           // the disc's rotation now (degrees)
     let spinning = false;
+    let run = 0;              // spins in a row without accepting, since the popup opened (Gambler)
+    let picked = null;        // the last pick: { source, game }
 
-    // The choices: one checkbox each (at least one stays chosen).
+    // Sound on or off: a small button by the title.
+    const sound = make("button", "hunt-wheel-sound");
+    sound.type = "button";
+    const drawSound = () => {
+      const on = wheelPrefs().sound;
+      sound.setAttribute("aria-pressed", String(on));
+      sound.setAttribute("aria-label", on ? "Sound on" : "Sound off");
+      sound.title = on ? "Sound on: click to mute" : "Sound off: click for ticks and a chime";
+      sound.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" '
+        + 'stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>'
+        + (on ? '<path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>' : '<path d="M16 9.5l5 5M21 9.5l-5 5"/>') + "</svg>";
+    };
+    sound.addEventListener("click", () => {
+      setSetting(WHEEL_PREFS_KEY, { ...wheelPrefs(), sound: !wheelPrefs().sound });
+      drawSound();
+      if (wheelPrefs().sound) wheelSound("tick");
+    });
+    drawSound();
+
+    // The choices: one checkbox each (at least one stays chosen, at most WHEEL_MOST_SOURCES).
     const sources = make("fieldset", "hunt-wheel-sources");
-    sources.appendChild(make("legend", "hunt-wheel-sources-title", "On the wheel"));
-    const boxes = WHEEL_SOURCES.map(([id, label]) => {
+    sources.appendChild(make("legend", "hunt-wheel-sources-title", `On the wheel · up to ${WHEEL_MOST_SOURCES}`));
+    const boxes = new Map(WHEEL_SOURCES.map(([id, label]) => {
       const choice = make("label", `hunt-wheel-source hunt-wheel-source--${id}`);
       const box = make("input");
       box.type = "checkbox";
       box.checked = chosen.has(id);
       box.addEventListener("change", () => {
         if (box.checked) chosen.add(id); else chosen.delete(id);
-        memory.set(WHEEL_KEY, [...chosen]);
-        lockLast();
+        setSetting(WHEEL_KEY, WHEEL_SOURCES.map(([source]) => source).filter((source) => chosen.has(source)));
+        lockBoxes();
         ask();
         if (!spinning) fill();
       });
       choice.append(box, make("span", "hunt-wheel-swatch"), label);
       sources.appendChild(choice);
-      return box;
-    });
-    /** The last chosen source can't be unchosen: the wheel needs something on it. */
-    const lockLast = () => boxes.forEach((box) => { box.disabled = box.checked && chosen.size === 1; });
-    lockLast();
+      return [id, box];
+    }));
+    /** The last chosen source can't be unchosen, and none can be added past WHEEL_MOST_SOURCES; each chosen one shows its tone. */
+    function lockBoxes() {
+      const ids = chosenIds();
+      for (const [id, box] of boxes) {
+        box.disabled = spinning || (box.checked ? chosen.size === 1 : chosen.size >= WHEEL_MOST_SOURCES);
+        const swatch = box.parentElement.querySelector(".hunt-wheel-swatch");
+        swatch.className = `hunt-wheel-swatch${box.checked ? ` hunt-wheel-swatch--tone-${ids.indexOf(id) + 1}` : ""}`;
+      }
+    }
+    const chosenIds = () => WHEEL_SOURCES.map(([id]) => id).filter((id) => chosen.has(id));
+
+    // Filters: the most achievements, easy only, and Hardcore (WHEEL_HARDCORE_SPINS a day).
+    const filters = make("div", "hunt-wheel-filters");
+    const most = make("select", "hunt-wheel-most");
+    most.setAttribute("aria-label", "The most achievements");
+    for (const [value, label] of WHEEL_MOST_CHOICES) {
+      const option = make("option", null, label);
+      option.value = String(value);
+      most.appendChild(option);
+    }
+    most.value = String(wheelPrefs().most);
+    most.addEventListener("change", () => { setSetting(WHEEL_PREFS_KEY, { ...wheelPrefs(), most: Number(most.value) }); if (!spinning) fill(); });
+    const flag = (key, label, about) => {
+      const choice = make("label", "hunt-wheel-source hunt-wheel-flag");
+      const box = make("input");
+      box.type = "checkbox";
+      box.checked = Boolean(wheelPrefs()[key]);
+      box.addEventListener("change", () => { setSetting(WHEEL_PREFS_KEY, { ...wheelPrefs(), [key]: box.checked }); if (!spinning) fill(); });
+      choice.title = about;
+      choice.append(box, label);
+      return choice;
+    };
+    filters.append(most, flag("easy", "Easy only", `Only games whose achievements still to get are easy: a typical one unlocked by ${WHEEL_EASY}% of players or more.`),
+      flag("hardcore", "Hardcore", `One spin a day and one re-spin (${WHEEL_HARDCORE_SPINS} a day, per profile). The wheel has spoken.`));
 
     const disc = make("div", "hunt-wheel-disc");
     const stage = make("div", "hunt-wheel-stage");
@@ -11279,28 +11424,37 @@ Type the name to confirm:`) !== row.name) return;
     spin.type = "button";
     const again = make("button", "button button--small", "New games");
     again.type = "button";
+    const hint = make("span", "hunt-wheel-hint");
+    hint.append(make("kbd", null, "Space"), " to spin");
     const buttons = make("div", "hunt-wheel-buttons");
-    buttons.append(spin, again);
+    buttons.append(spin, again, hint);
     const result = make("div", "hunt-wheel-result");
     result.setAttribute("role", "status");
+    const history = make("details", "hunt-wheel-history");
     const side = make("div", "hunt-wheel-side");
-    side.append(sources, legend, buttons, note, result);
+    side.append(sources, filters, legend, buttons, note, result, history);
     body.append(stage, side);
-    panel.append(shut, title, body);
+    const head = make("div", "hunt-wheel-head");
+    head.append(title, sound);
+    panel.append(shut, head, body);
     // Opening the game the wheel picked: the popup closes as the page moves on.
     result.addEventListener("click", (event) => { if (event.target.closest("a")) panel.close(); });
+    lockBoxes();
 
     toggle.addEventListener("click", () => {
       if (panel.open) return;
+      run = 0;
       ask();
       if (!slices.length) fill();
+      drawHistory();
+      drawSpinState();
       panel.showModal();
       spin.focus();
     });
     again.addEventListener("click", () => { if (!spinning) fill(); });
     spin.addEventListener("click", spinIt);
 
-    /** Ask for the chosen sources that come from the helper (once a visit each), then fill the wheel again. */
+    /** Ask for the chosen sources that come from the helper or Dealium (once a visit each), then fill the wheel again. */
     function ask() {
       const settle = (source) => (answer) => {
         answers[source] = answer ?? false;
@@ -11310,74 +11464,115 @@ Type the name to confirm:`) !== row.name) return;
         storeGamesAsked ??= api.storeGames().catch(() => null);
         storeGamesAsked.then(settle("store"));
       }
-      if (chosen.has("friends") && answers.friends === null && profile?.steamid) {
-        if (!friendGamesOf.has(profile.steamid)) friendGamesOf.set(profile.steamid, api.friendGames(profile.steamid).catch(() => null));
-        friendGamesOf.get(profile.steamid).then(settle("friends"));
+      if (chosen.has("friends") && answers.friends === null && steamid) {
+        if (!friendGamesOf.has(steamid)) friendGamesOf.set(steamid, api.friendGames(steamid).catch(() => null));
+        friendGamesOf.get(steamid).then(settle("friends"));
+      }
+      if (chosen.has("wishlist") && answers.wishlist === null && profile) {
+        wishlistDeal(profile).then((deal) => settle("wishlist")(deal ? { games: wishLists.get(steamid) ?? [], deal } : null));
       }
     }
 
-    /** Each chosen source's games: [{ source, game }], or null while it's still being asked. */
+    /** A source's games before the filters: [{ source, game }], or null while it's still being asked. */
     function candidates(source) {
       const owned = new Set((profile?.games ?? []).map((game) => game.appid));
-      if (source === "unplayed") return unplayedGames(getGames()).map((game) => ({ source, game }));
+      if (WHEEL_PICKERS[source]) return WHEEL_PICKERS[source](getGames()).map((game) => ({ source, game }));
       if (!answers[source]) return answers[source] === false ? [] : null;
-      const games = source === "store" ? answers.store : answers.friends.games;
+      const games = source === "store" ? answers.store : answers[source].games;
       return games.filter((game) => !owned.has(game.appid)).map((game) => ({ source, game }));
+    }
+
+    /** The filters: never shown, the most achievements, easy only (each where it's known; see filterNote). */
+    function passes({ source, game }) {
+      const prefs = wheelPrefs();
+      if (wheelSkips().has(Number(game.appid))) return false;
+      const total = WHEEL_PICKERS[source] || source === "friends" ? game.total : source === "wishlist" ? game.achievements : null;
+      if (prefs.most && total != null && total > prefs.most) return false;
+      if (prefs.easy) {
+        const easy = WHEEL_PICKERS[source] ? leftEase(game) : source === "wishlist" ? game.median : null;
+        if (easy != null && easy < WHEEL_EASY) return false;
+      }
+      return true;
     }
 
     /** Pick new games for the wheel and draw it. */
     function fill() {
-      const ids = WHEEL_SOURCES.map(([id]) => id).filter((id) => chosen.has(id));
+      const ids = chosenIds();
       const each = ids.length === 1 ? WHEEL_ALONE : WHEEL_EACH;
-      const lists = Object.fromEntries(ids.map((id) => [id, candidates(id)]));
-      const picked = Object.fromEntries(ids.map((id) => [id, pickRandom(lists[id] ?? [], each)]));
+      const used = new Set();   // (a game in two sources, e.g. started and close to perfect: once)
+      const lists = {};
+      for (const id of ids) {
+        const all = candidates(id);
+        lists[id] = all === null ? null : all.filter(passes);
+      }
+      const picks = {};
+      for (const id of ids) {
+        picks[id] = pickRandom((lists[id] ?? []).filter((item) => !used.has(item.game.appid)), each);
+        for (const item of picks[id]) used.add(item.game.appid);
+      }
       // A source short of games: the others fill its places (when they can).
-      let short = ids.length * each - ids.reduce((sum, id) => sum + picked[id].length, 0);
+      let short = ids.length * each - ids.reduce((sum, id) => sum + picks[id].length, 0);
       for (const id of ids) {
         if (short <= 0) break;
-        const more = pickRandom((lists[id] ?? []).filter((item) => !picked[id].includes(item)), short);
-        picked[id].push(...more);
+        const more = pickRandom((lists[id] ?? []).filter((item) => !used.has(item.game.appid)), short);
+        for (const item of more) used.add(item.game.appid);
+        picks[id].push(...more);
         short -= more.length;
       }
-      // In turn round the wheel, so no source bunches up.
+      // In turn round the wheel, so no source bunches up; each source in its tone (its place among the chosen).
       slices = [];
-      for (let i = 0; i < Math.max(0, ...ids.map((id) => picked[id].length)); i++) {
-        for (const id of ids) if (picked[id][i]) slices.push(picked[id][i]);
+      for (let i = 0; i < Math.max(0, ...ids.map((id) => picks[id].length)); i++) {
+        ids.forEach((id, index) => { if (picks[id][i]) slices.push({ ...picks[id][i], tone: index + 1 }); });
       }
       result.replaceChildren();
-      spin.textContent = "Spin";
       drawWheel();
       drawLegend();
-      spin.disabled = slices.length < 2;
-      note.replaceChildren(...ids.map((id) => sourceNote(id, lists[id], each)).filter(Boolean).map((text) => make("span", "hunt-wheel-note-line", text)));
+      drawSpinState();
+      const lines = [...ids.map((id) => sourceNote(id, lists[id], each)), filterNote(ids)].filter(Boolean);
+      note.replaceChildren(...lines.map((text) => make("span", "hunt-wheel-note-line", text)));
     }
 
     /** Why a source has fewer games than it should (nothing when it has enough). */
     function sourceNote(source, list, each) {
-      if (list === null) return source === "store" ? "Picking games from the Steam store…" : `Looking through ${whose} friends' games…`;
-      if (list.length >= each) return "";
-      if (source === "unplayed") {
-        return list.length ? `Only ${counted(list.length, "game")} with achievements never played.`
-          : `Every game with achievements in ${whose} library has been played.`;
+      if (list === null) {
+        return { store: "Picking games from the Steam store…", wishlist: `Checking ${whose} wishlist for sales…` }[source] ?? `Looking through ${whose} friends' games…`;
       }
-      if (source === "store") return answers.store === false ? "Couldn't reach the Steam store just now." : "";
+      if (list.length >= each) return "";
+      const filtered = wheelPrefs().most || wheelPrefs().easy || wheelSkips().size ? " (with these filters)" : "";
+      const only = (what) => (list.length ? `Only ${counted(list.length, "game")} ${what}${filtered}.` : `No games ${what}${filtered}.`);
+      switch (source) {
+        case "unplayed": return only("with achievements never played");
+        case "started": return only("started and not finished");
+        case "close": return only(`${WHEEL_CLOSE}% done or more and not finished`);
+        case "wishlist": return answers.wishlist === false ? "Couldn't check the wishlist on Dealium just now." : only(`on ${whose} wishlist on sale right now`);
+        case "store": return answers.store === false ? "Couldn't reach the Steam store just now." : list.length ? "" : only("from the store");
+      }
       const friends = answers.friends;
       if (friends === false) return "Couldn't look through the friends' games just now.";
       if (friends.private) return `${own ? "Your" : `${profile.name}'s`} Steam friends list is private, so there are no friends' games.`;
       if (!friends.friends) return `None of ${whose} Steam friends are on Cheevio yet, so there are no friends' games.`;
-      return list.length ? `Only ${counted(list.length, "game")} from friends that ${own ? "you don't" : "they don't"} own.`
-        : `No games from friends that ${own ? "you don't" : "they don't"} own yet.`;
+      return only(`from friends that ${own ? "you don't" : "they don't"} own`);
+    }
+
+    /** What the filters can't see: store games' achievement counts and rarity, friends' games' rarity. */
+    function filterNote(ids) {
+      const prefs = wheelPrefs();
+      const blind = [];
+      if (ids.includes("store") && (prefs.most || prefs.easy)) blind.push("store games");
+      if (ids.includes("friends") && prefs.easy) blind.push("friends' games (for Easy only)");
+      return blind.length ? `Not filtered: ${blind.join(" and ")}, as their achievements aren't known here.` : "";
     }
 
     function drawLegend() {
       legend.replaceChildren();
-      for (const [id, , label] of WHEEL_SOURCES) {
+      chosenIds().forEach((id, index) => {
         const count = slices.filter((slice) => slice.source === id).length;
-        if (!count) continue;
-        const item = make("li", `hunt-wheel-key hunt-wheel-key--${id}`);
-        item.append(make("span", "hunt-wheel-swatch"), `${label} · ${count}`);
+        if (!count) return;
+        const item = make("li", "hunt-wheel-key");
+        item.append(make("span", `hunt-wheel-swatch hunt-wheel-swatch--tone-${index + 1}`), `${WHEEL_SOURCES.find(([source]) => source === id)[2]} · ${count}`);
         legend.appendChild(item);
-      }
+      });
+      lockBoxes();
     }
 
     /** The disc: one slice per game, its name along the slice. */
@@ -11391,7 +11586,6 @@ Type the name to confirm:`) !== row.name) return;
         const rad = (deg - 90) * Math.PI / 180;
         return `${(Math.cos(rad) * r).toFixed(2)} ${(Math.sin(rad) * r).toFixed(2)}`;
       };
-      const shades = {};
       if (!count) {
         const empty = document.createElementNS(ns, "circle");
         empty.setAttribute("r", "96");
@@ -11403,13 +11597,12 @@ Type the name to confirm:`) !== row.name) return;
         const path = document.createElementNS(ns, count === 1 ? "circle" : "path");
         if (count === 1) path.setAttribute("r", "96");
         else path.setAttribute("d", `M 0 0 L ${point(from, 96)} A 96 96 0 ${step > 180 ? 1 : 0} 1 ${point(to, 96)} Z`);
-        shades[slice.source] = (shades[slice.source] ?? 0) + 1;
-        path.setAttribute("class", `hunt-wheel-slice hunt-wheel-slice--${slice.source}${shades[slice.source] % 2 ? "" : "-2"}`);
+        path.setAttribute("class", `hunt-wheel-slice hunt-wheel-slice--tone-${slice.tone}`);
         path.dataset.slice = String(index);
         svg.appendChild(path);
-        // The name: from near the rim towards the middle, read from the outside in.
+        // The name: from near the rim towards the middle, read from the outside in (dark on the light tone).
         const label = document.createElementNS(ns, "text");
-        label.setAttribute("class", `hunt-wheel-label${slice.source === "friends" ? " hunt-wheel-label--dark" : ""}`);   // (dark on the light slices)
+        label.setAttribute("class", `hunt-wheel-label${slice.tone === 3 ? " hunt-wheel-label--dark" : ""}`);
         label.setAttribute("transform", `rotate(${from + step / 2 - 90}) translate(88 0)`);
         label.setAttribute("text-anchor", "end");
         label.setAttribute("dominant-baseline", "central");
@@ -11425,36 +11618,20 @@ Type the name to confirm:`) !== row.name) return;
       disc.replaceChildren(svg);
     }
 
-    /** Spin: the winner is drawn first, then the disc turns to bring it under the pointer (at the top). */
-    function spinIt() {
-      if (spinning || slices.length < 2) return;
-      spinning = true;
-      spin.disabled = again.disabled = true;
-      boxes.forEach((box) => { box.disabled = true; });
-      result.replaceChildren();
-      markWinner(null);
-      const step = 360 / slices.length;
-      const winner = Math.floor(Math.random() * slices.length);
-      const jitter = (Math.random() - 0.5) * step * 0.7;   // not always dead centre
-      const target = (360 - (winner * step + step / 2) + jitter + 360) % 360;
-      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      turned += (still ? 0 : WHEEL_TURNS * 360) + ((target - (turned % 360)) + 360) % 360;
-      disc.style.transitionDuration = still ? "0.3s" : `${WHEEL_SECONDS}s`;
-      disc.style.transform = `rotate(${turned}deg)`;
-      let done = false;
-      const land = () => {
-        if (done) return;
-        done = true;
-        spinning = false;
-        spin.disabled = again.disabled = false;
-        boxes.forEach((box) => { box.disabled = false; });
-        lockLast();
-        spin.textContent = "Spin again";
-        markWinner(winner);
-        showResult(slices[winner]);
-      };
-      disc.addEventListener("transitionend", land, { once: true });
-      setTimeout(land, (still ? 0.3 : WHEEL_SECONDS) * 1000 + 300);   // (in case transitionend never comes)
+    /** Spins left today: Infinity, or under Hardcore what's left of WHEEL_HARDCORE_SPINS. */
+    function spinsLeft() {
+      if (!wheelPrefs().hardcore) return Infinity;
+      const { spins } = wheelData(steamid);
+      return Math.max(0, WHEEL_HARDCORE_SPINS - (spins.day === new Date().toDateString() ? spins.count : 0));
+    }
+
+    /** The Spin button: its words and whether it can be pressed (Hardcore's count included). */
+    function drawSpinState() {
+      const left = spinsLeft();
+      spin.disabled = spinning || slices.length < 2 || left === 0;
+      spin.textContent = left === 0 ? "No spins left today" : picked ? "Spin again" : "Spin";
+      spin.title = Number.isFinite(left) ? `Hardcore: ${left === 0 ? "the wheel has spoken. Come back tomorrow." : `${counted(left, "spin")} left today.`}` : "";
+      again.disabled = spinning;
     }
 
     /** The winning slice lit up (and pulsing), the rest dimmed; null: none (a spin under way). */
@@ -11464,18 +11641,235 @@ Type the name to confirm:`) !== row.name) return;
       for (const part of svg?.querySelectorAll("[data-slice]") ?? []) part.classList.toggle("is-winner", Number(part.dataset.slice) === index);
     }
 
-    /** The pick: a heading, its card popping in with a glow, and a burst of confetti (none with reduced motion). */
+    /** Spin: the winner is drawn first, then the disc turns to bring it under the pointer (at the top). */
+    function spinIt() {
+      if (spinning || slices.length < 2 || spinsLeft() === 0) return;
+      spinning = true;
+      result.replaceChildren();
+      markWinner(null);
+      lockBoxes();
+      drawSpinState();
+      const step = 360 / slices.length;
+      const winner = Math.floor(Math.random() * slices.length);
+      const jitter = (Math.random() - 0.5) * step * 0.7;   // not always dead centre
+      const target = (360 - (winner * step + step / 2) + jitter + 360) % 360;
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      turned += (still ? 0 : WHEEL_TURNS * 360) + ((target - (turned % 360)) + 360) % 360;
+      disc.style.transitionDuration = still ? "0.3s" : `${WHEEL_SECONDS}s`;
+      disc.style.transform = `rotate(${turned}deg)`;
+      // Counted now: this profile's spins today (Hardcore), and yours (Wheel of Fortune, Spin Doctor, Gambler).
+      const data = wheelData(steamid);
+      const today = new Date().toDateString();
+      data.spins = { day: today, count: (data.spins.day === today ? data.spins.count : 0) + 1 };
+      saveWheelData(steamid, data);
+      const state = siteState();
+      state.wheelSpins = (state.wheelSpins || 0) + 1;
+      memory.set(SITE_KEY, state);
+      unlockSite("wheel-of-fortune");
+      if (state.wheelSpins >= 25) unlockSite("spin-doctor");
+      if (++run >= WHEEL_GAMBLER) unlockSite("gambler");
+      // Sound: a tick each time a slice passes the pointer (read off the turning disc), a chime on the pick.
+      if (wheelPrefs().sound && !still) {
+        let last = null;
+        const follow = () => {
+          if (!spinning) return;
+          try {
+            const matrix = new DOMMatrixReadOnly(getComputedStyle(disc).transform);
+            const angle = (Math.atan2(matrix.b, matrix.a) * 180 / Math.PI + 360) % 360;
+            const under = Math.floor(((360 - angle) % 360) / step);
+            if (last !== null && under !== last) wheelSound("tick");
+            last = under;
+          } catch { return; }
+          requestAnimationFrame(follow);
+        };
+        requestAnimationFrame(follow);
+      }
+      let done = false;
+      const land = () => {
+        if (done) return;
+        done = true;
+        spinning = false;
+        picked = slices[winner];
+        lockBoxes();
+        drawSpinState();
+        markWinner(winner);
+        if (wheelPrefs().sound) wheelSound("chime");
+        // Remembered: the last WHEEL_HISTORY spins of this profile.
+        const after = wheelData(steamid);
+        after.history = [{ source: picked.source, game: wheelSnapshot(picked.game), at: Math.floor(Date.now() / 1000) }, ...after.history].slice(0, WHEEL_HISTORY);
+        saveWheelData(steamid, after);
+        showResult(picked);
+        drawHistory();
+      };
+      disc.addEventListener("transitionend", land, { once: true });
+      setTimeout(land, (still ? 0.3 : WHEEL_SECONDS) * 1000 + 300);   // (in case transitionend never comes)
+    }
+
+    /** The pick: a heading, its card popping in with a glow, confetti (none with reduced motion), and what to do with it. */
     function showResult(slice) {
       const list = make("ol", "hunt-list hunt-wheel-picked");
-      list.appendChild(slice.source === "unplayed" ? makeHuntCard(slice.game, "unplayed")
-        : slice.source === "store" ? makeStoreGameCard(slice.game) : makeFriendGameCard(slice.game));
+      list.appendChild(wheelCard(slice.source, slice.game, getGames()));
       const reveal = make("div", "hunt-wheel-reveal");
-      reveal.append(make("p", "hunt-wheel-says", "The wheel picked"), list);
+      reveal.append(make("p", "hunt-wheel-says", "The wheel picked"), list, makeResultActions(slice));
       if (!matchMedia("(prefers-reduced-motion: reduce)").matches) reveal.appendChild(makeWheelBurst());
       result.replaceChildren(reveal);
     }
 
-    return { toggle, panel };
+    /** Accept the challenge (pinned on Hunt next), Share, Never show this. */
+    function makeResultActions(slice) {
+      const actions = make("div", "hunt-wheel-actions");
+      const accepted = wheelData(steamid).accepted;
+      const isAccepted = accepted && accepted.game.appid === slice.game.appid;
+      const accept = make("button", "button button--primary hunt-wheel-accept", isAccepted ? "Accepted ✓" : "Accept the challenge");
+      accept.type = "button";
+      accept.disabled = isAccepted;
+      accept.title = "Pins this game at the top of Hunt next until it's perfect, or until you accept another.";
+      accept.addEventListener("click", () => {
+        const data = wheelData(steamid);
+        data.accepted = { source: slice.source, game: wheelSnapshot(slice.game), at: Math.floor(Date.now() / 1000) };
+        if (data.history[0]?.game.appid === slice.game.appid) data.history[0].accepted = true;
+        saveWheelData(steamid, data);
+        run = 0;
+        accept.textContent = "Accepted ✓";
+        accept.disabled = true;
+        drawHistory();
+        redraw();
+      });
+      const shareIt = make("button", "button button--small", "Share");
+      shareIt.type = "button";
+      shareIt.addEventListener("click", () => {
+        share.show(wheelShareCard(profile, slice, getGames(), slices.length));
+        unlockSite("show-off");
+      });
+      const skip = make("button", "button button--small hunt-wheel-skip", "Never show this");
+      skip.type = "button";
+      skip.title = "Leaves this game off the wheel from now on (on every device you're signed in on).";
+      skip.addEventListener("click", () => {
+        const skips = wheelSkips();
+        const appid = Number(slice.game.appid);
+        if (skips.has(appid)) skips.delete(appid); else skips.add(appid);
+        setSetting(WHEEL_SKIP_KEY, [...skips].slice(-WHEEL_SKIP_MAX));
+        skip.textContent = skips.has(appid) ? "Hidden from the wheel · Undo" : "Never show this";
+        drawHistory();
+      });
+      actions.append(accept, shareIt, skip);
+      return actions;
+    }
+
+    /** The last spins, each with how it went since: perfected, started, not started, not owned. */
+    function drawHistory() {
+      const { history: spins } = wheelData(steamid);
+      const skips = wheelSkips();
+      history.hidden = !spins.length && !skips.size;
+      const summary = make("summary", null, `Last spins · ${spins.length}`);
+      const list = make("ol", "hunt-wheel-spins");
+      const games = new Map(getGames().map((game) => [game.appid, game]));
+      for (const entry of spins) {
+        const item = make("li", "hunt-wheel-spin-row");
+        const game = games.get(entry.game.appid);
+        const status = !game ? make("span", "hunt-wheel-spin-status", "Not owned")
+          : game.perfect ? make("span", "hunt-wheel-spin-status is-perfect", game.lastUnlock > entry.at ? `Perfected ${format.date(game.lastUnlock)}` : "Perfect")
+            : game.unlocked ? make("span", "hunt-wheel-spin-status is-started", `Started · ${format.completion(game.completion)}`)
+              : make("span", "hunt-wheel-spin-status", "Not started");
+        const name = make("span", "hunt-wheel-spin-name", entry.game.name);
+        name.title = entry.game.name;
+        const when = make("span", "hunt-wheel-spin-when", `Spun ${format.date(entry.at)}${entry.accepted ? " · accepted" : ""}`);
+        item.append(name, when, status);
+        list.appendChild(item);
+      }
+      const parts = [summary, spins.length ? list : make("p", "hunt-wheel-note", "No spins yet.")];
+      if (skips.size) {
+        const clear = make("button", "hunt-wheel-unskip", `${counted(skips.size, "game")} never shown · Show them again`);
+        clear.type = "button";
+        clear.addEventListener("click", () => {
+          setSetting(WHEEL_SKIP_KEY, []);
+          drawHistory();
+          if (!spinning) fill();
+        });
+        parts.push(clear);
+      }
+      const open = history.open;
+      history.replaceChildren(...parts);
+      history.open = open;
+    }
+
+    /**
+     * The accepted pick, pinned at the top of Hunt next: "The wheel's pick", since when, its card and "Drop".
+     * Done when it's perfect: then it's let go (and, on your own profile, Fate Accepted). null: none.
+     */
+    function pinned() {
+      const data = wheelData(steamid);
+      if (!data.accepted) return null;
+      const { source, game: kept, at } = data.accepted;
+      const game = getGames().find((item) => item.appid === kept.appid);
+      if (game?.perfect) {
+        if (own && game.lastUnlock >= at) unlockSite("fate-accepted");
+        data.accepted = null;
+        saveWheelData(steamid, data);
+        return null;
+      }
+      const box = make("div", "hunt-pick");
+      const top = make("div", "hunt-pick-head");
+      const days = Math.max(1, Math.ceil((Date.now() / 1000 - at) / 86400));
+      top.append(make("span", "hunt-pick-label", "The wheel's pick"), make("span", "hunt-pick-when", `Day ${days} · accepted ${format.date(at)}`));
+      const drop = make("button", "hunt-pick-drop", "Drop");
+      drop.type = "button";
+      drop.title = "Unpin it: the wheel's pick no longer";
+      drop.addEventListener("click", () => {
+        const now = wheelData(steamid);
+        now.accepted = null;
+        saveWheelData(steamid, now);
+        redraw();
+      });
+      top.appendChild(drop);
+      const list = make("ol", "hunt-list hunt-pick-list");
+      list.appendChild(game ? makeHuntCard(game, "pick") : wheelCard(source, kept, getGames()));
+      box.append(top, list);
+      return box;
+    }
+
+    return { toggle, panel, pinned };
+  }
+
+  /** What's kept of a wheel game (history, the accepted pick): enough to show its card again. */
+  function wheelSnapshot(game) {
+    const keep = ["appid", "name", "title", "image", "header", "icon", "total", "price", "discount", "eur", "achievements", "median", "endsAt", "steamid"];
+    const out = Object.fromEntries(keep.filter((key) => game[key] != null).map((key) => [key, game[key]]));
+    if (game.friends) out.friends = game.friends.slice(0, 3);
+    return out;
+  }
+
+  /** A wheel game's card, by where it came from (a library game as it is now, when it's in `games`). */
+  function wheelCard(source, game, games) {
+    const mine = games.find((item) => item.appid === game.appid);
+    if (WHEEL_PICKERS[source]) return makeHuntCard(mine ?? game, source);
+    if (source === "wishlist") return makeWishCard(game);
+    if (source === "store") return makeStoreGameCard(game);
+    return makeFriendGameCard(game);
+  }
+
+  /**
+   * The share image of a pick: the player, a few numbers, and the game as its highlight. Its achievements when
+   * they're known; for a store game (the store doesn't say how many) the games on the wheel and its price.
+   */
+  function wheelShareCard(profile, slice, games, onWheel) {
+    const game = games.find((item) => item.appid === slice.game.appid) ?? slice.game;
+    const label = WHEEL_SOURCES.find(([id]) => id === slice.source)?.[1] ?? "";
+    const total = game.total ?? game.achievements ?? null;
+    const spins = siteState().wheelSpins || 0;
+    const subtitle = [label, total ? counted(total, "achievement") : "", game.unlocked ? `${format.completion(game.completion)} done` : ""].filter(Boolean).join(" · ");
+    const cents = Number.isFinite(game.price) ? game.price : Number.isFinite(game.eur) ? Math.round(game.eur * 100) : null;
+    const price = cents == null ? null : cents === 0 ? "Free" : `€${(cents / 100).toFixed(2)}`;
+    const numbers = total
+      ? [[format.number(total), "Achievements"], [format.number(game.unlocked ? total - game.unlocked : total), "Left to unlock"]]
+      : [[format.number(onWheel), "Games on the wheel"], ...(price ? [[price, "Price now"]] : [])];
+    return {
+      ...playerCard(profile),
+      kicker: "Spun the Cheevio wheel",
+      stats: [...numbers, [format.number(spins), spins === 1 ? "Wheel spin" : "Wheel spins"]],
+      highlight: { label: "The wheel chose", title: game.name ?? game.title ?? "", subtitle, value: "", image: game.icon || game.header || game.image || headerImage(game.appid) },
+      filename: `cheevio-wheel-${String(game.name ?? "pick").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.png`,
+    };
   }
 
   const BURST_COLOURS = ["#ff4d6d", "#ff758f", "#ff8fa3", "#ffb3c1", "#ffccd5", "#c9184a"];

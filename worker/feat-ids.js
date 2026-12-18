@@ -32,7 +32,7 @@ export const FEAT_IDS = new Set([
   "keyboard-warrior", "group-effort", "absolute-cinema", "photographic-memory", "trusted-dealer", "patient-gamer",
   "short-king", "simulation-theory", "bundle-victim", "big-spender", "biome-hopper", "old-faithful", "second-chance",
   "the-purge", "full-house", "psychosis", "prime-asset", "five-nights", "aura-farming", "for-the-plot",
-  "franchise-fan", "moving-target", "companionship", "witness-protection", "rebrand", "three-am-thoughts", "dear-hunter", "pen-pals", "good-sport", "first-gg", "thx-u2",
+  "franchise-fan", "moving-target", "companionship", "witness-protection", "rebrand", "three-am-thoughts", "wheel-of-fortune", "spin-doctor", "fate-accepted", "gambler", "dear-hunter", "pen-pals", "good-sport", "first-gg", "thx-u2",
   "conversation-starter", "ghost-mode", "caught-you", "doomscroller", "i-got-you", "player-2", "better-together",
   "identity-crisis", "top-5", "left-on-read", "emoji-movie", "full-set", "alt-f4", "snake", "tails", "peaceful-life",
   "five-more-minutes", "half-a-day", "nice-run", "welcome-back", "one-more-turn", "triple-digits", "honest-work",

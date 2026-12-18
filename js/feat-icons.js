@@ -185,7 +185,17 @@
   LINE["witness-protection"] = "<path d=\"M2.5 10.5h19\"/><path d=\"M6 10.5l1.5-5.5c.3-1 1-1.5 2-1.2L12 4.6l2.5-.8c1-.3 1.7.2 2 1.2l1.5 5.5\"/><circle cx=\"8\" cy=\"15.5\" r=\"2.6\" fill=\"currentColor\" fill-opacity=\".35\"/><circle cx=\"16\" cy=\"15.5\" r=\"2.6\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M10.6 15.2h2.8M5.4 15h-2M18.6 15h2\"/>";
   LINE["rebrand"] = "<rect x=\"2.5\" y=\"6.5\" width=\"15\" height=\"11\" rx=\"2\"/><path d=\"M2.5 10h15\"/><path d=\"M6 13.8h5\" stroke-dasharray=\"1.4 1.4\"/><path d=\"M15 19.5l6-6-1.8-1.8-6 6-.5 2.3z\"/>";
   LINE["three-am"] = "<path d=\"M4 6h11a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 15 16H9l-3.5 3v-3H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 6z\"/><path d=\"M6 11h.01M9.5 11h.01M13 11h.01\"/><path d=\"M21.5 7.5a3.6 3.6 0 1 1-3.9-4.8 2.8 2.8 0 0 0 3.9 4.8z\"/>";
+  // The wheel: Wheel of Fortune (the wheel and its pointer), Spin Doctor (the wheel, turning), Fate Accepted (the pointer
+  // over a tick), Gambler (two dice).
+  LINE["wheel-of-fortune"] = "<circle cx=\"12\" cy=\"13.5\" r=\"8\"/><path d=\"M12 5.5v16M4 13.5h16M6.3 7.8l11.4 11.4M17.7 7.8L6.3 19.2\"/><circle cx=\"12\" cy=\"13.5\" r=\"1.6\" fill=\"currentColor\"/><path d=\"M9.8 1.8h4.4L12 5z\" fill=\"currentColor\" fill-opacity=\".35\"/>";
+  LINE["spin-doctor"] = "<circle cx=\"12\" cy=\"12\" r=\"5\"/><path d=\"M12 7v10M7 12h10\"/><path d=\"M20.3 9.2A8.8 8.8 0 0 0 5 6.2M3.7 14.8A8.8 8.8 0 0 0 19 17.8\"/><path d=\"M4.6 2.6v3.9h3.9M19.4 21.4v-3.9h-3.9\"/>";
+  LINE["fate-accepted"] = "<path d=\"M9.5 2h5L12 5.5z\" fill=\"currentColor\" fill-opacity=\".35\"/><circle cx=\"12\" cy=\"14\" r=\"7.5\"/><path d=\"M8.5 14l2.5 2.5 4.5-5\"/>";
+  LINE["gambler"] = "<rect x=\"2.5\" y=\"9.5\" width=\"10\" height=\"10\" rx=\"2\"/><path d=\"M14.2 4.2l5.9 1.3a2 2 0 0 1 1.5 2.4l-1.3 5.9a2 2 0 0 1-2.4 1.5l-1.4-.3\"/><circle cx=\"5.5\" cy=\"12.5\" r=\".9\" fill=\"currentColor\"/><circle cx=\"7.5\" cy=\"14.5\" r=\".9\" fill=\"currentColor\"/><circle cx=\"9.5\" cy=\"16.5\" r=\".9\" fill=\"currentColor\"/><circle cx=\"16.4\" cy=\"7.6\" r=\".9\" fill=\"currentColor\"/><circle cx=\"18.2\" cy=\"11.4\" r=\".9\" fill=\"currentColor\"/>";
   const FEAT_LINE = {
+    "wheel-of-fortune": "wheel-of-fortune",
+    "spin-doctor": "spin-doctor",
+    "fate-accepted": "fate-accepted",
+    "gambler": "gambler",
     "witness-protection": "witness-protection",
     "rebrand": "rebrand",
     "three-am-thoughts": "three-am",

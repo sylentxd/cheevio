@@ -1378,7 +1378,12 @@ a.segmented-button { text-decoration: none; }
 }
 .hunt-wheel-dialog::backdrop { background: rgba(0, 0, 0, 0.75); backdrop-filter: blur(3px); }
 .hunt-wheel-dialog[open] { animation: account-pop 0.18s ease-out; }
-.hunt-wheel-title { margin: 0 2rem 1.1rem 0; font-size: 1.15rem; }
+.hunt-wheel-head { display: flex; align-items: center; gap: 0.5rem; margin: 0 2.2rem 1.1rem 0; }
+.hunt-wheel-title { margin: 0; font-size: 1.15rem; }
+/* Sound on or off, by the title. */
+.hunt-wheel-sound { display: grid; place-items: center; width: 2rem; height: 2rem; border: 1px solid transparent; border-radius: 50%; background: none; color: var(--text-muted); cursor: pointer; }
+.hunt-wheel-sound:hover, .hunt-wheel-sound:focus-visible { color: var(--text); background: var(--panel-hover); }
+.hunt-wheel-sound[aria-pressed="true"] { color: #ff4d6d; border-color: rgba(164, 19, 60, 0.7); }
 .hunt-wheel {
   display: grid;
   grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
@@ -1397,9 +1402,10 @@ a.segmented-button { text-decoration: none; }
 }
 .hunt-wheel-disc svg { display: block; width: 100%; height: 100%; }
 .hunt-wheel-slice { stroke: #fff0f3; stroke-opacity: 0.35; stroke-width: 0.8; }
-.hunt-wheel-slice--unplayed, .hunt-wheel-slice--unplayed-2 { fill: #590d22; }
-.hunt-wheel-slice--store, .hunt-wheel-slice--store-2 { fill: #c9184a; }
-.hunt-wheel-slice--friends, .hunt-wheel-slice--friends-2 { fill: #ff8fa3; }
+/* The chosen sources' tones, in WHEEL_SOURCES order: dark, middle, light (dark text on the light one). */
+.hunt-wheel-slice--tone-1 { fill: #590d22; }
+.hunt-wheel-slice--tone-2 { fill: #c9184a; }
+.hunt-wheel-slice--tone-3 { fill: #ff8fa3; }
 .hunt-wheel-slice--empty { fill: #111; }
 .hunt-wheel-label { fill: #fff0f3; font-size: 7px; font-weight: 600; pointer-events: none; }
 .hunt-wheel-label--dark { fill: #590d22; }
@@ -1421,9 +1427,10 @@ a.segmented-button { text-decoration: none; }
 .hunt-wheel-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin: 0; padding: 0; list-style: none; color: var(--text-soft); font-size: 0.78rem; }
 .hunt-wheel-key { display: inline-flex; align-items: center; gap: 0.4rem; }
 .hunt-wheel-swatch { width: 0.7rem; height: 0.7rem; border-radius: 0.15rem; }
-.hunt-wheel-key--unplayed .hunt-wheel-swatch, .hunt-wheel-source--unplayed .hunt-wheel-swatch { background: #590d22; box-shadow: inset 0 0 0 1px #a4133c; }
-.hunt-wheel-key--store .hunt-wheel-swatch, .hunt-wheel-source--store .hunt-wheel-swatch { background: #c9184a; }
-.hunt-wheel-key--friends .hunt-wheel-swatch, .hunt-wheel-source--friends .hunt-wheel-swatch { background: #ff8fa3; }
+.hunt-wheel-source .hunt-wheel-swatch:not([class*="tone-"]) { display: none; }   /* (unchosen: no tone) */
+.hunt-wheel-swatch--tone-1 { background: #590d22; box-shadow: inset 0 0 0 1px #a4133c; }
+.hunt-wheel-swatch--tone-2 { background: #c9184a; }
+.hunt-wheel-swatch--tone-3 { background: #ff8fa3; }
 /* The choices: what goes on the wheel (checkboxes as chips). */
 .hunt-wheel-sources { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; border: 0; min-width: 0; }
 .hunt-wheel-sources-title { float: left; width: 100%; margin-bottom: 0.1rem; padding: 0; color: var(--text-muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
@@ -1442,6 +1449,39 @@ a.segmented-button { text-decoration: none; }
 .hunt-wheel-source input { width: 0.85rem; height: 0.85rem; margin: 0; accent-color: #ff4d6d; cursor: inherit; }
 .hunt-wheel-source:has(input:checked) { border-color: #a4133c; background: rgba(89, 13, 34, 0.45); color: #fff0f3; }
 .hunt-wheel-source:has(input:disabled) { cursor: default; }
+/* Filters: the most achievements (a select), Easy only and Hardcore (chips like the sources). */
+.hunt-wheel-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.hunt-wheel-most { padding: 0.3rem 0.6rem; border: 1px solid var(--line-hover); border-radius: 999px; background: var(--panel); color: var(--text-soft); font: inherit; font-size: 0.78rem; }
+.hunt-wheel-most:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.hunt-wheel-hint { color: var(--text-muted); font-size: 0.72rem; }
+.hunt-wheel-hint kbd { padding: 0.05rem 0.35rem; border: 1px solid var(--line-hover); border-bottom-width: 2px; border-radius: 0.3rem; font: inherit; font-size: 0.68rem; color: var(--text-soft); }
+/* What to do with the pick. */
+.hunt-wheel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
+.hunt-wheel-accept { background: #c9184a; border-color: #c9184a; color: #fff0f3; }
+.hunt-wheel-accept:hover:not(:disabled) { background: #a4133c; border-color: #ff4d6d; }
+.hunt-wheel-accept:disabled { opacity: 1; background: rgba(89, 13, 34, 0.6); border-color: #a4133c; color: #ffb3c1; }
+/* The last spins, folded. */
+.hunt-wheel-history { border-top: 1px solid var(--line); padding-top: 0.6rem; font-size: 0.78rem; }
+.hunt-wheel-history summary { color: var(--text-soft); cursor: pointer; }
+.hunt-wheel-history summary:hover { color: var(--text); }
+.hunt-wheel-spins { display: grid; gap: 0.3rem; margin: 0.5rem 0 0; padding: 0; list-style: none; }
+.hunt-wheel-spin-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0.75rem; }
+.hunt-wheel-spin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.hunt-wheel-spin-when { color: var(--text-muted); white-space: nowrap; }
+.hunt-wheel-spin-status { color: var(--text-muted); white-space: nowrap; }
+.hunt-wheel-spin-status.is-started { color: #ff8fa3; }
+.hunt-wheel-spin-status.is-perfect { color: #ff4d6d; font-weight: 600; }
+.hunt-wheel-unskip { margin-top: 0.5rem; padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+.hunt-wheel-unskip:hover, .hunt-wheel-unskip:focus-visible { color: var(--text); }
+/* The accepted pick, pinned above Hunt next's cards. */
+.hunt-pick { margin-bottom: 1rem; padding: 0.75rem; border: 1px solid #a4133c; border-radius: 0.6rem;
+  background: radial-gradient(80% 120% at 0% 0%, rgba(128, 15, 47, 0.35), transparent 70%), var(--panel); }
+.hunt-pick-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; margin-bottom: 0.55rem; }
+.hunt-pick-label { color: #ff8fa3; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+.hunt-pick-when { color: var(--text-muted); font-size: 0.75rem; }
+.hunt-pick-drop { margin-left: auto; padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 0.75rem; cursor: pointer; }
+.hunt-pick-drop:hover, .hunt-pick-drop:focus-visible { color: var(--text); text-decoration: underline; }
+.hunt-pick-list { grid-template-columns: minmax(0, 1fr); }
 .hunt-wheel-source:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .hunt-wheel-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .hunt-wheel-note { display: grid; gap: 0.15rem; margin: 0; color: var(--text-muted); font-size: 0.78rem; }
@@ -1527,11 +1567,13 @@ a.segmented-button { text-decoration: none; }
 .hunt-friend-face + .hunt-friend-face { margin-left: -0.3rem; }
 @media (max-width: 40rem) {
   .hunt-wheel-dialog { padding: 1.1rem 1rem 1.2rem; }
-  .hunt-wheel-title { text-align: center; margin-left: 2rem; }
+  .hunt-wheel-head { justify-content: center; margin-left: 2.2rem; }
   .hunt-wheel { grid-template-columns: minmax(0, 1fr); justify-items: center; }
   .hunt-wheel-stage { max-width: min(18rem, 72vw); }
   .hunt-wheel-side { justify-items: center; text-align: center; width: 100%; }
-  .hunt-wheel-sources, .hunt-wheel-legend { justify-content: center; }
+  .hunt-wheel-sources, .hunt-wheel-legend, .hunt-wheel-filters, .hunt-wheel-buttons, .hunt-wheel-actions { justify-content: center; }
+  .hunt-wheel-history { width: 100%; text-align: left; }
+  .hunt-wheel-hint { display: none; }
   .hunt-wheel-picked { width: 100%; text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) {
