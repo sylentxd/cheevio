@@ -38,4 +38,5 @@ export const FEAT_IDS = new Set([
   "five-more-minutes", "half-a-day", "nice-run", "welcome-back", "one-more-turn", "triple-digits", "honest-work",
   "year-of-my-life", "wrong-button", "no-thoughts", "hunted",
   "new-phone", "its-really-me", "fan-mail", "trophy-cabinet", "just-right", "set-complete",
+  "you-spin-me-round",
 ]);

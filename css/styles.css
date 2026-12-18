@@ -90,7 +90,19 @@ main {
 img.is-broken { visibility: hidden; }
 
 .section-title { margin: 2.5rem 0 1rem; color: var(--text-soft); font-size: 1rem; font-weight: 500; }
-.loading { color: var(--text-muted); font-size: 0.9rem; text-align: center; margin: 4rem 0; }
+.loading { display: flex; flex-direction: column; align-items: center; gap: 0.8rem; color: var(--text-muted); font-size: 0.9rem; text-align: center; margin: 4rem 0; }
+/* Its ring (makeLoading): above the words on a page; small and beside them in a box (below). */
+.loading-ring { display: inline-flex; flex: none; color: var(--brand); }
+.loading-ring svg { width: 44px; height: 44px; overflow: visible; }
+/* The small one (js/app.js: showLoading): a tiny ring in the brand's colour before the words. */
+.loading-inline { display: inline-flex; align-items: center; gap: 0.4em; }
+.loading-inline-ring { display: inline-flex; flex: none; color: var(--brand); }
+.loading-inline-ring svg { width: 1.05em; height: 1.05em; overflow: visible; }
+@media (prefers-reduced-motion: reduce) { .loading-inline-ring svg { animation: loader-fade 2.4s ease-in-out infinite; } }
+.share-preview .loading, .account-devices .loading, .social-faces .loading, .bell-panel-list .loading, .want-list .loading {
+  flex-direction: row; justify-content: center; gap: 0.5rem; }
+.share-preview .loading-ring svg, .account-devices .loading-ring svg, .social-faces .loading-ring svg, .bell-panel-list .loading-ring svg,
+.want-list .loading-ring svg { width: 1.15em; height: 1.15em; }
 
 .topbar {
   /* The whole window wide, edge to edge (out over the body's side padding): room for the nav, search and pills. */
@@ -1064,11 +1076,15 @@ a.segmented-button { text-decoration: none; }
 /* The loading mark: the logo's ring turns around its trophy, which spins on its stand in step with it, glowing softly. */
 .loader-mark { display: flex; justify-content: center; margin-bottom: 1.25rem; color: var(--brand); }
 .loader-mark svg { overflow: visible; }
-.loader-ring { transform-box: view-box; transform-origin: 50% 50%; animation: loader-spin 1.6s cubic-bezier(0.6, 0, 0.4, 1) infinite; }
+/* The loading ring (js/app.js: LOADER_MARK): the arc stretches and shrinks (loader-chase) while it spins twice (loader-spin). */
+.loader-ring { transform-box: fill-box; transform-origin: 50% 50%; animation: loader-spin 1.6s linear infinite; }
+.loader-arc { animation: loader-chase 1.6s ease-in-out infinite; }
 .loader-track { stroke: #2a2a2f; }   /* as in the mark (assets/mark/cheevio-mark-for-dark-bg.svg) */
-@keyframes loader-spin { to { transform: rotate(360deg); } }
+@keyframes loader-spin { to { transform: rotate(720deg); } }
+@keyframes loader-chase { 0%, 100% { stroke-dasharray: 4 59.69; } 50% { stroke-dasharray: 44 59.69; } }
 @media (prefers-reduced-motion: reduce) {
-  .loader-ring { animation: loader-fade 2.4s ease-in-out infinite; }
+  .loader-ring, .loader-arc { animation: none; }
+  .loader-mark svg, .loading-ring svg { animation: loader-fade 2.4s ease-in-out infinite; }
 }
 @keyframes loader-fade { 50% { opacity: 0.5; } }
 .profile-loading-share { max-width: 34rem; margin: 0.6rem auto 0; color: var(--text-soft); font-size: 0.875rem; line-height: 1.55; }
@@ -2930,6 +2946,16 @@ a.challenge-name:hover { color: var(--perfect); }
 .hero-logo .hero-lockup { transition: transform 0.25s ease, filter 0.25s ease; }
 .hero-logo:hover .hero-lockup { transform: scale(1.015); filter: drop-shadow(0 0 18px color-mix(in srgb, var(--brand) 35%, transparent)); }
 .hero-logo--pop .hero-lockup { animation: logo-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1); }
+/* You Spin Me Round (js/app.js: loadLogoRing): the "o" empties, fills all the way round, flashes, and goes back to the logo's arc. */
+.hero-o { cursor: pointer; pointer-events: all; }
+.hero-lockup--loading .hero-o-dash { animation: logo-ring-load 2.4s ease-in-out; }
+@keyframes logo-ring-load {
+  0% { stroke-dasharray: var(--o-drawn); }
+  15% { stroke-dasharray: var(--o-empty); }
+  70% { stroke-dasharray: var(--o-full); filter: none; }
+  80% { stroke-dasharray: var(--o-full); filter: drop-shadow(0 0 60px #ff5c86); }
+  100% { stroke-dasharray: var(--o-drawn); filter: none; }
+}
 @keyframes logo-pop { 0% { transform: scale(1); } 30% { transform: scale(0.94, 0.9); } 65% { transform: scale(1.05); } 100% { transform: scale(1); } }
 .logo-spark {
   position: absolute; width: 0.4rem; height: 0.4rem; margin: -0.2rem 0 0 -0.2rem; border-radius: 50%;

@@ -896,8 +896,26 @@
     return image;
   }
 
+  /** "Loading…" with the loading ring (LOADER_MARK): above the words on a page, beside them in a small box (the CSS). */
   function makeLoading(text = "Loading…") {
-    return make("p", "loading", text);
+    const line = make("p", "loading");
+    const ring = make("span", "loading-ring");
+    ring.innerHTML = LOADER_MARK;   // our own SVG
+    line.append(ring, make("span", "loading-text", text));
+    return line;
+  }
+
+  /**
+   * A small waiting line in place of what `element` shows ("Checking…", "Loading honours…"): a tiny loading
+   * ring before the words, one piece (a grid or flex box keeps it together). What's shown next replaces it.
+   */
+  function showLoading(element, text = "Loading…") {
+    const line = make("span", "loading-inline");
+    const ring = make("span", "loading-inline-ring");
+    ring.innerHTML = LOADER_MARK;   // our own SVG
+    line.append(ring, text);
+    element.replaceChildren(line);
+    return element;
   }
 
   /** The "Paste your Steam profile link" form, on the home page and in the top bar. */
@@ -970,7 +988,61 @@
     button.appendChild(lockup);
     button.addEventListener("click", (event) => logoClicked(button, event));
     title.appendChild(button);
+    inlineHeroLogo(lockup);
     return title;
+  }
+
+  /**
+   * The home page logo drawn inline once its file is in (the picture until then, looking the same), so its "o"
+   * can be clicked on its own (logoClicked: You Spin Me Round). The arc gets an outer group to animate (a CSS
+   * transform would replace its own tilt), and a see-through disc over the whole "o" catches clicks in its hole.
+   */
+  async function inlineHeroLogo(picture) {
+    try {
+      const response = await fetch(picture.src);
+      if (!response.ok) return;
+      const svg = new DOMParser().parseFromString(await response.text(), "image/svg+xml").documentElement;
+      if (svg.nodeName !== "svg") return;
+      svg.querySelector("title")?.remove();
+      const [track, arc] = svg.querySelectorAll("circle");
+      if (!track || !arc) return;
+      const spin = document.createElementNS(svg.namespaceURI, "g");
+      spin.setAttribute("class", "hero-o-arc");
+      const tilt = document.createElementNS(svg.namespaceURI, "g");
+      tilt.setAttribute("transform", arc.getAttribute("transform") ?? "");
+      arc.removeAttribute("transform");
+      arc.setAttribute("class", "hero-o-dash");
+      // Its lengths, for the animation, from the file (whatever the logo's size): the arc as drawn, and the whole way round.
+      const full = 2 * Math.PI * Number(arc.getAttribute("r"));
+      const drawn = parseFloat(arc.getAttribute("stroke-dasharray")) || full * 0.66;
+      svg.style.setProperty("--o-drawn", `${drawn} ${full}`);
+      svg.style.setProperty("--o-empty", `0 ${drawn + full}`);
+      svg.style.setProperty("--o-full", `${full} 0`);
+      arc.replaceWith(spin);
+      tilt.appendChild(arc);
+      spin.appendChild(tilt);
+      const hit = track.cloneNode();
+      Object.entries({ class: "hero-o", fill: "transparent", stroke: "transparent" }).forEach(([key, value]) => hit.setAttribute(key, value));
+      svg.appendChild(hit);
+      svg.setAttribute("class", "hero-lockup");
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "Cheevio");
+      if (picture.isConnected) picture.replaceWith(document.importNode(svg, true));
+    } catch {
+      // The picture stays: everything but the "o" works the same.
+    }
+  }
+
+  // You Spin Me Round: a click on the logo's "o" (the ring) loads it, empty to 100%, then back (css/styles.css,
+  // .hero-lockup--loading). Not a click for the counted ones (LOGO_UNLOCKS); one load at a time.
+  function loadLogoRing(svg) {
+    if (svg.classList.contains("hero-lockup--loading")) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return unlockSite("you-spin-me-round");
+    svg.classList.add("hero-lockup--loading");
+    svg.querySelector(".hero-o-dash").addEventListener("animationend", () => {
+      svg.classList.remove("hero-lockup--loading");
+      unlockSite("you-spin-me-round");
+    }, { once: true });
   }
 
   // The logo's hidden site achievements (SITE_ACHIEVEMENTS): clicks in one visit → the achievement.
@@ -978,6 +1050,7 @@
   let logoClicks = 0;
 
   function logoClicked(button, event) {
+    if (event.target.closest?.(".hero-o")) return loadLogoRing(event.target.closest("svg"));
     logoClicks++;
     const unlock = LOGO_UNLOCKS[logoClicks] && !siteUnlocked(LOGO_UNLOCKS[logoClicks]) ? LOGO_UNLOCKS[logoClicks] : "";
     // The pop: restarted on every click (the reflow lets the same animation run again).
@@ -1031,6 +1104,7 @@
     ["grinder", "Grinder", "30 logo clicks. Sadly, this one doesn't count towards your Hunt Score.", true, true],
     ["nice", "69 clicks", "Nice.", true, true],
     ["cookie-clicker", "Cookie Clicker Enthusiast", "Clicked the Cheevio logo 100 times. Are you okay?", true, true],
+    ["you-spin-me-round", "You Spin Me Round", "Clicked the o in the Cheevio logo and watched it load all the way to 100%.", true, false],
     ["among-the-best", "Among the Best", "Made the top 10 of your country's scoreboard.", false, false],
     ["very-best", "The Very Best", "Number one in your country. Like no one ever was.", false, true],
     ["home-alone", "Home Alone", "The only hunter on Cheevio right now.", true, false],
@@ -1310,6 +1384,7 @@
     "psychosis": "They're hiring test subjects.",
     "say-my-name": "You're goddamn right.",
     "gta": "San Andreas. You still know it by heart.",
+    "you-spin-me-round": "One letter in the logo is still loading.",
   };
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
   const FEAT_GROUPS = [
@@ -1337,7 +1412,7 @@
     ["Visits and time", "regular loyal carry-on this-is-the-way sixty-six-days ithaca touch-grass weekend-off morning-coffee night-owl devils-hour "
       + "samurai high-noon patient-zero five-nights friday-13 ho-ho-ho new-year summer-sale early-adopter anniversary home-alone group-activity "
       + "blake tread-lightly offline-mode shift-tab"],
-    ["Secrets", "curious grinder nice cookie-clicker meow gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
+    ["Secrets", "curious grinder nice cookie-clicker you-spin-me-round meow gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
       + "gravity quick-draw hello-there is-anyone-there coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
       + "keyboard-warrior flowers psychosis amaze snake tails"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking"],
@@ -1377,7 +1452,7 @@
   const steamProven = () => api.signedIn() && Boolean(myProfile()?.steamid) && memory.get("cheevio.accountSteam") === myProfile().steamid;
   // Added in the last batch: "New" on the cheevos page even for a browser that never had a list of the known ones.
   const FEATS_RECENT = ["snake", "tails", "peaceful-life", "five-more-minutes", "half-a-day", "nice-run", "welcome-back",
-    "one-more-turn", "triple-digits", "honest-work", "year-of-my-life", "wrong-button", "no-thoughts"];
+    "one-more-turn", "triple-digits", "honest-work", "year-of-my-life", "wrong-button", "no-thoughts", "you-spin-me-round"];
   const DRG_APPID = 548430;   // Deep Rock Galactic (Found Carl!)
   const OWNER_STEAMID = "76561198236452270";   // Sylent ([REDACTED])
   const recentOpens = [];   // [steamid, when] of the profiles opened in the last minute (Speedrunner)
@@ -4153,7 +4228,7 @@
       box.setAttribute("aria-label", "Who gave a GG");
       box.tabIndex = -1;
       const list = make("ul", "gg-pop-list");
-      list.appendChild(make("li", "gg-pop-note", "Loading…"));
+      list.appendChild(showLoading(make("li", "gg-pop-note")));
       box.append(make("h3", "social-card-title", `${format.number(count)} GG`), list);
       close = dropUnder(who, box, () => { close = null; });
       box.focus({ preventScroll: true });
@@ -4558,7 +4633,7 @@
       const button = make("button", "button button--small", "…");
       button.type = "button";
       button.disabled = true;
-      const line = make("span", "hunter-edit-status", "Checking…");
+      const line = showLoading(make("span", "hunter-edit-status"), "Checking…");
       line.setAttribute("role", "status");
       let hidden = false;
       const draw = (answer) => {
@@ -6937,7 +7012,7 @@
           status.textContent = `Loaded ${done} of ${done + queue.length}…`;
         }
       };
-      status.textContent = "Loading…";
+      showLoading(status);
       await Promise.all(Array.from({ length: LOAD_AT_ONCE }, next));
       running = false;
       stop.hidden = true;
@@ -7053,7 +7128,7 @@
       }
     };
     const load = async () => {
-      status.textContent = "Loading…";
+      showLoading(status);
       try {
         const answer = await api.adminComments(last, onlyFlagged);
         draw(answer.comments ?? []);
@@ -7142,7 +7217,7 @@
     const USAGE = { requests: "Worker requests", cpuMs: "Worker CPU time (ms)", objectRequests: "Durable Object requests",
       objectGbSeconds: "Durable Object duration (GB-s)", rowsRead: "Rows read", rowsWritten: "Rows written" };
     const load = async () => {
-      status.textContent = "Loading…";
+      showLoading(status);
       try {
         const report = await api.adminGuard();
         const steam = report.steam ?? {};
@@ -7387,7 +7462,7 @@
       search, status, list);
 
     const load = async () => {
-      status.textContent = "Loading…";
+      showLoading(status);
       try {
         const { total, accounts } = await api.accountsList(query.value.trim());
         status.textContent = query.value.trim()
@@ -7447,7 +7522,7 @@ Type the name to confirm:`) !== row.name) return;
         more.addEventListener("click", async () => {
           if (details) { details.remove(); details = null; more.setAttribute("aria-expanded", "false"); return; }
           details = make("div", "admin-details");
-          details.textContent = "Loading…";
+          showLoading(details);
           item.appendChild(details);
           more.setAttribute("aria-expanded", "true");
           drawDetails(row.name, details);
@@ -7779,7 +7854,7 @@ Type the name to confirm:`) !== row.name) return;
       }, { disabled: !recent.length && !games.length })));
 
     // Saved stats (counted from the browser's database: filled in when it answers).
-    const statsNote = make("p", "settings-note", "Counting…");
+    const statsNote = showLoading(make("p", "settings-note"), "Counting…");
     const clearStats = button("Clear", async () => {
       clearStats.disabled = true;
       try { await store.clear(); } catch { statsNote.textContent = "Couldn't clear them just now. Try again."; clearStats.disabled = false; return; }
@@ -8915,7 +8990,9 @@ Type the name to confirm:`) !== row.name) return;
       const id = turnstile.render(widget, {
         sitekey, theme: "dark",
         callback: async (token) => {
-          say("Checking…");
+          showLoading(status, "Checking…");
+          status.className = "human-status";
+          status.hidden = false;
           try {
             await api.human(token);
             widget.hidden = true;
@@ -9261,12 +9338,13 @@ Type the name to confirm:`) !== row.name) return;
       && !refreshWait() && (lookups?.unlimited || openedToday().includes(profile.steamid));   // never spends a lookup unasked
   }
 
-  // The Cheevio ring (the logo's "o", assets/mark/cheevio-mark-for-dark-bg.svg) drawn inline, so it can move: its crimson arc
-  // goes round the grey track (css/styles.css, .loader-mark).
+  // Cheevio's loading animation, everywhere (makeLoading, the profile loader): the ring (the logo's "o",
+  // assets/mark/) on its grey track, its crimson arc stretching and shrinking while it spins (css/styles.css,
+  // .loader-ring and .loader-arc). The arc's own tilt on an inner group: a CSS transform would replace it.
   const LOADER_MARK = '<svg viewBox="0 0 32 32" width="64" height="64" aria-hidden="true">'
     + '<circle class="loader-track" cx="16" cy="16" r="9.5" fill="none" stroke-width="7"/>'
-    + '<g class="loader-ring"><circle cx="16" cy="16" r="9.5" fill="none" stroke="currentColor" stroke-width="7" '
-    + 'stroke-linecap="round" stroke-dasharray="37.77 59.69" transform="rotate(-68.891 16 16)"/></g></svg>';
+    + '<g class="loader-ring"><g transform="rotate(-68.891 16 16)"><circle class="loader-arc" cx="16" cy="16" r="9.5" fill="none" '
+    + 'stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-dasharray="37.77 59.69"/></g></g></svg>';
 
   /** Have `fn` called as `state`'s games arrive (null: stop). */
   const watch = (state, fn) => {
@@ -9881,7 +9959,7 @@ Type the name to confirm:`) !== row.name) return;
         retry.title = "The crown and rosettes couldn't be loaded just now";
         retry.addEventListener("click", () => {
           retry.disabled = true;
-          retry.textContent = "Loading honours…";
+          showLoading(retry, "Loading honours…");
           climbs.delete(profile.steamid);
           askHonours();
         });
@@ -11044,7 +11122,8 @@ Type the name to confirm:`) !== row.name) return;
       const done = known
         ? make("span", `playing-done${summary.perfect ? " playing-done--perfect" : ""}`, summary.perfect ? "Perfect" : `${Math.floor(summary.completion)}% complete`)
         : make("span", "playing-done playing-done--unknown", summary?.loaded ? (achievementsHidden(profile, player.progress) ? "Achievements hidden" : "No achievements")
-          : player.failed.has(game.appid) ? "Couldn't load" : "Loading…");
+          : player.failed.has(game.appid) ? "Couldn't load" : "");
+      if (!known && !summary?.loaded && !player.failed.has(game.appid)) showLoading(done);
       text.append(make("span", "spotlight-name", game.name), done);
       if (known) text.appendChild(make("span", "spotlight-facts", `${format.number(summary.unlocked)}/${format.number(summary.total)} achievements`));
       card.append(art, text);

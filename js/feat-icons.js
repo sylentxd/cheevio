@@ -200,6 +200,7 @@
   LINE["last-mile"] = "<path d=\"M3 21.5L9 3.5M21 21.5L15 3.5M12 6v2.5M12 12v2.5M12 18v3\"/><path d=\"M15.5 2.5v6\"/><path d=\"M15.5 2.5h5l-1.3 1.6 1.3 1.6h-5\" fill=\"currentColor\" fill-opacity=\".35\"/>";
   LINE["dj"] = "<circle cx=\"10\" cy=\"13\" r=\"8\"/><circle cx=\"10\" cy=\"13\" r=\"2.5\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M10 7.5a5.5 5.5 0 0 1 5.5 5.5\"/><path d=\"M19.5 2.5v6.2\"/><circle cx=\"18\" cy=\"9\" r=\"1.6\" fill=\"currentColor\"/><path d=\"M19.5 2.5l2.5 1\"/>";
   const FEAT_LINE = {
+    "you-spin-me-round": "question",   // (a question mark, even unlocked: the secret stays a secret)
     "iron-will": "iron-will",
     "window-shopping": "window-shopping",
     "peer-pressure": "peer-pressure",
