@@ -4280,11 +4280,14 @@
   }
 
   const FAVORITES = 12;   // favorite games on a profile, at most (worker/social.js: FAVORITES is the same)
+  const HUNTS = 4;        // games pinned as "Hunting right now", at most (worker/social.js: HUNTS is the same)
+  const PERFECT_PICKS = 7;   // perfect games picked for a profile's wall, at most (worker/social.js: PERFECT_PICKS is the same)
   // The pictures beside some of a profile's card titles: our own SVG.
   const CARD_ICONS = {
     favorites: '<path d="M12 20.5 4.2 12.800a4.900 4.900 0 0 1 0-7 4.900 4.900 0 0 1 7 0l.8.8.8-.8a4.900 4.900 0 0 1 7 7Z"/>',
     showcase: '<path d="M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M7 5.500H4V7a3 3 0 0 0 3 3M17 5.500h3V7a3 3 0 0 1-3 3M12 14v3.500M8.500 20.500h7M10 17.500h4v3h-4Z"/>',
     help: '<path d="M7.600 13.200V6.300a1.550 1.550 0 0 1 3.100 0v4.900M10.700 10.800V4a1.550 1.550 0 0 1 3.100 0v6.800M13.800 11V5.400a1.550 1.550 0 0 1 3.100 0V12"/><path d="M16.900 9a1.550 1.550 0 0 1 3.100 0v6a6.500 6.500 0 0 1-6.500 6.500c-2.500 0-4.200-.9-5.500-2.800l-3.700-5.200a1.600 1.600 0 0 1 2.500-2l1.800 2.100"/>',
+    hunting: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.500"/><path d="M12 2v4.500M12 17.500V22M2 12h4.500M17.500 12H22"/>',
     perfects: '<circle cx="12" cy="9" r="6"/><path d="m12 6 .95 1.950 2.150.3-1.550 1.500.37 2.150L12 10.900l-1.920 1 .37-2.150L8.900 8.250l2.150-.3z"/><path d="M8.600 13.900 7 21.500l5-2.600 5 2.600-1.600-7.600"/>',
   };
   // What kind of hunter a profile's Steam numbers say they are (showSocialProfile: makeHunterType): the first that
@@ -4363,9 +4366,10 @@
    * A box to pick a game: any on your Steam account by name (`recent`, the ones hunted lately, first; not those
    * in `taken`), or any at all by its Steam store link or app ID. onPick(appid) may throw: shown under it.
    */
-  function makeGamePicker(recent, onPick, taken = []) {
+  function makeGamePicker(recent, onPick, taken = [], only = null) {
     const skip = new Set(taken.map((game) => game.appid));
-    let games = recent.filter((game) => game.name && !skip.has(game.appid));
+    const allowed = (appid) => !only || only.has(appid);   // (only: just these games, say your perfect ones; no store links)
+    let games = recent.filter((game) => game.name && !skip.has(game.appid) && allowed(game.appid));
     let missing = "Looking through your Steam games…";   // said when nothing matches
     let picking = false;
     const box = make("div", "game-picker");
@@ -4393,7 +4397,7 @@
       // (Names that start with it first.)
       const found = [...matches.filter((game) => game.name.toLowerCase().startsWith(find)), ...matches.filter((game) => !game.name.toLowerCase().startsWith(find))]
         .slice(0, 40).map((game) => [game.appid, game.name]);
-      if (appid && !found.some(([id]) => id === appid)) found.unshift([appid, games.find((game) => game.appid === appid)?.name ?? `Steam app ${appid}`]);
+      if (appid && allowed(appid) && !found.some(([id]) => id === appid)) found.unshift([appid, games.find((game) => game.appid === appid)?.name ?? `Steam app ${appid}`]);
       list.replaceChildren(...found.map(([id, name]) => {
         const button = make("button", "social-pick-chip", name);
         button.type = "button";
@@ -4412,9 +4416,9 @@
     loadMyGames().then(({ linked, games: all }) => {
       if (all?.length) {
         const first = new Set(games.map((game) => game.appid));
-        games = [...games, ...all.filter((game) => !first.has(game.appid) && !skip.has(game.appid))];
-        input.placeholder = `Search your ${format.number(all.length)} games, or paste a Steam store link`;
-        missing = "No game with that name on your Steam account. Any other: paste its Steam store link.";
+        games = [...games, ...all.filter((game) => !first.has(game.appid) && !skip.has(game.appid) && allowed(game.appid))];
+        input.placeholder = only ? `Search your ${format.number(only.size)} perfect games` : `Search your ${format.number(all.length)} games, or paste a Steam store link`;
+        missing = only ? "None of your perfect games has that name." : "No game with that name on your Steam account. Any other: paste its Steam store link.";
       } else missing = linked ? "Couldn't read your Steam games (are your game details private?). Paste the game's Steam store link instead."
         : "Link your Steam profile to pick from your games, or paste a Steam store link.";
     }, () => { missing = "Couldn't read your Steam games right now. Paste the game's Steam store link instead."; })
@@ -4822,7 +4826,8 @@
 
       // Main: their latest perfect games (Steam), their favorite games, the showcase, the cheevos they unlocked
       // lately, and the guestbook's latest.
-      if (library?.perfects?.length) parts.main.set("perfects", makePerfectWall(library.perfects));
+      if (library?.perfects?.length) parts.main.set("perfects", makePerfectWall());
+      if (self || profile.hunts?.length) parts.main.set("hunting", makeHunting());
       if (self || profile.favorites?.length) parts.main.set("favorites", makeFavorites());
       if (self || picked.length) parts.main.set("showcase", makeShowcase(true));
       const latest = owned.map((id) => ({ item: `feat:${id}`, at: Number(profile.unlocked[id]) || 0 }))
@@ -4887,9 +4892,9 @@
      * every card then has buttons to move it up or down its column, or hide it. Kept as you go.
      */
     function arrangeOverview(parts) {
-      const usual = { main: ["perfects", "favorites", "showcase", "latest", "guestbook"],
+      const usual = { main: ["perfects", "hunting", "favorites", "showcase", "latest", "guestbook"],
         side: ["type", "neighbours", "mutual", "help", "progress", "friends", "steam"], off: [] };
-      const names = { perfects: "Perfect games", favorites: "Favorite games", showcase: "Cheevo showcase",
+      const names = { perfects: "Perfect games", hunting: "Hunting right now", favorites: "Favorite games", showcase: "Cheevo showcase",
         latest: "Latest cheevos", guestbook: "Guestbook", type: "Hunter type", neighbours: "Joined the same week", mutual: "Friends in common",
         help: "Needs help with", progress: "Cheevo progress", friends: "Friends", steam: "Steam" };
       const copy = (from) => ({ main: [...from.main], side: [...from.side], off: [...from.off] });
@@ -5177,27 +5182,145 @@
       return card(title, faces, ...(note ? [make("p", "social-note", note)] : []));
     }
 
-    /** Their latest perfect games, as a wall of tiles; past the wall, the rest on their Steam stats. */
-    function makePerfectWall(games) {
-      const all = Math.max(totals.perfect, games.length);
-      const shown = all > games.length ? games.slice(0, -1) : games;   // (the last place for "+N more")
-      const grid = make("div", "game-tiles perfect-wall");
-      for (const game of shown) {
-        const tile = makeGameTile(game, steam.steamid);
-        if (game.at) tile.title = `Perfect since ${format.date(game.at)}`;
-        grid.appendChild(tile);
-      }
-      if (all > shown.length) {
-        const more = makeNavLink("perfect-wall-more", { u: steam.steamid });
-        more.textContent = `+${format.number(all - shown.length)} more`;
-        more.title = `All ${self ? "your" : "their"} games, on ${self ? "your" : "their"} Steam stats`;
-        grid.appendChild(more);
-      }
-      const title = makeCardTitle("perfects", "Perfect games");
-      title.appendChild(make("span", "social-card-count", format.number(all)));
+    /**
+     * Their perfect games, as a wall of tiles: the latest, the oldest, or ones they picked (library.perfectsMode;
+     * worker/social.js: perfects-show); past the wall, the rest on their Steam stats. Yours: Edit to choose which.
+     */
+    function makePerfectWall() {
       const box = card("");
       box.classList.add("social-card--perfects");
-      box.append(title, grid);
+      let editing = false;
+      let mode = library.perfectsMode ?? "recent";
+      let games = library.perfects ?? [];
+      const hint = make("p", "social-error perfect-wall-error");
+      // Saved one after the other, so the last choice stays. A new order ("recent", "oldest"): its games from the profile again.
+      let saving = Promise.resolve();
+      const save = (appids = []) => {
+        hint.textContent = "";
+        const asked = { mode, appids };
+        saving = saving.then(() => api.account("perfects-show", asked)).then(async () => {
+          if (asked.mode === "chosen") return;
+          const answer = await api.account("profile", { name: profile.name });
+          if (mode !== asked.mode) return;   // changed again meanwhile
+          games = answer?.profile?.steam?.library?.perfects ?? games;
+          draw();
+        }).catch((error) => { hint.textContent = `Couldn't save it: ${error.message}`; });
+      };
+      const draw = () => {
+        const all = Math.max(totals.perfect, games.length);
+        const chosen = mode === "chosen";
+        const shown = !chosen && all > games.length ? games.slice(0, -1) : games;   // (the last place for "+N more")
+        const grid = make("div", "game-tiles perfect-wall");
+        for (const game of shown) {
+          const tile = makeGameTile(game, steam.steamid);
+          if (game.at) tile.title = `Perfect since ${format.date(game.at)}`;
+          if (!(editing && chosen)) { grid.appendChild(tile); continue; }
+          const cell = make("div", "game-tile-cell");
+          const remove = make("button", "social-link-button", "Remove");
+          remove.type = "button";
+          remove.setAttribute("aria-label", `Remove ${game.name}`);
+          remove.addEventListener("click", () => { games = games.filter((other) => other.appid !== game.appid); save(games.map((it) => it.appid)); draw(); });
+          cell.append(tile, remove);
+          grid.appendChild(cell);
+        }
+        if (all > shown.length && !editing) {
+          const more = makeNavLink("perfect-wall-more", { u: steam.steamid });
+          more.textContent = `+${format.number(all - shown.length)} more`;
+          more.title = `All ${self ? "your" : "their"} games, on ${self ? "your" : "their"} Steam stats`;
+          grid.appendChild(more);
+        }
+        const title = makeCardTitle("perfects", "Perfect games");
+        title.appendChild(make("span", "social-card-count", format.number(all)));
+        const head = make("div", "social-card-head");
+        head.appendChild(title);
+        if (self) {
+          const edit = make("button", "button button--small", editing ? "Done" : "Edit");
+          edit.type = "button";
+          edit.addEventListener("click", () => { editing = !editing; draw(); });
+          head.appendChild(edit);
+        }
+        const parts = [head];
+        if (editing) {
+          const choices = make("div", "segmented perfect-wall-modes");
+          for (const [id, label] of [["recent", "Most recent"], ["oldest", "Oldest"], ["chosen", "Pick my own"]]) {
+            const button = make("button", "segmented-button", label);
+            button.type = "button";
+            button.setAttribute("aria-pressed", String(mode === id));
+            button.addEventListener("click", () => {
+              if (mode === id) return;
+              mode = id;
+              // Picking starts from what's on the wall now (at most PERFECT_PICKS); the others: their games come with the save.
+              if (id === "chosen") games = games.slice(0, PERFECT_PICKS);
+              save(id === "chosen" ? games.map((game) => game.appid) : []);
+              draw();
+            });
+            choices.appendChild(button);
+          }
+          parts.push(choices);
+        }
+        parts.push(games.length ? grid : make("p", "social-empty", `Pick up to ${PERFECT_PICKS} of your perfect games.`));
+        if (editing && chosen && games.length < PERFECT_PICKS) {
+          const mine = new Set(library.perfectIds ?? games.map((game) => game.appid));
+          parts.push(makeGamePicker(library.games ?? [], async (appid) => {
+            const known = [...(library.games ?? []), ...games].find((game) => game.appid === appid);
+            const name = known?.name ?? (await loadMyGames().catch(() => null))?.games?.find((game) => game.appid === appid)?.name ?? "";
+            games = [...games, { appid, name, header: known?.header || headerImage(appid) }];
+            save(games.map((game) => game.appid));
+            draw();
+          }, games, mine));
+        }
+        parts.push(hint);
+        box.replaceChildren(...parts);
+      };
+      draw();
+      return box;
+    }
+
+    /** "Hunting right now": up to HUNTS games they pinned, each with how far they are in it (as Cheevio last loaded it). */
+    function makeHunting() {
+      const box = card("");
+      box.classList.add("social-card--hunting");
+      let editing = false;
+      const draw = () => {
+        const games = profile.hunts ?? [];
+        const grid = make("div", "game-tiles hunting-tiles");
+        for (const game of games) {
+          const cell = make("div", "game-tile-cell");
+          cell.appendChild(tileFor(game));
+          if (game.total > 0) {
+            const share = Math.min(1, game.got / game.total);
+            const bar = make("span", "hunting-bar");
+            const fill = make("i");
+            fill.style.width = `${(share * 100).toFixed(1)}%`;
+            bar.appendChild(fill);
+            const meta = make("span", "hunting-meta");
+            meta.append(make("span", "", `${format.number(game.got)} / ${format.number(game.total)}`), make("strong", "", `${Math.floor(share * 100)}%`));
+            cell.append(bar, meta);
+          }
+          if (editing) cell.appendChild(makeTakeOut(game, "hunt-remove", (answer) => { profile.hunts = answer.hunts; draw(); }));
+          grid.appendChild(cell);
+        }
+        const head = make("div", "social-card-head");
+        head.appendChild(makeCardTitle("hunting", "Hunting right now"));
+        if (self) {
+          const edit = make("button", "button button--small", editing ? "Done" : games.length ? "Edit" : "Pin games");
+          edit.type = "button";
+          edit.addEventListener("click", () => { editing = !editing; draw(); });
+          head.appendChild(edit);
+        }
+        box.replaceChildren(head, games.length ? grid : make("p", "social-empty", `Pin up to ${HUNTS} games you're going for right now.`));
+        if (self && editing && games.length < HUNTS) {
+          box.appendChild(makeGamePicker(library?.games?.filter((game) => game.got < game.total) ?? [], async (appid) => {
+            const answer = await api.account("hunt-add", { appid });
+            // (Its progress: from the games Cheevio has of theirs, when it's one of them; the rest with the next visit.)
+            const known = new Map((library?.games ?? []).map((game) => [game.appid, game]));
+            profile.hunts = answer.hunts.map((game) => ({ ...game, ...(known.has(game.appid) ? { got: known.get(game.appid).got, total: known.get(game.appid).total } : {}),
+              ...(profile.hunts ?? []).find((old) => old.appid === game.appid) }));
+            draw();
+          }, games));
+        }
+      };
+      draw();
       return box;
     }
 

@@ -494,6 +494,8 @@ export default {
         steamFacts: (steamids, withRank) => board(env, (it) => it.socialFacts(steamids, withRank)),
         // (Their games as Cheevio last loaded them: only once their profile was opened on Cheevio.)
         steamGames: (steamid) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).summary(40) : null),
+        // Their progress in some games ("Hunting right now"): { <appid>: { got, total } }.
+        steamProgress: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).progressOf(appids) : null),
         // Rate their kept games that aren't yet (see rateKept), after the answer.
         rate: (steamid) => ctx.waitUntil(rateKept(steamid, env, ctx).catch((error) => console.error("rating:", error))),
         // Their weekly challenge honours: { champion, championFor, medals } (whichever they have).
@@ -3552,8 +3554,9 @@ export class AchievementStore extends DurableObject {
    * of them. Counted by SQLite itself (no JSON read here), and reading doesn't keep the store any longer.
    * Also: `hunting`, the game they're hunting now (see HUNTING_DAYS), with `week`, its unlocks this week (the
    * weekly challenge's, from Monday); `perfects`, the latest perfect games ({ appid, at }, PERFECT_WALL at most);
-   * `rarity`, the unlocks with a known percentage (`got`) and the rare ones (`rare`); and `unrated`, the games
-   * not rated yet (rateKept).
+   * `rarity`, the unlocks with a known percentage (`got`) and the rare ones (`rare`); `unrated`, the games
+   * not rated yet (rateKept); and `perfectAll`, every perfect game ({ appid, at }, the latest first: accounts.js
+   * picks the Overview's wall from it, as its owner chose).
    */
   async summary(limit = 40) {
     const owned = JSON.parse(this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games ?? "{}");
@@ -3581,7 +3584,8 @@ export class AchievementStore extends DurableObject {
         AND json_extract(value, '$.achieved') AND json_extract(value, '$.time') >= ?`, latest.appid, challengeWeek(now).start).toArray()[0]?.n ?? 0;
       hunting = { appid: latest.appid, got: latest.got, total: latest.total, last: latest.last, week };
     }
-    const perfects = rows.filter((row) => row.got >= row.total).slice(0, PERFECT_WALL).map((row) => ({ appid: row.appid, at: row.last || 0 }));
+    const perfectAll = rows.filter((row) => row.got >= row.total).map((row) => ({ appid: row.appid, at: row.last || 0 }));
+    const perfects = perfectAll.slice(0, PERFECT_WALL);
 
     const rated = this.sql.exec("SELECT appid, got, rare FROM rarity").toArray();
     const ratedIds = new Set(rated.map((row) => row.appid));
@@ -3593,7 +3597,19 @@ export class AchievementStore extends DurableObject {
       rarity.rare += row.rare || 0;
     }
     const unrated = rows.filter((row) => !ratedIds.has(row.appid)).length;
-    return { totals, games, hunting, perfects, rarity, unrated };
+    return { totals, games, hunting, perfects, perfectAll, rarity, unrated };
+  }
+
+  /** Their progress in these games, as kept: { <appid>: { got, total } } (a game not kept: left out). */
+  async progressOf(appids) {
+    const out = {};
+    for (const appid of appids.slice(0, 20)) {
+      const row = this.sql.exec(`SELECT json_array_length(data) AS total,
+          (SELECT COUNT(*) FROM json_each(games.data) WHERE json_extract(value, '$.achieved')) AS got
+        FROM games WHERE appid = ?`, appid).toArray()[0];
+      if (row?.total > 0) out[appid] = { got: row.got, total: row.total };
+    }
+    return out;
   }
 
   /** Used now: delete it all STORE_DAYS from now (moved on by each use, at most once a day). */

@@ -3938,10 +3938,22 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .social-card-title--icon svg { flex: none; width: 1.15rem; height: 1.15rem; color: var(--accent, var(--legendary)); }
 .social-card--favorites { --accent: #ff5c86; }
 .social-card--help { --accent: #5cd6ff; }
-.social-card--favorites, .social-card--help { border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+.social-card--favorites, .social-card--help, .social-card--hunting { border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
   background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 14%, var(--panel)), var(--panel) 65%);
   box-shadow: 0 0 26px -10px color-mix(in srgb, var(--accent) 55%, transparent); }
-.social-card--favorites > .social-card-title, .social-card--help > .social-card-title { color: var(--text); }
+.social-card--favorites > .social-card-title, .social-card--help > .social-card-title, .social-card--hunting .social-card-title { color: var(--text); }
+/* A card's title with a button at its right (Edit, Done): Perfect games, Hunting right now. */
+.social-card-head { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.8rem; }
+.social-card-head .social-card-title { flex: 1; min-width: 0; margin: 0; }
+/* "Hunting right now" (makeHunting): the games they pinned, each with a progress bar, in progress green. */
+.social-card--hunting { --accent: var(--progress); }
+.hunting-bar { display: block; height: 4px; border-radius: 999px; background: #1c1c1c; overflow: hidden; }
+.hunting-bar i { display: block; height: 100%; background: var(--progress-gradient); }
+.hunting-meta { display: flex; justify-content: space-between; gap: 0.5rem; color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+.hunting-meta strong { color: var(--progress); font-weight: 600; }
+/* Perfect games, editing: the order (Most recent, Oldest, Pick my own) over the wall. */
+.perfect-wall-modes { margin-bottom: 0.9rem; }
+.perfect-wall-error:empty { display: none; }
 /* Perfect games (makePerfectWall): the latest as a wall of tiles in gold frames; "+N more" on to their stats. */
 .social-card--perfects { --accent: var(--perfect); }
 .social-card-count { padding: 0.05rem 0.5rem; border-radius: 999px; background: color-mix(in srgb, var(--perfect) 14%, transparent); color: #ff8aa8;

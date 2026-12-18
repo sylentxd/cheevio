@@ -36,6 +36,10 @@
      react    { name, item, on }    → { count, mine }
      showcase { ids }               → { showcase }
      favorite-add { appid } / favorite-remove { appid } → { favorites: [{ appid, name, header }] }   at most FAVORITES
+     hunt-add { appid } / hunt-remove { appid } → { hunts: [{ appid, name, header }] }   "Hunting right now": at most HUNTS
+     perfects-show { mode, appids } → { perfectsShow }   which perfect games the Overview shows: "recent" (the usual),
+                                       "oldest", or "chosen" (appids: at most PERFECT_PICKS, in order; accounts.js keeps
+                                       only the ones that are perfect)
      help-add { appid, note, achievements } / help-remove { appid }   → { help }   at most HELP_MAX games, each with up to
                                        HELP_WANTS achievements (their ids; none: the whole game). Again for the same game: changed.
                                        (names and pictures: looked up by accounts.js as a game is added, and kept)
@@ -93,10 +97,13 @@ const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "
 const OLD_EMOJIS = { rage: "angry", shock: "surprised", champ: "trophy" };
 const LEFT_ON_READ = 30 * 86400;      // seconds a friend request waited (Left on Read)
 const FAVORITES = 12;                 // (js/app.js: FAVORITES is the same)
+const HUNTS = 4;                      // games pinned as "Hunting right now" (js/app.js: HUNTS is the same)
+const PERFECT_PICKS = 7;              // perfect games picked for the Overview's wall (js/app.js: PERFECT_PICKS is the same)
+const PERFECTS_MODES = ["recent", "oldest", "chosen"];
 const REPLIES_MAX = 50;               // under one guestbook entry
 // The cards on a profile's Overview, by column, in their usual order (js/app.js: drawOverview makes them).
 const LAYOUT = {
-  main: ["perfects", "favorites", "showcase", "latest", "guestbook"],
+  main: ["perfects", "hunting", "favorites", "showcase", "latest", "guestbook"],
   side: ["type", "neighbours", "mutual", "help", "progress", "friends", "steam"],
 };
 const NEIGHBOURS = 8;                 // hunters shown who joined the same week as a profile's (neighboursOf)
@@ -109,7 +116,8 @@ const ALERT_DAYS = 30;                // how far back notifications go (friend r
 const ALERTS_SHOWN = 60;
 // Actions that can't change anyone's notifications: the counts kept in memory stay (alertCount).
 const ALERT_READS = ["profile", "people", "by-steam", "who-online", "friends", "feed", "here", "online", "banner", "showcase",
-  "favorite-add", "favorite-remove", "buddies", "my-games", "gg-list", "comment-pin", "layout", "steam-show", "steam-code", "steam-verify", "steam-unlink", "board-hide"];
+  "favorite-add", "favorite-remove", "buddies", "my-games", "gg-list", "comment-pin", "layout", "steam-show", "steam-code", "steam-verify", "steam-unlink", "board-hide",
+  "hunt-add", "hunt-remove", "perfects-show"];
 // The notifications, a query each (one UNION of them all is too much for Cloudflare's SQLite: at most 5 parts).
 // ?1: the account, ?2: only after this.
 const ALERTS = {
@@ -171,7 +179,7 @@ export function socialTables(sql) {
   for (const [column, type] of [["steamid", "TEXT"], ["steam_name", "TEXT"], ["steam_avatar", "TEXT"],
     ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"], ["banner", "TEXT"],
     ["last_seen", "INTEGER"], ["hide_online", "INTEGER DEFAULT 0"], ["here_at", "INTEGER"],
-    ["bio", "TEXT"], ["title", "TEXT"], ["favorites", "TEXT"], ["alerts_seen", "INTEGER"], ["pinned", "INTEGER"], ["layout", "TEXT"], ["number", "INTEGER"], ["steam_show", "TEXT"],
+    ["bio", "TEXT"], ["title", "TEXT"], ["favorites", "TEXT"], ["alerts_seen", "INTEGER"], ["pinned", "INTEGER"], ["layout", "TEXT"], ["number", "INTEGER"], ["steam_show", "TEXT"], ["hunts", "TEXT"], ["perfects_show", "TEXT"],
     ["comment_ban", "INTEGER DEFAULT 0"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
       sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
@@ -251,7 +259,7 @@ const PUBLIC_ACTIONS = ["profile", "people", "by-steam", "gg-list", "who-online"
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
   "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online",
   "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show",
-  "board-hide"];
+  "board-hide", "hunt-add", "hunt-remove", "perfects-show"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -261,6 +269,14 @@ function cleanLayout(asked) {
   const order = (column) => [...new Set([...list(asked?.[column]).filter((id) => LAYOUT[column].includes(id)), ...LAYOUT[column]])];
   const layout = { main: order("main"), side: order("side"), off: [...LAYOUT.main, ...LAYOUT.side].filter((id) => list(asked?.off).includes(id)) };
   return JSON.stringify(layout) === JSON.stringify({ ...LAYOUT, off: [] }) ? null : layout;
+}
+
+/** Which perfect games an Overview shows: { mode, appids } (appids: for "chosen" only, at most PERFECT_PICKS). */
+function cleanPerfectsShow(asked) {
+  const mode = PERFECTS_MODES.includes(asked?.mode) ? asked.mode : "recent";
+  const appids = mode === "chosen" && Array.isArray(asked.appids)
+    ? [...new Set(asked.appids.map(Number).filter((id) => Number.isInteger(id) && id > 0 && id < 1e10))].slice(0, PERFECT_PICKS) : [];
+  return { mode, appids };
 }
 
 /** The achievements a help request is about: [{ id, name, text, icon, percent }] (none: the whole game). */
@@ -328,6 +344,13 @@ export const socialMethods = {
       case "feed": return this.feed(me, now);
       case "favorite-add": return this.setFavorite(me, body, true);
       case "favorite-remove": return this.setFavorite(me, body, false);
+      case "hunt-add": return this.setHunt(me, body, true);
+      case "hunt-remove": return this.setHunt(me, body, false);
+      case "perfects-show": {
+        const perfectsShow = cleanPerfectsShow(body);
+        this.sql.exec("UPDATE accounts SET perfects_show = ? WHERE id = ?", perfectsShow.mode === "recent" ? null : JSON.stringify(perfectsShow), me.id);
+        return { body: { perfectsShow } };
+      }
       case "help-add": return this.askHelp(me, body, now);
       case "help-remove": {
         const appid = Number(body.appid) || 0;
@@ -530,6 +553,21 @@ export const socialMethods = {
 
   favoritesOf(row) { try { return JSON.parse(row.favorites || "[]"); } catch { return []; } },
 
+  huntsOf(row) { try { return JSON.parse(row.hunts || "[]"); } catch { return []; } },
+
+  /** Pin a game as "Hunting right now", or take it out: at most HUNTS. */
+  setHunt(me, body, on) {
+    const appid = Number(on ? body.game?.appid : body.appid) || 0;
+    const list = this.huntsOf(me).filter((game) => game.appid !== appid);
+    if (on) {
+      if (!appid) return { status: 400, body: { error: "Pick a game." } };
+      if (list.length >= HUNTS) return { status: 400, body: { error: `You're hunting ${HUNTS} games already. Take one out first.` } };
+      list.push(body.game);
+    }
+    this.sql.exec("UPDATE accounts SET hunts = ? WHERE id = ?", JSON.stringify(list), me.id);
+    return { body: { hunts: list } };
+  },
+
   setFavorite(me, body, on) {
     const appid = Number(on ? body.game?.appid : body.appid) || 0;
     const list = this.favoritesOf(me).filter((game) => game.appid !== appid);
@@ -715,6 +753,8 @@ export const socialMethods = {
         badge: row.badge || "", banner: row.banner || "", online: this.onlineOf(row, me, now),
         steam: row.steamid && steamShown ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
         favorites: hidden("favorites") ? [] : this.favoritesOf(row),
+        hunts: hidden("hunting") ? [] : this.huntsOf(row),
+        perfectsShow: (() => { try { return cleanPerfectsShow(JSON.parse(row.perfects_show || "null")); } catch { return cleanPerfectsShow(null); } })(),
         // (Hunting buddies: for themselves and their friends.)
         help: me && !hidden("help") && (me.id === row.id || this.areFriends(me.id, row.id)) ? this.helpOf(row, me) : null,
         neighbours: hidden("neighbours") ? null : this.neighboursOf(row, me),

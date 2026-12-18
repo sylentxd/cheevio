@@ -65,6 +65,7 @@ const BODY_MAX = 96 * 1024;
 export const ACCOUNT_STRICT = ["register-options", "register-verify", "login-options", "login-verify", "recover",
   "passkey-options", "passkey-verify", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set", "rename", "export"];
 const FRESH_SECONDS = 15 * 60;   // a first password, added to a passkey account: only this soon after signing in
+const PERFECT_WALL_SHOWN = 8;   // perfect games on an Overview's wall (cheevio.js: PERFECT_WALL; the last place: "+N more")
 const OLD_NAME_SECONDS = 30 * 86400;   // a name given up (renamed, or the account deleted) stays held this long: old ?p= links don't open a stranger
 const FEATS_SINCE = Date.UTC(2026, 11, 1) / 1000;   // no cheevo was unlocked before Cheevio had them
 const CLOCK_AHEAD = 300;         // a device's clock may run this far ahead (a cheevo's time past that: not kept)
@@ -84,7 +85,9 @@ const LOCK_MAX = 15 * 60;
  *   ownerSteamid             the owner's Steam profile (its account shows the owner's badge)
  *   steamGames(id)           { totals: { owned, started, perfect, achievements, completion, playtime },
  *                              games: [{ appid, got, total, last, playtime }], hunting: { appid, got, total, last, week },
- *                              perfects: [{ appid, at }], rarity: { got, rare }, unrated } (or null; hunting may be null)
+ *                              perfects: [{ appid, at }], perfectAll: [{ appid, at }], rarity: { got, rare }, unrated }
+ *                              (or null; hunting may be null)
+ *   steamProgress(id, appids) { <appid>: { got, total } }: their progress in those games, as kept
  *   rate(id)                 rates that player's kept games that aren't yet, after the answer (for rarity)
  *   honours(id)              { champion, championFor, medals: [gold, silver, bronze] }: whichever they have
  *   games(appids)            { <appid>: { name, header } }
@@ -110,7 +113,7 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     const store = env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts"));
     if (action === "steam-code") body.steamid = await helpers.resolve?.(String(body.profile ?? "").slice(0, 200)) ?? "";
     // A favorite, or a game to get help with: its name and picture, from Steam (never the page's word for it).
-    if (action === "favorite-add" || action === "help-add") {
+    if (action === "favorite-add" || action === "help-add" || action === "hunt-add") {
       const appid = Number(body.appid);
       let game = Number.isInteger(appid) && appid > 0 && appid < 1e10 ? (await helpers.games?.([appid]))?.[appid] : null;
       // (Not in the store any more: its name from their own Steam library.)
@@ -274,8 +277,14 @@ async function withSteam(action, body, helpers) {
       ]);
       const library = found?.totals?.started ? found : null;
       const perfects = facts.perfects.slice(0, 12);
+      // The Overview's wall of perfect games, as they chose (social.js: perfects-show): the latest, the oldest, or the
+      // ones they picked (only those still perfect; none left: the latest).
+      const show = body.profile.perfectsShow ?? { mode: "recent", appids: [] };
+      const every = library?.perfectAll ?? [];
+      const picked = show.mode === "chosen" ? show.appids.map((appid) => every.find((game) => game.appid === appid)).filter(Boolean) : [];
+      const wall = picked.length ? picked : show.mode === "oldest" ? every.slice(-PERFECT_WALL_SHOWN).reverse() : library?.perfects ?? [];
       // Every game named at once.
-      const appids = [...new Set([...perfects, ...(library?.games ?? []), ...(library?.perfects ?? []),
+      const appids = [...new Set([...perfects, ...(library?.games ?? []), ...wall,
         ...(library?.hunting ? [library.hunting] : [])].map((item) => item.appid))];
       const info = appids.length ? await Promise.resolve(helpers.games?.(appids)).catch(() => null) : null;
       const named = (list) => list.map((item) => ({ ...item, name: info?.[item.appid]?.name ?? "", header: info?.[item.appid]?.header ?? "" }));
@@ -285,9 +294,16 @@ async function withSteam(action, body, helpers) {
       // hunting now (named), and how many of their unlocks are rare.
       if (library) {
         body.profile.steam.library = {
-          totals: library.totals, games: named(library.games), perfects: named(library.perfects ?? []),
+          totals: library.totals, games: named(library.games), perfects: named(wall), perfectsMode: picked.length ? "chosen" : show.mode === "oldest" ? "oldest" : "recent",
+          // (Their own: every perfect game's appid, for picking the wall's.)
+          ...(body.viewer?.self ? { perfectIds: every.map((game) => game.appid) } : {}),
           hunting: library.hunting ? named([library.hunting])[0] : null, rarity: library.rarity ?? null,
         };
+        // "Hunting right now": how far they are in each pinned game, as kept.
+        if (body.profile.hunts?.length) {
+          const progress = await Promise.resolve(helpers.steamProgress?.(steamid, body.profile.hunts.map((game) => game.appid))).catch(() => null);
+          body.profile.hunts = body.profile.hunts.map((game) => ({ ...game, ...(progress?.[game.appid] ?? {}) }));
+        }
         // Games kept before rarity was (or whose percentages Steam didn't give): rated after this answer.
         if (library.unrated > 0) helpers.rate?.(steamid);
       }
@@ -741,7 +757,8 @@ export class Accounts extends DurableObject {
       account: { name: account.name, number: account.number ?? null, created: account.created, password: Boolean(account.password),
         renamed: account.renamed || null, badge: account.badge || "", banner: account.banner || "", steamShow: account.steam_show || "friends",
         showOnline: !account.hide_online, steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "" } : null,
-        showcase: parse(account.showcase, []), favorites: parse(account.favorites, []), layout: parse(account.layout, null) },
+        showcase: parse(account.showcase, []), favorites: parse(account.favorites, []), hunts: parse(account.hunts, []),
+        perfectsShow: parse(account.perfects_show, null), layout: parse(account.layout, null) },
       synced: { data: parse(account.data, null), version: account.version ?? 0, at: account.synced ?? null },
       signIns: all("SELECT device, created, seen FROM sessions WHERE account = ? ORDER BY seen DESC", id),
       passkeys: all("SELECT created, used FROM passkeys WHERE account = ? ORDER BY created", id),
