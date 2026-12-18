@@ -150,6 +150,14 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     const answer = await store.act(action, body, { origin, rpID, token, badge: helpers.badge ?? "", device: deviceLabel(request.headers.get("User-Agent")),
       net: String(helpers.network ?? "") });
     if (action === "here" && answer.account) await helpers.memberHere?.(answer.account);
+    // The scoreboard (cheevio.js): a verified account hiding its Steam profile, or asking whether it is; one that
+    // stops being verified (Steam unlinked or changed, the account deleted) back on it, if it hid itself.
+    if (answer.unhide) await helpers.boardHide?.(answer.unhide, false);
+    if (answer.boardHide) {
+      const board = await helpers.boardHide?.(answer.boardHide.steamid, answer.boardHide.hide);
+      if (!board) return json({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, headers);
+      answer.body = { hidden: board.hidden, by: board.who };
+    }
     if (action === "delete" && answer.body?.hunter) await helpers.dropHunter?.(answer.body.hunter);
     if (!answer.status || answer.status === 200) await withSteam(action, answer.body, helpers);
     return json(action === "delete" ? {} : answer.body, answer.status ?? 200, headers);
@@ -545,7 +553,7 @@ export class Accounts extends DurableObject {
         return { body: {} };
       case "delete":
         this.removeAccount(account);
-        return { body: { hunter: account.hunter } };
+        return { body: { hunter: account.hunter }, unhide: account.steamid || null };
       default:
         return { status: 404, body: { error: "No such thing." } };
     }
@@ -621,7 +629,7 @@ export class Accounts extends DurableObject {
     const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
     if (!account) return { status: 404, body: { error: "No account with that name." } };
     this.removeAccount(account);
-    return { body: { deleted: account.name }, hunter: account.hunter };
+    return { body: { deleted: account.name }, hunter: account.hunter, unhide: account.steamid || null };
   }
 
   /**

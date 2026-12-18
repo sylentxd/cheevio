@@ -122,7 +122,8 @@
     if (me && !among) params.me = me;
     if (country && !among) params.country = country;
     const data = await request("/scoreboard", params);
-    return { players: data.players ?? [], me: data.me ?? null, countries: data.countries ?? [], total: data.total ?? null, private: Boolean(data.private), since: data.since ?? "" };
+    return { players: data.players ?? [], me: data.me ?? null, countries: data.countries ?? [], total: data.total ?? null, private: Boolean(data.private), since: data.since ?? "",
+      meHidden: Boolean(data.meHidden) };
   };
 
   /**

@@ -4394,6 +4394,39 @@
     inner.append(about, side);
     banner.append(watermark, inner);
 
+    /**
+     * Your linked (verified) Steam profile on the scoreboards, or left off them (worker/social.js: board-hide). Nothing
+     * is lost: it's still counted (score, history, challenge weeks, rosettes), only not shown. One Cheevio took off stays off.
+     */
+    function makeBoardHide() {
+      const box = make("div", "hunter-edit-board");
+      const button = make("button", "button button--small", "…");
+      button.type = "button";
+      button.disabled = true;
+      const line = make("span", "hunter-edit-status", "Checking…");
+      line.setAttribute("role", "status");
+      let hidden = false;
+      const draw = (answer) => {
+        hidden = Boolean(answer.hidden);
+        button.hidden = answer.by === "owner";
+        button.textContent = hidden ? "Put me back on it" : "Hide me from it";
+        line.textContent = answer.by === "owner" ? "Cheevio took your profile off the scoreboard. Send a message to have it back."
+          : hidden ? "You're hidden from the scoreboards and the weekly challenge. You're still counted and keep your rosettes, so you come back right where you'd be."
+          : "You're on the scoreboard. Only verified profiles like yours can take themselves off.";
+      };
+      const ask = async (body) => {
+        button.disabled = true;
+        try { draw(await api.account("board-hide", body)); } catch (error) { line.textContent = error.message; }
+        button.disabled = false;
+      };
+      button.addEventListener("click", () => {
+        ask({ hide: !hidden });
+      });
+      ask({});
+      box.append(button, line);
+      return box;
+    }
+
     /** Yours, behind Edit: your name, banner colour, who sees your full stats, and on to your account. Each kept as you change it. */
     function makeEditPanel() {
       const panel = make("section", "social-card hunter-edit");
@@ -4468,7 +4501,11 @@
         }
         draw();
         part("Who sees your full stats", "div", row, showStatus);
-      } else part("Full stats", "div", makeMore("Link your Steam profile →", "steam"));
+        part("Scoreboard", "div", makeBoardHide());
+      } else {
+        part("Full stats", "div", makeMore("Link your Steam profile →", "steam"));
+        part("Scoreboard", "div", make("span", "hunter-edit-status", "Link your Steam profile to take it off the scoreboard (or put it back) yourself."));
+      }
       const settings = makeNavLink("hunter-edit-account", { account: "" });
       settings.textContent = "Account settings →";
       panel.appendChild(settings);
@@ -6259,8 +6296,9 @@
     ["Is my data stored anywhere?",
       "Your loaded stats are saved in your own browser, so your profile opens instantly next time. Cheevio's helper keeps Steam's answers for up to 30 days, so it doesn't ask Steam again for games you haven't played since. With an account, Cheevio also keeps its name (public: it's your hunter page's address, ?p=name), a password hash, the devices you're signed in on, "
       + `and ${ACCOUNT_SYNCS} (all of it on the Privacy page, ?privacy). `
-      + "Public profiles looked up on Cheevio get a place on the scoreboard. Rather not be on it? ",
-      ["Send a message", "https://www.sylent.eu/?site=Cheevio#contact"]],
+      + "Public profiles looked up on Cheevio get a place on the scoreboard. Rather not be on it? Make a Cheevio account, link your Steam profile, "
+      + "and hide yourself from your profile's Edit panel. Or ",
+      ["send a message", "https://www.sylent.eu/?site=Cheevio#contact"]],
     ["What if my profile is private?",
       "Cheevio can only see what Steam shows publicly. Set your profile and game details to Public in your ",
       ["Steam privacy settings ↗", STEAM_PRIVACY_URL]],
@@ -6882,7 +6920,8 @@ Type the name to confirm:`) !== row.name) return;
     section("Your choices",
       "Download everything your account keeps, as a file, from your account box. Sign out of any device from there too.",
       "Delete your account: everything it kept goes with it. What's saved in your browser stays until you clear it.",
-      "Rather not be on the scoreboard? Send a message, and your profile is taken off.");
+      "Rather not be on the scoreboard? With a Cheevio account and your Steam profile linked, hide yourself from your profile's Edit panel "
+      + "(and put yourself back the same way). Or send a message, and your profile is taken off.");
     const contact = make("p", "privacy-contact");
     contact.append("Questions about your data: ", makeLink("", "https://www.sylent.eu/?site=Cheevio#contact", "send a message"), ". Last updated December 16, 2026.");
     page.appendChild(contact);
@@ -8331,7 +8370,27 @@ Type the name to confirm:`) !== row.name) return;
   }
 
   /** The whole profile: stats, highlights, "Hunt next" and the games list. */
+  /**
+   * Game details private: Steam still lists the games, but every playtime is 0 and every achievement locked
+   * (it answers GetPlayerAchievements with 403, which the helper reads as "none yet"). Hiding only the playtime
+   * (Steam's own checkbox) keeps the achievements: those profiles have something unlocked, so they still show.
+   */
+  function gameDetailsHidden(profile) {
+    if (!profile.games.length || profile.games.some((game) => game.playtime > 0)) return false;
+    return !profile.games.some((game) => (player.progress.get(game.appid) ?? []).some((item) => item.achieved));
+  }
+
   function showLoadedProfile(input, profile) {
+    if (gameDetailsHidden(profile)) {
+      const refresh = makeRefresh(input);
+      const message = subMessage("This profile's game details are private",
+        "Steam shows its games but not their achievements or play time, so there's nothing for Cheevio to show. "
+        + "If it's yours, set \"Game details\" to Public in Steam's privacy settings, then Refresh.",
+        makeButtonLink("Steam privacy settings ↗", STEAM_PRIVACY_URL, true));
+      message.classList.add("message--private");   // Press F to Pay Respects
+      app.replaceChildren(makePlayerHeader(profile, refresh.box), message);
+      return;
+    }
     const shareButton = makeShareButton(() => shareCardForPlayer(profile));
     shareButton.addEventListener("click", () => {
       if (sawHigherScore && myProfile()?.steamid === profile.steamid) unlockSite("paul-allen");
@@ -10975,8 +11034,9 @@ Type the name to confirm:`) !== row.name) return;
     let countries;
     let total;
     let hidden;
+    let meHidden;
     try {
-      ({ players, me, countries, total, private: hidden, since: boardSince } = await api.scoreboard(BOARD_SIZE, mine?.steamid, country, among));
+      ({ players, me, countries, total, private: hidden, since: boardSince, meHidden } = await api.scoreboard(BOARD_SIZE, mine?.steamid, country, among));
     } catch (error) {
       if (turn === routeTurn) app.replaceChildren(makeMessage("The scoreboard didn't load", error.message));
       return;
@@ -11003,6 +11063,13 @@ Type the name to confirm:`) !== row.name) return;
       about.append(country
         ? `Public Steam profiles from ${countryName(country)} looked up on Cheevio, ranked by Hunt Score once all their games are counted.`
         : "Public Steam profiles looked up on Cheevio, ranked by Hunt Score once all their games are counted.");
+      // Rather not be here: the way off is a verified account (worker/social.js: board-hide).
+      const own = Boolean(accountInfo?.name);
+      about.append(" Rather not be listed? ", own
+        ? makeNavLink("", { p: accountInfo.name })
+        : makeNavLink("", { account: "" }));
+      about.lastChild.textContent = own ? "Hide yourself from your profile's Edit panel." : "Make a Cheevio account";
+      if (!own) about.append(", link your Steam profile, and hide yourself.");
     }
     intro.appendChild(about);
 
@@ -11095,7 +11162,7 @@ Type the name to confirm:`) !== row.name) return;
         shown.push(near);
       }
       // In one country's list, only when the player is one of them (no "isn't on the scoreboard" otherwise).
-      if (me || !country) intro.appendChild(makeMyPlace(mine, me, inTop));
+      if (me || !country) intro.appendChild(makeMyPlace(mine, me, inTop, meHidden));
       // Your own country's board (the helper only gives `me` there when you're from it): the top 10, and the top.
       if (country && Number.isInteger(me?.rank)) {
         if (me.rank <= 50) unlockSite("prime-asset");
@@ -11381,8 +11448,15 @@ Type the name to confirm:`) !== row.name) return;
   }
 
   /** "You're #12 · Jump to me", or why you aren't on the scoreboard yet. */
-  function makeMyPlace(mine, me, inTop) {
+  function makeMyPlace(mine, me, inTop, hiddenSelf = false) {
     const line = make("p", "board-mine");
+    if (!me && hiddenSelf) {
+      // Hidden by its own verified account (worker/social.js: board-hide): still counted, only not shown.
+      line.append(`${mine.name || "Your profile"} is hidden from the scoreboard. It's still counted: `,
+        accountInfo?.name ? makeNavLink("", { p: accountInfo.name }) : makeNavLink("", { account: "" }), " to show it again.");
+      line.querySelector("a").textContent = accountInfo?.name ? "edit your profile" : "sign in";
+      return line;
+    }
     if (!me) {
       line.append(`${mine.name || "Your profile"} isn't on the scoreboard yet. `,
         makeNavLink("", { u: mine.input }), " and let all its games load.");

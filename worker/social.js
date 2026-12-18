@@ -50,6 +50,8 @@
      steam-code { steamid }         → { code, steamid }   (cheevio.js turns the profile link into the steamid)
      steam-verify {}                → { steam }           the code found in that profile's summary
      steam-unlink {}                → {}
+     board-hide { hide }            → { hidden, by }  the linked Steam profile left off the boards (true: still counted, nothing lost) or back (false); none: only asks
+                                       (by: "self", or "owner" when Cheevio took it off: then only Cheevio can put it back)
      feed     {}                    → { items, people, social }   the latest from the accounts you follow and your friends: their unlocks
                                        (items), and whom they followed, befriended or wrote to (social: FEED_SOCIAL)
    The profile (your own), follow, friend-add, friend-remove, comment, comment-react, react, help-offer and alerts answers may carry `earned`: the ids of the cheevos
@@ -104,7 +106,7 @@ const ALERT_DAYS = 30;                // how far back notifications go (friend r
 const ALERTS_SHOWN = 60;
 // Actions that can't change anyone's notifications: the counts kept in memory stay (alertCount).
 const ALERT_READS = ["profile", "people", "by-steam", "who-online", "friends", "feed", "here", "online", "banner", "showcase",
-  "favorite-add", "favorite-remove", "buddies", "my-games", "gg-list", "comment-pin", "layout", "steam-show", "steam-code", "steam-verify", "steam-unlink"];
+  "favorite-add", "favorite-remove", "buddies", "my-games", "gg-list", "comment-pin", "layout", "steam-show", "steam-code", "steam-verify", "steam-unlink", "board-hide"];
 // The notifications, a query each (one UNION of them all is too much for Cloudflare's SQLite: at most 5 parts).
 // ?1: the account, ?2: only after this.
 const ALERTS = {
@@ -222,7 +224,8 @@ export function dropSocial(sql, id) {
 const PUBLIC_ACTIONS = ["profile", "people", "by-steam", "gg-list", "who-online"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
   "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online",
-  "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show"];
+  "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show",
+  "board-hide"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -284,10 +287,18 @@ export const socialMethods = {
         return { body: { steamShow: who } };
       }
       case "steam-code": return this.steamCode(me, body);
-      case "steam-verify": return this.steamVerify(me);
+      case "steam-verify": return this.steamVerify(me).then((answer) => {
+        // (Another Steam profile now: the one before, if it hid itself, back on the scoreboard. See accounts.js.)
+        if (me.steamid && answer.body?.steam && answer.body.steam.steamid !== me.steamid) answer.unhide = me.steamid;
+        return answer;
+      });
       case "steam-unlink":
         this.sql.exec("UPDATE accounts SET steamid = NULL, steam_name = NULL, steam_avatar = NULL, steam_pending = NULL, steam_code = NULL WHERE id = ?", me.id);
-        return { body: {} };
+        return { body: {}, unhide: me.steamid || null };   // (not verified any more: back on the scoreboard, if it hid itself)
+      case "board-hide":
+        // Off the scoreboard, or back on: for a verified Steam profile only (accounts.js asks cheevio.js). No `hide`: only asks.
+        if (!me.steamid) return { status: 403, body: { error: "Link your Steam profile first: only a verified profile can hide itself from the scoreboard." } };
+        return { body: {}, boardHide: { steamid: me.steamid, hide: typeof body.hide === "boolean" ? body.hide : null } };
       case "feed": return this.feed(me, now);
       case "favorite-add": return this.setFavorite(me, body, true);
       case "favorite-remove": return this.setFavorite(me, body, false);

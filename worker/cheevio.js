@@ -483,6 +483,8 @@ export default {
         // Where the request comes from (an address, an IPv6 /64): wrong passwords are counted per network.
         network: visitor,
         memberHere: (account) => board(env, (it) => it.presence(visitor, Date.now(), account)),
+        // A verified account hides its Steam profile from the scoreboard, or shows it again (true, false; null: asks).
+        boardHide: (steamid, hide) => board(env, (it) => it.selfHide(steamid, hide)),
         dropHunter: (hunter) => board(env, (it) => it.dropHunter(hunter)),
         resolve: (input) => (input ? resolveSteamId(input, env, ctx) : null),
         steamFacts: (steamids, withRank) => board(env, (it) => it.socialFacts(steamids, withRank)),
@@ -1598,10 +1600,11 @@ async function scoreboard(url, env, ctx, cors) {
     const me = url.searchParams.get("me") ?? "";
     const standing = known && /^7656\d{13}$/.test(me)
       ? await cached(ctx, `standing/${SCORE_RULES}/${me}/${country}`, async () =>
-        ({ player: await it().standing(me, country) }), 60)
+        ({ player: await it().standing(me, country), veiled: await it().veiled(me) }), 60)
       : null;
     const honours = await honoursMap(env, ctx);
-    return reply({ players: withHonours(players, honours), me: withHonours(standing?.player ?? null, honours), countries,
+    // (meHidden: `me` hid themselves, so it has no place to show: see Scoreboard.selfHide)
+    return reply({ players: withHonours(players, honours), me: withHonours(standing?.player ?? null, honours), meHidden: Boolean(standing?.veiled), countries,
       total: total?.players ?? null, latest: total?.latest ?? null, since: total?.since ?? "" }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
     console.error("scoreboard:", error);
@@ -1692,10 +1695,16 @@ async function hidePlayer(url, env, cors, owner) {
   return reply(undo ? { shown: steamid } : { hidden: steamid }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
+// Players who hid themselves (Scoreboard.selfHide) stay counted but off every board others see: a condition on
+// a players-like table's steamid (`p.${SHOWN}` with an alias), and VEILED, 1 for them (history's ranks: among themselves).
+const SHOWN = "steamid NOT IN (SELECT steamid FROM veiled)";
+const VEILED = "(steamid IN (SELECT steamid FROM veiled))";
+
 /**
  * Every player's Hunt Score, in one Durable Object with SQLite storage (three small tables):
  *   players   steamid, name, avatar, level, country, score (null until counted), games, counted (Unix seconds), rules
  *   hidden    steamids taken off the scoreboard for good (they asked): never counted again
+ *   veiled    steamids that hid themselves (a verified account): still counted, only left off the boards (SHOWN)
  *   counting  one row per count in progress: steamid, the appids still to come (a JSON list), the
  *             points so far (unused now: 0), how many games in all, since (Unix seconds)
  *   points    steamid, rules, each game's latest points ({ appid: points }, JSON), complete (1: every
@@ -1725,6 +1734,9 @@ export class Scoreboard extends DurableObject {
       this.sql.exec("ALTER TABLE players ADD COLUMN country TEXT");
     }
     this.sql.exec("CREATE TABLE IF NOT EXISTS hidden (steamid TEXT PRIMARY KEY)");
+    // Players who hid themselves (a verified Cheevio account: selfHide). Unlike hidden, everything about them is
+    // kept and still counted (score, history, challenge weeks, rosettes): only the boards others see leave them out (SHOWN).
+    this.sql.exec("CREATE TABLE IF NOT EXISTS veiled (steamid TEXT PRIMARY KEY)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS counting (
       steamid TEXT PRIMARY KEY, pending TEXT, total INTEGER, games INTEGER, since INTEGER)`);
     // Each player's points per game, under the SCORE_RULES they were counted with. (New: counts begun
@@ -1811,7 +1823,7 @@ export class Scoreboard extends DurableObject {
   snapshot(day) {
     if (this.sql.exec("SELECT 1 FROM history WHERE day = ? LIMIT 1", day).toArray().length) return false;
     this.sql.exec(`INSERT INTO history (steamid, day, score, rank)
-      SELECT steamid, ?, score, RANK() OVER (ORDER BY score DESC) FROM players
+      SELECT steamid, ?, score, RANK() OVER (PARTITION BY ${VEILED} ORDER BY score DESC) FROM players
       WHERE rules = ? AND score > 0`, day, SCORE_RULES);
     const oldest = new Date(Date.parse(day) - HISTORY_DAYS * DAY * 1000).toISOString().slice(0, 10);
     this.sql.exec("DELETE FROM history WHERE day < ?", oldest);
@@ -1833,7 +1845,7 @@ export class Scoreboard extends DurableObject {
     if (!ranks.has(country)) {
       const rows = !day ? [] : country
         ? this.sql.exec(`SELECT h.steamid, RANK() OVER (ORDER BY h.score DESC) AS rank FROM history h
-            JOIN players p ON p.steamid = h.steamid WHERE h.day = ? AND p.country = ?`, day, country).toArray()
+            JOIN players p ON p.steamid = h.steamid WHERE h.day = ? AND p.country = ? AND p.${SHOWN}`, day, country).toArray()
         : this.sql.exec("SELECT steamid, rank FROM history WHERE day = ?", day).toArray();
       ranks.set(country, new Map(rows.map((row) => [row.steamid, row.rank])));
     }
@@ -1842,8 +1854,10 @@ export class Scoreboard extends DurableObject {
 
   /** One player's history ([[day, score, rank], …], oldest first), with where they stand now. */
   history(steamid) {
+    // One who hid themselves: the scores, but no places (theirs were counted only among the others who hid).
+    const veiled = this.veiled(steamid);
     const days = this.sql.exec("SELECT day, score, rank FROM history WHERE steamid = ? ORDER BY day", steamid)
-      .toArray().map((row) => [row.day, row.score, row.rank]);
+      .toArray().map((row) => [row.day, row.score, veiled ? null : row.rank]);
     const place = this.standing(steamid);
     const now = place ? {
       score: place.score, rank: place.rank, games: place.games,
@@ -2008,7 +2022,7 @@ export class Scoreboard extends DurableObject {
   honours() {
     const won = this.sql.exec(`SELECT week, steamid FROM honours WHERE place = 1
       AND week = (SELECT MAX(week) FROM honours)`).toArray()[0];
-    const champion = won?.steamid ?? "";
+    const champion = won && !this.veiled(won.steamid) ? won.steamid : "";
     const championFor = won ? challengeWeek(Date.parse(won.week) / 1000).challenge.name : "";
     const medals = {};
     for (const row of this.sql.exec("SELECT steamid, place, COUNT(*) AS n FROM honours WHERE place BETWEEN 1 AND 3 GROUP BY steamid, place")) {
@@ -2026,7 +2040,7 @@ export class Scoreboard extends DurableObject {
         SUM(g.points) AS points, SUM(g.unlocks) AS unlocks, COUNT(*) AS games, SUM(g.perfect) AS perfects,
         MAX(g.best) AS best, MAX(g.last) AS last
       FROM gains g JOIN players p ON p.steamid = g.steamid
-      WHERE g.week = ? AND g.steamid IN (SELECT value FROM json_each(?))
+      WHERE g.week = ? AND g.steamid IN (SELECT value FROM json_each(?)) AND g.${SHOWN}
       GROUP BY g.steamid
       ORDER BY 6 DESC, points DESC, unlocks DESC, last ASC LIMIT ?`, week, JSON.stringify(steamids), limit).toArray();
   }
@@ -2177,8 +2191,8 @@ export class Scoreboard extends DurableObject {
       if (!/^7656\d{13}$/.test(steamid) || this.sql.exec("SELECT 1 FROM hidden WHERE steamid = ?", steamid).toArray().length) continue;
       const row = this.sql.exec(`SELECT name, avatar, level, country, score FROM players WHERE steamid = ? AND rules = ?`,
         steamid, SCORE_RULES).toArray()[0];
-      const rank = withRank && row?.score != null
-        ? this.sql.exec("SELECT COUNT(*) AS n FROM players WHERE rules = ? AND score > ?", SCORE_RULES, row.score).toArray()[0].n + 1 : null;
+      const rank = withRank && row?.score != null && !this.veiled(steamid)
+        ? this.sql.exec(`SELECT COUNT(*) AS n FROM players WHERE rules = ? AND score > ? AND ${SHOWN}`, SCORE_RULES, row.score).toArray()[0].n + 1 : null;
       const perfects = this.sql.exec(`SELECT appid, MAX(last) AS at FROM gains WHERE steamid = ? AND perfect = 1
         GROUP BY appid ORDER BY at DESC LIMIT 12`, steamid).toArray();
       out[steamid] = { name: row?.name ?? "", avatar: row?.avatar ?? "", level: row?.level ?? null, country: row?.country ?? "",
@@ -2292,6 +2306,7 @@ export class Scoreboard extends DurableObject {
   hide(steamid, hide) {
     if (!hide) return void this.sql.exec("DELETE FROM hidden WHERE steamid = ?", steamid);
     this.sql.exec("INSERT OR IGNORE INTO hidden (steamid) VALUES (?)", steamid);
+    this.sql.exec("DELETE FROM veiled WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM players WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM points WHERE steamid = ?", steamid);
@@ -2304,6 +2319,26 @@ export class Scoreboard extends DurableObject {
   }
 
   /**
+   * A verified Cheevio account's own choice for its Steam profile (accounts.js: board-hide): `hide` true leaves it
+   * off every board others see, false puts it back, null only asks. Nothing is deleted: it's still counted (score,
+   * history, challenge weeks, rosettes), so back on it is where it would have been. → { hidden, who } (who: "self";
+   * "owner" when the owner took it off with hide, which this can't undo; null when it's on the boards).
+   */
+  selfHide(steamid, hide) {
+    if (this.sql.exec("SELECT 1 FROM hidden WHERE steamid = ?", steamid).toArray().length) return { hidden: true, who: "owner" };
+    if (hide === true) this.sql.exec("INSERT OR IGNORE INTO veiled (steamid) VALUES (?)", steamid);
+    if (hide === false) this.sql.exec("DELETE FROM veiled WHERE steamid = ?", steamid);
+    if (hide !== null) this.before = null;   // (last week's places, kept for the day: worked out again)
+    const veiled = this.veiled(steamid);
+    return { hidden: veiled, who: veiled ? "self" : null };
+  }
+
+  /** Whether this player hid themselves (selfHide). */
+  veiled(steamid) {
+    return this.sql.exec("SELECT 1 FROM veiled WHERE steamid = ?", steamid).toArray().length > 0;
+  }
+
+  /**
    * One player's place: their row and `rank` (1 + how many score higher), with up to NEIGHBOURS
    * players just above and below (`above`, `below`, each with its rank), or null when they have no
    * score yet (never looked up, still counting, or taken off).
@@ -2311,7 +2346,7 @@ export class Scoreboard extends DurableObject {
   standing(steamid, country = "") {
     const columns = "steamid, name, avatar, level, country, score, games, counted";
     // With a country: the place among that country's players (null when the player isn't one of them).
-    const where = country ? "rules = ? AND country = ?" : "rules = ?";
+    const where = country ? `rules = ? AND country = ? AND ${SHOWN}` : `rules = ? AND ${SHOWN}`;
     const args = country ? [SCORE_RULES, country] : [SCORE_RULES];
     const row = this.sql.exec(`SELECT ${columns} FROM players
       WHERE steamid = ? AND ${where} AND score > 0`, steamid, ...args).toArray()[0];
@@ -2336,20 +2371,20 @@ export class Scoreboard extends DurableObject {
   top(limit, country = "") {
     const columns = "steamid, name, avatar, level, country, score, games, counted";
     if (country) {
-      return withMoves(this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND country = ? AND score > 0
+      return withMoves(this.sql.exec(`SELECT ${columns} FROM players WHERE rules = ? AND country = ? AND score > 0 AND ${SHOWN}
         ORDER BY score DESC LIMIT ?`, SCORE_RULES, country, limit).toArray(), this.ranksBefore(country));
     }
     return withMoves(this.sql.exec(`SELECT ${columns} FROM players
-      WHERE rules = ? AND score > 0 ORDER BY score DESC LIMIT ?`, SCORE_RULES, limit).toArray(), this.ranksBefore());
+      WHERE rules = ? AND score > 0 AND ${SHOWN} ORDER BY score DESC LIMIT ?`, SCORE_RULES, limit).toArray(), this.ranksBefore());
   }
 
   /** The players among `steamids` with a score, highest first (at most 500). */
   among(steamids) {
     const ids = JSON.stringify(steamids);
     const before = this.sql.exec(`SELECT steamid, RANK() OVER (ORDER BY score DESC) AS rank FROM history
-      WHERE day = ? AND steamid IN (SELECT value FROM json_each(?))`, this.weekAgo(), ids).toArray();
+      WHERE day = ? AND steamid IN (SELECT value FROM json_each(?)) AND ${SHOWN}`, this.weekAgo(), ids).toArray();
     return withMoves(this.sql.exec(`SELECT steamid, name, avatar, level, country, score, games, counted FROM players
-      WHERE steamid IN (SELECT value FROM json_each(?)) AND rules = ? AND score > 0
+      WHERE steamid IN (SELECT value FROM json_each(?)) AND rules = ? AND score > 0 AND ${SHOWN}
       ORDER BY score DESC LIMIT 500`, ids, SCORE_RULES).toArray(), new Map(before.map((row) => [row.steamid, row.rank])));
   }
 
@@ -2374,10 +2409,10 @@ export class Scoreboard extends DurableObject {
    */
   homeFacts(weekKey) {
     const { players, games } = this.sql.exec(`SELECT COUNT(*) AS players, COALESCE(SUM(games), 0) AS games FROM players
-      WHERE rules = ? AND score > 0`, SCORE_RULES).one();
+      WHERE rules = ? AND score > 0 AND ${SHOWN}`, SCORE_RULES).one();
     const lastWeek = new Date(Date.parse(weekKey) - 7 * DAY * 1000).toISOString().slice(0, 10);
     const latest = this.sql.exec(`SELECT g.steamid, g.appid, g.last AS at, p.name, p.avatar FROM gains g
-      JOIN players p ON p.steamid = g.steamid WHERE g.week IN (?, ?) AND g.perfect = 1 AND p.rules = ? AND p.score > 0
+      JOIN players p ON p.steamid = g.steamid WHERE g.week IN (?, ?) AND g.perfect = 1 AND p.rules = ? AND p.score > 0 AND p.${SHOWN}
       ORDER BY g.last DESC LIMIT 1`, weekKey, lastWeek, SCORE_RULES).toArray()[0] ?? null;
     return { players, games, latest };
   }
@@ -2389,20 +2424,20 @@ export class Scoreboard extends DurableObject {
       const row = this.sql.exec("SELECT score FROM players WHERE steamid = ? AND rules = ? AND score > 0", steamid, SCORE_RULES).toArray()[0];
       if (row) scores[steamid] = row.score;
     }
-    const row = me ? this.sql.exec("SELECT score FROM players WHERE steamid = ? AND rules = ? AND score > 0", me, SCORE_RULES).toArray()[0] : null;
-    const rank = row ? this.sql.exec("SELECT COUNT(*) AS n FROM players WHERE rules = ? AND score > ?", SCORE_RULES, row.score).one().n + 1 : 0;
+    const row = me && !this.veiled(me) ? this.sql.exec("SELECT score FROM players WHERE steamid = ? AND rules = ? AND score > 0", me, SCORE_RULES).toArray()[0] : null;
+    const rank = row ? this.sql.exec(`SELECT COUNT(*) AS n FROM players WHERE rules = ? AND score > ? AND ${SHOWN}`, SCORE_RULES, row.score).one().n + 1 : 0;
     return { scores, me: row ? { score: row.score, rank } : null };
   }
 
   total() {
-    return { ...this.sql.exec("SELECT COUNT(*) AS players, MAX(counted) AS latest FROM players WHERE rules = ? AND score > 0",
+    return { ...this.sql.exec(`SELECT COUNT(*) AS players, MAX(counted) AS latest FROM players WHERE rules = ? AND score > 0 AND ${SHOWN}`,
       SCORE_RULES).one(), since: this.weekAgo() };
   }
 
   /** The countries on the scoreboard, most players first: [{ code, players }]. */
   countries() {
     return this.sql.exec(`SELECT country AS code, COUNT(*) AS players FROM players
-      WHERE rules = ? AND score > 0 AND country IS NOT NULL AND country != ''
+      WHERE rules = ? AND score > 0 AND country IS NOT NULL AND country != '' AND ${SHOWN}
       GROUP BY country ORDER BY players DESC, country`, SCORE_RULES).toArray();
   }
 }
@@ -4040,6 +4075,8 @@ async function accountsAdmin(url, env, cors, request) {
   if (url.pathname === "/vips/accounts/delete") {
     const answer = await accounts.adminDelete(name);
     if (answer.hunter) await board(env, (it) => it.dropHunter(answer.hunter));   // out of the rarity counts too
+    if (answer.unhide) await board(env, (it) => it.selfHide(answer.unhide, false));   // (hidden by itself: back, no account now)
+    delete answer.unhide;
     return done(answer);
   }
   return reply({ error: "Not found." }, 404, cors);

@@ -3437,6 +3437,7 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .hunter-edit-name { display: flex; align-items: center; gap: 0.4rem; }
 .hunter-edit-name > .account-input { flex: 1; min-width: 0; }
 .hunter-edit-choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.hunter-edit-board { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
 .hunter-edit-choices .social-pick-chip { padding: 0.4rem 0.95rem; font-size: 0.82rem; }
 .hunter-edit-status { color: var(--text-muted); font-size: 0.8rem; }
 .hunter-edit-status:empty { display: none; }
