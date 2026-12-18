@@ -570,7 +570,7 @@ async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip
   if (url.pathname === "/libraries") return libraries(env, ctx, cors);
   if (url.pathname === "/home") return home(url, env, ctx, cors);
   if (url.pathname === "/vips") return vipIds(env, ctx, cors);
-  if (url.pathname.startsWith("/vips/")) return vipsAdmin(url, env, ctx, cors, ownerIp, request);
+  if (url.pathname.startsWith("/vips/")) return vipsAdmin(url, env, ctx, cors, ownerIp || await ownerSignedIn(request, env), request);
   if (url.pathname === "/challenge") return challenge(url, env, ctx, cors);
   if (url.pathname === "/scoreboard/hide") return hidePlayer(url, env, cors, ownerIp && typedIn(request));
   if (url.pathname === "/guard") return guardReport(env, cors, ownerIp && typedIn(request));
@@ -4054,6 +4054,17 @@ async function vipIds(env, ctx, cors) {
  * accounts: /vips/accounts?q=, /vips/accounts/rename?name=&to=, /vips/accounts/delete?name=.
  */
 const OWNER_FRIENDS_MAX = 500;   // /vips/friends: the most friends listed (5 summary calls)
+// The owner's Cheevio account (its name, lower case: name_key in accounts.js; the OWNER_ACCOUNT variable overrides it):
+// signed in to it, the owner's page answers from any address too. (Hiding a player and /guard stay the owner's address only.)
+const OWNER_ACCOUNT = "sylent";
+
+/** Whether this request is signed in (X-Cheevio-Session) to the owner's Cheevio account. */
+async function ownerSignedIn(request, env) {
+  const token = (request.headers.get("X-Cheevio-Session") ?? "").slice(0, 100);
+  if (!token || !env.ACCOUNTS) return false;
+  const account = await env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts")).signedIn(token, Math.floor(Date.now() / 1000)).catch(() => null);
+  return Boolean(account?.name_key) && account.name_key === String(env.OWNER_ACCOUNT || OWNER_ACCOUNT).toLowerCase();
+}
 
 async function vipsAdmin(url, env, ctx, cors, owner, request) {
   if (!owner) return reply({ error: "Not found." }, 404, cors);

@@ -147,19 +147,21 @@
 
   /** The Friends of Cheevio's Steam IDs (their flair): { ids: [steamid] }. */
   const vips = () => request("/vips", {});
-  /** The owner's panel (only from the owner's address): every Friend of Cheevio with their link's code. */
-  const vipList = () => request("/vips/list", {});
+  // The owner's page (?admin): only from the owner's address, or signed in to the owner's account (the session
+  // goes along: see ownerSignedIn in the worker). X-Cheevio-Owner: the accounts' tools (see accountsAdmin there).
+  const OWNER = () => ({ "X-Cheevio-Owner": "1", ...(sessionToken() ? { "X-Cheevio-Session": sessionToken() } : {}) });
+  const owned = (path, params) => request(path, params, undefined, OWNER());
+  /** Every Friend of Cheevio with their link's code. */
+  const vipList = () => owned("/vips/list", {});
   /** Make the player behind a profile link, name or ID a Friend of Cheevio: { added, vips }. */
-  const vipAdd = (profile) => request("/vips/add", { profile });
+  const vipAdd = (profile) => owned("/vips/add", { profile });
   /** Take one back (their link stops working): { vips }. */
-  const vipRemove = (steamid) => request("/vips/remove", { steamid });
+  const vipRemove = (steamid) => owned("/vips/remove", { steamid });
   /** The owner's friend loader: { player, friends: [{ steamid, name, avatar, public, status }], private, total }. */
-  const vipFriends = (profile) => request("/vips/friends", { profile });
-  // Cheevio accounts, in the owner's panel (the header: see accountsAdmin in the worker).
-  const OWNER = { "X-Cheevio-Owner": "1" };
-  const accountsList = (q = "") => request("/vips/accounts", { q }, undefined, OWNER);
-  const accountRename = (name, to) => request("/vips/accounts/rename", { name, to }, undefined, OWNER);
-  const accountDelete = (name) => request("/vips/accounts/delete", { name }, undefined, OWNER);
+  const vipFriends = (profile) => owned("/vips/friends", { profile });
+  const accountsList = (q = "") => owned("/vips/accounts", { q });
+  const accountRename = (name, to) => owned("/vips/accounts/rename", { name, to });
+  const accountDelete = (name) => owned("/vips/accounts/delete", { name });
 
   /** { fuel, online }: today's server load (as quota's fuel) and how many visitors are on Cheevio right now (null: unknown). */
   const pulse = () => request("/pulse", {});
