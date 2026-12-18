@@ -16,6 +16,7 @@
     'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>';
   button.hidden = true;
   button.addEventListener("click", () => {
+    window.dispatchEvent(new Event("cheevio:to-top"));   // (counted by js/app.js: the You Bored? cheevo)
     const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
     // Focus the first thing on the page that can really take it (not one in a closed menu or a hidden

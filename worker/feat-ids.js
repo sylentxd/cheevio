@@ -6,7 +6,7 @@
 export const FEAT_IDS = new Set([
   "first-hunt", "know-thyself", "collector", "collector-2", "collector-3", "rival", "lurker", "look-back",
   "explorer", "regular", "show-off", "night-owl", "spoiler", "among-friends", "curious", "grinder", "nice",
-  "cookie-clicker", "among-the-best", "very-best", "home-alone", "group-activity", "credits", "meow", "ball-knower",
+  "cookie-clicker", "among-the-best", "very-best", "home-alone", "group-activity", "credits", "meow", "you-bored", "ball-knower",
   "tanker", "best-user", "carl", "perfectionist", "perfectionist-2", "full-stack", "perfectionist-3", "needle",
   "addict", "fresh-unlock", "weekend-warrior", "on-fire", "grand-collector", "champion", "podium", "one-of-us",
   "together", "scholar", "fine-print", "detective", "speedrunner", "not-quite-my-tempo", "picking-favorites", "patience", "self-love",

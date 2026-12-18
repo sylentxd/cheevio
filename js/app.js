@@ -1050,6 +1050,12 @@
   const LOGO_UNLOCKS = { 10: "curious", 30: "grinder", 69: "nice", 100: "cookie-clicker" };
   let logoClicks = 0;
 
+  // You Bored?: the back-to-top button (js/to-top.js, which says so with a "cheevio:to-top" event) pressed
+  // TO_TOP_BORED times in one visit.
+  const TO_TOP_BORED = 10;
+  let toTopPresses = 0;
+  window.addEventListener("cheevio:to-top", () => { if (++toTopPresses >= TO_TOP_BORED) unlockSite("you-bored"); });
+
   function logoClicked(button, event) {
     if (event.target.closest?.(".hero-o")) return loadLogoRing(event.target.closest("svg"));
     logoClicks++;
@@ -1112,6 +1118,7 @@
     ["group-activity", "Group Activity", "On Cheevio with at least 5 other hunters at once.", false, false],
     ["credits", "Curious", "Wondered who made this.", true, false],
     ["meow", "Meow!", "Found the hidden cat.", true, true],
+    ["you-bored", "You Bored?", "Pressed the back-to-top button 10 times in one visit.", true, false],
     // From Sylent's other sites (a cookie on .sylent.eu they leave, read by readSiteCookie):
     ["ball-knower", "Ball-Knower", "Opened a deal on Dealium.", false, false],
     ["tanker", "Tanker", "Looked up a player on Spotted.", false, false],
@@ -1415,7 +1422,7 @@
       + "blake tread-lightly offline-mode shift-tab"],
     ["Secrets", "curious grinder nice cookie-clicker you-spin-me-round meow gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
       + "gravity quick-draw hello-there is-anyone-there coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
-      + "keyboard-warrior flowers psychosis amaze snake tails"],
+      + "keyboard-warrior flowers psychosis amaze snake tails you-bored"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking"],
   ].map(([name, ids]) => [name, ids.split(" ")]);
   /** Text, with any "HUNTED" or "The HUNTED" in it glitching (css: .glitch). */

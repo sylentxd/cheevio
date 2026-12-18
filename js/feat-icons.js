@@ -6,6 +6,8 @@
    Hidden achievements show the "question" icon until they are unlocked (js/app.js, featIcon). */
 (() => {
   const LINE = {
+    // A pet rock with a little face, on the ground: the friend of everyone with nothing to do (You Bored?).
+    "bored": "<path d=\"M4.2 18.5c-.8-3.5 1.5-8 5.5-9.5 3.5-1.3 7.5-.6 9.4 2.2 1.8 2.6 1.6 5.6.5 7.3z\"/><path d=\"M2.5 18.5h19\"/><path d=\"M10 13.4h.01M14.6 13.4h.01\"/><path d=\"M11 15.9h2.6\"/>",
     "new-phone": "<rect x=\"7.5\" y=\"2.5\" width=\"9\" height=\"19\" rx=\"2\"/><path d=\"M11 18.5h2\"/><path d=\"M3 10.5a4.5 4.5 0 0 1 3-4.2M2.8 6.3l3.2 0 0 3.2\"/><path d=\"M21 13.5a4.5 4.5 0 0 1-3 4.2M21.2 17.7l-3.2 0 0-3.2\"/>",
     "its-really-me": "<path d=\"M12 2.5l2.4 1.7 2.9-.1.9 2.8 2.3 1.8-.9 2.8.9 2.8-2.3 1.8-.9 2.8-2.9-.1L12 21.5l-2.4-1.7-2.9.1-.9-2.8-2.3-1.8.9-2.8-.9-2.8 2.3-1.8.9-2.8 2.9.1z\"/><path d=\"M8.5 12l2.5 2.5 4.5-5\"/>",
     "fan-mail": "<rect x=\"2.5\" y=\"7\" width=\"15\" height=\"11\" rx=\"1.5\"/><path d=\"M3 8l7 5.5L17 8\"/><path d=\"M19.5 7.2s-2.5-1.4-2.5-3.1a1.2 1.2 0 0 1 2.5-.6 1.2 1.2 0 0 1 2.5.6c0 1.7-2.5 3.1-2.5 3.1z\" fill=\"currentColor\" stroke=\"none\"/>",
@@ -200,6 +202,7 @@
   LINE["last-mile"] = "<path d=\"M3 21.5L9 3.5M21 21.5L15 3.5M12 6v2.5M12 12v2.5M12 18v3\"/><path d=\"M15.5 2.5v6\"/><path d=\"M15.5 2.5h5l-1.3 1.6 1.3 1.6h-5\" fill=\"currentColor\" fill-opacity=\".35\"/>";
   LINE["dj"] = "<circle cx=\"10\" cy=\"13\" r=\"8\"/><circle cx=\"10\" cy=\"13\" r=\"2.5\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M10 7.5a5.5 5.5 0 0 1 5.5 5.5\"/><path d=\"M19.5 2.5v6.2\"/><circle cx=\"18\" cy=\"9\" r=\"1.6\" fill=\"currentColor\"/><path d=\"M19.5 2.5l2.5 1\"/>";
   const FEAT_LINE = {
+    "you-bored": "bored",
     "you-spin-me-round": "question",   // (a question mark, even unlocked: the secret stays a secret)
     "iron-will": "iron-will",
     "window-shopping": "window-shopping",
