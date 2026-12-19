@@ -9640,7 +9640,9 @@ Type the name to confirm:`) !== row.name) return;
   /**
    * The profile loader's progress: the loading mark in a corona of CORONA_RAYS rays, lit clockwise from the top
    * as the games are checked, with a shimmer running round the lit ones (css/styles.css: .corona). `set(share)`
-   * takes 0–1; the box is the progressbar.
+   * takes 0–1; the box is the progressbar. At 25%, 50% and 75% a shockwave rings out and the mark pops;
+   * `burst()`, once every game is in, throws the rays out with a spark off every third one. (Web Animations
+   * on HTML elements, not SVG geometry, so they play in every browser; none with reduced motion.)
    */
   const CORONA_RAYS = 72;
   function makeCorona() {
@@ -9650,23 +9652,59 @@ Type the name to confirm:`) !== row.name) return;
     box.setAttribute("aria-valuemin", "0");
     box.setAttribute("aria-valuemax", "100");
     box.setAttribute("aria-valuenow", "0");
-    let rays = "";
+    let markup = "";
     for (let i = 0; i < CORONA_RAYS; i++) {
       const angle = (i / CORONA_RAYS) * 2 * Math.PI - Math.PI / 2;
       const x = Math.cos(angle), y = Math.sin(angle);
-      rays += `<line class="corona-ray" style="--i:${i}" x1="${(x * 44).toFixed(2)}" y1="${(y * 44).toFixed(2)}" `
+      markup += `<line class="corona-ray" style="--i:${i}" x1="${(x * 44).toFixed(2)}" y1="${(y * 44).toFixed(2)}" `
         + `x2="${(x * 66).toFixed(2)}" y2="${(y * 66).toFixed(2)}"/>`;
     }
-    box.innerHTML = `<svg class="corona-rays" viewBox="-70 -70 140 140" aria-hidden="true">${rays}</svg>`
+    box.innerHTML = `<svg class="corona-rays" viewBox="-70 -70 140 140" aria-hidden="true">${markup}</svg>`
       + `<div class="loader-mark">${LOADER_MARK}</div>`;   // our own SVG
     const lines = box.querySelectorAll(".corona-ray");
+    const rays = box.querySelector(".corona-rays");
+    const mark = box.querySelector(".loader-mark");
+    const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const pop = (scale, ms) => mark.animate([{ transform: "scale(1)" }, { transform: `scale(${scale})` }, { transform: "scale(1)" }],
+      { duration: ms, easing: "ease-out" });
+    const shock = (big) => {
+      const ring = make("span", "corona-shock");
+      box.append(ring);
+      ring.animate([{ width: "60px", height: "60px", opacity: 0.9, borderWidth: big ? "3px" : "2px" },
+        { width: big ? "240px" : "190px", height: big ? "240px" : "190px", opacity: 0, borderWidth: "0.5px" }],
+      { duration: big ? 1100 : 900, easing: "cubic-bezier(.1,.6,.3,1)" }).onfinish = () => ring.remove();
+    };
     let lit = 0;
+    let milestone = 0;   // quarters passed (1–3) that have had their shockwave
     const set = (share) => {
       const want = Math.max(0, Math.min(CORONA_RAYS, Math.floor(share * CORONA_RAYS)));
       for (let i = Math.min(lit, want); i < Math.max(lit, want); i++) lines[i].classList.toggle("is-lit", i < want);
       lit = want;
+      const quarter = Math.min(3, Math.floor(share * 4));
+      if (share < 1 && quarter > milestone) {
+        milestone = quarter;
+        if (!calm()) { shock(false); pop(1.12, 260); }
+      }
     };
-    return { box, set };
+    const burst = () => {
+      milestone = 3;
+      if (calm()) return;
+      box.classList.add("corona--burst");
+      shock(true);
+      pop(1.25, 320);
+      rays.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(1.6)", opacity: 0 }],
+        { duration: 900, easing: "cubic-bezier(.2,.7,.3,1)", fill: "forwards" });
+      for (let i = 0; i < CORONA_RAYS; i += 3) {
+        const angle = (i / CORONA_RAYS) * 2 * Math.PI - Math.PI / 2;
+        const x = Math.cos(angle), y = Math.sin(angle);
+        const spark = make("span", "corona-spark");
+        box.append(spark);
+        spark.animate([{ transform: `translate(${x * 60}px, ${y * 60}px)`, opacity: 1 },
+          { transform: `translate(${x * 110}px, ${y * 110}px)`, opacity: 0 }],
+        { duration: 900, easing: "cubic-bezier(.2,.7,.3,1)" }).onfinish = () => spark.remove();
+      }
+    };
+    return { box, set, burst };
   }
 
   /** Have `fn` called as `state`'s games arrive (null: stop). */
@@ -9690,7 +9728,7 @@ Type the name to confirm:`) !== row.name) return;
    * all over the page. When every game is in, `done()` shows the whole page at once. `current()`
    * says whether the visitor is still on that page.
    */
-  const LOADING_LEAVE_MS = 1300;   // the hold on the full bar plus the fade (css/styles.css: .profile-loading--done)
+  const LOADING_LEAVE_MS = 1600;   // the corona's burst plus the fade (css/styles.css: .profile-loading--done)
   function showPlayerLoading(profile, header, current, done, state = player) {
     const panel = make("section", "profile-loading");
     const titleBefore = document.title;   // (the page's own: a profile's name, or "A vs B" on a compare)
@@ -9714,7 +9752,7 @@ Type the name to confirm:`) !== row.name) return;
     app.replaceChildren(header, panel);
     const heldAtStart = state.failed.size;
 
-    // When every game is in: the bar fills, the panel holds a moment and fades away, then the page fades in.
+    // When every game is in: the corona lights fully and bursts, the panel fades away, then the page fades in.
     const finish = () => {
       document.title = titleBefore;   // (it said how far the load was: see update)
       count.replaceChildren(make("span", "profile-loading-percent", "100%"),
@@ -9723,6 +9761,7 @@ Type the name to confirm:`) !== row.name) return;
       corona.box.setAttribute("aria-valuenow", "100");
       corona.set(1);
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
+      corona.burst();
       panel.classList.add("profile-loading--done");
       setTimeout(() => { if (current()) done(); }, LOADING_LEAVE_MS);
     };
