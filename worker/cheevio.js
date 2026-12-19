@@ -441,12 +441,17 @@ export default {
     // VIPs (Friends of Cheevio): by their personal link's code, given in the owner's panel (the Scoreboard's
     // `vips`, see VIP_CODE_LENGTH) or, the older way, in VIP_CODES or a VIP_CODE_<name> secret; or by address (VIP_IPS).
     const free = exempt;   // no Refresh cooldown: the owner only (VIPs wait like everyone, since 2026-12-12)
+    // A VIP known without a database call (VIP_CODES, VIP_IPS, or a code this copy found good lately): never
+    // blocked for spamming nor given strikes. (A VIP's big lookups and loads can run into the limit per minute,
+    // as the page's own requests; that blocked a VIP for the day on 2026-12-18.) The full check is below.
+    const knownVip = !exempt && ((code !== "" && (vipCodes(env).includes(code) || knownVipCode(code)))
+      || list(env.VIP_IPS).includes(address));
     // Blocked for spamming (see SPAM_STRIKES): known in this copy's memory, so no database call per request.
-    if (!exempt && (blocked.get(visitor) ?? 0) > Date.now()) return blockedReply(cors);
+    if (!exempt && !knownVip && (blocked.get(visitor) ?? 0) > Date.now()) return blockedReply(cors);
     // A strike towards a spam block, counted after answering (a refusal Cheevio's own page doesn't cause,
     // or stops after); the visitor's next request finds the block.
     const strike = () => {
-      if (exempt) return;
+      if (exempt || knownVip) return;
       ctx.waitUntil(strikeToday(env.DAILY_LIMIT, visitor, true).then((now) => { if (now) block(visitor, cors, env, ctx); }));
     };
     // The owner may open /scoreboard and /scoreboard/hide straight in the browser (no Cheevio page around it).
@@ -462,8 +467,8 @@ export default {
       || ((["/profile", "/human", "/puzzle"].includes(url.pathname) || ACCOUNT_STRICT.includes(url.pathname.slice("/account/".length)))
         && !(await allowed(env.PROFILE_LIMIT, `profile:${visitor}`, LIMITS.profile))));
     if (limited) {
-      // Cheevio's page waits when told to; carrying on regardless is spam, and enough of it blocks the day.
-      if (await strikeToday(env.DAILY_LIMIT, visitor)) return block(visitor, cors, env, ctx);
+      // Cheevio's page waits when told to; carrying on regardless is spam, and enough of it blocks the day (not a VIP's).
+      if (!knownVip && await strikeToday(env.DAILY_LIMIT, visitor)) return block(visitor, cors, env, ctx);
       return reply({ error: "Too many requests. Wait a minute and try again." }, 429,
         { ...cors, "Retry-After": "60", "Access-Control-Expose-Headers": "Retry-After" });
     }
@@ -495,6 +500,8 @@ export default {
         // Where the request comes from (an address, an IPv6 /64): wrong passwords are counted per network.
         network: visitor,
         memberHere: (account) => board(env, (it) => it.presence(visitor, Date.now(), account)),
+        // This network's use of today's limits (its DailyCounter), for the owner's look at an account.
+        usageToday: () => (env.DAILY_LIMIT ? dailyCounter(env.DAILY_LIMIT, visitor).usage() : null),
         // A verified account hides its Steam profile from the scoreboard, or shows it again (true, false; null: asks).
         boardHide: (steamid, hide) => board(env, (it) => it.selfHide(steamid, hide)),
         dropHunter: (hunter) => board(env, (it) => it.dropHunter(hunter)),
@@ -526,7 +533,7 @@ export default {
     const loading = url.pathname === "/progress" && /^7656\d{13}$/.test(url.searchParams.get("steamid") ?? "")
       ? url.searchParams.get("steamid") : "";
     const player = vip ? "" : loading;
-    const today = exempt ? true : await allowedToday(env.DAILY_LIMIT, visitor, player, loading);
+    const today = exempt ? true : await allowedToday(env.DAILY_LIMIT, visitor, player, loading, vip);
     if (today === "blocked") return block(visitor, cors, env, ctx);
     if (today === false || today === "big") {
       const big = today === "big";
@@ -3699,11 +3706,11 @@ async function strikeToday(namespace, visitor, odd = false) {
  * true when this request may go ahead; false past the daily limit, "big" past a big library's
  * allowance, "blocked" when the visitor is blocked for spamming today.
  */
-async function allowedToday(namespace, visitor, player = "", loading = "") {
+async function allowedToday(namespace, visitor, player = "", loading = "", vip = false) {
   if (!namespace) return true;
   try {
     const counter = dailyCounter(namespace, visitor);
-    return await counter.take(DAILY_LIMITS.all, player, loading);
+    return await counter.take(DAILY_LIMITS.all, player, loading, vip);
   } catch (error) {
     console.error("daily cap:", error);
     return true;
@@ -3744,9 +3751,10 @@ export class DailyCounter extends DurableObject {
    * "big" when `player` (a /progress request's) is a big library whose allowance for today is used up.
    * `loading`: the profile a /progress request loads; while under the share, it becomes the one with grace.
    */
-  async take(limit, player = "", loading = "") {
+  // `vip`: a VIP isn't held by a spam block (one on their network, from before or from someone else).
+  async take(limit, player = "", loading = "", vip = false) {
     const today = await this.today();
-    if (today.blocked) return "blocked";
+    if (today.blocked && !vip) return "blocked";
     if (today.all >= limit) return false;
     const size = player ? today.sizes?.[player] ?? 0 : 0;
     if (size >= BIG_LIBRARY) {
@@ -3770,6 +3778,14 @@ export class DailyCounter extends DurableObject {
     today.hunters = [...hunters, hunter];
     await this.ctx.storage.put("today", today);
     return true;
+  }
+
+  /** Today's use, read only: { day, requests, keys (Steam key calls), strikes, blocked }. */
+  async usage() {
+    const day = new Date().toISOString().slice(0, 10);
+    const today = await this.ctx.storage.get("today");
+    const now = today?.day === day ? today : {};
+    return { day, requests: now.all ?? 0, keys: now.keys ?? 0, strikes: now.strikes ?? 0, blocked: Boolean(now.blocked) };
   }
 
   /** Counts `n` key calls this visitor's requests just made. */
@@ -4322,6 +4338,13 @@ const VIP_CODE_LENGTH = 16;
 const VIP_CODE_SECONDS = 60;   // how long this copy trusts what it found for a code (a revoked one stops within this)
 const VIP_IDS_SECONDS = 60;    // GET /vips is kept this long at the edge
 const vipCodeCache = new Map();    // code → { ok, at }: this copy's memory, so a VIP's requests don't each ask the database
+
+/** Whether this copy found `code` a Friend of Cheevio's lately (VIP_KNOWN_SECONDS), without asking the database. */
+const VIP_KNOWN_SECONDS = 600;
+const knownVipCode = (code) => {
+  const known = vipCodeCache.get(code);
+  return Boolean(known?.ok && Date.now() - known.at < VIP_KNOWN_SECONDS * 1000);
+};
 
 /** Whether `code` is a Friend of Cheevio's (asked of the Scoreboard at most every VIP_CODE_SECONDS per code). */
 async function isVipCode(env, code) {

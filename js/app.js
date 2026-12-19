@@ -7733,6 +7733,14 @@ Type the name to confirm:`) !== row.name) return;
         account.password ? "has a password" : "no password", `${account.passkeys} passkey${account.passkeys === 1 ? "" : "s"}`,
         `${account.comments} comment${account.comments === 1 ? "" : "s"}`, account.badge ? `badge: ${account.badge}` : "",
         account.commentBan ? "can't comment" : ""].filter(Boolean);
+      // Today's use of the limits by the network they're on (noted every minute while they have Cheevio open, signed in).
+      const usage = account.usage;
+      const usageLine = make("p", "vip-added admin-details-usage", usage
+        ? [`Today: ${format.number(usage.requests)} request${usage.requests === 1 ? "" : "s"}`,
+          `${format.number(usage.keys)} Steam API call${usage.keys === 1 ? "" : "s"}`,
+          usage.strikes ? `${format.number(usage.strikes)} strike${usage.strikes === 1 ? "" : "s"}` : "",
+          usage.blocked ? "blocked" : ""].filter(Boolean).join(" · ") + " (their network's count)"
+        : "Today: no API use noted (not on Cheevio signed in today).");
       const sessions = make("ul", "admin-sessions");
       for (const session of account.sessions) {
         sessions.appendChild(make("li", "", `${session.device} · signed in ${format.ago(session.created)} · last used ${format.ago(session.seen)}`));
@@ -7771,7 +7779,7 @@ Type the name to confirm:`) !== row.name) return;
         }));
         tools.append(unlink);
       } else steamLine.textContent = "Steam: not linked.";
-      box.replaceChildren(make("p", "vip-added", facts.join(" · ")), steamLine, make("p", "admin-details-head", "Signed in on"), sessions, tools, line);
+      box.replaceChildren(make("p", "vip-added", facts.join(" · ")), usageLine, steamLine, make("p", "admin-details-head", "Signed in on"), sessions, tools, line);
     };
     search.addEventListener("submit", (event) => { event.preventDefault(); load(); });
     load();

@@ -168,7 +168,11 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     }
     const answer = await store.act(action, body, { origin, rpID, token, badge: helpers.badge ?? "", device: deviceLabel(request.headers.get("User-Agent")),
       net: String(helpers.network ?? "") });
-    if (action === "here" && answer.account) await helpers.memberHere?.(answer.account);
+    if (action === "here" && answer.account) {
+      // (And, for the owner's Details: what the network they're on has used of today's limits, as the limits count it.)
+      const usage = await Promise.resolve(helpers.usageToday?.()).catch(() => null);
+      await Promise.all([helpers.memberHere?.(answer.account), usage ? store.noteUsage(answer.account, usage).catch(() => null) : null]);
+    }
     // The scoreboard (cheevio.js): a verified account hiding its Steam profile, or asking whether it is; one that
     // stops being verified (Steam unlinked or changed, the account deleted) back on it, if it hid itself.
     if (answer.unhide) await helpers.boardHide?.(answer.unhide, false);
@@ -461,6 +465,14 @@ export function deviceLabel(agent) {
   return browser && system ? `${browser} on ${system}` : browser || system || "Unknown device";
 }
 
+/** An account's noted usage (noteUsage), if it's today's; else null. */
+function todaysUsage(text) {
+  try {
+    const usage = JSON.parse(text || "null");
+    return usage?.day === new Date().toISOString().slice(0, 10) ? usage : null;
+  } catch { return null; }
+}
+
 export class Accounts extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -480,7 +492,7 @@ export class Accounts extends DurableObject {
     // Passwords (added later): the stored hash (passwords.js), and wrong tries in a row / when it may try again.
     // (And, later still, when it last took a new name: see rename.)
     for (const [column, type] of [["password", "TEXT"], ["failed", "INTEGER DEFAULT 0"], ["locked_until", "INTEGER DEFAULT 0"], ["renamed", "INTEGER DEFAULT 0"],
-      ["name_look", "TEXT"]]) {
+      ["name_look", "TEXT"], ["usage", "TEXT"]]) {
       if (!this.sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
         this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
       }
@@ -686,7 +698,18 @@ export class Accounts extends DurableObject {
       steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
       passkeys: n("SELECT COUNT(*) AS n FROM passkeys WHERE account = ?"), comments: n("SELECT COUNT(*) AS n FROM comments WHERE author = ?"),
       followers: n("SELECT COUNT(*) AS n FROM follows WHERE followee = ?"), sessions,
+      usage: todaysUsage(account.usage),
     } } };
+  }
+
+  /**
+   * Today's use of the limits by the network an account is signed in from (its DailyCounter, see cheevio.js), noted with
+   * each "here" (once a minute while Cheevio is open): { day, requests, keys, strikes, blocked }. Only today's is shown.
+   */
+  noteUsage(id, usage) {
+    const clean = { day: String(usage?.day ?? ""), requests: Number(usage?.requests) || 0, keys: Number(usage?.keys) || 0,
+      strikes: Number(usage?.strikes) || 0, blocked: Boolean(usage?.blocked) };
+    this.sql.exec("UPDATE accounts SET usage = ? WHERE id = ?", JSON.stringify(clean), String(id));
   }
 
   /** The owner signs an account out everywhere (a stolen sign-in): every session goes; passkeys and password stay. */
