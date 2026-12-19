@@ -3141,6 +3141,24 @@ a.challenge-name:hover { color: var(--perfect); }
 .hidden-cat:hover { color: #ff5c86; opacity: 1; }
 .hidden-cat--found { color: #ffcf5c; opacity: 1; animation: cat-found 0.9s ease forwards; }
 .hidden-cat--found::after { content: "meow!"; position: absolute; left: 50%; bottom: 140%; transform: translateX(-50%); color: #ffcf5c; font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
+/* What Did You Think Was Going to Happen?: the hidden "don't" key (js/app.js: placeDontPress). As faint as the cat. */
+.dont-press { position: absolute; z-index: 5; width: 13px; height: 11px; padding: 0; border: 0; background: none; opacity: 0.55; cursor: pointer; transition: opacity 0.3s; }
+.dont-press svg { display: block; width: 100%; height: 100%; overflow: visible; transition: transform 0.12s; }
+.dont-press-key { fill: #2e2e2e; transition: fill 0.2s; }
+.dont-press-edge { fill: transparent; transition: fill 0.2s; }
+.dont-press-mark { fill: none; stroke: #555; stroke-width: 1.2; stroke-linecap: round; transition: stroke 0.2s; }
+.dont-press:hover, .dont-press:focus-visible, .dont-press.is-pressed { opacity: 1; }
+.dont-press:hover .dont-press-key, .dont-press:focus-visible .dont-press-key { fill: #e0234e; }
+.dont-press:hover .dont-press-edge, .dont-press:focus-visible .dont-press-edge { fill: #7a0022; }
+.dont-press:hover .dont-press-mark, .dont-press:focus-visible .dont-press-mark { stroke: #fff; }
+.dont-press.is-pressed svg { transform: translateY(1.2px) scaleY(0.88); }
+.dont-press.is-pressed .dont-press-key { fill: #aa0030; }
+.dont-press.is-pressed .dont-press-edge { fill: transparent; }
+.dont-press.is-pressed .dont-press-mark { stroke: #ffb0c4; }
+.dont-press::after { content: attr(data-say); position: absolute; left: 50%; bottom: 150%; transform: translateX(-50%); color: #ff5c86; font-size: 0.7rem; font-weight: 700;
+  white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+.dont-press:hover::after, .dont-press:focus-visible::after, .dont-press.is-pressed::after { opacity: 1; }
+.dont-press.is-pressed::after { color: var(--text-muted); }
 @keyframes cat-found { 30% { transform: scale(2.2) rotate(-12deg); } 100% { transform: scale(2.2) translateY(-14px); opacity: 0; } }
 
 .feat-note-toggle { padding: 0; border: 0; background: none; color: #ffcf5c; font: inherit; cursor: pointer; opacity: 0.85; transition: opacity 0.2s; }

@@ -464,7 +464,7 @@ export const socialMethods = {
   },
 
   /** The cheevos that take two accounts, as far as `me` has earned them: Companionship, Dear Hunter, Pen Pals, thx u2, Conversation Starter,
-   *  Hall of Fame, Mixed Feelings, Next Door,
+   *  Hall of Fame, Mixed Feelings, Next Door, Return Address,
    *  I Got You, Fam, Player 2; and Full Set. */
   earnedBy(me) {
     const has = (query) => this.sql.exec(query, me.id).toArray().length > 0;
@@ -486,6 +486,9 @@ export const socialMethods = {
       // Next Door: they follow the hunter numbered one above or below them.
       has(`SELECT 1 FROM follows f JOIN accounts m ON m.id = f.follower JOIN accounts a ON a.id = f.followee
         WHERE f.follower = ?1 AND m.number IS NOT NULL AND a.number IS NOT NULL AND ABS(a.number - m.number) = 1 LIMIT 1`) && "next-door",
+      // Return Address: 5+ messages from others in their guestbook, and a reply of theirs under every one.
+      has(`SELECT 1 FROM comments c WHERE c.profile = ?1 AND c.author != ?1 AND c.parent IS NULL GROUP BY c.profile
+        HAVING COUNT(*) >= 5 AND SUM(NOT EXISTS (SELECT 1 FROM comments r WHERE r.parent = c.id AND r.author = ?1)) = 0`) && "return-address",
       has("SELECT 1 FROM helped WHERE author = ?1 LIMIT 1") && "i-got-you",
       has("SELECT 1 FROM helped WHERE account = ?1 LIMIT 1") && "player-2",
       this.usedEveryEmoji(me) && "full-set",

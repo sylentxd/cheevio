@@ -157,6 +157,7 @@
     closePersonCard();   // (a hunter's card left open over the page that was)
     closeOnlineList();
     placeCat();
+    placeDontPress();
     openTopMenu(false);
     // The top bar's link to this page (?board, ?features) is marked, so you can see where you are.
     for (const link of document.querySelectorAll(".topbar-nav, .topbar-menu-link")) {
@@ -1123,6 +1124,7 @@
     ["group-activity", "Group Activity", "On Cheevio with at least 5 other hunters at once.", false, false],
     ["credits", "Curious", "Wondered who made this.", true, false],
     ["meow", "Meow!", "Found the hidden cat.", true, true],
+    ["dont-press", "What Did You Think Was Going to Happen?", "Pressed the little button that said don't.", true, true],
     ["you-bored", "You Bored?", "Pressed the back-to-top button 10 times in a minute.", true, false],
     // From Sylent's other sites (a cookie on .sylent.eu they leave, read by readSiteCookie):
     ["ball-knower", "Ball-Knower", "Opened a deal on Dealium.", false, false],
@@ -1254,6 +1256,7 @@
     ["snowball", "Snowball", "More Steam achievements every month than the month before, 3 months in a row.", false, false],
     ["speedrun", "Speedrun Any%", "Perfected a game on the same day you got its first achievement.", false, false],
     ["zero-to-hero", "Zero to Hero", "Took a game of 10+ achievements from 0% to 100% in 7 days or less.", false, false],
+    ["overkill", "Overkill", "500+ hours in a game you've perfected, and you kept playing after the last achievement.", false, false],
     ["not-quite-my-tempo", "Not Quite My Tempo", "Perfected one game within a day, and another over more than 5 years. Rushing or dragging?", false, false],
     ["balanced-diet", "Balanced Diet", "Unlocked achievements in 10 different games in a single month.", false, false],
     ["night-shift", "Night Shift", "100 Steam achievements unlocked between midnight and 6 in the morning.", false, false],
@@ -1333,6 +1336,7 @@
     ["hall-of-fame", "Hall of Fame", "Your message in another hunter's guestbook got pinned.", false, false],
     ["mixed-feelings", "Mixed Feelings", "One of your guestbook messages got 5 different emojis from other hunters.", false, false],
     ["next-door", "Next Door", "Followed the hunter whose number is right next to yours.", false, false],
+    ["return-address", "Return Address", "Replied to every message in your guestbook, at least 5 of them.", false, false],
     ["ghost-mode", "Ghost Mode", "Hid your online status. You were never here.", true, false],
     ["caught-you", "Caught You", "Opened a friend's profile while they were online.", true, false],
     ["doomscroller", "Doomscroller", "Scrolled to the very end of your Activity feed. Nothing left to see here.", true, false],
@@ -1411,7 +1415,7 @@
     ["Profiles and pins", "collector collector-2 collector-3 blood-slides globetrotter north-remembers speedrunner eeny-meeny picking-favorites "
       + "shelby full-house precious mayhem-vote the-purge surprise imposter second-opinion press-f echo"],
     ["Comparing", "rival self-love matchmaker underdog one-batch fist-my-bump preem-choom nemesis far-lands kindred-spirits great-minds generation-gap"],
-    ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 conversation-starter hall-of-fame mixed-feelings next-door ghost-mode caught-you doomscroller "
+    ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 conversation-starter hall-of-fame mixed-feelings next-door return-address ghost-mode caught-you doomscroller "
       + "i-got-you player-2 better-together identity-crisis top-5 left-on-read emoji-movie full-set new-phone its-really-me fan-mail "
       + "trophy-cabinet just-right witness-protection rebrand three-am-thoughts"],
     ["Friends and scoreboards", "among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us "
@@ -1420,7 +1424,7 @@
       + "saving-people over-9000 bay-harbor pure quality-time necromancer pile-of-shame bundle-victim window-shopper valve-time new-game-plus "
       + "pixel-perfect early-bird instant-classic birthday-gift free-spirit castaway butterfly-effect glass-half-full im-back-baby friday-hunter "
       + "day-one frank-castle fight-club float-down-here speed-freak one-more-run absolute-cinema coin carl long-haul so-close baby-steps "
-      + "achievement-diet snowball speedrun zero-to-hero not-quite-my-tempo balanced-diet night-shift insomniac jack-of-all-trades jack-of-all-trades-2 jack-of-all-trades-3 "
+      + "achievement-diet snowball speedrun zero-to-hero overkill not-quite-my-tempo balanced-diet night-shift insomniac jack-of-all-trades jack-of-all-trades-2 jack-of-all-trades-3 "
       + "commitment-issues tutorial-expert alpha-omega sequel-hunter mastered-remaster deja-vu all-year-round combo-breaker library-card "
       + "main-character two-weeks-notice free-trial trusted-dealer patient-gamer short-king simulation-theory big-spender biome-hopper "
       + "old-faithful second-chance for-the-plot franchise-fan moving-target "
@@ -1429,7 +1433,7 @@
     ["Visits and time", "regular loyal carry-on this-is-the-way sixty-six-days ithaca touch-grass weekend-off morning-coffee night-owl devils-hour "
       + "samurai high-noon patient-zero five-nights friday-13 ho-ho-ho new-year summer-sale early-adopter anniversary home-alone group-activity "
       + "blake tread-lightly offline-mode shift-tab"],
-    ["Secrets", "curious grinder nice cookie-clicker you-spin-me-round meow gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
+    ["Secrets", "curious grinder nice cookie-clicker you-spin-me-round meow dont-press gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
       + "gravity quick-draw hello-there is-anyone-there coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
       + "keyboard-warrior flowers psychosis amaze snake tails you-bored"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking"],
@@ -2455,6 +2459,11 @@
       if (game.perfect && times.length && times[0] - times[times.length - 1] >= 3 * 365 * 86400) unlockSite("im-back-baby");
       if (game.perfect && game.total >= 2 && times.length >= 2
         && new Date(times[0] * 1000).toDateString() === new Date(times[times.length - 1] * 1000).toDateString()) unlockSite("speedrun");
+      // Overkill: perfect, 500+ hours, and played again at least a day after its last unlock.
+      if (game.perfect && times.length) {
+        const owned = profile.games.find((each) => each.appid === game.appid);
+        if ((Number(owned?.playtime) || 0) >= 500 * 60 && (Number(owned?.lastPlayed) || 0) > times[0] + 86400) unlockSite("overkill");
+      }
       // Zero to Hero: perfect (10+ achievements), the first unlock to the last within 7 days.
       if (game.perfect && game.total >= 10 && times.length >= 10 && times[0] - times[times.length - 1] <= 7 * 86400) unlockSite("zero-to-hero");
       if (game.perfect && game.total >= 5 && times.length >= 5 && times[0] - times[times.length - 1] < 86400) rushed = true;
@@ -6400,6 +6409,32 @@
       }, { once: true });
       document.body.appendChild(cat);
     }, 1500);
+  }
+
+  // What Did You Think Was Going to Happen?: like the cat, now and then (DONT_PRESS_CHANCE of the pages shown) a tiny
+  // faint key with a "!" sits somewhere on the page. Hovered, it says "don't."; pressed, it sinks, and nothing happens.
+  const DONT_PRESS_CHANCE = 0.12;
+  function placeDontPress() {
+    document.querySelector(".dont-press")?.remove();
+    if (siteUnlocked("dont-press") ? Math.random() > DONT_PRESS_CHANCE / 4 : Math.random() > DONT_PRESS_CHANCE) return;   // rarer once found
+    setTimeout(() => {
+      const height = Math.max(document.documentElement.scrollHeight - 160, 400);
+      const key = make("button", "dont-press");
+      key.type = "button";
+      key.dataset.say = "don't.";
+      key.innerHTML = '<svg viewBox="0 0 13 11" aria-hidden="true"><rect class="dont-press-key" x="2" y="1" width="9" height="9" rx="2"/>'
+        + '<rect class="dont-press-edge" x="2" y="8.3" width="9" height="1.7" rx=".8"/><path class="dont-press-mark" d="M6.5 3v3.2M6.5 7.9v.1"/></svg>';   // our own SVG
+      key.setAttribute("aria-label", "A button. Don't press it.");
+      key.style.left = `${4 + Math.random() * 90}%`;
+      key.style.top = `${140 + Math.random() * (height - 140)}px`;
+      key.addEventListener("click", () => {
+        key.classList.add("is-pressed");
+        key.dataset.say = "…nothing happened.";
+        setTimeout(() => unlockSite("dont-press"), 900);
+        setTimeout(() => key.remove(), 2600);
+      }, { once: true });
+      document.body.appendChild(key);
+    }, 1700);
   }
 
   /**
