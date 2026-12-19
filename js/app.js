@@ -1253,6 +1253,7 @@
     ["achievement-diet", "Achievement Diet", "Exactly one Steam achievement a day, 30 days in a row. Portion control.", false, true],
     ["snowball", "Snowball", "More Steam achievements every month than the month before, 3 months in a row.", false, false],
     ["speedrun", "Speedrun Any%", "Perfected a game on the same day you got its first achievement.", false, false],
+    ["zero-to-hero", "Zero to Hero", "Took a game of 10+ achievements from 0% to 100% in 7 days or less.", false, false],
     ["not-quite-my-tempo", "Not Quite My Tempo", "Perfected one game within a day, and another over more than 5 years. Rushing or dragging?", false, false],
     ["balanced-diet", "Balanced Diet", "Unlocked achievements in 10 different games in a single month.", false, false],
     ["night-shift", "Night Shift", "100 Steam achievements unlocked between midnight and 6 in the morning.", false, false],
@@ -1329,6 +1330,9 @@
     ["first-gg", "First!", "Gave the very first GG on someone's unlock.", true, false],
     ["thx-u2", "thx u2", "You and another hunter gave each other a GG.", false, false],
     ["conversation-starter", "Conversation Starter", "3 other hunters reacted to one of your guestbook messages.", false, false],
+    ["hall-of-fame", "Hall of Fame", "Your message in another hunter's guestbook got pinned.", false, false],
+    ["mixed-feelings", "Mixed Feelings", "One of your guestbook messages got 5 different emojis from other hunters.", false, false],
+    ["next-door", "Next Door", "Followed the hunter whose number is right next to yours.", false, false],
     ["ghost-mode", "Ghost Mode", "Hid your online status. You were never here.", true, false],
     ["caught-you", "Caught You", "Opened a friend's profile while they were online.", true, false],
     ["doomscroller", "Doomscroller", "Scrolled to the very end of your Activity feed. Nothing left to see here.", true, false],
@@ -1407,7 +1411,7 @@
     ["Profiles and pins", "collector collector-2 collector-3 blood-slides globetrotter north-remembers speedrunner eeny-meeny picking-favorites "
       + "shelby full-house precious mayhem-vote the-purge surprise imposter second-opinion press-f echo"],
     ["Comparing", "rival self-love matchmaker underdog one-batch fist-my-bump preem-choom nemesis far-lands kindred-spirits great-minds generation-gap"],
-    ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 conversation-starter ghost-mode caught-you doomscroller "
+    ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 conversation-starter hall-of-fame mixed-feelings next-door ghost-mode caught-you doomscroller "
       + "i-got-you player-2 better-together identity-crisis top-5 left-on-read emoji-movie full-set new-phone its-really-me fan-mail "
       + "trophy-cabinet just-right witness-protection rebrand three-am-thoughts"],
     ["Friends and scoreboards", "among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us "
@@ -1416,7 +1420,7 @@
       + "saving-people over-9000 bay-harbor pure quality-time necromancer pile-of-shame bundle-victim window-shopper valve-time new-game-plus "
       + "pixel-perfect early-bird instant-classic birthday-gift free-spirit castaway butterfly-effect glass-half-full im-back-baby friday-hunter "
       + "day-one frank-castle fight-club float-down-here speed-freak one-more-run absolute-cinema coin carl long-haul so-close baby-steps "
-      + "achievement-diet snowball speedrun not-quite-my-tempo balanced-diet night-shift insomniac jack-of-all-trades jack-of-all-trades-2 jack-of-all-trades-3 "
+      + "achievement-diet snowball speedrun zero-to-hero not-quite-my-tempo balanced-diet night-shift insomniac jack-of-all-trades jack-of-all-trades-2 jack-of-all-trades-3 "
       + "commitment-issues tutorial-expert alpha-omega sequel-hunter mastered-remaster deja-vu all-year-round combo-breaker library-card "
       + "main-character two-weeks-notice free-trial trusted-dealer patient-gamer short-king simulation-theory big-spender biome-hopper "
       + "old-faithful second-chance for-the-plot franchise-fan moving-target "
@@ -2451,6 +2455,8 @@
       if (game.perfect && times.length && times[0] - times[times.length - 1] >= 3 * 365 * 86400) unlockSite("im-back-baby");
       if (game.perfect && game.total >= 2 && times.length >= 2
         && new Date(times[0] * 1000).toDateString() === new Date(times[times.length - 1] * 1000).toDateString()) unlockSite("speedrun");
+      // Zero to Hero: perfect (10+ achievements), the first unlock to the last within 7 days.
+      if (game.perfect && game.total >= 10 && times.length >= 10 && times[0] - times[times.length - 1] <= 7 * 86400) unlockSite("zero-to-hero");
       if (game.perfect && game.total >= 5 && times.length >= 5 && times[0] - times[times.length - 1] < 86400) rushed = true;
       if (game.perfect && times.length >= 2 && times[0] - times[times.length - 1] > 5 * 365 * 86400) dragged = true;
     }

@@ -7,6 +7,12 @@
 (() => {
   const LINE = {
     // A pet rock with a little face, on the ground: the friend of everyone with nothing to do (You Bored?).
+    // Zero to Hero: a line climbing to a star. Hall of Fame: a message with a pin. Mixed Feelings: half happy, half sad.
+    // Next Door: two houses side by side, a heart between them.
+    "zero-to-hero": "<path d=\"M3 3.5v17h17.5\"/><path d=\"M6 17.5l3.5-1 3-3.5 2.5-4.5\"/><path d=\"M18 3l1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.4z\" fill=\"currentColor\" fill-opacity=\".3\"/>",
+    "hall-of-fame": "<path d=\"M4 6h12.5A1.5 1.5 0 0 1 18 7.5v7a1.5 1.5 0 0 1-1.5 1.5H10l-3.5 3v-3H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 6z\"/><path d=\"M6 10h7M6 12.8h4.5\"/><path d=\"M17.5 1.8h4l-.7 3.2 2 2h-6.6l2-2z\" fill=\"currentColor\" fill-opacity=\".3\"/><path d=\"M19.5 7v3\"/>",
+    "mixed-feelings": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 3v18\" stroke-dasharray=\"1.5 1.8\"/><path d=\"M7.3 9.8c.6-.8 1.6-.8 2.2 0\"/><path d=\"M15.5 9.5h.01\"/><path d=\"M7 14.5c1.2 1.3 3 1.8 5 1.5\"/><path d=\"M12 16.3c1.4-.2 2.8.2 4.5 1\"/>",
+    "next-door": "<path d=\"M2 11l4.5-4 4.5 4v9H2z\"/><path d=\"M5 20v-4h3v4\"/><path d=\"M13 11l4.5-4 4.5 4v9h-9z\"/><path d=\"M16 20v-4h3v4\"/><path d=\"M12 4.5s-1.3-.8-1.3-1.7a.7.7 0 0 1 1.3-.4.7.7 0 0 1 1.3.4c0 .9-1.3 1.7-1.3 1.7z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M1 21.5h22\"/>",
     "bored": "<path d=\"M4.2 18.5c-.8-3.5 1.5-8 5.5-9.5 3.5-1.3 7.5-.6 9.4 2.2 1.8 2.6 1.6 5.6.5 7.3z\"/><path d=\"M2.5 18.5h19\"/><path d=\"M10 13.4h.01M14.6 13.4h.01\"/><path d=\"M11 15.9h2.6\"/>",
     "new-phone": "<rect x=\"7.5\" y=\"2.5\" width=\"9\" height=\"19\" rx=\"2\"/><path d=\"M11 18.5h2\"/><path d=\"M3 10.5a4.5 4.5 0 0 1 3-4.2M2.8 6.3l3.2 0 0 3.2\"/><path d=\"M21 13.5a4.5 4.5 0 0 1-3 4.2M21.2 17.7l-3.2 0 0-3.2\"/>",
     "its-really-me": "<path d=\"M12 2.5l2.4 1.7 2.9-.1.9 2.8 2.3 1.8-.9 2.8.9 2.8-2.3 1.8-.9 2.8-2.9-.1L12 21.5l-2.4-1.7-2.9.1-.9-2.8-2.3-1.8.9-2.8-.9-2.8 2.3-1.8.9-2.8 2.9.1z\"/><path d=\"M8.5 12l2.5 2.5 4.5-5\"/>",
@@ -254,6 +260,10 @@
     "its-really-me": "its-really-me",
     "fan-mail": "fan-mail",
     "trophy-cabinet": "trophy-cabinet",
+    "zero-to-hero": "zero-to-hero",
+    "hall-of-fame": "hall-of-fame",
+    "mixed-feelings": "mixed-feelings",
+    "next-door": "next-door",
     "just-right": "just-right",
     "set-complete": "set-complete",
     "franchise-fan": "franchise-fan",

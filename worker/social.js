@@ -464,6 +464,7 @@ export const socialMethods = {
   },
 
   /** The cheevos that take two accounts, as far as `me` has earned them: Companionship, Dear Hunter, Pen Pals, thx u2, Conversation Starter,
+   *  Hall of Fame, Mixed Feelings, Next Door,
    *  I Got You, Fam, Player 2; and Full Set. */
   earnedBy(me) {
     const has = (query) => this.sql.exec(query, me.id).toArray().length > 0;
@@ -477,6 +478,14 @@ export const socialMethods = {
         WHERE x.author = ?1 AND x.target != ?1 LIMIT 1`) && "thx-u2",
       has(`SELECT 1 FROM comments c JOIN comment_reactions r ON r.comment = c.id
         WHERE c.author = ?1 AND r.author != ?1 GROUP BY c.id HAVING COUNT(DISTINCT r.author) >= 3 LIMIT 1`) && "conversation-starter",
+      // Hall of Fame: their message, pinned on someone else's guestbook (right now).
+      has("SELECT 1 FROM accounts a JOIN comments c ON c.id = a.pinned WHERE c.author = ?1 AND a.id != ?1 LIMIT 1") && "hall-of-fame",
+      // Mixed Feelings: 5 different emojis on one of their messages, from others.
+      has(`SELECT 1 FROM comments c JOIN comment_reactions r ON r.comment = c.id
+        WHERE c.author = ?1 AND r.author != ?1 GROUP BY c.id HAVING COUNT(DISTINCT r.emoji) >= 5 LIMIT 1`) && "mixed-feelings",
+      // Next Door: they follow the hunter numbered one above or below them.
+      has(`SELECT 1 FROM follows f JOIN accounts m ON m.id = f.follower JOIN accounts a ON a.id = f.followee
+        WHERE f.follower = ?1 AND m.number IS NOT NULL AND a.number IS NOT NULL AND ABS(a.number - m.number) = 1 LIMIT 1`) && "next-door",
       has("SELECT 1 FROM helped WHERE author = ?1 LIMIT 1") && "i-got-you",
       has("SELECT 1 FROM helped WHERE account = ?1 LIMIT 1") && "player-2",
       this.usedEveryEmoji(me) && "full-set",
