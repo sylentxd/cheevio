@@ -4009,7 +4009,8 @@
       open.setAttribute("aria-label", "React with an emoji");   // (no hover title: it would sit over the picker's heading)
       open.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="12" r="8"/><path d="M8 14.5c1.6 1.6 4.4 1.6 6 0"/><path d="M8.5 9.5h.01M13.5 9.5h.01"/><path d="M20 3v5M17.5 5.5h5"/></svg>';   // our own SVG
       const pop = make("div", "emoji-pop");
-      fillEmojiPop(pop, COMMENT_EMOJIS, ([, glyph]) => glyph, ([id, glyph]) => {
+      // (Not the old text "GG": the pixel one is there. Entries that have it still show it, and yours can be taken back.)
+      fillEmojiPop(pop, COMMENT_EMOJIS.filter(([id]) => id !== "gg"), ([, glyph]) => glyph, ([id, glyph]) => {
         const pick = makeEmojiText("button", `emoji-pick${id === "gg" ? " emoji-pick--gg" : ""}`, glyph);
         pick.type = "button";
         pick.addEventListener("click", () => { add.classList.remove("is-open"); toggle(id, !comment.reactions?.[id]?.mine); });
