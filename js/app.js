@@ -9637,6 +9637,38 @@ Type the name to confirm:`) !== row.name) return;
     + '<g class="loader-ring"><g transform="rotate(-70.901 16 16)"><circle class="loader-arc" cx="16" cy="16" r="11.25" fill="none" '
     + 'stroke="currentColor" stroke-width="7.5" stroke-linecap="round" stroke-dasharray="45.514 70.686"/></g></g></svg>';
 
+  /**
+   * The profile loader's progress: the loading mark in a corona of CORONA_RAYS rays, lit clockwise from the top
+   * as the games are checked, with a shimmer running round the lit ones (css/styles.css: .corona). `set(share)`
+   * takes 0–1; the box is the progressbar.
+   */
+  const CORONA_RAYS = 72;
+  function makeCorona() {
+    const box = make("div", "corona");
+    box.setAttribute("role", "progressbar");
+    box.setAttribute("aria-label", "Games checked");
+    box.setAttribute("aria-valuemin", "0");
+    box.setAttribute("aria-valuemax", "100");
+    box.setAttribute("aria-valuenow", "0");
+    let rays = "";
+    for (let i = 0; i < CORONA_RAYS; i++) {
+      const angle = (i / CORONA_RAYS) * 2 * Math.PI - Math.PI / 2;
+      const x = Math.cos(angle), y = Math.sin(angle);
+      rays += `<line class="corona-ray" style="--i:${i}" x1="${(x * 44).toFixed(2)}" y1="${(y * 44).toFixed(2)}" `
+        + `x2="${(x * 66).toFixed(2)}" y2="${(y * 66).toFixed(2)}"/>`;
+    }
+    box.innerHTML = `<svg class="corona-rays" viewBox="-70 -70 140 140" aria-hidden="true">${rays}</svg>`
+      + `<div class="loader-mark">${LOADER_MARK}</div>`;   // our own SVG
+    const lines = box.querySelectorAll(".corona-ray");
+    let lit = 0;
+    const set = (share) => {
+      const want = Math.max(0, Math.min(CORONA_RAYS, Math.floor(share * CORONA_RAYS)));
+      for (let i = Math.min(lit, want); i < Math.max(lit, want); i++) lines[i].classList.toggle("is-lit", i < want);
+      lit = want;
+    };
+    return { box, set };
+  }
+
   /** Have `fn` called as `state`'s games arrive (null: stop). */
   const watch = (state, fn) => {
     if (state === player) onProgress = fn;
@@ -9662,8 +9694,7 @@ Type the name to confirm:`) !== row.name) return;
   function showPlayerLoading(profile, header, current, done, state = player) {
     const panel = make("section", "profile-loading");
     const titleBefore = document.title;   // (the page's own: a profile's name, or "A vs B" on a compare)
-    const mark = make("div", "loader-mark");
-    mark.innerHTML = LOADER_MARK;   // our own SVG
+    const corona = makeCorona();
     // A quick refresh or a load carried on from last time checks only some of the games.
     const partly = (state.loadStart?.checked ?? 0) > 0;
     // An expedition (EXPEDITION_LIBRARY+ games, not a VIP): the loader goes through every game, but the
@@ -9676,11 +9707,10 @@ Type the name to confirm:`) !== row.name) return;
     const share = make("p", "profile-loading-share", `${libraryOf(profile)} has ${format.number(profile.games.length)} games. `
       + "What's on the map already loads in one go.");
     const count = make("p", "profile-loading-count");
-    const bar = makeProgressBar(0, "bar--status bar--loading");   // built once, so its fill slides
     const note = make("p", "profile-loading-note");
-    panel.append(mark, title);
+    panel.append(corona.box, title);
     if (big) panel.append(share);
-    panel.append(count, bar, note);
+    panel.append(count, note);
     app.replaceChildren(header, panel);
     const heldAtStart = state.failed.size;
 
@@ -9690,8 +9720,8 @@ Type the name to confirm:`) !== row.name) return;
       count.replaceChildren(make("span", "profile-loading-percent", "100%"),
         expedition && state.busy === "expedition" ? " · today's stretch is explored" : " · all games checked");
       note.textContent = "";
-      bar.setAttribute("aria-valuenow", "100");
-      bar.querySelector(".bar-fill").style.width = "100%";
+      corona.box.setAttribute("aria-valuenow", "100");
+      corona.set(1);
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
       panel.classList.add("profile-loading--done");
       setTimeout(() => { if (current()) done(); }, LOADING_LEAVE_MS);
@@ -9723,8 +9753,8 @@ Type the name to confirm:`) !== row.name) return;
       count.replaceChildren(make("span", "profile-loading-percent", `${percent}%`), expedition
         ? ` · ${format.number(Math.max(0, checked - held))} games explored${held ? `, ${format.number(held)} saved for later days` : ""}`
         : ` · ${format.number(checked)} of ${format.number(todo)} games ${start ? "updated" : "checked"}`);
-      bar.setAttribute("aria-valuenow", String(percent));
-      bar.querySelector(".bar-fill").style.width = `${(shown / todo) * 100}%`;
+      corona.box.setAttribute("aria-valuenow", String(percent));
+      corona.set(shown / todo);
       const left = timeLeft(checked, todo, state);
       note.textContent = state.waitUntil > Date.now()
         ? "Taking a short break so Steam doesn't get overwhelmed. Loading continues in a minute…"
@@ -9734,7 +9764,7 @@ Type the name to confirm:`) !== row.name) return;
     };
     update();
     watch(state, throttled(update));
-    ticker = setInterval(update, 250);   // the bar moves between answers too (its CSS transition smooths each step)
+    ticker = setInterval(update, 250);   // the corona moves between answers too (each ray eases in: see .corona-ray)
   }
 
   /** The whole profile: stats, highlights, "Hunt next" and the games list. */
