@@ -1096,27 +1096,16 @@ a.segmented-button { text-decoration: none; }
 .profile-loading-share b { color: var(--text); font-weight: 600; }
 .profile-loading-count { margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .profile-loading-percent { color: var(--text); font-weight: 700; }
-/* The profile loader's corona (js/app.js: makeCorona): the loading mark amid 72 rays, a short grey stub each
-   until its share of the games is checked; then it grows out crimson, and a pink shimmer runs clockwise round
-   the lit ones (each ray 0.01s behind the one before it: one lap in 0.72s). Each ray is one line drawn only as
-   far as its dash: 6 (unlit), 14 (lit), 22 (shimmer peak). */
+/* The profile loader's corona (js/app.js: makeCorona): the loading mark amid 72 rays. Each ray is one line drawn only
+   as far as its dash; makeCorona sets each one's dash and colour every frame, so no stroke or dash here (CSS would win). */
 .corona { position: relative; width: 140px; height: 140px; margin: 0 auto 0.75rem; }
 .corona-rays { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .corona .loader-mark { position: absolute; inset: 0; align-items: center; margin: 0; }
-.corona-ray { stroke: #2a2a2f; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 6 30;
-  transition: stroke-dasharray 0.4s ease, stroke 0.4s ease; }
-.corona-ray.is-lit { stroke: var(--brand); stroke-dasharray: 14 30;
-  animation: corona-shimmer 0.72s linear infinite; animation-delay: calc(var(--i) * 0.01s - 0.72s); }
-@keyframes corona-shimmer {
-  0%, 37.5%, 62.5%, 100% { stroke: var(--brand); stroke-dasharray: 14 30; }
-  50% { stroke: #ff8aa6; stroke-dasharray: 22 30; }
-}
-@media (prefers-reduced-motion: reduce) { .corona-ray, .corona-ray.is-lit { animation: none; transition: none; } }
+.corona-ray { stroke-width: 2; stroke-linecap: round; }
 /* Its milestone shockwaves and the burst at 100% (makeCorona: shock, burst; animated there). */
 .corona-shock { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border: 2px solid var(--brand);
   border-radius: 50%; pointer-events: none; }
 .corona--burst .corona-shock { border-color: #ff8aa6; }
-.corona--burst .corona-ray.is-lit { stroke: #ff8aa6; stroke-dasharray: 22 30; animation: none; }
 .corona-spark { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%;
   background: #ffd3de; box-shadow: 0 0 6px #ff3d6e; pointer-events: none; }
 .profile-loading-note { margin: 0.75rem 0 0; min-height: 1.2em; color: var(--text-muted); font-size: 0.8125rem; }

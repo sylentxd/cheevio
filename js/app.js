@@ -9639,12 +9639,16 @@ Type the name to confirm:`) !== row.name) return;
 
   /**
    * The profile loader's progress: the loading mark in a corona of CORONA_RAYS rays, lit clockwise from the top
-   * as the games are checked, with a shimmer running round the lit ones (css/styles.css: .corona). `set(share)`
-   * takes 0–1; the box is the progressbar. At 25%, 50% and 75% a shockwave rings out and the mark pops;
-   * `burst()`, once every game is in, throws the rays out with a spark off every third one. (Web Animations
-   * on HTML elements, not SVG geometry, so they play in every browser; none with reduced motion.)
+   * as the games are checked, with a shimmer running round the lit ones. `set(share)` takes 0–1; the box is the
+   * progressbar. One animation loop draws every ray each frame: the share it shows glides toward the one it was
+   * given (the leading ray grows in part way), and the shimmer runs on one clock, so it stays in step. At 25%,
+   * 50% and 75% shown a shockwave rings out and the mark pops; `burst()`, once every game is in, lights the rest,
+   * throws the rays out and sends a spark off every third one. (Web Animations on HTML elements, not SVG
+   * geometry, so they play in every browser.) With reduced motion: no shimmer, glide, shockwaves or burst.
    */
   const CORONA_RAYS = 72;
+  const CORONA_LAP_S = 1.6;      // one lap of the shimmer (as one cycle of the mark's spin: .loader-ring)
+  const CORONA_GLIDE_S = 0.35;   // how fast the shown share closes on the real one (the time constant)
   function makeCorona() {
     const box = make("div", "corona");
     box.setAttribute("role", "progressbar");
@@ -9656,15 +9660,15 @@ Type the name to confirm:`) !== row.name) return;
     for (let i = 0; i < CORONA_RAYS; i++) {
       const angle = (i / CORONA_RAYS) * 2 * Math.PI - Math.PI / 2;
       const x = Math.cos(angle), y = Math.sin(angle);
-      markup += `<line class="corona-ray" style="--i:${i}" x1="${(x * 44).toFixed(2)}" y1="${(y * 44).toFixed(2)}" `
+      markup += `<line class="corona-ray" x1="${(x * 44).toFixed(2)}" y1="${(y * 44).toFixed(2)}" `
         + `x2="${(x * 66).toFixed(2)}" y2="${(y * 66).toFixed(2)}"/>`;
     }
     box.innerHTML = `<svg class="corona-rays" viewBox="-70 -70 140 140" aria-hidden="true">${markup}</svg>`
       + `<div class="loader-mark">${LOADER_MARK}</div>`;   // our own SVG
-    const lines = box.querySelectorAll(".corona-ray");
+    const lines = [...box.querySelectorAll(".corona-ray")];
     const rays = box.querySelector(".corona-rays");
     const mark = box.querySelector(".loader-mark");
-    const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const pop = (scale, ms) => mark.animate([{ transform: "scale(1)" }, { transform: `scale(${scale})` }, { transform: "scale(1)" }],
       { duration: ms, easing: "ease-out" });
     const shock = (big) => {
@@ -9674,22 +9678,52 @@ Type the name to confirm:`) !== row.name) return;
         { width: big ? "240px" : "190px", height: big ? "240px" : "190px", opacity: 0, borderWidth: "0.5px" }],
       { duration: big ? 1100 : 900, easing: "cubic-bezier(.1,.6,.3,1)" }).onfinish = () => ring.remove();
     };
-    let lit = 0;
-    let milestone = 0;   // quarters passed (1–3) that have had their shockwave
-    const set = (share) => {
-      const want = Math.max(0, Math.min(CORONA_RAYS, Math.floor(share * CORONA_RAYS)));
-      for (let i = Math.min(lit, want); i < Math.max(lit, want); i++) lines[i].classList.toggle("is-lit", i < want);
-      lit = want;
-      const quarter = Math.min(3, Math.floor(share * 4));
-      if (share < 1 && quarter > milestone) {
+
+    // Colours mixed per frame: grey (unlit) → crimson (lit) → pink (the shimmer's crest; all of them in the burst).
+    const OFF = [42, 42, 47], LIT = [170, 0, 48], CREST = [255, 138, 166];
+    const mix = (a, b, t) => `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(",")})`;
+    let target = 0;     // the share set() was given
+    let shown = 0;      // the share drawn
+    let milestone = 0;  // quarters shown (1–3) that have had their shockwave
+    let bursting = false;
+    let last = 0;
+    let frame = 0;
+    const draw = (now) => {
+      if (!box.isConnected && last) { frame = 0; return; }   // the panel is gone: stop
+      const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      last = now;
+      shown = calm || bursting ? target : shown + (target - shown) * (1 - Math.exp(-dt / CORONA_GLIDE_S));
+      if (target - shown < 0.0005) shown = target;
+      const quarter = Math.min(3, Math.floor(shown * 4));
+      if (!bursting && shown < 1 && quarter > milestone) {
         milestone = quarter;
-        if (!calm()) { shock(false); pop(1.12, 260); }
+        if (!calm) { shock(false); pop(1.12, 260); }
       }
+      const head = shown * CORONA_RAYS;   // rays lit, the last one in part
+      const wave = (now / 1000 / CORONA_LAP_S) % 1;
+      for (let i = 0; i < CORONA_RAYS; i++) {
+        const grow = Math.max(0, Math.min(1, head - i));
+        let crest = 0;
+        if (bursting) crest = 1;
+        else if (grow && !calm) {
+          const gap = Math.abs(((wave - i / CORONA_RAYS) % 1 + 1.5) % 1 - 0.5);   // 0–0.5 laps from the crest
+          crest = gap < 0.125 ? (1 + Math.cos((gap / 0.125) * Math.PI)) / 2 : 0;
+        }
+        const length = 6 + 8 * grow + 8 * crest * grow;
+        lines[i].setAttribute("stroke-dasharray", `${length.toFixed(2)} 30`);
+        lines[i].setAttribute("stroke", crest ? mix(LIT, CREST, crest) : mix(OFF, LIT, grow));
+      }
+      frame = calm && shown === target ? 0 : requestAnimationFrame(draw);
     };
+    const wake = () => { if (!frame) frame = requestAnimationFrame(draw); };
+    const set = (share) => { target = Math.max(target, Math.min(1, share)); wake(); };
     const burst = () => {
+      target = 1;
       milestone = 3;
-      if (calm()) return;
-      box.classList.add("corona--burst");
+      if (calm) { wake(); return; }
+      bursting = true;
+      box.classList.add("corona--burst");   // (its shockwave pink: css/styles.css)
+      wake();
       shock(true);
       pop(1.25, 320);
       rays.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(1.6)", opacity: 0 }],
@@ -9704,6 +9738,7 @@ Type the name to confirm:`) !== row.name) return;
         { duration: 900, easing: "cubic-bezier(.2,.7,.3,1)" }).onfinish = () => spark.remove();
       }
     };
+    wake();
     return { box, set, burst };
   }
 
