@@ -4006,8 +4006,7 @@
       const add = make("div", "comment-react-add");
       const open = make("button", "comment-react-open");
       open.type = "button";
-      open.title = "React";
-      open.setAttribute("aria-label", "React with an emoji");
+      open.setAttribute("aria-label", "React with an emoji");   // (no hover title: it would sit over the picker's heading)
       open.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="12" r="8"/><path d="M8 14.5c1.6 1.6 4.4 1.6 6 0"/><path d="M8.5 9.5h.01M13.5 9.5h.01"/><path d="M20 3v5M17.5 5.5h5"/></svg>';   // our own SVG
       const pop = make("div", "emoji-pop");
       fillEmojiPop(pop, COMMENT_EMOJIS, ([, glyph]) => glyph, ([id, glyph]) => {
@@ -4016,7 +4015,20 @@
         pick.addEventListener("click", () => { add.classList.remove("is-open"); toggle(id, !comment.reactions?.[id]?.mine); });
         return pick;
       });
-      open.addEventListener("click", () => add.classList.toggle("is-open"));
+      // The picker opens below the button, or above it when the window has more room there; either way no taller than
+      // that room (it scrolls), so no row of it is ever off-screen.
+      const place = () => {
+        const box = open.getBoundingClientRect();
+        const gap = 12;
+        const below = window.innerHeight - box.bottom - gap;
+        const above = box.top - gap;
+        const up = pop.scrollHeight > below && above > below;
+        add.classList.toggle("opens-up", up);
+        pop.style.maxHeight = `${Math.max(120, Math.floor(up ? above : below))}px`;
+      };
+      add.addEventListener("mouseenter", place);
+      add.addEventListener("focusin", place);
+      open.addEventListener("click", () => { place(); add.classList.toggle("is-open"); });
       add.addEventListener("mouseleave", () => add.classList.remove("is-open"));
       add.append(open, pop);
       row.appendChild(add);

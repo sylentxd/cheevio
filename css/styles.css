@@ -4132,6 +4132,11 @@ button.comment-reaction:hover, button.comment-reaction:focus-visible { border-co
 .comment-react-add .emoji-pop { bottom: auto; top: calc(100% + 0.35rem); transform: translateY(-4px); }
 .comment-react-add:hover .emoji-pop, .comment-react-add.is-open .emoji-pop, .comment-react-add:focus-within .emoji-pop { transform: none; }
 .comment-react-add::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 0.45rem; }   /* (the hover stays on the way down) */
+/* …or above it, when the window has more room there (makeCommentReactions: place). It scrolls past the room it has. */
+.comment-react-add .emoji-pop { overflow-y: auto; overscroll-behavior: contain; }
+.comment-react-add.opens-up .emoji-pop { top: auto; bottom: calc(100% + 0.35rem); transform: translateY(4px); }
+.comment-react-add.opens-up:hover .emoji-pop, .comment-react-add.opens-up.is-open .emoji-pop, .comment-react-add.opens-up:focus-within .emoji-pop { transform: none; }
+.comment-react-add.opens-up::after { top: auto; bottom: 100%; }
 .emoji-pick { width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 8px; background: none; font-size: 1.1rem; line-height: 1; cursor: pointer; transition: background 0.12s, transform 0.12s; }
 .emoji-pick:hover, .emoji-pick:focus-visible { background: rgba(255, 255, 255, 0.09); transform: scale(1.15); }
 /* The writing box: the emoji button next to Post, its picker opening above, to the right. */
