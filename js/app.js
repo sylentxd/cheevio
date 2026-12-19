@@ -5698,10 +5698,18 @@
       }
       const makeTop = (entry) => {
         const top = make("div", "social-comment-top");
-        top.append(makePersonLink(entry.author), make("span", "social-event-when", format.ago(entry.created)));
+        const person = makePersonLink(entry.author);
+        // Their hunter number, quiet, after the name (before its online dot).
+        if (entry.author?.number) person.querySelector(".hunter")?.append(make("span", "comment-number", `#${format.number(entry.author.number)}`));
+        top.append(person, make("span", "social-event-when", format.ago(entry.created)));
         return top;
       };
-      item.append(makeTop(comment), makeEmojiText("p", "social-comment-text", comment.text), makeCommentReactions(comment, Boolean(viewer && !viewer.blockedBy)));
+      // An entry of emojis only shows them big.
+      const makeText = (entry) => makeEmojiText("p", `social-comment-text${onlyEmojis(entry.text) ? " is-emoji-only" : ""}`, entry.text);
+      // One row under the entry: its emojis on the left, what can be done with it (icons) on the right.
+      const foot = make("div", "comment-foot");
+      foot.appendChild(makeCommentReactions(comment, Boolean(viewer && !viewer.blockedBy)));
+      item.append(makeTop(comment), makeText(comment), foot);
       if (!redraw) {
         if (replies.length) {
           const more = makeMore(`${format.number(replies.length)} ${replies.length === 1 ? "reply" : "replies"}`, "guestbook");
@@ -5712,8 +5720,18 @@
       }
       const actions = make("div", "comment-actions");
       const error = make("p", "social-error comment-error");
+      // An icon button, its label for screen readers and on hover. (our own SVGs)
+      const ICONS = {
+        Reply: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/>',
+        Pin: '<path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/>',
+        Unpin: '<path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/><path d="M3 3l18 18"/>',
+        Delete: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+      };
       const act = (parent, label, run) => {
-        const button = make("button", "social-link-button", label);
+        const button = make("button", `comment-tool${label === "Delete" ? " comment-tool--danger" : ""}`);
+        button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[label]}</svg>`;
+        button.title = label;
+        button.setAttribute("aria-label", label);
         button.type = "button";
         button.addEventListener("click", async () => {
           button.disabled = true;
@@ -5737,7 +5755,7 @@
             drawReplies();
           });
         }
-        row.append(top, makeEmojiText("p", "social-comment-text", reply.text));
+        row.append(top, makeText(reply));
         return row;
       }));
       drawReplies();
@@ -5788,7 +5806,8 @@
           redraw(item);
         });
       }
-      item.append(actions, error, list);
+      foot.appendChild(actions);
+      item.append(error, list);
       return item;
     }
 

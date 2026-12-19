@@ -4072,9 +4072,23 @@ button.want:disabled { opacity: 0.45; cursor: default; }
   background: linear-gradient(150deg, color-mix(in srgb, var(--legendary) 9%, transparent), transparent 60%); }
 .pin-mark { display: flex; align-items: center; gap: 0.35rem; margin: 0 0 0.5rem; color: var(--legendary); font-size: 0.7rem; font-weight: 600; letter-spacing: 0.04em; }
 .pin-mark svg { width: 0.85rem; height: 0.85rem; }
-.comment-actions { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; margin: 0.5rem 0 0 2.05rem; }
+/* Under an entry, one row: its emojis on the left, reply / pin / delete as icons on the right. */
+.comment-foot { display: flex; align-items: center; gap: 0.5rem; margin: 0.5rem 0 0 2.05rem; }
+.comment-foot .comment-reactions { flex: 1; min-width: 0; margin: 0; }
+.comment-foot:has(> .comment-reactions:empty):not(:has(> .comment-actions > *)) { display: none; }
+.comment-reactions:empty { display: none; }
+.comment-actions { display: flex; gap: 0.1rem; margin-left: auto; }
 .comment-actions:empty, .comment-error:empty, .comment-reply-form .social-error:empty { display: none; }
-.comment-actions .social-link-button { margin: 0; }
+.comment-tool { display: inline-grid; place-items: center; width: 1.75rem; height: 1.6rem; padding: 0; border: 0; border-radius: 7px; background: none;
+  color: var(--text-muted); cursor: pointer; transition: color 0.15s, background 0.15s; }
+.comment-tool svg { width: 0.95rem; height: 0.95rem; }
+.comment-tool:hover, .comment-tool:focus-visible { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.comment-tool--danger:hover, .comment-tool--danger:focus-visible { color: var(--perfect); }
+.comment-tool:disabled { opacity: 0.4; cursor: default; }
+.social-comment-top .comment-tool { margin-left: auto; }   /* (a reply's delete, on its own line's right) */
+.comment-number { display: inline-block; margin-left: 0.3rem; color: var(--text-muted); font-size: 0.78rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.social-comment-text.is-emoji-only .own-emoji { width: 48px; height: 48px; vertical-align: middle; }
+.social-comment-text.is-emoji-only { font-size: 2rem; line-height: 1.3; }
 .comment-error { margin: 0.4rem 0 0 2.05rem; }
 .social-more.comment-more { margin: 0.5rem 0 0 2.05rem; font-size: 0.78rem; }
 .comment-replies { display: grid; gap: 0.7rem; margin: 0.7rem 0 0 2.05rem; padding: 0 0 0 0.9rem; border-left: 2px solid var(--line-hover); list-style: none; }
