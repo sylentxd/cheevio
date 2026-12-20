@@ -641,7 +641,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
     const summary = await playerSummary(steamid, env, ctx);
     if (!summary) return null;
     const [games, level] = summary.public
-      ? await Promise.all([ownedGames(steamid, env, ctx), steamLevel(steamid, env, ctx)])
+      ? await Promise.all([ownedGames(steamid, env, ctx, usage), steamLevel(steamid, env, ctx)])
       : [[], null];
     if (summary.public) usage.keys++;   // the owned games (see VISITOR_DAILY_KEY_CALLS)
     fromSteam = { steamid, ...summary, level, games };
@@ -662,7 +662,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
   // A private profile (or one whose games are hidden) shows nothing: the new profile it counted is given back.
   if (lookups?.counted && env.DAILY_LIMIT && (answer.note === "0" || /^\{[^]*?"public":false/.test(answer.text.slice(0, 2000)))) {
     try {
-      mineLookups = { ...lookups, ...(await dailyCounter(env.DAILY_LIMIT, visitor).giveBack(steamid, lookups.before)) };
+      mineLookups = { ...lookups, ...(await dailyCounter(env.DAILY_LIMIT, visitor).giveBack(steamid, lookups.before, lookups.at)) };
     } catch (error) {
       console.error("daily give back:", error);
     }
@@ -871,9 +871,9 @@ async function steamLevel(steamid, env, ctx, fresh = false) {
  * The games this account owns that have Steam stats; [] when its game details are private. Steam also lists a
  * friends-only library to the key owner's friends: that's not for everyone to see, so it's [] too, marked `hidden`.
  */
-async function ownedGames(steamid, env, ctx) {
+async function ownedGames(steamid, env, ctx, usage = null) {
   const games = await listedGames(steamid, env);
-  const hidden = games.length ? await friendsOnly(steamid, games, env, ctx) : false;
+  const hidden = games.length ? await friendsOnly(steamid, games, env, ctx, usage) : false;
   // Can't tell now (Steam busy or stumbling): neither shown (it may be friends-only) nor hidden (it may be public,
   // and would lose its place). Thrown, so nothing is kept and the page is told to try again in a minute.
   if (hidden === null) throw steamPaused() ?? new Error("Steam couldn't say whether these games are public");
@@ -887,7 +887,7 @@ const HIDDEN_PROBES = 2;   // games asked at most: two refusals settle it (a 400
  * Asks for one or two of the most played games that have achievements (the store's list, no key, says which).
  * null: can't tell now (Steam is paused, or stumbled). No played game with achievements: no, there's nothing to refuse.
  */
-async function friendsOnly(steamid, games, env, ctx) {
+async function friendsOnly(steamid, games, env, ctx, usage = null) {
   let refused = 0;
   const played = games.filter((item) => item.playtime > 0).sort((a, b) => b.playtime - a.playtime).slice(0, 10);
   for (const { appid } of played) {
@@ -899,6 +899,7 @@ async function friendsOnly(steamid, games, env, ctx) {
       const response = await steamFetch(`${STEAM_API}/ISteamUserStats/GetPlayerAchievements/v1/?` + new URLSearchParams({
         key: env.STEAM_API_KEY, steamid, appid: String(appid),
       }));
+      if (usage) usage.keys++;   // each probe is a key call too (see VISITOR_DAILY_KEY_CALLS)
       if (response.ok) return false;
       // 400: this game has no stats for them (gone, or never had any): it tells nothing of privacy, so the next game.
       if (response.status === 400) continue;
@@ -1005,7 +1006,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
         if (!kept.listed) {
           // No list yet (a load carried on without /profile, e.g. from before the list was kept):
           // the Worker asks Steam for it itself, once.
-          const games = await ownedGames(steamid, env, ctx);
+          const games = await ownedGames(steamid, env, ctx, usage);
           usage.keys++;
           await store.setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]));
           kept = await store.get(appids);
@@ -1522,15 +1523,15 @@ async function wishlist(url, env, ctx, cors) {
     const response = await steamFetch(`${STEAM_API}/IWishlistService/GetWishlist/v1/?` + new URLSearchParams({
       key: env.STEAM_API_KEY, steamid,
     }));
-    if (!response.ok) return [];   // private or unknown: an empty wishlist
+    if (!response.ok) return null;   // not kept: a failure is asked again next time, not kept for an hour
     return ((await response.json())?.response?.items ?? []).map((item) => Number(item.appid)).filter(Boolean);
-  }, WISHLIST_SECONDS));
+  }, WISHLIST_SECONDS) ?? []);
 
   const games = [];
   for (const appid of deals) {
     if (games.length >= WISHLIST_PICKS) break;
     if (!wished.has(appid)) continue;
-    const percents = Object.values(await globalPercents(appid, ctx)).filter(Number.isFinite).sort((a, b) => a - b);
+    const percents = Object.values(await globalPercents(appid, ctx).catch(() => ({}))).filter(Number.isFinite).sort((a, b) => a - b);
     if (!percents.length) continue;   // no achievements: nothing to hunt
     const middle = percents.length >> 1;
     const median = percents.length % 2 ? percents[middle] : (percents[middle - 1] + percents[middle]) / 2;
@@ -1849,8 +1850,9 @@ async function groupIds(env, ctx) {
  * web page: a page the owner visits could otherwise hide players with a plain <img src="…/hide?…">.
  */
 function typedIn(request) {
-  const site = request.headers.get("Sec-Fetch-Site");
-  return !site || site === "none";
+  // Fail closed: only a visit typed into the address bar sends Sec-Fetch-Site: none.
+  // A page embedding Cheevio sends "cross-site"; tools like curl send nothing and are refused.
+  return request.headers.get("Sec-Fetch-Site") === "none";
 }
 
 /** The owner takes a player off the scoreboard for good (they asked to be), or puts them back (&undo=1). */
@@ -1859,7 +1861,7 @@ async function hidePlayer(url, env, cors, owner) {
   const steamid = url.searchParams.get("steamid") ?? "";
   if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "Give ?steamid= (the 17-digit id)." }, 400, cors);
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
-  const undo = url.searchParams.has("undo");
+  const undo = url.searchParams.get("undo") === "1";
   await env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).hide(steamid, !undo);
   return reply(undo ? { shown: steamid } : { hidden: steamid }, 200, { ...cors, "Cache-Control": "no-store" });
 }
@@ -3739,6 +3741,14 @@ async function lookupToday(namespace, visitor, steamid, check = {}) {
  * record deletes itself at midnight UTC (an alarm), so nothing is kept about anyone for longer than a day.
  */
 export class DailyCounter extends DurableObject {
+  // One step at a time: two requests can't read the same record and overwrite each other.
+  // `work` runs once every earlier step of this object has fully finished.
+  serial(work) {
+    const run = (this.queue ??= Promise.resolve()).then(work, work);
+    this.queue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
   /** Today's record (a new one, and the midnight alarm, on a new day). */
   async today() {
     const day = new Date().toISOString().slice(0, 10);
@@ -3756,6 +3766,10 @@ export class DailyCounter extends DurableObject {
    */
   // `vip`: a VIP isn't held by a spam block (one on their network, from before or from someone else).
   async take(limit, player = "", loading = "", vip = false) {
+    return this.serial(() => this.takeStep(limit, player, loading, vip));
+  }
+
+  async takeStep(limit, player = "", loading = "", vip = false) {
     const today = await this.today();
     if (today.blocked && !vip) return "blocked";
     if (today.all >= limit) return false;
@@ -3774,6 +3788,10 @@ export class DailyCounter extends DurableObject {
 
   /** A browser's id new to the cheevos' counts: allowed for `cap` different ones a day from this network. */
   async newHunter(hunter, cap) {
+    return this.serial(() => this.newHunterStep(hunter, cap));
+  }
+
+  async newHunterStep(hunter, cap) {
     const today = await this.today();
     const hunters = today.hunters ?? [];
     if (hunters.includes(hunter)) return true;
@@ -3793,6 +3811,10 @@ export class DailyCounter extends DurableObject {
 
   /** Counts `n` key calls this visitor's requests just made. */
   async addKeys(n) {
+    return this.serial(() => this.addKeysStep(n));
+  }
+
+  async addKeysStep(n) {
     const today = await this.today();
     today.keys = (today.keys ?? 0) + n;
     await this.ctx.storage.put("today", today);
@@ -3800,6 +3822,10 @@ export class DailyCounter extends DurableObject {
 
   /** One request refused by the per-minute limit; `limit` of them today blocks the visitor. True when blocked. */
   async strike(limit, odd = false) {
+    return this.serial(() => this.strikeStep(limit, odd));
+  }
+
+  async strikeStep(limit, odd = false) {
     const today = await this.today();
     if (today.blocked) return true;
     today.strikes = (today.strikes ?? 0) + 1;
@@ -3811,6 +3837,10 @@ export class DailyCounter extends DurableObject {
 
   /** The owner lifts today's block (and its strikes). */
   async unblock() {
+    return this.serial(() => this.unblockStep());
+  }
+
+  async unblockStep() {
     const today = await this.today();
     today.blocked = false;
     today.strikes = 0;
@@ -3820,6 +3850,10 @@ export class DailyCounter extends DurableObject {
 
   /** A big library was looked up: remember its size for today, for take(). */
   async noteSize(steamid, games) {
+    return this.serial(() => this.noteSizeStep(steamid, games));
+  }
+
+  async noteSizeStep(steamid, games) {
     const today = await this.today();
     if (today.sizes?.[steamid] === games) return;
     today.sizes = { ...today.sizes, [steamid]: games };
@@ -3843,6 +3877,10 @@ export class DailyCounter extends DurableObject {
    * puzzle: true } or { allowed: false, human: true } until then.
    */
   async lookup(steamid, check = {}) {
+    return this.serial(() => this.lookupStep(steamid, check));
+  }
+
+  async lookupStep(steamid, check = {}) {
     const today = await this.today();
     if (today.profiles.includes(steamid)) return { allowed: true, ...this.lookupState(today) };
     const state = this.lookupState(today);
@@ -3856,26 +3894,36 @@ export class DailyCounter extends DurableObject {
     const before = today.lastLookup ?? 0;
     today.profiles.push(steamid);
     today.lastLookup = Date.now();
+    const at = today.lastLookup;   // giveBack rewinds the wait only if no later lookup came
     await this.ctx.storage.put("today", today);
-    return { allowed: true, counted: true, before, ...this.lookupState(today) };
+    return { allowed: true, counted: true, before, at, ...this.lookupState(today) };
   }
 
   /**
    * A new profile counted by lookup() that turned out private: nothing could be loaded, so it's given
    * back (no longer counted, and the wait it started is undone: `before`, the last lookup's time then).
    */
-  async giveBack(steamid, before) {
+  async giveBack(steamid, before, at) {
+    return this.serial(() => this.giveBackStep(steamid, before, at));
+  }
+
+  async giveBackStep(steamid, before, at) {
     const today = await this.today();
-    const at = today.profiles.lastIndexOf(steamid);
-    if (at < 0) return this.lookupState(today);
-    today.profiles.splice(at, 1);
-    today.lastLookup = Number(before) || 0;
+    const index = today.profiles.lastIndexOf(steamid);
+    if (index < 0) return this.lookupState(today);
+    today.profiles.splice(index, 1);
+    // Rewind the wait only when no lookup happened after this one (`at` is still the last).
+    if (today.lastLookup === at) today.lastLookup = Number(before) || 0;
     await this.ctx.storage.put("today", today);
     return this.lookupState(today);
   }
 
   /** The visitor passed a human check: "solved" (the puzzle) or "human" (Turnstile), for the rest of today. */
   async markHuman(kind = "human") {
+    return this.serial(() => this.markHumanStep(kind));
+  }
+
+  async markHumanStep(kind = "human") {
     const today = await this.today();
     if (today[kind]) return;
     today[kind] = true;
@@ -3888,6 +3936,10 @@ export class DailyCounter extends DurableObject {
   }
 
   async alarm() {
+    return this.serial(() => this.alarmStep());
+  }
+
+  async alarmStep() {
     await this.ctx.storage.deleteAll();
   }
 }
