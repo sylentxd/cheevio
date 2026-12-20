@@ -146,6 +146,8 @@
     tree: "<path d=\"M12 3l5 6h-2.5l4 5.5h-3l3.5 4.5H5l3.5-4.5h-3l4-5.5H7z\"/><path d=\"M12 19v2.5\"/>",
     trophy: "<path d=\"M8 4h8v6a4 4 0 0 1-8 0z\"/><path d=\"M8 6H5c0 3 1.5 4.5 3.5 5M16 6h3c0 3-1.5 4.5-3.5 5M12 14v3.5M8.5 20.5h7M9.5 17.5h5\"/>",
     versus: "<path d=\"M4 8h13l-3-3M20 16H7l3 3\"/>",
+    // Deal Hunter: a crosshair, its bullseye a price tag.
+    "deal-hunter": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><circle cx=\"12\" cy=\"12\" r=\"4.5\"/><path d=\"M12 9.5l2.5 2.5-2.5 2.5-2.5-2.5z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M12 1v3M12 20v3M1 12h3M20 12h3\"/>",
   };
 
   /** Which line icon each everyday achievement uses. */
@@ -413,6 +415,7 @@
     "big-spender": "moneybag",
     "old-faithful": "faithful",
     "second-chance": "second-chance",
+    "deal-hunter": "deal-hunter",
   };
 
   /** The drawn ones: what each refers to, then the drawing. */

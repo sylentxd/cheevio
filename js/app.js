@@ -1128,6 +1128,7 @@
     ["you-bored", "You Bored?", "Pressed the back-to-top button 10 times in a minute.", true, false],
     // From Sylent's other sites (a cookie on .sylent.eu they leave, read by readSiteCookie):
     ["ball-knower", "Ball-Knower", "Opened a deal on Dealium.", false, false],
+    ["deal-hunter", "Deal Hunter", "Opened 5 different game pages on Dealium in one visit.", false, false, 5],
     ["tanker", "Tanker", "Looked up a player on Spotted.", false, false],
     ["best-user", "The Hero We Deserve", "Reported an issue. Thank you!", false, false],
     ["carl", "Found Carl!", "Owns Deep Rock Galactic. Rock and stone!", true, false],
@@ -1436,7 +1437,7 @@
     ["Secrets", "curious grinder nice cookie-clicker you-spin-me-round meow dont-press gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
       + "gravity quick-draw hello-there is-anyone-there coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
       + "keyboard-warrior flowers psychosis amaze snake tails you-bored"],
-    ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking"],
+    ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking deal-hunter"],
   ].map(([name, ids]) => [name, ids.split(" ")]);
   /** Text, with any "HUNTED" or "The HUNTED" in it glitching (css: .glitch). */
   function makeGlitchText(tag, className, text) {
@@ -2258,7 +2259,7 @@
 
   // Sylent's other sites leave what was done there in a cookie for every sylent.eu site ("sylent_feats":
   // ids, comma-separated; see cheevioFeat in Dealium's js/helpers.js, Spotted's js/app.js and sylent.eu).
-  const SITE_COOKIE_FEATS = ["ball-knower", "tanker", "best-user", "wishful-thinking"];
+  const SITE_COOKIE_FEATS = ["ball-knower", "tanker", "best-user", "wishful-thinking", "deal-hunter"];
   function readSiteCookie() {
     const value = document.cookie.match(/(?:^|;\s*)sylent_feats=([^;]*)/)?.[1];
     if (!value) return;
