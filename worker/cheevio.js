@@ -170,8 +170,9 @@
 
      GET /home?ids=<steamid,…>&me=<steamid>
        200 { "players", "games", "latest": { steamid, name, avatar, appid, at } | null, "challenge": { name, emblem, end },
-             "scores": { steamid: score }, "me": { score, rank } | null }
-           The home page in one ask (see home).
+             "scores": { steamid: score }, "me": { score, rank } | null,
+             "live": { account, og, group, newest, rarest, hunted, climber, winner, feat } (each null when none) }
+           The home page in one ask (see home; "live": its "Live on Cheevio", see liveExtras and Scoreboard.liveFacts).
      GET /libraries
        200 { "players", "split": [under 300, 300–999, 1,000–2,499, 2,500+] (players in each), "median" }
            How big the libraries on the scoreboard are (its own count of each player's games): for the
@@ -1904,6 +1905,10 @@ export class Scoreboard extends DurableObject {
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('players') WHERE name = 'country'").toArray().length) {
       this.sql.exec("ALTER TABLE players ADD COLUMN country TEXT");
     }
+    // When the profile first came on the scoreboard (added later: older rows have none). The home page's "newest".
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('players') WHERE name = 'added'").toArray().length) {
+      this.sql.exec("ALTER TABLE players ADD COLUMN added INTEGER");
+    }
     this.sql.exec("CREATE TABLE IF NOT EXISTS hidden (steamid TEXT PRIMARY KEY)");
     // Players who hid themselves (a verified Cheevio account: selfHide). Unlike hidden, everything about them is
     // kept and still counted (score, history, challenge weeks, rosettes): only the boards others see leave them out (SHOWN).
@@ -2337,6 +2342,14 @@ export class Scoreboard extends DurableObject {
   /** Keep the group's member list, for when Steam refuses it (groupIds). */
   saveGroup(ids) {
     if (!Array.isArray(ids) || !ids.every((id) => /^7656\d{13}$/.test(id))) return;
+    // Someone not in the list before: the group's newest member (Steam's list has no join dates: when it was
+    // first seen here, within CIRCLE_SECONDS). No list before (the first one): nobody is new.
+    const before = this.savedGroup();
+    if (Array.isArray(before) && before.length) {
+      const known = new Set(before);
+      const fresh = ids.find((id) => !known.has(id));
+      if (fresh) this.setSetting("group-newest", { steamid: fresh, at: Math.floor(Date.now() / 1000) });
+    }
     this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('group', ?)", JSON.stringify(ids));
   }
 
@@ -2434,6 +2447,8 @@ export class Scoreboard extends DurableObject {
       ON CONFLICT (hunter) DO UPDATE SET seen = excluded.seen`, hunter, now);
     const added = [...new Set(ids)].filter((id) => !had.has(id));
     for (const id of added) this.sql.exec("INSERT OR IGNORE INTO feat_holders (hunter, feat) VALUES (?, ?)", hunter, id);
+    // The home page's latest cheevo: one just unlocked (a browser's first report brings everything it ever had: not that).
+    if (!first && added.length) this.setSetting("feat-latest", { id: added[added.length - 1], at: now });
     return { first, ids: added };
   }
 
@@ -2494,10 +2509,10 @@ export class Scoreboard extends DurableObject {
     // Someone who asked to be left off: nothing about them is kept.
     if (this.sql.exec("SELECT 1 FROM hidden WHERE steamid = ?", steamid).toArray().length) return;
     this.sql.exec("DELETE FROM counting WHERE since < ?", now - TALLY_DAYS * 86400);   // abandoned counts
-    this.sql.exec(`INSERT INTO players (steamid, name, avatar, level, country) VALUES (?, ?, ?, ?, ?)
+    this.sql.exec(`INSERT INTO players (steamid, name, avatar, level, country, added) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (steamid) DO UPDATE SET name = excluded.name, avatar = excluded.avatar, level = excluded.level,
         country = excluded.country`,
-      steamid, name, avatar, Number.isInteger(level) ? level : null, country || null);
+      steamid, name, avatar, Number.isInteger(level) ? level : null, country || null, now);
     // The library as it is now: games no longer in it drop out of the score.
     const unique = [...new Set(appids)];
     const { games: kept, complete } = this.gamePoints(steamid);
@@ -2706,7 +2721,51 @@ export class Scoreboard extends DurableObject {
     const latest = this.sql.exec(`SELECT g.steamid, g.appid, g.last AS at, p.name, p.avatar FROM gains g
       JOIN players p ON p.steamid = g.steamid WHERE g.week IN (?, ?) AND g.perfect = 1 AND p.rules = ? AND p.score > 0 AND p.${SHOWN}
       ORDER BY g.last DESC LIMIT 1`, weekKey, lastWeek, SCORE_RULES).toArray()[0] ?? null;
-    return { players, games, latest };
+    // "Live on Cheevio": the rest of the home page's facts (see liveFacts).
+    return { players, games, latest, ...this.liveFacts(weekKey) };
+  }
+
+  /** A small setting (a JSON value) by key, or null. */
+  setting(key) {
+    const row = this.sql.exec("SELECT value FROM settings WHERE key = ?", key).toArray()[0];
+    try { return row ? JSON.parse(row.value) : null; } catch { return null; }
+  }
+
+  setSetting(key, value) {
+    this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", key, JSON.stringify(value));
+  }
+
+  /**
+   * The home page's "Live on Cheevio", from the scoreboard (players who hid themselves left out):
+   *   newest   the profile that came on the scoreboard last { steamid, name, avatar, at }
+   *   climber  the most Hunt Score gained today (since the day's history) { steamid, name, avatar, gain }
+   *   rarest   this week's rarest unlock { steamid, name, appid, points, at } (its points: how rare; not which one)
+   *   hunted   this week's most hunted game { appid, hunters, unlocks }
+   *   winner   the last challenge winner kept (honours) { week, steamid, name, avatar, points }
+   *   group    the Steam group's newest member { steamid, at, name?, avatar? } (name: when on the scoreboard)
+   *   feat     the latest cheevo unlocked { id, at }
+   * Each null when there's none.
+   */
+  liveFacts(weekKey) {
+    const one = (query, ...values) => this.sql.exec(query, ...values).toArray()[0] ?? null;
+    const on = `p.rules = ${SCORE_RULES} AND p.score > 0 AND p.${SHOWN}`;
+    const newest = one(`SELECT p.steamid, p.name, p.avatar, p.added AS at FROM players p WHERE p.added IS NOT NULL AND ${on}
+      ORDER BY p.added DESC LIMIT 1`);
+    const climber = one(`SELECT p.steamid, p.name, p.avatar, p.score - h.score AS gain FROM players p
+      JOIN history h ON h.steamid = p.steamid AND h.day = ? WHERE ${on} AND p.score > h.score ORDER BY gain DESC LIMIT 1`, utcToday());
+    const rarest = one(`SELECT g.steamid, p.name, g.appid, g.best AS points, g.last AS at FROM gains g JOIN players p ON p.steamid = g.steamid
+      WHERE g.week = ? AND g.best > 0 AND ${on} ORDER BY g.best DESC, g.last DESC LIMIT 1`, weekKey);
+    const hunted = one(`SELECT g.appid, COUNT(*) AS hunters, SUM(g.unlocks) AS unlocks FROM gains g JOIN players p ON p.steamid = g.steamid
+      WHERE g.week = ? AND g.unlocks > 0 AND ${on} GROUP BY g.appid ORDER BY hunters DESC, unlocks DESC LIMIT 1`, weekKey);
+    const winner = one(`SELECT h.week, h.steamid, h.points, p.name, p.avatar FROM honours h JOIN players p ON p.steamid = h.steamid
+      WHERE h.place = 1 AND p.${SHOWN} ORDER BY h.week DESC LIMIT 1`);
+    let group = this.setting("group-newest");
+    if (group?.steamid) {
+      const player = one("SELECT name, avatar FROM players WHERE steamid = ?", group.steamid);
+      if (player) group = { ...group, name: player.name, avatar: player.avatar };
+    } else group = null;
+    const feat = this.setting("feat-latest");
+    return { newest, climber, rarest, hunted, winner, group, feat: feat?.id ? feat : null };
   }
 
   /** Hunt Scores now for these profiles ({ steamid: score }, the ones on the scoreboard), and `me`'s { score, rank }. */
@@ -3091,8 +3150,33 @@ async function home(url, env, ctx, cors) {
   ]);
   const { name, emblem } = week.challenge;
   return reply({ players: shared?.players ?? null, games: shared?.games ?? null, latest: shared?.latest ?? null,
-    challenge: { name, emblem, end: week.end }, scores: mine?.scores ?? {}, me: mine?.me ?? null },
+    challenge: { name, emblem, end: week.end }, scores: mine?.scores ?? {}, me: mine?.me ?? null,
+    live: await liveExtras(shared, env, ctx) },
   200, { ...cors, "Cache-Control": "no-store" });
+}
+
+/**
+ * The home page's "Live on Cheevio" (see Scoreboard.liveFacts), with what the scoreboard doesn't have: the newest
+ * account and the OG spots left (the accounts), the last winner's challenge, the group member's Steam name.
+ */
+async function liveExtras(shared, env, ctx) {
+  const { newest, climber, rarest, hunted, winner, group, feat } = shared ?? {};
+  const accounts = env.ACCOUNTS
+    ? await cached(ctx, "home/accounts", () => env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts")).homeFacts(), HOME_SECONDS).catch(() => null)
+    : null;
+  let member = group ?? null;
+  if (member && !member.name) {
+    // Not on the scoreboard: their Steam name and picture (kept by playerSummary, so asked of Steam about once a day).
+    const summary = await playerSummary(member.steamid, env, ctx).catch(() => null);
+    member = summary?.name ? { ...member, name: summary.name, avatar: summary.avatar } : null;
+  }
+  const won = winner ? challengeWeek(Date.parse(winner.week) / 1000 + DAY).challenge : null;
+  return {
+    account: accounts?.newest ?? null,
+    og: accounts ? { left: accounts.ogLeft, total: accounts.ogTotal } : null,
+    newest: newest ?? null, climber: climber ?? null, rarest: rarest ?? null, hunted: hunted ?? null, feat: feat ?? null, group: member,
+    winner: winner ? { ...winner, challenge: { name: won.name, emblem: won.emblem, unit: won.unit, plus: Boolean(won.plus) } } : null,
+  };
 }
 
 // --- Weekly challenge (/challenge) ------------------------------------------------------------------

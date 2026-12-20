@@ -6589,62 +6589,17 @@
     memory.set(SHELF_SEEN_KEY, Object.fromEntries(Object.entries(seen).slice(-SHELF_SEEN_MAX)));
   }
 
-  /**
-   * Where what's on goes: on a wide window, the page's top corners (home-lines--sides: CSS puts its two cards there),
-   * after the shelf otherwise. Moved again when the window crosses that width; it stops listening once the home page is gone.
-   */
-  const HOME_SIDES = window.matchMedia("(min-width: 80rem)");
-  function placeHomeSides(lines, searchRow) {
-    const hero = searchRow.parentNode;
-    let placed = false;
-    const place = () => {
-      if (placed && !hero.isConnected) return HOME_SIDES.removeEventListener("change", place);   // another page now
-      placed = true;
-      // (Wide: CSS takes it out of the flow, up into the page's top corners; where it sits in the page doesn't matter.)
-      lines.classList.toggle("home-lines--sides", HOME_SIDES.matches);
-      if (!HOME_SIDES.matches) hero.insertBefore(lines, hero.querySelector(".hero-note"));   // after the shelf (none yet: at the end)
-    };
-    HOME_SIDES.addEventListener("change", place);
-    place();
-  }
-
-  /** The home page's facts: the shelf's place and dots, this week's challenge, the latest perfect game, the totals. */
-  async function fillHome(lines, totals) {
+  /** The home page's facts: the shelf's place and dots, "Live on Cheevio" (live), the totals. */
+  async function fillHome(live, totals) {
     if (!api.enabled) return;
     const shelf = () => app.querySelector(".shelf");
     const ids = [...(shelf()?.querySelectorAll(".shelf-person[data-steamid]") ?? [])].map((cell) => cell.dataset.steamid);
     let answer;
     try { answer = await api.home(ids, myProfile()?.steamid ?? ""); } catch { return; }
-    if (!lines.isConnected) return;   // left the home page meanwhile
+    if (!live.isConnected) return;   // left the home page meanwhile
     homeAnswer = answer;
     if (shelf()) decorateShelf(shelf(), answer);
-
-    if (answer.challenge?.name) {
-      const card = makeNavLink("home-side home-side--challenge", { board: "", among: "challenge" });
-      const top = make("span", "home-side-top");
-      top.append(make("span", "home-side-emblem", answer.challenge.emblem ?? "📈"), make("strong", "home-side-title", answer.challenge.name));
-      card.append(make("span", "home-side-kicker", "This week's challenge"), top,
-        make("span", "home-side-meta", `Ends in ${shortUntil(answer.challenge.end)} · any game counts`));
-      card.title = "Cheevio's weekly challenge, for the members of its Steam group";
-      lines.appendChild(card);
-    }
-    if (answer.latest?.appid && answer.latest.name) {
-      const { steamid, appid, name, at } = answer.latest;
-      // (Two links in it: the game, on their profile; and their name, to their stats.)
-      const card = make("div", "home-side home-side--perfect");
-      const gameLink = makeNavLink("home-side-game", { u: steamid, app: appid });
-      const game = make("strong", "home-side-title", "a game");
-      gameLink.append(makeArt("home-side-art", appid), game);
-      gameLink.title = "The latest perfect game on Cheevio's scoreboard";
-      const player = makeNavLink("home-side-who", { u: steamid });
-      player.textContent = name;
-      player.title = `${name}'s stats`;
-      const who = make("span", "home-side-meta");
-      who.append(player, ` perfected it${at ? ` · ${format.ago(at)}` : ""}`);
-      card.append(make("span", "home-side-kicker", "★ Latest perfect"), gameLink, who);
-      lines.appendChild(card);
-      gameList(appid).then((info) => { if (info?.name) { game.textContent = info.name; gameLink.title = `${name} perfected ${info.name}`; } }).catch(() => {});
-    }
+    fillLive(live, answer);
     if (Number.isFinite(answer.players) && answer.players > 0) {
       const board = makeNavLink("", { board: "" });
       board.textContent = `${format.number(answer.players)} ${answer.players === 1 ? "hunter" : "hunters"}`;
@@ -6652,6 +6607,156 @@
       if (answer.games > 0) totals.append(` · ${format.number(answer.games)} games counted`);
       totals.title = "Steam profiles on Cheevio's scoreboard, and the games in their libraries";
     }
+  }
+
+  // --- Live on Cheevio: the home page's three lists (People, Hunts, Around Cheevio), from /home and the pulse ---------
+
+  /**
+   * One row: its picture (`icon`, a node), a small label, the main line and a quiet one under it. `to`: where it
+   * goes (makeNavLink's params), or none (a plain row). The main line's text is the row's name for screen readers.
+   */
+  function liveRow({ to = null, icon, label, main, meta = "", extra = null }) {
+    const row = to ? makeNavLink("live-row", to) : make("div", "live-row");
+    const box = make("span", "live-icon");
+    box.appendChild(icon);
+    const text = make("span", "live-text");
+    const mainLine = make("span", "live-main");
+    mainLine.append(...[].concat(main));
+    text.append(make("span", "live-label", label), mainLine);
+    if (meta) text.appendChild(make("span", "live-meta", meta));
+    if (extra) text.appendChild(extra);
+    row.append(box, text);
+    return row;
+  }
+  const liveEmoji = (emoji) => make("span", "live-emoji", emoji);
+  const liveAvatar = (src) => src ? makeImage("live-avatar", src) : liveEmoji("👤");
+  /** A Cheevio account's picture: its first letter (accounts have no pictures). */
+  const liveLetter = (name) => make("span", "live-letter", [...String(name)][0]?.toUpperCase() ?? "?");
+  /** A game's picture and, once it's in, its name in `title` (from the app list; "a game" until then). */
+  function liveGame(appid, title) {
+    gameList(appid).then((info) => { if (info?.name) title.textContent = info.name; }).catch(() => {});
+    return makeArt("live-art", appid);
+  }
+  /** About what share of players have an achievement worth `points` (js/score.js's points, turned back). */
+  function shareOf(points) {
+    const percent = 100 / 10 ** ((points - 10) / 20);
+    return percent <= 0.1 ? "0.1% or fewer" : `${percent < 1 ? percent.toFixed(2).replace(/0$/, "") : percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`;
+  }
+
+  /** The "Hunting right now" row's lines, from the pulse (renderOnline calls it too: it stays up to date). */
+  function renderLiveOnline() {
+    const row = document.querySelector("[data-live-online]");
+    if (!row) return;
+    const count = Number.isFinite(online) ? online : 0;
+    row.querySelector(".live-big").textContent = format.number(count);
+    row.querySelector(".live-main").textContent = `${format.number(count)} ${count === 1 ? "person" : "people"} on Cheevio`;
+    const { members = 0, guests = 0 } = onlineNow ?? {};
+    row.querySelector(".live-meta").textContent = onlineNow
+      ? `${format.number(members)} ${members === 1 ? "member" : "members"} · ${format.number(guests)} ${guests === 1 ? "guest" : "guests"}`
+      : "Right now";
+    row.hidden = !(count > 0);
+  }
+
+  function fillLive(live, answer) {
+    const facts = answer.live ?? {};
+    const people = [], hunts = [], around = [];
+
+    // People
+    if (facts.account?.name) {
+      const { name, number, created } = facts.account;
+      const main = [name];
+      if (isOgHunter(number)) main.push(make("b", "live-og", "OG"));
+      people.push(liveRow({ to: { p: name }, icon: liveLetter(name), label: "Newest on Cheevio", main,
+        meta: `Hunter #${format.number(number)}${created ? ` · joined ${format.ago(created)}` : ""}` }));
+    }
+    if (facts.group?.name) {
+      const { steamid, name, avatar, at } = facts.group;
+      people.push(liveRow({ to: { u: steamid }, icon: liveAvatar(avatar), label: "Newest group member", main: name,
+        meta: `Joined the Steam group ${at ? format.ago(at) : "lately"}` }));
+    }
+    if (facts.newest?.steamid) {
+      const { steamid, name, avatar, at } = facts.newest;
+      people.push(liveRow({ to: { u: steamid }, icon: liveAvatar(avatar), label: "Newest on the scoreboard", main: name || "A hunter",
+        meta: `First looked up ${format.ago(at)}` }));
+    }
+    if (facts.og && facts.og.left > 0) {
+      const { left, total } = facts.og;
+      const bar = make("span", "live-bar");
+      const fill = make("i");
+      fill.style.width = `${Math.max(2, Math.round(((total - 1 - left) / (total - 1)) * 100))}%`;   // (#1 isn't an OG spot)
+      bar.appendChild(fill);
+      const signedIn = api.signedIn?.();
+      people.push(liveRow({ to: signedIn ? null : { account: "" }, icon: liveEmoji("🏅"), label: "OG spots left",
+        main: `${format.number(left)} of ${format.number(total)}`, meta: signedIn ? "Hunters #2 to #1,000 get the OG tag" : "Make an account to grab one", extra: bar }));
+    }
+
+    // Hunts
+    if (answer.latest?.appid) {
+      const { steamid, appid, name, at } = answer.latest;
+      const title = make("span", "", "a game");
+      hunts.push(liveRow({ to: { u: steamid, app: appid }, icon: liveGame(appid, title), label: "★ Latest perfect", main: title,
+        meta: `${name}${at ? ` · ${format.ago(at)}` : ""}` }));
+    }
+    if (facts.rarest?.appid) {
+      const { steamid, name, appid, points } = facts.rarest;
+      const title = make("span", "", "a game");
+      hunts.push(liveRow({ to: { u: steamid, app: appid }, icon: liveGame(appid, title), label: "💎 Rarest unlock this week", main: title,
+        meta: `${shareOf(points)} of players have it · by ${name}` }));
+    }
+    if (facts.hunted?.appid) {
+      const { appid, hunters, unlocks } = facts.hunted;
+      const title = make("span", "", "a game");
+      hunts.push(liveRow({ icon: liveGame(appid, title), label: "🔥 Most hunted this week", main: title,
+        meta: `${format.number(unlocks)} ${unlocks === 1 ? "unlock" : "unlocks"} by ${format.number(hunters)} ${hunters === 1 ? "hunter" : "hunters"}` }));
+    }
+    if (facts.climber?.steamid) {
+      const { steamid, name, avatar, gain } = facts.climber;
+      hunts.push(liveRow({ to: { u: steamid }, icon: liveAvatar(avatar), label: "📈 Biggest climber today", main: name,
+        meta: `+${format.number(gain)} Hunt Score` }));
+    }
+
+    // Around Cheevio
+    if (answer.challenge?.name) {
+      around.push(liveRow({ to: { board: "", among: "challenge" }, icon: liveEmoji(answer.challenge.emblem ?? "📈"),
+        label: "This week's challenge", main: answer.challenge.name, meta: `Ends in ${shortUntil(answer.challenge.end)} · any game counts` }));
+    }
+    if (facts.winner?.steamid) {
+      const { steamid, name, points, challenge } = facts.winner;
+      const unit = challenge?.unit?.[points === 1 ? 0 : 1] ?? "points";
+      around.push(liveRow({ to: { u: steamid }, icon: liveEmoji("🥇"), label: "Latest challenge winner", main: name,
+        meta: `${challenge?.name ?? "Weekly challenge"} · ${challenge?.plus ? "+" : ""}${format.number(points)} ${unit}` }));
+    }
+    const pulseRow = liveRow({ icon: make("span", "live-big"), label: "Hunting right now", main: "", meta: " " });
+    pulseRow.dataset.liveOnline = "";
+    around.push(pulseRow);
+    if (facts.feat?.id) {
+      const feat = SITE_ACHIEVEMENTS.find(([id]) => id === facts.feat.id);
+      if (feat) {
+        const [id, featName, , hidden] = feat;
+        const secret = hidden && !siteUnlocked(id);   // a secret one you don't have: not spoiled here
+        const icon = make("span", "live-feat");
+        icon.innerHTML = featIcon(id, secret);   // our own SVG (js/feat-icons.js)
+        around.push(liveRow({ to: { achievements: "" }, icon, label: "Latest cheevo", main: secret ? "A secret cheevo" : featName,
+          meta: `Unlocked ${format.ago(facts.feat.at)}` }));
+      }
+    }
+
+    const column = (title, kind, rows) => {
+      const box = make("div", `live-col live-col--${kind}`);
+      box.append(make("h3", "live-col-title", title), ...rows);
+      return box;
+    };
+    const cols = make("div", "live-cols");
+    for (const [title, kind, rows] of [["People", "people", people], ["Hunts", "hunts", hunts], ["Around Cheevio", "around", around]]) {
+      if (rows.length) cols.appendChild(column(title, kind, rows));
+    }
+    const head = make("div", "live-head");
+    const heading = make("h2", "live-title");
+    heading.append(make("i", "online-dot"), "Live on Cheevio");
+    head.append(heading, make("span", "live-note", "Updates every few minutes"));
+    live.replaceChildren(head, cols);
+    live.hidden = false;
+    renderLiveOnline();
   }
 
   function makeTagline() {
@@ -6697,11 +6802,6 @@
 
     const recent = makeRecent();
     hero.appendChild(recent);
-    // What's on on Cheevio (this week's challenge, the latest perfect game): from /home. Either side of the search
-    // on a wide window, under the shelf on a narrower one.
-    const lines = make("div", "home-lines");
-    hero.appendChild(lines);
-    placeHomeSides(lines, searchRow);
 
     const note = make("p", "hero-note");
     note.append("Your Steam profile and its game details need to be public: ");
@@ -6709,10 +6809,14 @@
     hero.appendChild(note);
     const totals = make("p", "home-totals");
     hero.appendChild(totals);
-    fillHome(lines, totals);
+    // Live on Cheevio (fillHome): under the hero, once /home answers.
+    const live = make("section", "live");
+    live.hidden = true;
+    live.setAttribute("aria-label", "Live on Cheevio");
+    fillHome(live, totals);
 
     if (!api.enabled) hero.appendChild(make("p", "hero-note hero-note--warn", "Cheevio's Steam helper is not set up yet (js/config.js)."));
-    app.replaceChildren(hero);
+    app.replaceChildren(hero, live);
     renderLookups();
     if (!recent.childElementCount) form.elements.profile.focus();
   }
@@ -8542,6 +8646,7 @@ Type the name to confirm:`) !== row.name) return;
       ? [[members, "online-dot", some(members, "member", "members")], [guests, "offline-dot", some(guests, "guest", "guests")]].filter(([count]) => count > 0)
       : online > 0 ? [[online, "online-dot", `${format.number(online)} online`]] : [];
     box.hidden = !parts.length;
+    renderLiveOnline();   // (the home page's "Hunting right now")
     if (!members) closeOnlineList();   // (nobody left to name)
     const text = parts.map(([, , words]) => words).join(" · ");
     if (!parts.length || box.dataset.drawn === text) return;   // (the same: the dot goes on breathing)

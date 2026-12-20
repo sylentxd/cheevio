@@ -578,38 +578,43 @@ a.segmented-button { text-decoration: none; }
 .paste-hint:hover, .paste-hint:focus-visible { color: var(--text); border-color: var(--text-muted); }
 .paste-hint[hidden] { display: none; }
 
-/* What's on (js/app.js: fillHome): this week's challenge and the latest perfect game, as two small cards. Under the
-   shelf, side by side; on a wide window, either side of the search (placeHomeSides moves them into its row). */
 .home-search { position: relative; width: 100%; }
-.home-lines { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 15rem)); justify-content: center; gap: 0.75rem;
-  width: 100%; margin-top: 1.6rem; }
-.home-lines:empty { display: none; }
-.home-side { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; box-sizing: border-box; padding: 0.75rem 0.85rem;
-  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text-muted); font-size: 0.75rem;
-  text-align: left; text-decoration: none; transition: border-color 0.15s, background-color 0.15s; }
-.home-side:hover, .home-side:focus-visible { border-color: var(--line-hover); background: var(--panel-hover); }
-.home-side-kicker { color: var(--perfect); font-size: 0.66rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-.home-side--perfect .home-side-kicker { color: #f5c542; }
-.home-side-top { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
-.home-side-emblem { flex: none; font-size: 1.4rem; line-height: 1; }
-.home-side-title { overflow: hidden; color: var(--text); font-size: 0.92rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.home-side-art { display: block; width: 100%; aspect-ratio: 460 / 215; border-radius: 6px; background: #111; object-fit: cover; }
-.home-side-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-side-game { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; color: inherit; text-decoration: none; }
-.home-side-game:hover .home-side-title, .home-side-game:focus-visible .home-side-title { text-decoration: underline; }
-.home-side-who { color: var(--text-soft); text-decoration: none; }
-.home-side-who:hover, .home-side-who:focus-visible { color: var(--text); text-decoration: underline; }
-@media (min-width: 80rem) {
-  /* Up in the page's top corners, both at the same height, near the window's edges (at most 40rem out from the
-     centre column, so a very wide window doesn't send them out of sight). */
-  .hero { position: relative; }
-  .home-lines--sides { position: absolute; top: -1.5rem; left: 0; right: 0; display: block; height: 0; margin: 0; pointer-events: none; }
-  .home-lines--sides .home-side { position: absolute; top: 0; width: 14rem; pointer-events: auto; }
-  .home-lines--sides .home-side--challenge { left: max(calc(50% - 50vw + 2.5rem), -40rem); }
-  .home-lines--sides .home-side--perfect { right: max(calc(50% - 50vw + 2.5rem), -40rem); }
-}
-}
-@media (prefers-reduced-motion: reduce) { .home-side { transition: none; } }
+
+/* Live on Cheevio (js/app.js: fillLive): under the hero, three lists of rows (People, Hunts, Around Cheevio); one
+   under the other on a narrow window. Each row: a picture, a small label, the main line and a quiet one. */
+.live { width: min(100%, var(--content-width)); margin: 3.5rem auto 0; text-align: left; }
+.live[hidden] { display: none; }
+.live-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 0.9rem; }
+.live-title { display: flex; align-items: center; gap: 0.6rem; margin: 0; color: var(--text); font-size: 1.05rem; font-weight: 700; }
+.live-note { color: var(--text-muted); font-size: 0.72rem; }
+.live-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem; }
+.live-col { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.live-col-title { margin: 0; padding: 0.8rem 1rem 0.6rem; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.live-col--people .live-col-title { color: #7dd3a8; }
+.live-col--hunts .live-col-title { color: var(--legendary); }
+.live-col--around .live-col-title { color: var(--perfect); }
+.live-row { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); gap: 0.75rem; align-items: center; padding: 0.7rem 1rem;
+  border-top: 1px solid var(--line); color: inherit; text-decoration: none; transition: background-color 0.15s; }
+.live-row[hidden] { display: none; }
+.live-col .live-row:last-child { flex: 1; }
+a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
+.live-icon { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; overflow: hidden; border-radius: 8px; background: #111; }
+.live-avatar, .live-art { display: block; width: 100%; height: 100%; object-fit: cover; }
+.live-art { object-position: 35% 50%; }
+.live-emoji { font-size: 1.3rem; line-height: 1; }
+.live-big { color: #4ade80; font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.live-letter { display: grid; place-items: center; width: 100%; height: 100%; background: var(--perfect-gradient); color: #fff; font-weight: 700; }
+.live-feat { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; color: var(--text); }
+.live-feat svg { width: 100%; height: 100%; }
+.live-text { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.live-label { color: var(--text-muted); font-size: 0.66rem; }
+.live-main { overflow: hidden; color: var(--text); font-size: 0.88rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.live-meta { overflow: hidden; color: var(--text-muted); font-size: 0.72rem; text-overflow: ellipsis; white-space: nowrap; }
+.live-og { margin-left: 0.35rem; padding: 0 0.35rem; border-radius: 999px; background: color-mix(in srgb, var(--legendary) 15%, transparent);
+  color: var(--legendary); font-size: 0.6rem; font-weight: 700; vertical-align: 2px; }
+.live-bar { display: block; height: 4px; margin-top: 0.35rem; overflow: hidden; border-radius: 99px; background: #1a1a1a; }
+.live-bar i { display: block; height: 100%; background: linear-gradient(90deg, #b8860b, var(--legendary)); }
+@media (prefers-reduced-motion: reduce) { .live-row { transition: none; } }
 .home-totals { margin: 0.4rem 0 0; color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
 .home-totals:empty { display: none; }
 .home-totals a { color: inherit; }

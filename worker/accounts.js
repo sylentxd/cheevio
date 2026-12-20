@@ -70,6 +70,7 @@ const PERFECT_WALL_SHOWN = 8;   // perfect games on an Overview's wall (cheevio.
 const OLD_NAME_SECONDS = 30 * 86400;   // a name given up (renamed, or the account deleted) stays held this long: old ?p= links don't open a stranger
 const FEATS_SINCE = Date.UTC(2026, 11, 1) / 1000;   // no cheevo was unlocked before Cheevio had them
 const CLOCK_AHEAD = 300;         // a device's clock may run this far ahead (a cheevo's time past that: not kept)
+const OG_LAST = 1000;               // hunters #2 to this number are OG Hunters (js/app.js: OG_LAST)
 const RENAME_SECONDS = 7 * 86400;   // a new name: once a week at most (no churning through names, or holding many)
 const SEEN_EVERY = 3600;            // a sign-in's "last used": kept to the hour (one write an hour, at most, for each)
 // Wrong passwords (or recovery codes) in a row, counted per account *and network* (the visitor's address, an IPv6 /64:
@@ -538,6 +539,17 @@ export class Accounts extends DurableObject {
       }
     }
     this.sql.exec("INSERT INTO cleanups (name, at) VALUES ('fakes-2026-12-16', ?)", now);
+  }
+
+  /**
+   * For the home page's "Live on Cheevio" (cheevio.js: /home): the newest account { name, number, created } (or null),
+   * and how many OG Hunter numbers (#2 to #OG_LAST) are still to be given.
+   */
+  homeFacts() {
+    const newest = this.sql.exec("SELECT name, number, created FROM accounts WHERE number IS NOT NULL ORDER BY created DESC LIMIT 1")
+      .toArray()[0] ?? null;
+    const last = this.sql.exec("SELECT last FROM hunter_numbers").toArray()[0]?.last ?? 0;
+    return { newest, ogLeft: Math.max(0, OG_LAST - last), ogTotal: OG_LAST };
   }
 
   /** The Steam profile linked to the account of this name (for a GG on one of its perfect games), or "". */
