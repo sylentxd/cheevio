@@ -6615,8 +6615,9 @@
    * One row: its picture (`icon`, a node), a small label, the main line and a quiet one under it. `to`: where it
    * goes (makeNavLink's params), or none (a plain row). The main line's text is the row's name for screen readers.
    */
-  function liveRow({ to = null, icon, label, main, meta = "", extra = null }) {
-    const row = to ? makeNavLink("live-row", to) : make("div", "live-row");
+  function liveRow({ to = null, href = "", icon, label, main, meta = "", extra = null, empty = false }) {
+    const row = to ? makeNavLink("live-row", to) : href ? makeLink("live-row", href) : make("div", "live-row");
+    if (empty) row.classList.add("live-row--empty");
     const box = make("span", "live-icon");
     box.appendChild(icon);
     const text = make("span", "live-text");
@@ -6637,6 +6638,9 @@
     gameList(appid).then((info) => { if (info?.name) title.textContent = info.name; }).catch(() => {});
     return makeArt("live-art", appid);
   }
+  /** A row with nothing to show yet: dim, with a hint (and where it goes, if anywhere). */
+  const liveEmpty = (emoji, label, main, meta, where = {}) => liveRow({ ...where, icon: liveEmoji(emoji), label, main, meta, empty: true });
+
   /** About what share of players have an achievement worth `points` (js/score.js's points, turned back). */
   function shareOf(points) {
     const percent = 100 / 10 ** ((points - 10) / 20);
@@ -6668,17 +6672,17 @@
       if (isOgHunter(number)) main.push(make("b", "live-og", "OG"));
       people.push(liveRow({ to: { p: name }, icon: liveLetter(name), label: "Newest on Cheevio", main,
         meta: `Hunter #${format.number(number)}${created ? ` · joined ${format.ago(created)}` : ""}` }));
-    }
+    } else people.push(liveEmpty("👋", "Newest on Cheevio", "Nobody yet", "Make an account: it's free", { to: { account: "" } }));
     if (facts.group?.name) {
       const { steamid, name, avatar, at } = facts.group;
       people.push(liveRow({ to: { u: steamid }, icon: liveAvatar(avatar), label: "Newest group member", main: name,
         meta: `Joined the Steam group ${at ? format.ago(at) : "lately"}` }));
-    }
+    } else people.push(liveEmpty("🎮", "Newest group member", "Nobody new yet", "Join the Steam group ↗", { href: GROUP_URL }));
     if (facts.newest?.steamid) {
       const { steamid, name, avatar, at } = facts.newest;
       people.push(liveRow({ to: { u: steamid }, icon: liveAvatar(avatar), label: "Newest on the scoreboard", main: name || "A hunter",
         meta: `First looked up ${format.ago(at)}` }));
-    }
+    } else people.push(liveEmpty("🔍", "Newest on the scoreboard", "Nobody new yet", "Look up a profile to add it"));
     if (facts.og && facts.og.left > 0) {
       const { left, total } = facts.og;
       const bar = make("span", "live-bar");
@@ -6688,7 +6692,7 @@
       const signedIn = api.signedIn?.();
       people.push(liveRow({ to: signedIn ? null : { account: "" }, icon: liveEmoji("🏅"), label: "OG spots left",
         main: `${format.number(left)} of ${format.number(total)}`, meta: signedIn ? "Hunters #2 to #1,000 get the OG tag" : "Make an account to grab one", extra: bar }));
-    }
+    } else if (facts.og) people.push(liveEmpty("🏅", "OG spots left", "All taken", "The first 1,000 hunters got them"));
 
     // Hunts
     if (answer.latest?.appid) {
@@ -6696,24 +6700,24 @@
       const title = make("span", "", "a game");
       hunts.push(liveRow({ to: { u: steamid, app: appid }, icon: liveGame(appid, title), label: "★ Latest perfect", main: title,
         meta: `${name}${at ? ` · ${format.ago(at)}` : ""}` }));
-    }
+    } else hunts.push(liveEmpty("★", "Latest perfect", "No perfect games yet", "This week's first one shows here"));
     if (facts.rarest?.appid) {
       const { steamid, name, appid, points } = facts.rarest;
       const title = make("span", "", "a game");
       hunts.push(liveRow({ to: { u: steamid, app: appid }, icon: liveGame(appid, title), label: "💎 Rarest unlock this week", main: title,
         meta: `${shareOf(points)} of players have it · by ${name}` }));
-    }
+    } else hunts.push(liveEmpty("💎", "Rarest unlock this week", "Nothing yet this week", "Unlock something rare"));
     if (facts.hunted?.appid) {
       const { appid, hunters, unlocks } = facts.hunted;
       const title = make("span", "", "a game");
       hunts.push(liveRow({ icon: liveGame(appid, title), label: "🔥 Most hunted this week", main: title,
         meta: `${format.number(unlocks)} ${unlocks === 1 ? "unlock" : "unlocks"} by ${format.number(hunters)} ${hunters === 1 ? "hunter" : "hunters"}` }));
-    }
+    } else hunts.push(liveEmpty("🔥", "Most hunted this week", "No unlocks yet this week", "Every unlock counts here"));
     if (facts.climber?.steamid) {
       const { steamid, name, avatar, gain } = facts.climber;
       hunts.push(liveRow({ to: { u: steamid }, icon: liveAvatar(avatar), label: "📈 Biggest climber today", main: name,
         meta: `+${format.number(gain)} Hunt Score` }));
-    }
+    } else hunts.push(liveEmpty("📈", "Biggest climber today", "Nobody climbed yet today", "Scores move as profiles load"));
 
     // Around Cheevio
     if (answer.challenge?.name) {
@@ -6725,20 +6729,19 @@
       const unit = challenge?.unit?.[points === 1 ? 0 : 1] ?? "points";
       around.push(liveRow({ to: { u: steamid }, icon: liveEmoji("🥇"), label: "Latest challenge winner", main: name,
         meta: `${challenge?.name ?? "Weekly challenge"} · ${challenge?.plus ? "+" : ""}${format.number(points)} ${unit}` }));
-    }
+    } else around.push(liveEmpty("🥇", "Latest challenge winner", "No winner yet", "Join the Steam group to take part ↗", { href: GROUP_URL }));
     const pulseRow = liveRow({ icon: make("span", "live-big"), label: "Hunting right now", main: "", meta: " " });
     pulseRow.dataset.liveOnline = "";
     around.push(pulseRow);
-    if (facts.feat?.id) {
-      const feat = SITE_ACHIEVEMENTS.find(([id]) => id === facts.feat.id);
-      if (feat) {
-        const [id, featName, , hidden] = feat;
-        const secret = hidden && !siteUnlocked(id);   // a secret one you don't have: not spoiled here
-        const icon = make("span", "live-feat");
-        icon.innerHTML = featIcon(id, secret);   // our own SVG (js/feat-icons.js)
-        around.push(liveRow({ to: { achievements: "" }, icon, label: "Latest cheevo", main: secret ? "A secret cheevo" : featName,
-          meta: `Unlocked ${format.ago(facts.feat.at)}` }));
-      }
+    const feat = facts.feat?.id ? SITE_ACHIEVEMENTS.find(([id]) => id === facts.feat.id) : null;
+    if (!feat) around.push(liveEmpty("🏆", "Latest cheevo", "None unlocked lately", "See all of Cheevio's cheevos", { to: { achievements: "" } }));
+    else {
+      const [id, featName, , hidden] = feat;
+      const secret = hidden && !siteUnlocked(id);   // a secret one you don't have: not spoiled here
+      const icon = make("span", "live-feat");
+      icon.innerHTML = featIcon(id, secret);   // our own SVG (js/feat-icons.js)
+      around.push(liveRow({ to: { achievements: "" }, icon, label: "Latest cheevo", main: secret ? "A secret cheevo" : featName,
+        meta: `Unlocked ${format.ago(facts.feat.at)}` }));
     }
 
     const column = (title, kind, rows) => {
