@@ -1920,6 +1920,19 @@
       else if (alert.kind === "friend") what.append("accepted your friend request");
       else if (alert.kind === "comment") what.append("wrote in ", toBook(me, "your guestbook"));
       else if (alert.kind === "reply") what.append("replied ", ...(alert.item === "mine" ? ["to ", toBook(alert.place || me, "your message")] : ["in ", toBook(me, "your guestbook")]));
+      else if (alert.kind === "ach-reply") {
+        // place is the thread key "ach:<appid>:<ach id>": link to that achievement on your own game page.
+        const parts = String(alert.place || "").split(":");
+        const appid = parts[1] || "";
+        const achId = parts.slice(2).join(":");
+        const mine = myProfile();
+        what.append("replied to your achievement comment");
+        if (mine && appid) {
+          const link = makeNavLink("alert-link", { u: mine.input || mine.steamid, app: appid, ...(achId ? { ach: achId } : {}) });
+          link.textContent = "View →";
+          what.append(" ", link);
+        }
+      }
       else if (alert.kind === "offer") what.append("can help you with ", make("strong", "", alert.text));
       else if (alert.kind === "emoji") {
         const glyph = COMMENT_EMOJIS.find(([id]) => id === alert.item)?.[1];
@@ -1931,7 +1944,7 @@
         what.append("gave you a GG for ", make("strong", "", name));
       } else continue;
       words.append(makePersonLink(alert.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(alert.at)));
-      if (["comment", "reply", "emoji"].includes(alert.kind)) words.appendChild(makeEmojiText("p", "alert-quote", alert.text));
+      if (["comment", "reply", "emoji", "ach-reply"].includes(alert.kind)) words.appendChild(makeEmojiText("p", "alert-quote", alert.text));
       row.appendChild(words);
       if (alert.kind === "request") {
         const buttons = make("div", "account-actions");

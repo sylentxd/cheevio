@@ -134,6 +134,9 @@ const ALERTS = {
   // A reply on your entry, or on your profile (item "mine": on your own entry).
   reply: `SELECT r.author AS who, r.created AS at, CASE WHEN c.author = ?1 THEN 'mine' ELSE '' END AS item, r.text, (SELECT name FROM accounts WHERE id = r.profile) AS place
     FROM comments r JOIN comments c ON c.id = r.parent WHERE (c.author = ?1 OR r.profile = ?1) AND r.author != ?1 AND c.profile NOT LIKE 'ach:%' AND r.created > ?2`,
+  // A reply to your achievement comment. place carries the thread key "ach:<appid>:<ach id>": the page links to the game.
+  "ach-reply": `SELECT r.author AS who, r.created AS at, '' AS item, r.text, r.profile AS place
+    FROM comments r JOIN comments c ON c.id = r.parent WHERE c.author = ?1 AND r.author != ?1 AND c.profile LIKE 'ach:%' AND r.created > ?2`,
   gg: "SELECT author AS who, created AS at, item, '' AS text, '' AS place FROM reactions WHERE target = ?1 AND created > ?2",
   emoji: `SELECT r.author AS who, r.created AS at, r.emoji AS item, c.text, (SELECT name FROM accounts WHERE id = c.profile) AS place
     FROM comments c JOIN comment_reactions r ON r.comment = c.id WHERE c.author = ?1 AND r.author != ?1 AND c.profile NOT LIKE 'ach:%' AND r.created > ?2`,
