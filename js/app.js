@@ -181,6 +181,7 @@
     if (params.has("hunt-score")) return showHuntScore();
     if (params.has("privacy")) return showPrivacy();
     if (params.has("settings")) return showSettings();
+    if (params.has("journal")) return showJournal();
     if (params.has("ranks")) {   // the old address, from when there were ranks
       history.replaceState(null, "", "?hunt-score");
       return route();
@@ -8948,11 +8949,151 @@ Type the name to confirm:`) !== row.name) return;
     list.replaceChildren(...parts);
   }
 
+  // --- The desktop app (cheevio-app) -------------------------------------------------------------
+  // The site runs unchanged in a browser. In the app, preload.js puts window.cheevioApp here:
+  // native toasts for new notifications, the tray's unread count, the global hotkey, and backups.
+  const appBridge = typeof window.cheevioApp === "object" && window.cheevioApp !== null ? window.cheevioApp : null;
+  if (appBridge) document.documentElement.classList.add("in-app");   // css: the app's own look
+  let appBridgePrimed = false;
+  function appBridgeAlerts(before, after) {
+    if (!appBridge) return;
+    appBridge.setUnread?.(after);
+    // (The first reading only sets the count: no toast for what was already new when the app opened.)
+    if (!appBridgePrimed) { appBridgePrimed = true; return; }
+    if (after > before) {
+      appBridge.notify?.("Cheevio", after - before === 1 ? "1 new notification" : `${format.number(after - before)} new notifications`);
+    }
+  }
+  // The app's global hotkey: jump to the profile search.
+  appBridge?.onSearch?.(() => {
+    const search = document.getElementById("top-profile");
+    if (search) { search.focus(); search.select(); }
+  });
+  // Backups: this browser's data as a file the app keeps (Documents/Cheevio/backups), now and then.
+  if (appBridge?.backup) {
+    const saveBackup = () => {
+      try {
+        const data = {};
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key) data[key] = localStorage.getItem(key);
+        }
+        appBridge.backup(JSON.stringify(data));
+      } catch { /* storage unavailable: no backup */ }
+    };
+    saveBackup();
+    setInterval(saveBackup, 30 * 60000);
+  }
+
+  // --- The hunt journal (desktop app only) ---------------------------------------------------------
+  // Notes that stay on this PC: the app keeps them as a file (Documents/Cheevio/journal.json),
+  // never sent to Cheevio's server. In a browser there is no journal.
+  let journal = { entries: [] };   // { entries: [{ id, at, appid, game, input, text }] }
+  const journalSave = () => appBridge?.journalSave?.(JSON.stringify(journal));
+
+  if (appBridge) {
+    // The menu's link to the journal, only in the app.
+    const journalLink = makeNavLink("topbar-menu-link", { journal: "" });
+    journalLink.textContent = "Journal";
+    document.getElementById("topbar-menu")?.appendChild(journalLink);
+  }
+
+  /** The journal page (?journal). In a browser: a note saying it belongs to the app. */
+  async function showJournal() {
+    setTitle("Hunt journal");
+    if (!appBridge) {
+      app.replaceChildren(make("article", "journal",
+        make("h1", "section-title", "Hunt journal"),
+        make("p", "journal-note", "The hunt journal is part of the Cheevio desktop app: your notes stay on your PC, never on the server.")));
+      return;
+    }
+    app.replaceChildren(makeLoading());
+    try { journal = JSON.parse(await appBridge.journalLoad() || "") ?? { entries: [] }; }
+    catch { journal = { entries: [] }; }
+    if (!Array.isArray(journal.entries)) journal.entries = [];
+    drawJournal();
+  }
+
+  function drawJournal() {
+    const page = make("article", "journal");
+    page.append(make("h1", "section-title", "Hunt journal"),
+      make("p", "journal-note", "Only in the desktop app. Your notes stay on this PC — never sent to Cheevio's server."));
+
+    // A new note: the text, and optionally one of the recently opened games.
+    const form = make("form", "journal-form");
+    const input = make("textarea", "journal-input");
+    Object.assign(input, { maxLength: 2000, rows: 3, placeholder: "What happened? A plan, a streak, a rare find…" });
+    input.setAttribute("aria-label", "Journal note");
+    const games = memory.get(RECENT_GAMES_KEY, []) || [];
+    const picker = make("select", "journal-game");
+    picker.title = "Attach the note to a game (your recently opened ones)";
+    picker.appendChild(make("option", "", "No game"));
+    for (const game of games) {
+      const option = make("option", "", game.name || `App ${game.appid}`);
+      option.value = String(game.appid);
+      picker.appendChild(option);
+    }
+    const add = make("button", "button button--primary", "Add note");
+    add.type = "submit";
+    form.append(input, picker, add);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) { input.focus(); return; }
+      const game = games.find((item) => String(item.appid) === picker.value);
+      journal.entries.unshift({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        at: Math.floor(Date.now() / 1000),
+        ...(game ? { appid: game.appid, game: game.name, input: game.input } : {}),
+        text,
+      });
+      journalSave();
+      drawJournal();
+    });
+    page.appendChild(form);
+
+    // The notes, newest first.
+    const list = make("div", "journal-list");
+    if (!journal.entries.length) list.appendChild(make("p", "journal-empty", "No notes yet. Add your first one above."));
+    for (const entry of journal.entries) {
+      const row = make("div", "journal-entry");
+      const head = make("div", "journal-entry-head");
+      head.appendChild(make("span", "journal-when", `${format.date(entry.at)} · ${format.ago(entry.at)}`));
+      if (entry.game && entry.input) {
+        const link = makeNavLink("journal-game-link", { u: entry.input, app: entry.appid });
+        link.textContent = entry.game;
+        head.appendChild(link);
+      } else if (entry.game) {
+        head.appendChild(make("span", "journal-game-link", entry.game));
+      }
+      const del = make("button", "comment-tool comment-tool--danger journal-delete");
+      del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+      del.title = "Delete note";
+      del.setAttribute("aria-label", "Delete note");
+      del.type = "button";
+      del.addEventListener("click", () => {
+        journal.entries = journal.entries.filter((item) => item.id !== entry.id);
+        journalSave();
+        drawJournal();
+      });
+      head.appendChild(del);
+      row.append(head, make("p", "journal-text", entry.text));
+      list.appendChild(row);
+    }
+    page.appendChild(list);
+    app.replaceChildren(page);
+  }
+
   /** Signed in with Cheevio open, on any page: online on your Cheevio profile (worker/social.js: noteHere). */
   async function sayHere() {
     if (!api.enabled || !api.signedIn()) return;
     const answer = await api.account("here").catch(() => null);
-    if (Number.isFinite(answer?.alerts)) { alertCount = answer.alerts; renderAlertDot(); }
+    if (Number.isFinite(answer?.alerts)) {
+      const before = alertCount;
+      alertCount = answer.alerts;
+      renderAlertDot();
+      appBridgeAlerts(before, alertCount);
+    }
   }
 
   async function takePulse() {

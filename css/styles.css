@@ -1899,6 +1899,50 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .fastest-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fastest-when { margin-left: auto; color: var(--text-muted); font-size: 0.8rem; flex: none; }
 
+/* The hunt journal (desktop app only, js/app.js: showJournal). */
+.journal { max-width: 46rem; margin: 0 auto; }
+.journal-note { color: var(--text-muted); font-size: 0.85rem; margin: 0.4rem 0 1rem; }
+.journal-form { display: grid; gap: 0.5rem; margin-bottom: 1.2rem; }
+.journal-input { width: 100%; box-sizing: border-box; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 0.88rem; resize: vertical; }
+.journal-game { justify-self: start; padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text-soft); font: inherit; font-size: 0.82rem; }
+.journal-form .button { justify-self: start; }
+.journal-list { display: grid; gap: 0.7rem; }
+.journal-entry { padding: 0.7rem 0.9rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.journal-entry-head { display: flex; align-items: center; gap: 0.6rem; }
+.journal-when { color: var(--text-muted); font-size: 0.78rem; }
+.journal-game-link { color: var(--brand); font-size: 0.82rem; font-weight: 500; text-decoration: none; }
+a.journal-game-link:hover { text-decoration: underline; }
+.journal-delete { margin-left: auto; }
+.journal-text { margin: 0.4rem 0 0; color: var(--text-soft); font-size: 0.88rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.journal-empty { color: var(--text-muted); font-size: 0.85rem; }
+
+/* The desktop app (cheevio-app): js/app.js gives <html> the .in-app class. The top bar's page
+   links become separate buttons, like an app's toolbar; the gliding line under them is replaced
+   by the current button's own highlight. Browsers never see any of this. */
+.in-app .topbar { user-select: none; }
+.in-app .topbar input, .in-app .topbar textarea { user-select: text; }
+.in-app .topbar-nav {
+  margin-left: 0.5rem;
+  padding: 0.45rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-soft);
+  font-size: 0.92rem;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.in-app .topbar-nav:hover, .in-app .topbar-nav:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--line-hover);
+  color: var(--text);
+}
+.in-app .topbar-nav[aria-current="page"] {
+  background: rgba(224, 32, 79, 0.14);
+  border-color: var(--brand);
+  color: var(--text);
+}
+.in-app .topbar-slider { display: none; }
+
 /* "New version of Cheevio on its way" / "Cheevio is updated" (js/updating.js), as on Dealium. */
 .site-updating {
   position: fixed;
