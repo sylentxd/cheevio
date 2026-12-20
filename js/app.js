@@ -8197,9 +8197,7 @@ Type the name to confirm:`) !== row.name) return;
 
     // Export: the Steam data of the profile on screen (or your ♡ one), as CSV or JSON.
     const exportNote = make("p", "settings-note");
-    const exportStatus = make("span", "settings-note");
-    exportStatus.style.flexBasis = "100%";
-    exportStatus.style.marginTop = "0.3rem";
+    const exportStatus = make("p", "settings-note");
     const doExport = async (format) => {
       exportStatus.textContent = "";
       let profile = player.profile;
@@ -8290,7 +8288,7 @@ Type the name to confirm:`) !== row.name) return;
     const exportRow = row("Export Steam data", exportNote,
       button("CSV", () => doExport("csv"), { disabled: !hasData }),
       button("JSON", () => doExport("json"), { disabled: !hasData }));
-    exportRow.appendChild(exportStatus);
+    exportRow.querySelector(".settings-text").appendChild(exportStatus);
     section("Export", exportRow);
 
     // Your profiles.
