@@ -13463,7 +13463,9 @@ Type the name to confirm:`) !== row.name) return;
     } else if (!secret) {
       side.appendChild(makeGuideLink(Number(new URLSearchParams(location.search).get("app")), item.name));
     }
-    row.append(side, makeAchievementLink(item));
+    // The row's end: the copy-link icon, and next to it the achievement's comment button.
+    const tools = make("div", "achievement-tools");
+    tools.appendChild(makeAchievementLink(item));
 
     // Achievement comments: one global thread per achievement, shared by everyone who views this game.
     const appid = Number(new URLSearchParams(location.search).get("app")) || 0;
@@ -13493,8 +13495,9 @@ Type the name to confirm:`) !== row.name) return;
           if (thread) thread.replaceChildren(make("p", "social-error", error.message || "Couldn't load comments."));
         }
       });
-      row.appendChild(commentBtn);
+      tools.appendChild(commentBtn);
     }
+    row.append(side, tools);
 
     if (!secret) return row;
 
