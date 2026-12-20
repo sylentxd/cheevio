@@ -490,6 +490,9 @@ export default {
     }
     // The cheevos' rarity: asked once a visit and by the cheevos page, so not counted either.
     if (url.pathname === "/feats") return feats(request, url, env, ctx, cors, visitor);
+    // The scoreboard itself (not a friends or group board, which may ask Steam): no Steam calls, kept a
+    // minute, and asked every 2 minutes by sylent.eu's status card, so not counted either.
+    if (url.pathname === "/scoreboard" && !url.searchParams.get("among")) return scoreboard(url, env, ctx, cors);
     // Cheevio accounts (accounts.js): not counted towards the daily requests; signing in has the stricter limit above.
     // A deleted account's cheevos come out of the rarity counts too.
     if (url.pathname.startsWith("/account/")) {
