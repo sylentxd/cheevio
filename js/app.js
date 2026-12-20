@@ -6710,7 +6710,7 @@
     if (facts.hunted?.appid) {
       const { appid, hunters, unlocks } = facts.hunted;
       const title = make("span", "", "a game");
-      hunts.push(liveRow({ icon: liveGame(appid, title), label: "🔥 Most hunted this week", main: title,
+      hunts.push(liveRow({ href: `https://store.steampowered.com/app/${appid}/`, icon: liveGame(appid, title), label: "🔥 Most hunted this week", main: title,
         meta: `${format.number(unlocks)} ${unlocks === 1 ? "unlock" : "unlocks"} by ${format.number(hunters)} ${hunters === 1 ? "hunter" : "hunters"}` }));
     } else hunts.push(liveEmpty("🔥", "Most hunted this week", "No unlocks yet this week", "Every unlock counts here"));
     if (facts.climber?.steamid) {
