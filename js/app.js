@@ -983,7 +983,7 @@
     lockup.alt = "Cheevio";
     lockup.width = 3408;
     lockup.height = 866;
-    // A little secret: the logo can be clicked. It pops, sparks fly, and a few clicks "unlock" achievements.
+    // A little secret: the logo can be clicked. It dips, a pink ring expands from the click, and a few clicks "unlock" achievements.
     const button = make("button", "hero-logo");
     button.type = "button";
     button.title = "Go on, click it";
@@ -1071,23 +1071,15 @@
     void button.offsetWidth;
     button.classList.add("hero-logo--pop");
     if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      // Sparks from where it was clicked (the middle, from the keyboard): more for an unlock.
+      // A single pink ring expands from where it was clicked (the middle, from the keyboard).
       const box = button.getBoundingClientRect();
       const x = event.clientX ? event.clientX - box.left : box.width / 2;
       const y = event.clientY ? event.clientY - box.top : box.height / 2;
-      const count = unlock ? 26 : 12;
-      for (let i = 0; i < count; i++) {
-        const spark = make("span", `logo-spark${i % 3 === 0 ? " logo-spark--gold" : ""}`, i % 2 ? "✦" : "");
-        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.5;
-        const distance = (unlock ? 90 : 55) + Math.random() * 60;
-        spark.style.left = `${x}px`;
-        spark.style.top = `${y}px`;
-        spark.style.setProperty("--dx", `${Math.cos(angle) * distance}px`);
-        spark.style.setProperty("--dy", `${Math.sin(angle) * distance}px`);
-        spark.style.setProperty("--spin", `${Math.round(Math.random() * 360 - 180)}deg`);
-        spark.addEventListener("animationend", () => spark.remove());
-        button.appendChild(spark);
-      }
+      const ring = make("span", "logo-ring");
+      ring.style.left = `${x}px`;
+      ring.style.top = `${y}px`;
+      ring.addEventListener("animationend", () => ring.remove());
+      button.appendChild(ring);
     }
     if (unlock) unlockSite(unlock);
   }

@@ -2956,12 +2956,12 @@ a.challenge-name:hover { color: var(--perfect); }
 .online-list-note { margin: 0.4rem 0 0; color: var(--text-muted); font-size: 0.75rem; }
 .online-list-guests { padding-top: 0.5rem; border-top: 1px solid var(--line); }
 
-/* The home page logo's secret (js/app.js: logoClicked): it pops, sparks fly from the click. */
+/* The home page logo's secret (js/app.js: logoClicked): it dips, a pink ring expands from the click. */
 .hero-logo { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .hero-logo:focus-visible { outline: 2px solid var(--line-hover); outline-offset: 6px; border-radius: 8px; }
 .hero-logo .hero-lockup { transition: transform 0.25s ease, filter 0.25s ease; }
 .hero-logo:hover .hero-lockup { transform: scale(1.015); filter: drop-shadow(0 0 18px color-mix(in srgb, var(--brand) 35%, transparent)); }
-.hero-logo--pop .hero-lockup { animation: logo-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.hero-logo--pop .hero-lockup { animation: logo-dip 0.2s ease-out; }
 /* You Spin Me Round (js/app.js: loadLogoRing): the "o" empties, fills all the way round, flashes, and goes back to the logo's arc. */
 .hero-o { cursor: pointer; pointer-events: all; }
 .hero-lockup--loading .hero-o-dash { animation: logo-ring-load 2.4s ease-in-out; }
@@ -2972,18 +2972,16 @@ a.challenge-name:hover { color: var(--perfect); }
   80% { stroke-dasharray: var(--o-full); filter: drop-shadow(0 0 60px #ff5c86); }
   100% { stroke-dasharray: var(--o-drawn); filter: none; }
 }
-@keyframes logo-pop { 0% { transform: scale(1); } 30% { transform: scale(0.94, 0.9); } 65% { transform: scale(1.05); } 100% { transform: scale(1); } }
-.logo-spark {
-  position: absolute; width: 0.4rem; height: 0.4rem; margin: -0.2rem 0 0 -0.2rem; border-radius: 50%;
-  background: #ff5c86; color: #ff5c86; font-size: 0.85rem; line-height: 0.4rem; text-align: center; pointer-events: none;
-  animation: logo-spark 0.8s cubic-bezier(0.15, 0.7, 0.3, 1) forwards;
+@keyframes logo-dip { 0% { transform: scale(1); } 50% { transform: scale(0.98); } 100% { transform: scale(1); } }
+.logo-ring {
+  position: absolute; width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid #ff5c86; pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: logo-ring 0.4s ease-out forwards;
 }
-.logo-spark:not(:empty) { background: none; }
-.logo-spark--gold { background: #ffcf5c; color: #ffcf5c; }
-.logo-spark--gold:not(:empty) { background: none; }
-@keyframes logo-spark {
-  0% { transform: translate(0, 0) rotate(0) scale(1); opacity: 1; }
-  100% { transform: translate(var(--dx), var(--dy)) rotate(var(--spin)) scale(0.3); opacity: 0; }
+@keyframes logo-ring {
+  0% { transform: translate(-50%, -50%) scale(0); opacity: 0.9; }
+  100% { transform: translate(-50%, -50%) scale(8); opacity: 0; }
 }
 
 /* "Achievement unlocked": a toast at the bottom right, like a game's. Gold for a rare one. */
