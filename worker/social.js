@@ -133,10 +133,10 @@ const ALERTS = {
   comment: "SELECT author AS who, created AS at, '' AS item, text, '' AS place FROM comments WHERE profile = ?1 AND author != ?1 AND parent IS NULL AND created > ?2",
   // A reply on your entry, or on your profile (item "mine": on your own entry).
   reply: `SELECT r.author AS who, r.created AS at, CASE WHEN c.author = ?1 THEN 'mine' ELSE '' END AS item, r.text, (SELECT name FROM accounts WHERE id = r.profile) AS place
-    FROM comments r JOIN comments c ON c.id = r.parent WHERE (c.author = ?1 OR r.profile = ?1) AND r.author != ?1 AND r.created > ?2`,
+    FROM comments r JOIN comments c ON c.id = r.parent WHERE (c.author = ?1 OR r.profile = ?1) AND r.author != ?1 AND c.profile NOT LIKE 'ach:%' AND r.created > ?2`,
   gg: "SELECT author AS who, created AS at, item, '' AS text, '' AS place FROM reactions WHERE target = ?1 AND created > ?2",
   emoji: `SELECT r.author AS who, r.created AS at, r.emoji AS item, c.text, (SELECT name FROM accounts WHERE id = c.profile) AS place
-    FROM comments c JOIN comment_reactions r ON r.comment = c.id WHERE c.author = ?1 AND r.author != ?1 AND r.created > ?2`,
+    FROM comments c JOIN comment_reactions r ON r.comment = c.id WHERE c.author = ?1 AND r.author != ?1 AND c.profile NOT LIKE 'ach:%' AND r.created > ?2`,
   offer: `SELECT o.author AS who, o.created AS at, CAST(o.appid AS TEXT) AS item, h.name AS text, '' AS place FROM help_offers o
     JOIN help h ON h.account = o.account AND h.appid = o.appid WHERE o.account = ?1 AND o.created > ?2`,
 };
@@ -150,7 +150,7 @@ const FEED_SOCIAL = {
   // (Once, even with both of them yours.)
   friend: `SELECT CASE WHEN a IN (${FEED_PEOPLE}) THEN a ELSE b END AS who, CASE WHEN a IN (${FEED_PEOPLE}) THEN b ELSE a END AS whom, created AS at, '' AS text
     FROM friends WHERE status = 'friends' AND created > ?2`,
-  comment: "SELECT author AS who, profile AS whom, created AS at, text FROM comments WHERE author != profile AND parent IS NULL AND created > ?2",
+  comment: "SELECT author AS who, profile AS whom, created AS at, text FROM comments WHERE author != profile AND parent IS NULL AND profile NOT LIKE 'ach:%' AND created > ?2",
 };
 const ONLINE_SECONDS = 130;           // the page says "here" every minute: two missed and they're offline
 const ONLINE_LISTED = 30;             // members named in the top bar's "who's online" (the rest: "and N more")
@@ -259,11 +259,12 @@ export function dropSocial(sql, id) {
   sql.exec("DELETE FROM helped WHERE account = ? OR author = ?", id, id);
 }
 
-const PUBLIC_ACTIONS = ["profile", "people", "by-steam", "gg-list", "who-online"];
+const PUBLIC_ACTIONS = ["profile", "people", "by-steam", "gg-list", "who-online", "ach-comments"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
   "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online",
   "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show",
-  "board-hide", "hunt-add", "hunt-remove", "hunt-wants", "perfects-show"];
+  "board-hide", "hunt-add", "hunt-remove", "hunt-wants", "perfects-show",
+  "ach-comment", "ach-comment-delete", "ach-comment-react"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -309,9 +310,13 @@ export const socialMethods = {
       case "by-steam": return this.bySteam(body, me);
       case "gg-list": return this.ggList(body, me);
       case "who-online": return this.whoOnline(me, now);
+      case "ach-comments": return this.achComments(body, me);
       case "friends": return this.friendLists(me);
       case "comment": return this.addComment(me, body, now);
       case "comment-delete": return this.deleteComment(me, body);
+      case "ach-comment": return this.addAchComment(me, body, now);
+      case "ach-comment-delete": return this.deleteAchComment(me, body);
+      case "ach-comment-react": return this.reactAchComment(me, body, now);
       case "comment-pin": {
         const id = Number(body.id) || 0;
         if (body.on && !this.count("SELECT COUNT(*) AS n FROM comments WHERE id = ? AND profile = ? AND parent IS NULL", id, me.id)) {
@@ -471,18 +476,18 @@ export const socialMethods = {
     return [
       has(`SELECT 1 FROM follows x JOIN follows y ON y.follower = x.followee AND y.followee = x.follower
         WHERE x.follower = ?1 AND x.followee != ?1 LIMIT 1`) && "companionship",
-      has("SELECT 1 FROM comments WHERE author = ?1 AND profile != ?1 LIMIT 1") && "dear-hunter",
+      has("SELECT 1 FROM comments WHERE author = ?1 AND profile != ?1 AND profile NOT LIKE 'ach:%' LIMIT 1") && "dear-hunter",
       has(`SELECT 1 FROM comments x JOIN comments y ON y.author = x.profile AND y.profile = x.author
         WHERE x.author = ?1 AND x.profile != ?1 LIMIT 1`) && "pen-pals",
       has(`SELECT 1 FROM reactions x JOIN reactions y ON y.author = x.target AND y.target = x.author
         WHERE x.author = ?1 AND x.target != ?1 LIMIT 1`) && "thx-u2",
       has(`SELECT 1 FROM comments c JOIN comment_reactions r ON r.comment = c.id
-        WHERE c.author = ?1 AND r.author != ?1 GROUP BY c.id HAVING COUNT(DISTINCT r.author) >= 3 LIMIT 1`) && "conversation-starter",
+        WHERE c.author = ?1 AND r.author != ?1 AND c.profile NOT LIKE 'ach:%' GROUP BY c.id HAVING COUNT(DISTINCT r.author) >= 3 LIMIT 1`) && "conversation-starter",
       // Hall of Fame: their message, pinned on someone else's guestbook (right now).
       has("SELECT 1 FROM accounts a JOIN comments c ON c.id = a.pinned WHERE c.author = ?1 AND a.id != ?1 LIMIT 1") && "hall-of-fame",
       // Mixed Feelings: 5 different emojis on one of their messages, from others.
       has(`SELECT 1 FROM comments c JOIN comment_reactions r ON r.comment = c.id
-        WHERE c.author = ?1 AND r.author != ?1 GROUP BY c.id HAVING COUNT(DISTINCT r.emoji) >= 5 LIMIT 1`) && "mixed-feelings",
+        WHERE c.author = ?1 AND r.author != ?1 AND c.profile NOT LIKE 'ach:%' GROUP BY c.id HAVING COUNT(DISTINCT r.emoji) >= 5 LIMIT 1`) && "mixed-feelings",
       // Next Door: they follow the hunter numbered one above or below them.
       has(`SELECT 1 FROM follows f JOIN accounts m ON m.id = f.follower JOIN accounts a ON a.id = f.followee
         WHERE f.follower = ?1 AND m.number IS NOT NULL AND a.number IS NOT NULL AND ABS(a.number - m.number) = 1 LIMIT 1`) && "next-door",
@@ -954,6 +959,98 @@ export const socialMethods = {
       (out[r.comment] ??= {})[r.emoji] = { count: r.n, mine: Boolean(r.mine) };
     }
     return out;
+  },
+
+  // --- Achievement comments: one global thread per achievement, in the same comments table --------
+  // The thread's "profile" is `ach:<appid>:<ach_id>` (never an account id), so guestbook queries
+  // (which join profile to accounts) never pick these up, and the existing indexes, word filter,
+  // rate limits, reactions and admin moderation all apply unchanged.
+
+  /** The comments on one achievement's thread, with replies and reactions. Public. */
+  achComments(body, me) {
+    const appid = Number(body.appid) || 0;
+    const achId = String(body.ach_id ?? "").slice(0, 100);
+    if (!appid || !achId) return { status: 400, body: { error: "No achievement given." } };
+    const thread = `ach:${appid}:${achId}`;
+    const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, c.author, a.name AS author_name, a.number AS author_number
+      FROM comments c LEFT JOIN accounts a ON a.id = c.author
+      WHERE c.profile = ? ORDER BY c.created`, thread).toArray();
+    const ids = rows.map((r) => r.id);
+    const reactions = this.commentReactions(me, ids);
+    const byId = new Map();
+    const top = [];
+    for (const row of rows) {
+      const entry = {
+        id: row.id,
+        text: row.text,
+        created: row.created,
+        author: { name: row.author_name || "", number: row.author_number || 0 },
+        reactions: reactions[row.id] ?? {},
+        canDelete: Boolean(me && row.author === me.id),
+        replies: [],
+      };
+      byId.set(row.id, entry);
+      if (row.parent && byId.has(row.parent)) byId.get(row.parent).replies.push(entry);
+      else top.push(entry);
+    }
+    return { body: { comments: top, count: rows.length } };
+  },
+
+  /** A comment on an achievement's thread. Signed in. Same limits as the guestbook. */
+  addAchComment(me, body, now) {
+    if (me.comment_ban) return { status: 403, body: { error: "You can't write comments on Cheevio." } };
+    const appid = Number(body.appid) || 0;
+    const achId = String(body.ach_id ?? "").slice(0, 100);
+    if (!appid || !achId) return { status: 400, body: { error: "No achievement given." } };
+    const thread = `ach:${appid}:${achId}`;
+    const text = cleanText(body.text, COMMENT_MAX);
+    if (!text) return { status: 400, body: { error: "Write something first." } };
+    // A reply: under an entry of this same thread (one level deep, as the guestbook).
+    let parent = null;
+    if (body.reply) {
+      const asked = this.sql.exec("SELECT * FROM comments WHERE id = ? AND profile = ?",
+        Number(body.reply) || 0, thread).toArray()[0];
+      const entry = asked?.parent ? this.sql.exec("SELECT * FROM comments WHERE id = ?", asked.parent).toArray()[0] : asked;
+      if (!entry) return { status: 404, body: { error: "That message is gone." } };
+      if (this.blocks(entry.author, me.id)) return { status: 403, body: { error: "You can't reply to this one." } };
+      if (this.count("SELECT COUNT(*) AS n FROM comments WHERE parent = ?", entry.id) >= REPLIES_MAX) {
+        return { status: 400, body: { error: "That message has all the replies it can take." } };
+      }
+      parent = entry.id;
+    }
+    const last = this.sql.exec("SELECT MAX(created) AS at FROM comments WHERE author = ?", me.id).toArray()[0]?.at ?? 0;
+    if (now - last < COMMENT_GAP) return { status: 429, body: { error: "Slow down a little, then try again." } };
+    if (this.count("SELECT COUNT(*) AS n FROM comments WHERE author = ? AND created > ?", me.id, now - 86400) >= COMMENTS_A_DAY) {
+      return { status: 429, body: { error: "That's enough comments for today." } };
+    }
+    this.sql.exec("INSERT INTO comments (profile, author, text, created, parent, flag) VALUES (?, ?, ?, ?, ?, ?)",
+      thread, me.id, text, now, parent, commentFlag(text));
+    const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
+    return { body: { comment: { id, text, created: now, author: this.card(me, me), canDelete: true, replies: [], reactions: {} } } };
+  },
+
+  /** Delete an achievement comment (and its replies): the author's own. */
+  deleteAchComment(me, body) {
+    const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(body.id) || 0).toArray()[0];
+    if (!row || !String(row.profile).startsWith("ach:") || row.author !== me.id) {
+      return { status: 404, body: { error: "No such comment." } };
+    }
+    this.sql.exec("DELETE FROM comment_reactions WHERE comment = ?", row.id);
+    this.sql.exec("DELETE FROM comment_reactions WHERE comment IN (SELECT id FROM comments WHERE parent = ?)", row.id);
+    this.sql.exec("DELETE FROM comments WHERE id = ? OR parent = ?", row.id, row.id);
+    return { body: {} };
+  },
+
+  /** An emoji on an achievement comment (on, or taken back). */
+  reactAchComment(me, body, now) {
+    const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(body.id) || 0).toArray()[0];
+    if (!row || !String(row.profile).startsWith("ach:")) return { status: 404, body: { error: "No such comment." } };
+    const emoji = String(body.emoji ?? "");
+    if (!COMMENT_EMOJIS.includes(emoji)) return { status: 400, body: { error: "Nothing to react with." } };
+    if (this.blocks(row.author, me.id)) return { status: 403, body: { error: "You can't react here." } };
+    if (body.on) this.sql.exec("INSERT OR IGNORE INTO comment_reactions (comment, emoji, author, created) VALUES (?, ?, ?, ?)", row.id, emoji, me.id, now);
+    else this.sql.exec("DELETE FROM comment_reactions WHERE comment = ? AND emoji = ? AND author = ?", row.id, emoji, me.id);
+    return { body: { reactions: this.commentReactions(me, [row.id])[row.id] ?? {} } };
   },
 
   react(me, other, body, blockedBy, now) {

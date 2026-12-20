@@ -8195,6 +8195,104 @@ Type the name to confirm:`) !== row.name) return;
         : "All as they come: nothing changed yet.",
       button("Reset", () => { for (const key of orders) setSetting(key, null); redraw(); }, { disabled: !changed })));
 
+    // Export: the Steam data of the profile on screen (or your ♡ one), as CSV or JSON.
+    const exportNote = make("p", "settings-note");
+    const exportStatus = make("span", "settings-note");
+    exportStatus.style.flexBasis = "100%";
+    exportStatus.style.marginTop = "0.3rem";
+    const doExport = async (format) => {
+      exportStatus.textContent = "";
+      let profile = player.profile;
+      if (!profile) {
+        const mine = myProfile();
+        if (!mine?.steamid && !mine?.input) {
+          exportStatus.textContent = "Open a profile first, then come back here to export its data.";
+          return;
+        }
+        exportStatus.textContent = "Loading your profile…";
+        try { profile = await loadPlayer(mine.input || mine.steamid); }
+        catch (error) { exportStatus.textContent = error.message; return; }
+      }
+      if (!profile?.games?.length) { exportStatus.textContent = "No game data loaded for this profile."; return; }
+      exportStatus.textContent = "Preparing…";
+      try {
+        const stamp = new Date().toISOString().slice(0, 10);
+        const safeName = (profile.name || "profile").replace(/[^A-Za-z0-9_-]/g, "_");
+        if (format === "csv") {
+          const rows = [["Game", "App ID", "Achievement", "Description", "Unlocked", "Unlock date", "Rarity %", "Playtime (hours)"]];
+          for (const game of profile.games) {
+            const achievements = player.progress.get(game.appid) ?? [];
+            const hours = game.playtime ? (game.playtime / 60).toFixed(1) : "";
+            if (!achievements.length) {
+              rows.push([game.name, game.appid, "", "", "", "", "", hours]);
+              continue;
+            }
+            for (const a of achievements) {
+              rows.push([
+                game.name, game.appid, a.name, a.description || "",
+                a.achieved ? "yes" : "no",
+                a.time ? new Date(a.time * 1000).toISOString().slice(0, 10) : "",
+                a.percent != null ? a.percent : "",
+                hours,
+              ]);
+            }
+          }
+          const csv = rows.map((r) => r.map((cell) => {
+            const s = String(cell ?? "");
+            return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+          }).join(",")).join("\r\n");
+          const file = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+          const link = make("a");
+          link.href = URL.createObjectURL(file);
+          link.download = `cheevio-${safeName}-${stamp}.csv`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        } else {
+          const data = {
+            profile: { name: profile.name, steamid: profile.steamid, url: profile.url, level: profile.level },
+            exported: new Date().toISOString(),
+            games: profile.games.map((game) => ({
+              appid: game.appid,
+              name: game.name,
+              playtime_minutes: game.playtime || 0,
+              last_played: game.lastPlayed ? new Date(game.lastPlayed * 1000).toISOString() : null,
+              achievements: (player.progress.get(game.appid) ?? []).map((a) => ({
+                id: a.id,
+                name: a.name,
+                description: a.description || "",
+                achieved: Boolean(a.achieved),
+                unlock_time: a.time ? new Date(a.time * 1000).toISOString() : null,
+                rarity_percent: a.percent ?? null,
+                hidden: Boolean(a.hidden),
+              })),
+            })),
+          };
+          const file = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+          const link = make("a");
+          link.href = URL.createObjectURL(file);
+          link.download = `cheevio-${safeName}-${stamp}.json`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        }
+        exportStatus.textContent = `Downloaded ${profile.name || "profile"}'s Steam data as ${format.toUpperCase()}.`;
+      } catch (error) {
+        exportStatus.textContent = "Couldn't create the file. Try again.";
+      }
+    };
+    const hasData = Boolean(player.profile?.games?.length) || Boolean(myProfile());
+    exportNote.textContent = hasData
+      ? "Download the Steam data of the profile on screen (or your ♡ one): games, achievements, unlock times, rarity and playtime. CSV opens in Excel or Google Sheets; JSON is for tools."
+      : "Open a profile first, then come back here to export its Steam data: games, achievements, unlock times, rarity and playtime.";
+    const exportRow = row("Export Steam data", exportNote,
+      button("CSV", () => doExport("csv"), { disabled: !hasData }),
+      button("JSON", () => doExport("json"), { disabled: !hasData }));
+    exportRow.appendChild(exportStatus);
+    section("Export", exportRow);
+
     // Your profiles.
     const mine = myProfile();
     const saved = memory.get(SAVED_KEY, []).filter(Boolean);
@@ -13212,6 +13310,29 @@ Type the name to confirm:`) !== row.name) return;
     // Not for a game outside the library (`note`): there's no such page on the profile.
     if (!note) links.append(makeButtonLink("On Steam profile ↗", `https://steamcommunity.com/profiles/${profile.steamid}/stats/${game.appid}/achievements/`));
     links.append(makeButtonLink("Deals on Dealium ↗", `https://dealium.sylent.eu/game.html?app=${game.appid}`));
+    // A certificate for a perfected game: a shareable image of the completion.
+    if (game.perfect && !note) {
+      const cert = make("button", "button button--small game-cert-button", "Certificate");
+      cert.type = "button";
+      cert.style.borderColor = "var(--perfect)";
+      cert.style.color = "var(--perfect)";
+      cert.title = "A certificate of completion for this game, as an image";
+      cert.addEventListener("click", () => {
+        const points = score.game(player.progress.get(game.appid));
+        const lastUnlock = Math.max(0, ...(player.progress.get(game.appid) ?? []).map((a) => Number(a.time) || 0));
+        share.certificate({
+          name: profile.name || "Steam player",
+          avatar: profile.avatar,
+          game: game.name,
+          achievements: format.number(game.total),
+          playtime: game.playtime ? format.playtime(game.playtime) : "—",
+          score: format.number(points.total),
+          date: lastUnlock ? format.date(lastUnlock) : format.date(Math.floor(Date.now() / 1000)),
+          filename: `cheevio-certificate-${game.appid}-${new Date().toISOString().slice(0, 10)}.png`,
+        });
+      });
+      links.appendChild(cert);
+    }
     info.appendChild(links);
     header.appendChild(info);
     return header;
@@ -13343,6 +13464,38 @@ Type the name to confirm:`) !== row.name) return;
       side.appendChild(makeGuideLink(Number(new URLSearchParams(location.search).get("app")), item.name));
     }
     row.append(side, makeAchievementLink(item));
+
+    // Achievement comments: one global thread per achievement, shared by everyone who views this game.
+    const appid = Number(new URLSearchParams(location.search).get("app")) || 0;
+    if (appid && !secret) {
+      const commentBtn = make("button", "ach-comment-btn");
+      commentBtn.type = "button";
+      commentBtn.title = "Comments on this achievement";
+      commentBtn.setAttribute("aria-label", "Comments on this achievement");
+      commentBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5H4v11h4v4l5-4h7Z"/><path d="M8 9h8M8 12h5"/></svg>';
+      const badge = make("span", "ach-comment-count");
+      badge.hidden = true;
+      commentBtn.appendChild(badge);
+      let thread = null;
+      commentBtn.addEventListener("click", async () => {
+        if (thread) { thread.remove(); thread = null; return; }
+        thread = make("div", "ach-thread");
+        thread.style.gridColumn = "1 / -1";
+        thread.appendChild(make("p", "loading", "Loading comments…"));
+        row.appendChild(thread);
+        try {
+          const { comments, count } = await api.account("ach-comments", { appid, ach_id: item.id });
+          if (count > 0) { badge.textContent = format.number(count); badge.hidden = false; }
+          else badge.hidden = true;
+          if (!thread) return;   // closed while loading
+          drawAchThread(thread, appid, item.id, comments);
+        } catch (error) {
+          if (thread) thread.replaceChildren(make("p", "social-error", error.message || "Couldn't load comments."));
+        }
+      });
+      row.appendChild(commentBtn);
+    }
+
     if (!secret) return row;
 
     for (const part of [text, side]) part.setAttribute("aria-hidden", "true");   // (only there to be blurred)
@@ -13365,6 +13518,176 @@ Type the name to confirm:`) !== row.name) return;
     });
     row.appendChild(reveal);
     return row;
+  }
+
+  // --- Achievement comments: one global thread per achievement ----------------------------------------
+
+  /** Draw an achievement's comment thread into `box`: the comments, reactions, and a reply form. */
+  function drawAchThread(box, appid, achId, comments) {
+    const signedIn = api.signedIn();
+    const parts = [];
+
+    const title = make("div", "ach-thread-title");
+    title.textContent = comments.length ? `${counted(comments.length, "comment")}` : "No comments yet";
+    parts.push(title);
+
+    const list = make("ul", "social-comments ach-comment-list");
+    const drawList = () => {
+      list.replaceChildren(...comments.map((comment) => makeAchComment(comment, appid, achId, comments, drawList)));
+    };
+    drawList();
+    parts.push(list);
+
+    if (signedIn) {
+      const form = make("form", "ach-comment-form");
+      const input = make("input", "account-input");
+      Object.assign(input, { type: "text", maxLength: 280, autocomplete: "off", placeholder: "Write a comment…" });
+      input.setAttribute("aria-label", "Write a comment");
+      const send = make("button", "button button--small button--primary", "Post");
+      send.type = "submit";
+      const error = make("span", "social-error");
+      form.append(input, send, error);
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        send.disabled = true;
+        error.textContent = "";
+        try {
+          const { comment } = await api.account("ach-comment", { appid, ach_id: achId, text: input.value });
+          comments.push(comment);
+          input.value = "";
+          title.textContent = `${counted(comments.length, "comment")}`;
+          drawList();
+        } catch (failed) {
+          error.textContent = failed.message;
+        }
+        send.disabled = false;
+      });
+      parts.push(form);
+    } else {
+      const note = make("p", "social-empty");
+      const link = makeNavLink("", { account: "" });
+      link.textContent = "Sign in";
+      note.append(link, " to write a comment.");
+      parts.push(note);
+    }
+
+    box.replaceChildren(...parts);
+  }
+
+  /** One comment in an achievement thread, with its reactions and replies. */
+  function makeAchComment(comment, appid, achId, comments, redraw) {
+    const item = make("li", "social-comment");
+    const top = make("div", "social-comment-top");
+    const person = make("span", "ach-comment-author", comment.author?.name || "Hunter");
+    if (comment.author?.number) person.appendChild(make("span", "comment-number", `#${format.number(comment.author.number)}`));
+    top.append(person, make("span", "social-event-when", format.ago(comment.created)));
+    item.appendChild(top);
+    item.appendChild(make("p", "social-comment-text", comment.text));
+
+    // Reactions.
+    const foot = make("div", "comment-foot");
+    const reactions = make("div", "comment-reactions");
+    const signedIn = api.signedIn();
+    const EMOJIS = [["gg", "GG"], ["heart", "♥"], ["fire", "🔥"], ["laugh", "😂"], ["party", "🎉"], ["wow", "😮"], ["trophy", "🏆"], ["clap", "👏"]];
+    for (const [id, glyph] of EMOJIS) {
+      const r = comment.reactions?.[id];
+      if (!r?.count && !signedIn) continue;
+      const chip = make(signedIn ? "button" : "span", `comment-reaction${r?.mine ? " is-mine" : ""}`);
+      if (signedIn) {
+        chip.type = "button";
+        chip.addEventListener("click", async () => {
+          chip.disabled = true;
+          try {
+            const { reactions: updated } = await api.account("ach-comment-react", { id: comment.id, emoji: id, on: !r?.mine });
+            comment.reactions = updated;
+            redraw();
+          } catch { /* ignore */ }
+          chip.disabled = false;
+        });
+      }
+      chip.append(make("span", "comment-reaction-glyph", glyph));
+      if (r?.count) chip.appendChild(make("span", "comment-reaction-count", format.number(r.count)));
+      reactions.appendChild(chip);
+    }
+    foot.appendChild(reactions);
+
+    // Delete (the author's own).
+    if (comment.canDelete) {
+      const actions = make("div", "comment-actions");
+      const del = make("button", "comment-tool comment-tool--danger");
+      del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+      del.title = "Delete";
+      del.setAttribute("aria-label", "Delete");
+      del.type = "button";
+      del.addEventListener("click", async () => {
+        del.disabled = true;
+        try {
+          await api.account("ach-comment-delete", { id: comment.id });
+          const i = comments.indexOf(comment);
+          if (i >= 0) comments.splice(i, 1);
+          redraw();
+        } catch { del.disabled = false; }
+      });
+      actions.appendChild(del);
+      foot.appendChild(actions);
+    }
+
+    // Replies.
+    if (comment.replies?.length) {
+      const replies = make("ul", "comment-replies");
+      for (const reply of comment.replies) {
+        const row = make("li", "comment-reply");
+        const rTop = make("div", "social-comment-top");
+        rTop.append(make("span", "ach-comment-author", reply.author?.name || "Hunter"),
+          make("span", "social-event-when", format.ago(reply.created)));
+        row.append(rTop, make("p", "social-comment-text", reply.text));
+        replies.appendChild(row);
+      }
+      item.appendChild(replies);
+    }
+
+    // Reply button.
+    if (signedIn) {
+      const actions = make("div", "comment-actions");
+      const reply = make("button", "comment-tool");
+      reply.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg>';
+      reply.title = "Reply";
+      reply.setAttribute("aria-label", "Reply");
+      reply.type = "button";
+      let form = null;
+      reply.addEventListener("click", () => {
+        if (form) { form.remove(); form = null; return; }
+        form = make("form", "comment-reply-form");
+        const box2 = make("input", "account-input");
+        Object.assign(box2, { type: "text", maxLength: 280, autocomplete: "off", placeholder: `Reply to ${comment.author?.name || "hunter"}…` });
+        const send = make("button", "button button--small button--primary", "Reply");
+        send.type = "submit";
+        const err = make("span", "social-error");
+        form.append(box2, send, err);
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          send.disabled = true;
+          err.textContent = "";
+          try {
+            const { comment: replyComment } = await api.account("ach-comment", { appid, ach_id: achId, text: box2.value, reply: comment.id });
+            (comment.replies ??= []).push(replyComment);
+            form.remove();
+            form = null;
+            redraw();
+          } catch (failed) {
+            err.textContent = failed.message;
+            send.disabled = false;
+          }
+        });
+        item.appendChild(form);
+        box2.focus();
+      });
+      actions.appendChild(reply);
+      foot.appendChild(actions);
+    }
+
+    item.appendChild(foot);
+    return item;
   }
 
   // --- Scoreboard ---------------------------------------------------------------------------------------

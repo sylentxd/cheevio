@@ -380,5 +380,214 @@
     download.focus();
   }
 
-  window.cheevio.share = { show };
+  // --- Certificate of Completion -----------------------------------------------------------------
+  // A certificate for a perfected game: the player, the game, the numbers, and a trophy seal.
+  // cheevio.share.certificate({ name, avatar, game, achievements, playtime, score, date, filename })
+
+  /** The trophy seal: a circle with a trophy drawn inside, in the perfect gradient's colours. */
+  function drawTrophySeal(ctx, cx, cy, r) {
+    // The ring.
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    const ring = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    ring.addColorStop(0, PERFECT_FILL[0]);
+    ring.addColorStop(1, PERFECT_FILL[1]);
+    ctx.strokeStyle = ring;
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255, 92, 134, 0.08)";
+    ctx.fill();
+
+    // The trophy, scaled to fit inside the ring.
+    const s = r / 24;   // the trophy paths are drawn on a 24×24 grid
+    ctx.save();
+    ctx.translate(cx - 12 * s, cy - 12 * s);
+    ctx.scale(s, s);
+    ctx.beginPath();
+    // Cup.
+    ctx.moveTo(7, 4);
+    ctx.lineTo(17, 4);
+    ctx.lineTo(17, 9);
+    ctx.arc(12, 9, 5, 0, Math.PI);
+    ctx.lineTo(7, 4);
+    ctx.closePath();
+    // Handles.
+    ctx.moveTo(7, 6);
+    ctx.lineTo(4, 6);
+    ctx.lineTo(4, 7);
+    ctx.arc(5.5, 7, 1.5, Math.PI, 0, true);
+    ctx.lineTo(7, 8.5);
+    ctx.moveTo(17, 6);
+    ctx.lineTo(20, 6);
+    ctx.lineTo(20, 7);
+    ctx.arc(18.5, 7, 1.5, 0, Math.PI, true);
+    ctx.lineTo(17, 8.5);
+    // Stem and base.
+    ctx.moveTo(12, 14);
+    ctx.lineTo(12, 18);
+    ctx.moveTo(8, 21);
+    ctx.lineTo(16, 21);
+    ctx.moveTo(9, 18);
+    ctx.lineTo(15, 18);
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = PERFECT_FILL[1];
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCertificate(card, images) {
+    const canvas = document.createElement("canvas");
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+    const ctx = canvas.getContext("2d");
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "center";
+
+    // Background: black, with a crimson glow from the top.
+    ctx.fillStyle = COLOURS.bg;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    const glow = ctx.createRadialGradient(WIDTH / 2, 0, 0, WIDTH / 2, 0, 800);
+    glow.addColorStop(0, "rgba(170, 0, 48, 0.28)");
+    glow.addColorStop(1, "rgba(170, 0, 48, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    const cx = WIDTH / 2;
+
+    // Kicker.
+    ctx.font = `600 20px ${FONT}`;
+    ctx.fillStyle = COLOURS.muted;
+    ctx.letterSpacing = "6px";
+    ctx.fillText("CERTIFICATE OF COMPLETION", cx, 100);
+    ctx.letterSpacing = "0px";
+
+    // The player's avatar, small, above the name.
+    if (images.avatar) {
+      drawCover(ctx, images.avatar, cx - 40, 130, 80, 80, 40);
+    }
+
+    // The player's name.
+    ctx.font = `700 56px ${FONT}`;
+    ctx.fillStyle = COLOURS.text;
+    ctx.fillText(fit(ctx, card.name || "Steam player", WIDTH - PAD * 2), cx, 270);
+
+    // The game's name, in the perfect gradient.
+    ctx.font = `600 36px ${FONT}`;
+    ctx.fillStyle = paint(ctx, PERFECT_FILL, cx - 300, 600);
+    ctx.fillText(fit(ctx, card.game, WIDTH - PAD * 2), cx, 330);
+
+    // "All N achievements unlocked".
+    ctx.font = `400 24px ${FONT}`;
+    ctx.fillStyle = COLOURS.soft;
+    ctx.fillText(`All ${card.achievements} achievements unlocked`, cx, 375);
+
+    // Three stats in a row.
+    const stats = [
+      [String(card.achievements), "Achievements"],
+      [card.playtime, "Playtime"],
+      [card.score, "Hunt Score"],
+    ];
+    const statY = 430;
+    const statGap = 120;
+    const totalW = statGap * (stats.length - 1);
+    stats.forEach(([value, label], i) => {
+      const x = cx - totalW / 2 + i * statGap;
+      ctx.font = `700 44px ${FONT}`;
+      ctx.fillStyle = COLOURS.text;
+      ctx.fillText(value, x, statY);
+      ctx.font = `400 18px ${FONT}`;
+      ctx.fillStyle = COLOURS.muted;
+      ctx.fillText(label, x, statY + 30);
+    });
+
+    // The trophy seal.
+    drawTrophySeal(ctx, cx, 560, 36);
+
+    // The date and the site.
+    ctx.font = `400 18px ${FONT}`;
+    ctx.fillStyle = COLOURS.muted;
+    ctx.fillText(`Completed on ${card.date} · ${location.host || "cheevio.sylent.eu"}`, cx, HEIGHT - 30);
+
+    return canvas;
+  }
+
+  async function renderCertificate(card) {
+    try {
+      await Promise.all([`700 56px ${FONT}`, `600 36px ${FONT}`, `400 24px ${FONT}`]
+        .map((font) => document.fonts?.load(font).catch(() => null)));
+    } catch { /* no web font: the fallback fonts will do */ }
+    const avatar = await loadImage(card.avatar);
+    const attempts = [{ avatar }, {}];
+    let failure;
+    for (const images of attempts) {
+      try {
+        return await toBlob(drawCertificate(card, images));
+      } catch (error) {
+        failure = error;
+        console.error("Cheevio: drawing the certificate failed", error);
+      }
+    }
+    throw failure;
+  }
+
+  /** The certificate dialog: same shape as share's, with the certificate's own wording. */
+  async function certificate(card) {
+    const dialog = make("dialog", "share-dialog");
+    dialog.setAttribute("aria-label", "Certificate of Completion");
+    const preview = make("div", "share-preview");
+    preview.append(make("p", "loading", "Drawing your certificate…"));
+    const actions = make("div", "share-actions");
+    const close = make("button", "button", "Close");
+    close.type = "button";
+    actions.append(close);
+    dialog.append(preview, actions);
+    document.body.appendChild(dialog);
+
+    let url = "";
+    let closed = false;
+    const finish = () => { closed = true; dialog.remove(); if (url) URL.revokeObjectURL(url); };
+    close.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", finish);
+    dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+    dialog.showModal();
+
+    let blob;
+    try {
+      blob = await renderCertificate(card);
+    } catch {
+      preview.replaceChildren(make("p", "loading", "Couldn't draw the certificate in this browser."));
+      return;
+    }
+    if (closed) return;
+    url = URL.createObjectURL(blob);
+    const image = make("img", "share-image");
+    image.src = url;
+    image.alt = "Your certificate of completion";
+    preview.replaceChildren(image);
+
+    const download = make("a", "button button--primary", "Download");
+    download.href = url;
+    download.download = card.filename || "cheevio-certificate.png";
+    actions.prepend(download);
+
+    if (navigator.clipboard?.write && window.ClipboardItem) {
+      const copy = make("button", "button", "Copy image");
+      copy.type = "button";
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+          copy.textContent = "Copied ✓";
+        } catch {
+          copy.textContent = "Couldn't copy";
+        }
+        setTimeout(() => { copy.textContent = "Copy image"; }, 2000);
+      });
+      download.after(copy);
+    }
+    download.focus();
+  }
+
+  window.cheevio.share = { show, certificate };
 })();

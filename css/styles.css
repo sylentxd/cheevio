@@ -1850,6 +1850,32 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .achievement--secret:hover { border-color: var(--line-hover); }
 .achievement-text:focus { outline: none; }   /* (only focused by the reveal) */
 
+/* Achievement comments: a button on each row, and the thread that opens under it. */
+.ach-comment-btn {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  padding: 0.2rem 0.55rem; border: 1px solid var(--line-hover); border-radius: 7px;
+  background: none; color: var(--text-muted); font: inherit; font-size: 0.75rem; cursor: pointer;
+  opacity: 0; transition: opacity 0.15s, border-color 0.15s, color 0.15s;
+}
+.achievement:hover .ach-comment-btn, .ach-comment-btn:focus-visible { opacity: 1; }
+.ach-comment-btn:hover, .ach-comment-btn:focus-visible { border-color: var(--text-muted); color: var(--text); }
+.ach-comment-btn svg { width: 0.9rem; height: 0.9rem; }
+.ach-comment-count {
+  display: inline-grid; place-items: center;
+  min-width: 1.2rem; height: 1.2rem; padding: 0 0.3rem;
+  border-radius: 999px; background: var(--brand); color: #fff; font-size: 0.65rem; font-weight: 700;
+}
+.ach-comment-count[hidden] { display: none; }
+.ach-thread {
+  grid-column: 1 / -1;
+  margin-top: 0.5rem; padding: 0.85rem 1rem;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+}
+.ach-thread-title { color: var(--text-soft); font-size: 0.8rem; font-weight: 600; margin-bottom: 0.5rem; }
+.ach-comment-list { margin-top: 0.25rem; }
+.ach-comment-author { color: var(--text); font-size: 0.85rem; font-weight: 600; }
+.ach-comment-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
+.ach-comment-form .account-input { flex: 1 1 10rem; min-width: 0; }
 
 /* "New version of Cheevio on its way" / "Cheevio is updated" (js/updating.js), as on Dealium. */
 .site-updating {
