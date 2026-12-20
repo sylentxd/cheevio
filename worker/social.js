@@ -7,6 +7,7 @@
      follows    who follows whom (one way)
      friends    a friendship (a < b), "pending" (asked by `asker`) or "friends"
      comments   guestbook entries on a profile (parent: the entry a reply is under)
+     mentions   the accounts @named in a comment (who was told, and when)
      reactions  a GG on one of a profile's unlocks (item: "feat:<id>" or "perfect:<appid>"), one per person
      blocks     who blocked whom: a blocked account can't follow, befriend, write or react to the blocker
      help       games an account wants help with (Hunting buddies: its friends see them)
@@ -60,6 +61,12 @@
                                        (by: "self", or "owner" when Cheevio took it off: then only Cheevio can put it back)
      feed     {}                    → { items, people, social }   the latest from the accounts you follow and your friends: their unlocks
                                        (items), and whom they followed, befriended or wrote to (social: FEED_SOCIAL)
+     ach-comments { appid, ach_id } → { comments, count }   (public) one achievement's global thread, with replies and reactions
+     ach-comment { appid, ach_id, text, reply } → { comment }   a comment on it (reply: the entry it answers, one level deep)
+     ach-comment-edit { id, text }  → { comment }   the author's own, edited (its @names re-read)
+     ach-comment-delete { id }      → {}   (the author's; its replies go with it)
+     ach-comment-react { id, emoji, on } → { reactions }   an emoji on one of its entries
+   @name in a comment's text tells that account (a notification): at most MENTIONS_MAX names, read when the comment is written or edited.
    The profile (your own), follow, friend-add, friend-remove, comment, comment-react, react, help-offer and alerts answers may carry `earned`: the ids of the cheevos
    about two accounts that you have earned (js/app.js unlocks them: noteEarned).
    Steam facts (Hunt Score, perfected games, game names) are added by cheevio.js, which has the Scoreboard. */
@@ -76,6 +83,7 @@ export const SHOWCASE = 6;
 const BANNERS = ["crimson", "ember", "gold", "forest", "teal", "ocean", "violet", "plum", "slate", "midnight", "aurora", "dusk",
   "rose", "copper", "lime", "ice", "blood-moon", "toxic", "sunset", "steel", "sakura", "deep-sea", "mint", "mono"];
 const COMMENT_MAX = 280;              // characters
+const MENTIONS_MAX = 5;               // @names told in one comment
 const COMMENTS_SHOWN = 50;
 const COMMENT_GAP = 15;               // seconds between one account's comments
 const COMMENTS_A_DAY = 30;            // one account's comments, anywhere, in a day
@@ -121,7 +129,7 @@ const ALERTS_SHOWN = 60;
 // Actions that can't change anyone's notifications: the counts kept in memory stay (alertCount).
 const ALERT_READS = ["profile", "people", "by-steam", "who-online", "friends", "feed", "here", "online", "banner", "showcase",
   "favorite-add", "favorite-remove", "buddies", "my-games", "gg-list", "comment-pin", "layout", "steam-show", "steam-code", "steam-verify", "steam-unlink", "board-hide",
-  "hunt-add", "hunt-remove", "hunt-wants", "perfects-show"];
+  "hunt-add", "hunt-remove", "hunt-wants", "perfects-show", "ach-comment-edit"];
 // The notifications, a query each (one UNION of them all is too much for Cloudflare's SQLite: at most 5 parts).
 // ?1: the account, ?2: only after this.
 const ALERTS = {
@@ -137,6 +145,13 @@ const ALERTS = {
   // A reply to your achievement comment. place carries the thread key "ach:<appid>:<ach id>": the page links to the game.
   "ach-reply": `SELECT r.author AS who, r.created AS at, '' AS item, r.text, r.profile AS place
     FROM comments r JOIN comments c ON c.id = r.parent WHERE c.author = ?1 AND r.author != ?1 AND c.profile LIKE 'ach:%' AND r.created > ?2`,
+  // @named in a comment. place: the thread key "ach:…", or the guestbook owner's name. (A reply to their own
+  // comment already tells them: no second notification for the same words.)
+  mention: `SELECT c.author AS who, c.created AS at, '' AS item, c.text,
+    CASE WHEN c.profile LIKE 'ach:%' THEN c.profile ELSE (SELECT name FROM accounts WHERE id = c.profile) END AS place
+    FROM mentions m JOIN comments c ON c.id = m.comment
+    WHERE m.account = ?1 AND c.author != ?1 AND m.created > ?2
+      AND NOT EXISTS (SELECT 1 FROM comments parent WHERE parent.id = c.parent AND parent.author = m.account)`,
   gg: "SELECT author AS who, created AS at, item, '' AS text, '' AS place FROM reactions WHERE target = ?1 AND created > ?2",
   emoji: `SELECT r.author AS who, r.created AS at, r.emoji AS item, c.text, (SELECT name FROM accounts WHERE id = c.profile) AS place
     FROM comments c JOIN comment_reactions r ON r.comment = c.id WHERE c.author = ?1 AND r.author != ?1 AND c.profile NOT LIKE 'ach:%' AND r.created > ?2`,
@@ -207,6 +222,8 @@ export function socialTables(sql) {
   sql.exec("CREATE INDEX IF NOT EXISTS comments_author ON comments (author, created)");
   if (!sql.exec("SELECT 1 FROM pragma_table_info('comments') WHERE name = 'parent'").toArray().length) sql.exec("ALTER TABLE comments ADD COLUMN parent INTEGER");
   sql.exec("CREATE INDEX IF NOT EXISTS comments_parent ON comments (parent)");
+  sql.exec("CREATE TABLE IF NOT EXISTS mentions (comment INTEGER, account TEXT, created INTEGER, PRIMARY KEY (comment, account))");
+  sql.exec("CREATE INDEX IF NOT EXISTS mentions_account ON mentions (account, created)");
   // The word filter's verdict on each comment (commentFlag): NULL not checked yet, "" clean, else JSON { level, words };
   // flag_ok: the owner looked and let it be.
   if (!sql.exec("SELECT 1 FROM pragma_table_info('comments') WHERE name = 'flag'").toArray().length) sql.exec("ALTER TABLE comments ADD COLUMN flag TEXT");
@@ -246,6 +263,7 @@ export function giveNumbers(sql) {
 function dropOrphans(sql) {
   sql.exec("DELETE FROM comments WHERE parent IS NOT NULL AND parent NOT IN (SELECT id FROM comments)");
   sql.exec("DELETE FROM comment_reactions WHERE comment NOT IN (SELECT id FROM comments)");
+  sql.exec("DELETE FROM mentions WHERE comment NOT IN (SELECT id FROM comments)");
 }
 
 /** Everything social about an account, gone (its deletion). */
@@ -254,6 +272,7 @@ export function dropSocial(sql, id) {
   sql.exec("DELETE FROM friends WHERE a = ? OR b = ?", id, id);
   sql.exec("DELETE FROM comment_reactions WHERE author = ? OR comment IN (SELECT id FROM comments WHERE profile = ? OR author = ?)", id, id, id);
   sql.exec("DELETE FROM comments WHERE profile = ? OR author = ?", id, id);
+  sql.exec("DELETE FROM mentions WHERE account = ? OR comment NOT IN (SELECT id FROM comments)", id);
   dropOrphans(sql);
   sql.exec("DELETE FROM reactions WHERE target = ? OR author = ?", id, id);
   sql.exec("DELETE FROM blocks WHERE owner = ? OR blocked = ?", id, id);
@@ -267,7 +286,7 @@ const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", 
   "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online",
   "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show",
   "board-hide", "hunt-add", "hunt-remove", "hunt-wants", "perfects-show",
-  "ach-comment", "ach-comment-delete", "ach-comment-react"];
+  "ach-comment", "ach-comment-edit", "ach-comment-delete", "ach-comment-react"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -318,6 +337,7 @@ export const socialMethods = {
       case "comment": return this.addComment(me, body, now);
       case "comment-delete": return this.deleteComment(me, body);
       case "ach-comment": return this.addAchComment(me, body, now);
+      case "ach-comment-edit": return this.editAchComment(me, body, now);
       case "ach-comment-delete": return this.deleteAchComment(me, body);
       case "ach-comment-react": return this.reactAchComment(me, body, now);
       case "comment-pin": {
@@ -887,6 +907,7 @@ export const socialMethods = {
     }
     this.sql.exec("INSERT INTO comments (profile, author, text, created, parent, flag) VALUES (?, ?, ?, ?, ?, ?)", other.id, me.id, text, now, parent, commentFlag(text));
     const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
+    this.noteMentions(id, text, me, now);
     return { body: { comment: { id, text, created: now, author: this.card(me, me), canDelete: true }, earned: this.earnedBy(me) } };
   },
 
@@ -923,6 +944,7 @@ export const socialMethods = {
   adminDeleteComment(id) {
     const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(id) || 0).toArray()[0];
     if (!row) return { status: 404, body: { error: "No such comment." } };
+    this.sql.exec("DELETE FROM mentions WHERE comment = ? OR comment IN (SELECT id FROM comments WHERE parent = ?)", row.id, row.id);
     this.sql.exec("DELETE FROM comment_reactions WHERE comment = ?", row.id);
     this.sql.exec("DELETE FROM comment_reactions WHERE comment IN (SELECT id FROM comments WHERE parent = ?)", row.id);
     this.sql.exec("DELETE FROM comments WHERE id = ? OR parent = ?", row.id, row.id);
@@ -933,6 +955,7 @@ export const socialMethods = {
   deleteComment(me, body) {
     const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(body.id) || 0).toArray()[0];
     if (!row || (row.author !== me.id && row.profile !== me.id)) return { status: 404, body: { error: "No such comment." } };
+    this.sql.exec("DELETE FROM mentions WHERE comment = ? OR comment IN (SELECT id FROM comments WHERE parent = ?)", row.id, row.id);
     this.sql.exec("DELETE FROM comment_reactions WHERE comment = ?", row.id);
     this.sql.exec("DELETE FROM comment_reactions WHERE comment IN (SELECT id FROM comments WHERE parent = ?)", row.id);
     this.sql.exec("DELETE FROM comments WHERE id = ? OR parent = ?", row.id, row.id);
@@ -999,6 +1022,27 @@ export const socialMethods = {
     return { body: { comments: top, count: rows.length } };
   },
 
+  /** The accounts @named in a comment's text (at most MENTIONS_MAX, not the writer): their ids. */
+  mentionsIn(text, me) {
+    const names = [...new Set([...String(text ?? "").matchAll(/(?:^|\s)@([A-Za-z0-9_.-]{3,20})/g)]
+      .map((match) => match[1].toLowerCase()))].slice(0, MENTIONS_MAX);
+    const ids = [];
+    for (const name of names) {
+      const row = this.byName(name);
+      if (row && row.id !== me.id && !ids.includes(row.id)) ids.push(row.id);
+    }
+    return ids;
+  },
+
+  /** The @names in a comment told, kept in step with its text (written, or edited). */
+  noteMentions(comment, text, me, now, kept = new Map()) {
+    this.sql.exec("DELETE FROM mentions WHERE comment = ?", comment);
+    for (const account of this.mentionsIn(text, me)) {
+      // (An old @name keeps its first time, so an edit doesn't tell them again; a new one is told now.)
+      this.sql.exec("INSERT OR IGNORE INTO mentions (comment, account, created) VALUES (?, ?, ?)", comment, account, kept.get(account) ?? now);
+    }
+  },
+
   /** A comment on an achievement's thread. Signed in. Same limits as the guestbook. */
   addAchComment(me, body, now) {
     if (me.comment_ban) return { status: 403, body: { error: "You can't write comments on Cheevio." } };
@@ -1029,7 +1073,23 @@ export const socialMethods = {
     this.sql.exec("INSERT INTO comments (profile, author, text, created, parent, flag) VALUES (?, ?, ?, ?, ?, ?)",
       thread, me.id, text, now, parent, commentFlag(text));
     const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
+    this.noteMentions(id, text, me, now);
     return { body: { comment: { id, text, created: now, author: this.card(me, me), canDelete: true, replies: [], reactions: {} } } };
+  },
+
+  /** Edit an achievement comment: the author's own. New @names in the text are told (old ones keep their first time). */
+  editAchComment(me, body, now) {
+    const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(body.id) || 0).toArray()[0];
+    if (!row || !String(row.profile).startsWith("ach:") || row.author !== me.id) {
+      return { status: 404, body: { error: "No such comment." } };
+    }
+    const text = cleanText(body.text, COMMENT_MAX);
+    if (!text) return { status: 400, body: { error: "Write something first." } };
+    this.sql.exec("UPDATE comments SET text = ?, flag = ? WHERE id = ?", text, commentFlag(text), row.id);
+    const kept = new Map(this.sql.exec("SELECT account, created FROM mentions WHERE comment = ?", row.id).toArray()
+      .map((mention) => [mention.account, mention.created]));
+    this.noteMentions(row.id, text, me, now, kept);
+    return { body: { comment: { id: row.id, text } } };
   },
 
   /** Delete an achievement comment (and its replies): the author's own. */
@@ -1038,6 +1098,7 @@ export const socialMethods = {
     if (!row || !String(row.profile).startsWith("ach:") || row.author !== me.id) {
       return { status: 404, body: { error: "No such comment." } };
     }
+    this.sql.exec("DELETE FROM mentions WHERE comment = ? OR comment IN (SELECT id FROM comments WHERE parent = ?)", row.id, row.id);
     this.sql.exec("DELETE FROM comment_reactions WHERE comment = ?", row.id);
     this.sql.exec("DELETE FROM comment_reactions WHERE comment IN (SELECT id FROM comments WHERE parent = ?)", row.id);
     this.sql.exec("DELETE FROM comments WHERE id = ? OR parent = ?", row.id, row.id);

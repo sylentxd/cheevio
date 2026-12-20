@@ -213,6 +213,12 @@
   const history = (steamid) => request("/history", { steamid });
 
   /**
+   * The hunters who finished one game first: { players: [{ steamid, name, avatar, at }] } (at: when they
+   *  finished, unix seconds), the earliest first (at most 10; only finishes Cheevio has seen count).
+   */
+  const fastest = (appid) => request("/fastest", { appid });
+
+  /**
    * The weekly challenge, a different one each week (any game): { week: { start, end }, challenge: { id, name,
    * emblem, label, unit: [one, many], plus, rule }, players: [{ steamid, name, avatar, level, country, value,
    * points, unlocks, games, perfects, best, last }] (value: this week's measure, most first; champion and
@@ -354,7 +360,7 @@
   window.cheevio.api = {
     enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, art, store, quota, pulse, member, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
     accountDetails, accountSignOut, accountUnlink, accountBan, adminComments, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
-    adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, challenge, libraries, home, human, puzzle,
+    adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, fastest, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
   };
 })();

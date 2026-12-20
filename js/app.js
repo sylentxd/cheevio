@@ -1933,6 +1933,24 @@
           what.append(" ", link);
         }
       }
+      else if (alert.kind === "mention") {
+        // place: the thread key "ach:<appid>:<ach id>", or the guestbook owner's name.
+        const place = String(alert.place || "");
+        what.append("mentioned you in a comment");
+        if (place.startsWith("ach:")) {
+          const parts = place.split(":");
+          const appid = parts[1] || "";
+          const achId = parts.slice(2).join(":");
+          const mine = myProfile();
+          if (mine && appid) {
+            const link = makeNavLink("alert-link", { u: mine.input || mine.steamid, app: appid, ...(achId ? { ach: achId } : {}) });
+            link.textContent = "View →";
+            what.append(" ", link);
+          }
+        } else if (place) {
+          what.append(" ", toBook(place, "View →"));
+        }
+      }
       else if (alert.kind === "offer") what.append("can help you with ", make("strong", "", alert.text));
       else if (alert.kind === "emoji") {
         const glyph = COMMENT_EMOJIS.find(([id]) => id === alert.item)?.[1];
@@ -1944,7 +1962,7 @@
         what.append("gave you a GG for ", make("strong", "", name));
       } else continue;
       words.append(makePersonLink(alert.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(alert.at)));
-      if (["comment", "reply", "emoji", "ach-reply"].includes(alert.kind)) words.appendChild(makeEmojiText("p", "alert-quote", alert.text));
+      if (["comment", "reply", "emoji", "ach-reply", "mention"].includes(alert.kind)) words.appendChild(makeEmojiText("p", "alert-quote", alert.text));
       row.appendChild(words);
       if (alert.kind === "request") {
         const buttons = make("div", "account-actions");
@@ -1993,6 +2011,23 @@
     closeAlerts = dropUnder(bell, box, () => { closeAlerts = null; });
     box.focus({ preventScroll: true });
     try { body.replaceChildren(makeAlerts(await loadAlerts())); } catch (error) { body.replaceChildren(make("p", "social-empty", error.message)); }
+  });
+  // Keyboard shortcuts: "/" jumps to the profile search, Escape closes the open panels (the top menu
+  // closes itself; the bell and the profile menu are closed here). Never while typing in a field.
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      if (closeAlerts) closeAlerts();
+      if (closeProfileMenu) closeProfileMenu();
+      return;
+    }
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    const active = document.activeElement;
+    if (active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)) return;
+    const search = document.getElementById("top-profile");
+    if (!search) return;
+    event.preventDefault();
+    search.focus();
+    search.select();
   });
   // A plain click on the pill opens the menu; with Ctrl, Shift or the middle button it's a link to your profile.
   document.addEventListener("click", (event) => {
@@ -13189,6 +13224,7 @@ Type the name to confirm:`) !== row.name) return;
     const achievements = mine.map((item) => ({ ...item, ...pick(icons.get(item.id)), description: describe(item, icons.get(item.id)) }));
     const summary = summarize(game);
     app.replaceChildren(makeBack(), makeGameHeader(profile, summary), makeAchievementsSection(achievements));
+    showFastest(appid);
     showLinkedAchievement();
   }
 
@@ -13199,6 +13235,36 @@ Type the name to confirm:`) !== row.name) return;
     if (!row) return;
     row.classList.add("achievement--linked");
     row.scrollIntoView({ block: "center" });
+  }
+
+  /** "Fastest hunters" under a game's achievements: who finished it first (the helper's /fastest).
+   *  Hidden when nobody Cheevio has seen finish it has. */
+  function showFastest(appid) {
+    const section = make("section", "fastest");
+    section.hidden = true;
+    app.appendChild(section);
+    api.fastest(appid).then(({ players }) => {
+      if (!players?.length || !section.isConnected) return;
+      section.appendChild(make("h2", "section-title", "Fastest hunters"));
+      const list = make("ol", "fastest-list");
+      for (const [index, person] of players.entries()) {
+        const row = make("li", "fastest-row");
+        const link = makeNavLink("fastest-person", { u: person.steamid });
+        if (person.avatar) {
+          const avatar = make("img", "fastest-avatar");
+          avatar.src = person.avatar;
+          avatar.alt = "";
+          avatar.loading = "lazy";
+          link.appendChild(avatar);
+        }
+        link.appendChild(make("span", "fastest-name", person.name || "Hunter"));
+        row.append(make("span", "fastest-place", `${index + 1}.`), link, make("span", "fastest-when", format.date(person.at)));
+        row.title = `${person.name || "Hunter"} finished this game ${format.ago(person.at)}`;
+        list.appendChild(row);
+      }
+      section.appendChild(list);
+      section.hidden = false;
+    }).catch(() => section.remove());
   }
 
   /** The chain link at the end of an achievement's row: copies a link that opens this game at it. */
@@ -13237,6 +13303,7 @@ Type the name to confirm:`) !== row.name) return;
         : `Not in ${profile.name || "this player"}'s Steam library · no achievements`,
     });
     app.replaceChildren(makeBack(), header, makeAchievementsSection(achievements));
+    showFastest(appid);
     showLinkedAchievement();
   }
 
@@ -13588,6 +13655,23 @@ Type the name to confirm:`) !== row.name) return;
     box.replaceChildren(...parts);
   }
 
+  /** A comment's text, with @name mentions as links to that hunter's profile. */
+  function makeCommentText(text) {
+    const element = make("p", "social-comment-text");
+    const source = String(text ?? "");
+    let last = 0;
+    for (const match of source.matchAll(/(^|\s)@([A-Za-z0-9_.-]{3,20})/g)) {
+      const start = match.index + match[1].length;   // the @, just after the space before it
+      element.append(source.slice(last, start));
+      const link = makeNavLink("comment-mention", { p: match[2] });
+      link.textContent = `@${match[2]}`;
+      element.append(link);
+      last = start + match[2].length + 1;
+    }
+    element.append(source.slice(last));
+    return element;
+  }
+
   /** One comment in an achievement thread, with its reactions and replies. */
   function makeAchComment(comment, appid, achId, comments, redraw) {
     const item = make("li", "social-comment");
@@ -13596,7 +13680,8 @@ Type the name to confirm:`) !== row.name) return;
     if (comment.author?.number) person.appendChild(make("span", "comment-number", `#${format.number(comment.author.number)}`));
     top.append(person, make("span", "social-event-when", format.ago(comment.created)));
     item.appendChild(top);
-    item.appendChild(make("p", "social-comment-text", comment.text));
+    const textEl = makeCommentText(comment.text);
+    item.appendChild(textEl);
 
     // Reactions.
     const foot = make("div", "comment-foot");
@@ -13628,6 +13713,45 @@ Type the name to confirm:`) !== row.name) return;
     // Delete (the author's own).
     if (comment.canDelete) {
       const actions = make("div", "comment-actions");
+      // Edit: the text becomes a field with Save and Cancel.
+      const edit = make("button", "comment-tool");
+      edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4L8 20l-5 1 1-5Z"/></svg>';
+      edit.title = "Edit";
+      edit.setAttribute("aria-label", "Edit");
+      edit.type = "button";
+      let form = null;
+      edit.addEventListener("click", () => {
+        if (form) { form.remove(); form = null; textEl.hidden = false; return; }
+        form = make("form", "comment-edit-form");
+        const input = make("input", "account-input");
+        Object.assign(input, { type: "text", maxLength: 280, value: comment.text });
+        input.setAttribute("aria-label", "Edit your comment");
+        const save = make("button", "button button--small button--primary", "Save");
+        save.type = "submit";
+        const cancel = make("button", "button button--small", "Cancel");
+        cancel.type = "button";
+        const err = make("span", "social-error");
+        form.append(input, save, cancel, err);
+        cancel.addEventListener("click", () => { form.remove(); form = null; textEl.hidden = false; });
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          save.disabled = true;
+          err.textContent = "";
+          try {
+            const { comment: updated } = await api.account("ach-comment-edit", { id: comment.id, text: input.value });
+            comment.text = updated.text;
+            redraw();
+          } catch (failed) {
+            err.textContent = failed.message;
+            save.disabled = false;
+          }
+        });
+        textEl.hidden = true;
+        textEl.after(form);
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      });
+      actions.appendChild(edit);
       const del = make("button", "comment-tool comment-tool--danger");
       del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
       del.title = "Delete";
@@ -13654,7 +13778,7 @@ Type the name to confirm:`) !== row.name) return;
         const rTop = make("div", "social-comment-top");
         rTop.append(make("span", "ach-comment-author", reply.author?.name || "Hunter"),
           make("span", "social-event-when", format.ago(reply.created)));
-        row.append(rTop, make("p", "social-comment-text", reply.text));
+        row.append(rTop, makeCommentText(reply.text));
         replies.appendChild(row);
       }
       item.appendChild(replies);

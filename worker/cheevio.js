@@ -131,6 +131,11 @@
            of Cheevio's Steam group (GROUP). The friends list is kept for 5 minutes (one call with the
            key); the group's member list is public (no key), kept for an hour.
 
+     GET /fastest?appid=440
+       200 { "players": [{ "steamid", "name", "avatar", "at" }, …] }   (at: when they finished, unix seconds)
+           The hunters who finished that game first, the earliest first (at most 10), from the weekly gains:
+           only finishes Cheevio has seen count. Kept for a minute; not counted towards the daily requests.
+
      GET /history?steamid=7656…
        200 { "days": [["2026-12-11", score, rank], …] oldest first, "now": { score, rank, games } or null,
              "total": players on the scoreboard }
@@ -494,6 +499,8 @@ export default {
     // The scoreboard itself (not a friends or group board, which may ask Steam): no Steam calls, kept a
     // minute, and asked every 2 minutes by sylent.eu's status card, so not counted either.
     if (url.pathname === "/scoreboard" && !url.searchParams.get("among")) return scoreboard(url, env, ctx, cors);
+    // The hunters who finished one game first (/fastest?appid=…): no Steam calls, kept a minute, not counted either.
+    if (url.pathname === "/fastest") return fastest(url, env, ctx, cors);
     // Cheevio accounts (accounts.js): not counted towards the daily requests; signing in has the stricter limit above.
     // A deleted account's cheevos come out of the rarity counts too.
     if (url.pathname.startsWith("/account/")) {
@@ -1766,6 +1773,23 @@ async function scoreboard(url, env, ctx, cors) {
   }
 }
 
+/** The hunters who finished one game first: GET /fastest?appid=440 → { players: [{ steamid, name, avatar, at }] }.
+ *  From the weekly gains (perfect: the game's main set was finished that week; last: its final unlock's time),
+ *  so only finishes Cheevio has seen count. No Steam calls; kept a minute, like /scoreboard. */
+async function fastest(url, env, ctx, cors) {
+  const appid = Math.floor(Number(url.searchParams.get("appid"))) || 0;
+  if (!(appid > 0 && appid < 1e10)) return reply({ error: "No game in the request." }, 400, cors);
+  if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
+  try {
+    const it = () => env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global"));
+    const players = await cached(ctx, `fastest/${SCORE_RULES}/${appid}`, () => it().fastest(appid), 60);
+    return reply({ players }, 200, { ...cors, "Cache-Control": "no-store" });
+  } catch (error) {
+    console.error("fastest:", error);
+    return reply({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, cors);
+  }
+}
+
 // Cheevio's own Steam group (steamcommunity.com/groups/cheevio): its board lists its members.
 const GROUP = "cheevio";
 const GROUP_PAGES = 10;           // its member list comes 1,000 a page: at most this many pages read
@@ -2470,6 +2494,16 @@ export class Scoreboard extends DurableObject {
         score: row?.score ?? null, rank, perfects };
     }
     return out;
+  }
+
+  /** The hunters who finished one game first (the /fastest endpoint): [{ steamid, name, avatar, at }] (at: when
+   *  they finished, unix seconds), the earliest first. Hidden and veiled players are left out, as on the boards. */
+  fastest(appid) {
+    return this.sql.exec(`SELECT p.steamid, p.name, p.avatar, MAX(g.last) AS at FROM gains g
+      JOIN players p ON p.steamid = g.steamid
+      WHERE g.appid = ? AND g.perfect = 1 AND p.rules = ? AND p.score > 0 AND p.${SHOWN}
+        AND p.steamid NOT IN (SELECT steamid FROM hidden)
+      GROUP BY p.steamid ORDER BY at ASC LIMIT 10`, appid, SCORE_RULES).toArray();
   }
 
   /** A hunter's cheevos out of the counts: a deleted account's, or a browser's now counted under its account. */
