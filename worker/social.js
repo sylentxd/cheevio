@@ -584,6 +584,13 @@ export const socialMethods = {
   },
   /** An account as lists show it. (row: its name and number) */
   card(row) { return { name: row.name, number: row.number }; },
+  /** The same, with their Steam photo when the viewer may see their Steam side (seesSteam).
+      (row needs id, name, number, steam_avatar, steam_show; comments join them in.) */
+  face(row, me) {
+    const card = this.card(row);
+    if (row.steam_avatar && this.seesSteam(row, me)) card.avatar = row.steam_avatar;
+    return card;
+  },
   /**
    * The Cheevio level's parts this account keeps itself (the Steam-side ones are worked out in
    * cheevio.js, the site cheevos' XP is counted on the page, where their rare and hidden marks live):
@@ -795,9 +802,11 @@ export const socialMethods = {
     if (!row) return { status: 404, body: { error: "No such hunter." } };
     const data = row.data ? JSON.parse(row.data) : {};
     const unlocked = data?.feats?.unlocked && typeof data.feats.unlocked === "object" ? data.feats.unlocked : {};
-    const asComment = (c) => ({ id: c.id, text: c.text, created: c.created, author: this.card({ id: c.author, name: c.name, number: c.number }, me),
+    const asComment = (c) => ({ id: c.id, text: c.text, created: c.created,
+      author: this.face({ id: c.author, name: c.name, number: c.number, steam_avatar: c.author_avatar, steam_show: c.author_steam_show }, me),
       canDelete: Boolean(me && (me.id === c.author || me.id === row.id)) });
-    const COLUMNS = "c.id, c.parent, c.text, c.created, c.author, a.name, a.number FROM comments c JOIN accounts a ON a.id = c.author";
+    const COLUMNS = "c.id, c.parent, c.text, c.created, c.author, a.name, a.number,"
+      + " a.steam_avatar AS author_avatar, a.steam_show AS author_steam_show FROM comments c JOIN accounts a ON a.id = c.author";
     // The latest entries, the pinned one first (however old), each with its replies, the oldest first.
     const comments = this.sql.exec(`SELECT ${COLUMNS} WHERE c.profile = ?1 AND c.parent IS NULL ORDER BY c.id = ?2 DESC, c.created DESC LIMIT ?3`,
       row.id, row.pinned || 0, COMMENTS_SHOWN).toArray().map((c) => ({ ...asComment(c), pinned: c.id === row.pinned, replies: [] }));
@@ -924,7 +933,7 @@ export const socialMethods = {
     this.sql.exec("INSERT INTO comments (profile, author, text, created, parent, flag) VALUES (?, ?, ?, ?, ?, ?)", other.id, me.id, text, now, parent, commentFlag(text));
     const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
     this.noteMentions(id, text, me, now);
-    return { body: { comment: { id, text, created: now, author: this.card(me, me), canDelete: true }, earned: this.earnedBy(me) } };
+    return { body: { comment: { id, text, created: now, author: this.face(me, me), canDelete: true }, earned: this.earnedBy(me) } };
   },
 
   /**
@@ -1014,7 +1023,8 @@ export const socialMethods = {
     const achId = String(body.ach_id ?? "").slice(0, 100);
     if (!appid || !achId) return { status: 400, body: { error: "No achievement given." } };
     const thread = `ach:${appid}:${achId}`;
-    const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, c.author, a.name AS author_name, a.number AS author_number
+    const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, c.author, a.name AS author_name, a.number AS author_number,
+      a.steam_avatar AS author_avatar, a.steam_show AS author_steam_show
       FROM comments c LEFT JOIN accounts a ON a.id = c.author
       WHERE c.profile = ? ORDER BY c.created`, thread).toArray();
     const ids = rows.map((r) => r.id);
@@ -1026,7 +1036,8 @@ export const socialMethods = {
         id: row.id,
         text: row.text,
         created: row.created,
-        author: { name: row.author_name || "", number: row.author_number || 0 },
+        author: this.face({ id: row.author, name: row.author_name || "", number: row.author_number || 0,
+          steam_avatar: row.author_avatar, steam_show: row.author_steam_show }, me),
         reactions: reactions[row.id] ?? {},
         canDelete: Boolean(me && row.author === me.id),
         replies: [],
@@ -1090,7 +1101,7 @@ export const socialMethods = {
       thread, me.id, text, now, parent, commentFlag(text));
     const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
     this.noteMentions(id, text, me, now);
-    return { body: { comment: { id, text, created: now, author: this.card(me, me), canDelete: true, replies: [], reactions: {} } } };
+    return { body: { comment: { id, text, created: now, author: this.face(me, me), canDelete: true, replies: [], reactions: {} } } };
   },
 
   /** Edit an achievement comment: the author's own. New @names in the text are told (old ones keep their first time). */

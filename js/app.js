@@ -5787,6 +5787,8 @@
       const makeTop = (entry) => {
         const top = make("div", "social-comment-top");
         const person = makePersonLink(entry.author);
+        // Their Steam photo, round, when the worker sends it (their Steam side shows to you).
+        if (entry.author?.avatar) person.prepend(makeImage("comment-avatar", entry.author.avatar));
         // Their hunter number, quiet, after the name (before its online dot).
         if (entry.author?.number) person.querySelector(".hunter")?.append(make("span", "comment-number", `#${format.number(entry.author.number)}`));
         top.append(person, make("span", "social-event-when", format.ago(entry.created)));
@@ -10869,7 +10871,7 @@ Type the name to confirm:`) !== row.name) return;
         const mark = makeNavLink("player-verified", hunterTo(name));
         mark.title = `Verified: ${name}'s Cheevio profile`;
         mark.setAttribute("aria-label", mark.title);
-        mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="verified-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a8dff"/><stop offset="1" stop-color="#5ce1ff"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#verified-fill)"/><path d="M7.3 12.4l3 3 6.2-6.4" fill="none" stroke="#04162e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';   // our own SVG
+        mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="verified-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#aa0030"/><stop offset="1" stop-color="#ff5c86"/></linearGradient></defs><circle cx="12" cy="12" r="9.25" fill="none" stroke="url(#verified-fill)" stroke-width="3.5"/><path d="M8.2 12.2l2.5 2.5 5.1-5.3" fill="none" stroke="url(#verified-fill)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';   // our own SVG: the logo's "o" ring with a check, in Cheevio's crimson
         title.after(mark);
       }
       const links = header.querySelector(".player-links");
@@ -13903,6 +13905,8 @@ Type the name to confirm:`) !== row.name) return;
   function makeAchComment(comment, appid, achId, comments, redraw) {
     const item = make("li", "social-comment");
     const top = make("div", "social-comment-top");
+    // Their Steam photo, round, when the worker sends it (their Steam side shows to you).
+    if (comment.author?.avatar) top.appendChild(makeImage("comment-avatar", comment.author.avatar));
     const person = make("span", "ach-comment-author", comment.author?.name || "Hunter");
     if (comment.author?.number) person.appendChild(make("span", "comment-number", `#${format.number(comment.author.number)}`));
     top.append(person, make("span", "social-event-when", format.ago(comment.created)));
@@ -14003,6 +14007,7 @@ Type the name to confirm:`) !== row.name) return;
       for (const reply of comment.replies) {
         const row = make("li", "comment-reply");
         const rTop = make("div", "social-comment-top");
+        if (reply.author?.avatar) rTop.appendChild(makeImage("comment-avatar", reply.author.avatar));
         rTop.append(make("span", "ach-comment-author", reply.author?.name || "Hunter"),
           make("span", "social-event-when", format.ago(reply.created)));
         row.append(rTop, makeCommentText(reply.text));

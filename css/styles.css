@@ -668,8 +668,8 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .player-verified { display: inline-flex; width: 1.35rem; height: 1.35rem; margin-left: -0.4rem; color: var(--progress); flex: none;
   transition: transform 0.2s, filter 0.2s; }
 .player-verified svg { width: 100%; height: 100%; }
-.player-verified svg { filter: drop-shadow(0 0 5px rgba(92, 190, 255, 0.4)); }   /* the BETA tag's blue gradient and glow */
-.player-verified:hover, .player-verified:focus-visible { transform: scale(1.12); filter: drop-shadow(0 0 6px rgba(92, 190, 255, 0.65)); }
+.player-verified svg { filter: drop-shadow(0 0 5px rgba(170, 0, 48, 0.5)); }   /* Cheevio's crimson glow */
+.player-verified:hover, .player-verified:focus-visible { transform: scale(1.12); filter: drop-shadow(0 0 6px rgba(170, 0, 48, 0.7)); }
 .player-links .player-steam, .player-links .player-cheevio { display: inline-flex; align-items: center; gap: 0.4rem; }
 .player-steam svg, .player-cheevio svg { flex: none; width: 1.05em; height: 1.05em; }
 /* Flairs after the name (FLAIRS in js/app.js). "Developer": the site's maker; "Friend of Cheevio": friends. */
@@ -3608,6 +3608,8 @@ html.hunted { overflow-x: clip; }
 .social-textarea { resize: vertical; min-height: 2.6rem; }
 .social-comment { padding: 0.75rem 0.2rem; border-bottom: 1px solid var(--line); }
 .social-comment-top { display: flex; align-items: center; gap: 0.6rem; }
+/* The commenter's Steam photo, round, when their Steam side shows to you (the worker sends it). */
+.comment-avatar { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: #111; object-fit: cover; }
 .social-comment-text { margin: 0.4rem 0 0 2.05rem; color: var(--text-soft); font-size: 0.88rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .social-sub { margin: 1rem 0 0.5rem; font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
 .social-people-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.2rem; }
@@ -3908,12 +3910,16 @@ button.social-badge { font-family: inherit; cursor: pointer; }
 button.social-badge:hover, button.social-badge:focus-visible { border-color: var(--line-hover); }
 
 /* The Cheevio level (js/xp.js): the ring around a Steam profile's avatar (?u=), the badge on a hunter's
-   page (?p=), and the tooltip with the XP's parts (position: fixed, appended to the body). */
-.xp-ring-wrap { position: relative; display: inline-block; flex: none; }
+   page (?p=), and the tooltip with the XP's parts (position: fixed, on the body). */
+/* The wrap hugs the avatar exactly (inline-flex kills the line-height gap), so the ring sits centered.
+   The photo itself is cropped to a circle, so square Steam photos fit inside the ring. */
+.xp-ring-wrap { position: relative; display: inline-flex; line-height: 0; flex: none; }
+.xp-ring-wrap .player-avatar { border-radius: 50%; }
 .xp-ring { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
-.xp-ring-badge { position: absolute; bottom: -4px; left: 50%; transform: translateX(-50%);
-  background: var(--panel); border: 1.5px solid var(--progress); color: var(--text); border-radius: 999px;
-  padding: 0 7px; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The level number: a small pill on the ring's bottom edge. Its own line-height, because the wrap's is 0. */
+.xp-ring-badge { position: absolute; bottom: -3px; left: 50%; transform: translateX(-50%);
+  background: var(--panel); border: 1px solid var(--progress); color: var(--text); border-radius: 999px;
+  padding: 0 6px; line-height: 1.4; font-size: 9px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .xp-badge { position: relative; color: var(--text-soft); cursor: help;
   border-color: color-mix(in srgb, var(--progress) 45%, transparent); }
 .xp-badge strong { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }

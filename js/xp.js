@@ -64,7 +64,9 @@
     return { total: parts.reduce((total, part) => total + part.xp, 0), parts };
   }
 
-  /** The progress ring: an SVG `px` pixels wide, `fraction` (0–1) of it filled. `stroke`: its width. */
+  /** The progress ring: an SVG `px` pixels wide, `fraction` (0–1) of it filled. `stroke`: its width.
+      The photo inside is cropped to a circle (css: .xp-ring-wrap .player-avatar), so square Steam
+      avatars fit inside the ring instead of poking past it. */
   function ring(fraction, px, stroke = 4.5) {
     const NS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(NS, "svg");
