@@ -2022,6 +2022,7 @@ a.journal-game-link:hover { text-decoration: underline; }
 .wrapped-years { justify-content: center; }
 
 .stats--wrapped { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stats--onthisday { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .stat-note { color: var(--text-muted); font-size: 0.72rem; }
 .stat-change { font-size: 0.75rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .stat-change--up { color: var(--progress); }
@@ -2602,6 +2603,7 @@ a.challenge-name:hover { color: var(--perfect); }
   .playtime-line { flex-wrap: wrap; }
   .bookmark-bar { margin: 0 -0.9rem; }   /* (--page-pad) */
   .stats--wrapped { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats--onthisday { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .board-row { grid-template-columns: 1.75rem 2.25rem minmax(0, 1fr) auto; gap: 0.6rem; }
   .board-avatar { width: 2.25rem; height: 2.25rem; }
   .board-row--1, .board-row--2 { grid-template-columns: 2.25rem 2.75rem minmax(0, 1fr) auto; }

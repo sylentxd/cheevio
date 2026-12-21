@@ -4,6 +4,7 @@
      ./?u=<profile>            a player: overview, rarest and recent unlocks, every game with achievements
      ./?u=<profile>&app=<id>   one game: every achievement, unlocked or not, with how rare it is
      ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
+     ./?u=<profile>&on-this-day  the player's unlocks on this date in past years ("On this day")
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
      ./?board&among=challenge  the weekly challenge: the Steam group's members by Hunt Score gained this week (any game)
      ./?board&among=friends    only your Steam friends (of the ♡ profile); &among=group: Cheevio's Steam group
@@ -190,6 +191,7 @@
     if (Number.isInteger(appid) && appid > 0) return showGame(input, appid);
     if (params.get("vs")) return showCompare(input, params.get("vs"));
     if (params.has("wrapped")) return showWrapped(input, Number(params.get("wrapped")) || wrappedYear());
+    if (params.has("on-this-day")) return showOnThisDay(input);
     return showProfile(input);
   }
 
@@ -10257,6 +10259,8 @@ Type the name to confirm:`) !== row.name) return;
     });
     const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
     wrapped.textContent = `${wrappedYear()} Wrapped`;
+    const onThisDay = makeNavLink("player-action player-action--on-this-day", { u: player.input, "on-this-day": "" });
+    onThisDay.textContent = "On this day";
     const refresh = makeRefresh(input);
     // Your own profile (the heart) gets "Challenge a friend": a link to it with an empty vs=, which opens
     // with the compare form ready, so the friend only types their own profile.
@@ -10270,7 +10274,7 @@ Type the name to confirm:`) !== row.name) return;
       challenge.addEventListener("click", () => unlockSite("those-who-come-after"));
     }
     const compare = makeCompareAction(input, profile);
-    const header = makePlayerHeader(profile, wrapped, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
+    const header = makePlayerHeader(profile, wrapped, onThisDay, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
     // Opened from someone's challenge link (?u=…&vs=): the compare form, open, with a note on who's asking.
     const params = new URLSearchParams(location.search);
     if (!own && params.has("vs") && !params.get("vs")) {
@@ -15243,6 +15247,116 @@ Type the name to confirm:`) !== row.name) return;
       highlight: null,
       filename: fileName(profile.name, `-${numbers.year}-wrapped`),
     };
+  }
+
+  // --- Player: on this day ----------------------------------------------------------------------------
+
+  /** The profile's unlocks on this month and day in past years, newest year first, and the games
+   *  perfected on this day. From the achievements loaded: every game, once the load has finished. */
+  function onThisDayNumbers(profile) {
+    const today = new Date();
+    const month = today.getMonth();
+    const day = today.getDate();
+    const year = today.getFullYear();
+    // This month and day, but a past year (this year's unlocks today are in "Recent unlocks" already).
+    const onThisDay = (seconds) => {
+      const date = new Date(seconds * 1000);
+      return date.getMonth() === month && date.getDate() === day && date.getFullYear() < year;
+    };
+    const byYear = new Map();
+    for (const item of unlockedAchievements(profile)) {
+      if (!item.time || !onThisDay(item.time)) continue;
+      const when = new Date(item.time * 1000).getFullYear();
+      const entry = byYear.get(when) ?? { year: when, unlocks: [] };
+      entry.unlocks.push(item);
+      byYear.set(when, entry);
+    }
+    const years = [...byYear.values()].sort((a, b) => b.year - a.year);
+    for (const entry of years) entry.unlocks.sort((a, b) => a.time - b.time);
+    // Games whose last missing achievement came on this day in a past year (that final unlock is in
+    // its year's list too, as in Wrapped).
+    const perfected = profile.games.map(summarize)
+      .filter((game) => game.loaded && game.perfect && game.lastUnlock && onThisDay(game.lastUnlock))
+      .sort((a, b) => b.lastUnlock - a.lastUnlock);
+    const total = years.reduce((sum, entry) => sum + entry.unlocks.length, 0);
+    return { years, perfected, total };
+  }
+
+  async function showOnThisDay(input) {
+    const turn = routeTurn;
+    app.replaceChildren(makeLoading("Looking up the profile…"));
+    let profile;
+    try {
+      profile = await loadPlayer(input);
+    } catch (error) {
+      if (turn !== routeTurn) return;   // moved on meanwhile
+      showProfileError(error);
+      return;
+    }
+    const params = new URLSearchParams(location.search);
+    if (!params.has("on-this-day") || params.get("app")) return;   // moved on meanwhile
+    setTitle(`On this day · ${profile.name || "Steam player"}`);
+    if (!profile.public || !profile.games.length) {
+      app.replaceChildren(makeBack(), makeMessage("Nothing to look back on",
+        "Cheevio can only see public profiles with public game details."));
+      return;
+    }
+    if (player.checked < profile.games.length) {
+      // Every game checked first: a day only means something once the whole library is in (as Wrapped).
+      const stillHere = () => {
+        const now = new URLSearchParams(location.search);
+        return now.has("on-this-day") && !now.get("app");
+      };
+      showPlayerLoading(profile, makeBack(), stillHere, () => showOnThisDay(input));
+      return;
+    }
+
+    const when = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric" }).format(new Date());
+    const numbers = onThisDayNumbers(profile);
+    const intro = make("header", "onthisday-intro");
+    intro.appendChild(make("h1", "section-title", `On this day · ${when}`));
+    const status = make("div", "status");
+    const body = make("div", "onthisday");
+    app.replaceChildren(makeBack(), intro, status, body);
+    renderStatus(status, profile);
+
+    if (!numbers.total && !numbers.perfected.length) {
+      body.appendChild(make("p", "games-empty", `Nothing unlocked on ${when} in past years.`));
+      return;
+    }
+
+    // The big numbers.
+    const stats = make("section", "stats stats--onthisday");
+    const tile = (value, label) => {
+      const item = make("div", "stat");
+      item.append(make("span", "stat-value", value), make("span", "stat-label", label));
+      return item;
+    };
+    stats.append(
+      tile(format.number(numbers.total), numbers.total === 1 ? "Unlock on this day" : "Unlocks on this day"),
+      tile(format.number(numbers.years.length), numbers.years.length === 1 ? "Year with unlocks" : "Years with unlocks"),
+      tile(format.number(numbers.perfected.length), numbers.perfected.length === 1 ? "Game perfected that day" : "Games perfected that day"),
+    );
+    body.appendChild(stats);
+
+    // One section per year, newest first.
+    for (const entry of numbers.years) {
+      const section = make("section", "onthisday-year");
+      section.appendChild(make("h2", "section-title", `${entry.year} · ${counted(entry.unlocks.length, "unlock")}`));
+      const list = make("ol", "mini-list");
+      for (const item of entry.unlocks) list.appendChild(makeMiniAchievement(item, false));
+      section.appendChild(list);
+      body.appendChild(section);
+    }
+
+    if (numbers.perfected.length) {
+      const section = make("section", "onthisday-perfected");
+      section.appendChild(make("h2", "section-title", `Perfected on this day (${format.number(numbers.perfected.length)})`));
+      const list = make("ol", "game-list");
+      list.append(...numbers.perfected.map(makeGameRow));
+      section.appendChild(list);
+      body.appendChild(section);
+    }
   }
 
   // --- Start --------------------------------------------------------------------------------------------
