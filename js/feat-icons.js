@@ -6,6 +6,8 @@
    Hidden achievements show the "question" icon until they are unlocked (js/app.js, featIcon). */
 (() => {
   const LINE = {
+    // The level milestones (level-5 … level-500): the progress ring, most of it full, and an arrow up.
+    "level": "<circle cx=\"12\" cy=\"12\" r=\"8.5\" stroke-dasharray=\"40 13.4\" transform=\"rotate(-90 12 12)\"/><path d=\"M12 15.5V9m0 0-3 3m3-3 3 3\"/>",
     // A pet rock with a little face, on the ground: the friend of everyone with nothing to do (You Bored?).
     // Zero to Hero: a line climbing to a star. Hall of Fame: a message with a pin. Mixed Feelings: half happy, half sad.
     // Next Door: two houses side by side, a heart between them.
@@ -505,7 +507,7 @@
     if (drawn) {
       return `<svg class="feat-art" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${withTier(drawn[1], tier, 32)}</svg>`;
     }
-    const line = LINE[secret ? "question" : FEAT_LINE[id]] ?? LINE.question;
+    const line = LINE[secret ? "question" : id.startsWith("level-") ? "level" : FEAT_LINE[id]] ?? LINE.question;
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${withTier(line, tier, 24)}</svg>`;
   }
 

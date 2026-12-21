@@ -42,3 +42,8 @@ export const FEAT_IDS = new Set([
   "zero-to-hero", "hall-of-fame", "mixed-feelings", "next-door", "overkill", "return-address", "dont-press",
   "deal-hunter",
 ]);
+
+// The level's milestone cheevos (js/app.js: LEVEL_MILESTONES — keep the two in step): 5, 10, 25, 50, 75,
+// 100, then every 25 up to 500. Generated, like on the site.
+for (const n of [5, 10, 25, 50, 75, 100]) FEAT_IDS.add(`level-${n}`);
+for (let n = 125; n <= 500; n += 25) FEAT_IDS.add(`level-${n}`);

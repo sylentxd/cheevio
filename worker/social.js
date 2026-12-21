@@ -202,7 +202,11 @@ export function socialTables(sql) {
     ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"], ["banner", "TEXT"],
     ["last_seen", "INTEGER"], ["hide_online", "INTEGER DEFAULT 0"], ["here_at", "INTEGER"],
     ["bio", "TEXT"], ["title", "TEXT"], ["favorites", "TEXT"], ["alerts_seen", "INTEGER"], ["pinned", "INTEGER"], ["layout", "TEXT"], ["number", "INTEGER"], ["steam_show", "TEXT"], ["hunts", "TEXT"], ["perfects_show", "TEXT"],
-    ["comment_ban", "INTEGER DEFAULT 0"]]) {
+    ["comment_ban", "INTEGER DEFAULT 0"],
+    // The Cheevio level's own parts (cheevio.js works out the Steam-side ones): playtime since the level
+    // existed (xp_last: the library's minutes at the last look, the baseline), the visit streak, GGs given.
+    ["xp_play", "INTEGER"], ["xp_last", "INTEGER"], ["xp_visit", "INTEGER"], ["xp_visit_day", "INTEGER"],
+    ["xp_streak", "INTEGER"], ["xp_gg", "INTEGER"], ["xp_gg_day", "INTEGER"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
       sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
     }
@@ -580,6 +584,22 @@ export const socialMethods = {
   },
   /** An account as lists show it. (row: its name and number) */
   card(row) { return { name: row.name, number: row.number }; },
+  /** The same, with their Steam photo when the viewer may see their Steam side (seesSteam).
+      (row needs id, name, number, steam_avatar, steam_show; comments join them in.) */
+  face(row, me) {
+    const card = this.card(row);
+    if (row.steam_avatar && this.seesSteam(row, me)) card.avatar = row.steam_avatar;
+    return card;
+  },
+  /**
+   * The Cheevio level's parts this account keeps itself (the Steam-side ones are worked out in
+   * cheevio.js, the site cheevos' XP is counted on the page, where their rare and hidden marks live):
+   * playtime since the level existed, the visit streak, GGs given, and the unlocked cheevos' ids.
+   */
+  xpOf(row, unlocked) {
+    return { play: row.xp_play ?? 0, visit: row.xp_visit ?? 0, streak: row.xp_streak ?? 0,
+      gg: row.xp_gg ?? 0, feats: Object.keys(unlocked) };
+  },
   /**
    * The hunters who joined the same week as this account (Monday to Monday, UTC): { week (its start, Unix
    * seconds), count (all of them), list (the NEIGHBOURS nearest numbers, in order) }. null: not known when it joined.
@@ -782,9 +802,11 @@ export const socialMethods = {
     if (!row) return { status: 404, body: { error: "No such hunter." } };
     const data = row.data ? JSON.parse(row.data) : {};
     const unlocked = data?.feats?.unlocked && typeof data.feats.unlocked === "object" ? data.feats.unlocked : {};
-    const asComment = (c) => ({ id: c.id, text: c.text, created: c.created, author: this.card({ id: c.author, name: c.name, number: c.number }, me),
+    const asComment = (c) => ({ id: c.id, text: c.text, created: c.created,
+      author: this.face({ id: c.author, name: c.name, number: c.number, steam_avatar: c.author_avatar, steam_show: c.author_steam_show }, me),
       canDelete: Boolean(me && (me.id === c.author || me.id === row.id)) });
-    const COLUMNS = "c.id, c.parent, c.text, c.created, c.author, a.name, a.number FROM comments c JOIN accounts a ON a.id = c.author";
+    const COLUMNS = "c.id, c.parent, c.text, c.created, c.author, a.name, a.number,"
+      + " a.steam_avatar AS author_avatar, a.steam_show AS author_steam_show FROM comments c JOIN accounts a ON a.id = c.author";
     // The latest entries, the pinned one first (however old), each with its replies, the oldest first.
     const comments = this.sql.exec(`SELECT ${COLUMNS} WHERE c.profile = ?1 AND c.parent IS NULL ORDER BY c.id = ?2 DESC, c.created DESC LIMIT ?3`,
       row.id, row.pinned || 0, COMMENTS_SHOWN).toArray().map((c) => ({ ...asComment(c), pinned: c.id === row.pinned, replies: [] }));
@@ -818,6 +840,8 @@ export const socialMethods = {
       profile: { ...this.card(row, me), ...(me?.id === row.id ? { steamShow: row.steam_show || "friends" } : {}), created: row.created, layout, unlocked, showcase: JSON.parse(row.showcase || "[]"),
         badge: row.badge || "", banner: row.banner || "", online: this.onlineOf(row, me, now),
         steam: row.steamid && steamShown ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
+        // (The Cheevio level only where their Steam side shows: its parts count Steam things.)
+        ...(steamShown ? { xp: this.xpOf(row, unlocked) } : {}),
         favorites: hidden("favorites") ? [] : this.favoritesOf(row),
         hunts: hidden("hunting") ? [] : this.huntsOf(row),
         perfectsShow: (() => { try { return cleanPerfectsShow(JSON.parse(row.perfects_show || "null")); } catch { return cleanPerfectsShow(null); } })(),
@@ -839,7 +863,8 @@ export const socialMethods = {
     const data = row.data ? JSON.parse(row.data) : {};
     const unlocked = data?.feats?.unlocked && typeof data.feats.unlocked === "object" ? data.feats.unlocked : {};
     return { body: {
-      account: { ...this.card(row, me), cheevos: Object.keys(unlocked).length,
+      account: { ...this.card(row, me), steamid: row.steamid, cheevos: Object.keys(unlocked).length,
+        xp: this.xpOf(row, unlocked),
         followers: this.count("SELECT COUNT(*) AS n FROM follows WHERE followee = ?", row.id),
         friends: this.count("SELECT COUNT(*) AS n FROM friends WHERE (a = ? OR b = ?) AND status = 'friends'", row.id, row.id) },
       viewer: this.viewerOf(row, me),
@@ -908,7 +933,7 @@ export const socialMethods = {
     this.sql.exec("INSERT INTO comments (profile, author, text, created, parent, flag) VALUES (?, ?, ?, ?, ?, ?)", other.id, me.id, text, now, parent, commentFlag(text));
     const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
     this.noteMentions(id, text, me, now);
-    return { body: { comment: { id, text, created: now, author: this.card(me, me), canDelete: true }, earned: this.earnedBy(me) } };
+    return { body: { comment: { id, text, created: now, author: this.face(me, me), canDelete: true }, earned: this.earnedBy(me) } };
   },
 
   /**
@@ -998,7 +1023,8 @@ export const socialMethods = {
     const achId = String(body.ach_id ?? "").slice(0, 100);
     if (!appid || !achId) return { status: 400, body: { error: "No achievement given." } };
     const thread = `ach:${appid}:${achId}`;
-    const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, c.author, a.name AS author_name, a.number AS author_number
+    const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, c.author, a.name AS author_name, a.number AS author_number,
+      a.steam_avatar AS author_avatar, a.steam_show AS author_steam_show
       FROM comments c LEFT JOIN accounts a ON a.id = c.author
       WHERE c.profile = ? ORDER BY c.created`, thread).toArray();
     const ids = rows.map((r) => r.id);
@@ -1010,7 +1036,8 @@ export const socialMethods = {
         id: row.id,
         text: row.text,
         created: row.created,
-        author: { name: row.author_name || "", number: row.author_number || 0 },
+        author: this.face({ id: row.author, name: row.author_name || "", number: row.author_number || 0,
+          steam_avatar: row.author_avatar, steam_show: row.author_steam_show }, me),
         reactions: reactions[row.id] ?? {},
         canDelete: Boolean(me && row.author === me.id),
         replies: [],
@@ -1074,7 +1101,7 @@ export const socialMethods = {
       thread, me.id, text, now, parent, commentFlag(text));
     const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
     this.noteMentions(id, text, me, now);
-    return { body: { comment: { id, text, created: now, author: this.card(me, me), canDelete: true, replies: [], reactions: {} } } };
+    return { body: { comment: { id, text, created: now, author: this.face(me, me), canDelete: true, replies: [], reactions: {} } } };
   },
 
   /** Edit an achievement comment: the author's own. New @names in the text are told (old ones keep their first time). */
@@ -1128,8 +1155,14 @@ export const socialMethods = {
       : body.perfectOk !== true || !this.seesSteam(other, me))) {
       return { status: 404, body: { error: "That isn't on their profile." } };
     }
-    if (body.on) this.sql.exec("INSERT OR IGNORE INTO reactions (target, item, author, created) VALUES (?, ?, ?, ?)", other.id, item, me.id, now);
-    else this.sql.exec("DELETE FROM reactions WHERE target = ? AND item = ? AND author = ?", other.id, item, me.id);
+    if (body.on) {
+      const fresh = !this.count("SELECT COUNT(*) AS n FROM reactions WHERE target = ? AND item = ? AND author = ?", other.id, item, me.id);
+      this.sql.exec("INSERT OR IGNORE INTO reactions (target, item, author, created) VALUES (?, ?, ?, ?)", other.id, item, me.id, now);
+      // A GG given: +50 XP for the giver, the first one each UTC day (a taken-back GG keeps its XP).
+      if (fresh && me.xp_gg_day !== Math.floor(now / 86400)) {
+        this.sql.exec("UPDATE accounts SET xp_gg = COALESCE(xp_gg, 0) + 50, xp_gg_day = ? WHERE id = ?", Math.floor(now / 86400), me.id);
+      }
+    } else this.sql.exec("DELETE FROM reactions WHERE target = ? AND item = ? AND author = ?", other.id, item, me.id);
     const count = this.count("SELECT COUNT(*) AS n FROM reactions WHERE target = ? AND item = ?", other.id, item);
     return { body: {
       count,

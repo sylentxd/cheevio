@@ -413,6 +413,8 @@ export default {
     // The weekly challenge's honours: last week's top 3, once it's closed (see HONOURS_GRACE).
     ctx.waitUntil(closeLastWeek(env, ctx).catch((error) => console.error("honours:", error)));
     ctx.waitUntil(catchUpGains(env, ctx).catch((error) => console.error("gains catch-up:", error)));
+    // The one-time XP backfill: every account's kept games get their level XP (see xpBackfill below).
+    ctx.waitUntil(xpBackfill(env, ctx).catch((error) => console.error("xp backfill:", error)));
   },
 
   async fetch(request, env, ctx) {
@@ -520,6 +522,8 @@ export default {
         steamFacts: (steamids, withRank) => board(env, (it) => it.socialFacts(steamids, withRank)),
         // (Their games as Cheevio last loaded them: only once their profile was opened on Cheevio.)
         steamGames: (steamid) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).summary(40) : null),
+        // The Cheevio level's Steam-side XP (owned games, perfect games, finished sets: see xpFacts).
+        xpFacts: (steamid) => xpFacts(steamid, env, ctx),
         // Their progress in some games ("Hunting right now"): { <appid>: { got, total } }.
         steamProgress: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).progressOf(appids) : null),
         // Rate their kept games that aren't yet (see rateKept), after the answer.
@@ -657,7 +661,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
     // which could be made up to make every game look played and cost a key call each). Before the
     // answer goes out: the page asks /progress right after.
     if (env.ACHIEVEMENTS) {
-      await achievementStore(env, steamid).setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]))
+      await noteOwned(env, ctx, steamid, games)
         .catch((error) => console.error("achievement store (owned):", error));
     }
     return {
@@ -1016,7 +1020,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
           // the Worker asks Steam for it itself, once.
           const games = await ownedGames(steamid, env, ctx, usage);
           usage.keys++;
-          await store.setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]));
+          await noteOwned(env, ctx, steamid, games);
           kept = await store.get(appids);
         }
         played = new Map(Object.entries(kept.owned).map(([appid, [time]]) => [Number(appid), time]));
@@ -1128,12 +1132,14 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
           throw error;
         }
       };
-      // (percents: the main sets' list, also for telling that a game gained achievements; rates: every achievement's.)
-      let [copy, percents, sets] = await Promise.all([
+      // (percents: the main sets' list, also for telling that a game gained achievements; rates: every achievement's.
+      // listed: the game's own list, asked here anyway — its sets and the game's XP come from it, no extra call.)
+      let [copy, percents, listed] = await Promise.all([
         keepable ? keptMine() : fetchMine().then((data) => ({ data, skip: [] })),
         globalPercents(appid, ctx).catch(() => ({})),
-        gameSets(appid, ctx).catch(() => ({})),
+        gameAchievements(appid, ctx).catch(() => null),
       ]);
+      const sets = listed ? setsOf(listed) : { extra: {}, archived: [], rates: {} };
       const rates = { ...sets.rates, ...percents };
       let mine = copy.data;
       // The achievements in the game's global list that this answer lacks.
@@ -1170,7 +1176,10 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
         }
       }
       if (store && keepable && (asked || moved) && (!checkUnplayed || mine.some((item) => item.achieved))) {
-        toStore.push([appid, String(stamp(appid)), mine, missing]);
+        // The level's XP for this game, worked out now that its own list is here anyway (see xpOfGame).
+        // Without the list none is kept: the background fill (see xpFacts) tries again on a later look.
+        const xp = listed ? xpOfGame(mine, listed) : null;
+        toStore.push([appid, String(stamp(appid)), mine, missing, xp]);
         if (asked && !mine.length && missing.length) failedNow.push([appid, String(stamp(appid)), HIDDEN_SECONDS]);
       }
       // The game's rarity, for the Cheevio profile (from what's here anyway: no calls).
@@ -1334,18 +1343,23 @@ async function fetchGameAchievements(appid) {
 }
 
 /**
- * A game's achievement sets: { extra: { apiname: set id }, archived: [apiname, …], rates: { apiname: percent } } for the
- * achievements outside the base set (0), the ones Steam has retired, and how rare each is (see gameRates).
+ * A game's achievement sets from its own list: { extra: { apiname: set id }, archived: [apiname, …],
+ * rates: { apiname: percent } } for the achievements outside the base set (0), the ones Steam has retired,
+ * and how rare each is (see gameRates).
  */
-async function gameSets(appid, ctx) {
+function setsOf(listed) {
   const extra = {};
   const archived = [];
-  const listed = await gameAchievements(appid, ctx);
   for (const item of listed) {
     if (item.set > 0) extra[item.id] = item.set;
     if (item.archived) archived.push(item.id);
   }
   return { extra, archived, rates: listedRates(listed) };
+}
+
+/** A game's achievement sets (see setsOf), from its own list (shared, kept a day, no key). */
+async function gameSets(appid, ctx) {
+  return setsOf(await gameAchievements(appid, ctx));
 }
 
 // --- /game ----------------------------------------------------------------------------------------
@@ -3116,7 +3130,7 @@ async function preloadRun(params, env, ctx) {
         await board(env, (it) => it.preloadMark(steamid, "skip", games.length));
         return reply({ skipped: true }, 200, {});
       }
-      await achievementStore(env, steamid).setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]));
+      await noteOwned(env, ctx, steamid, games);
       if (kind === "new") await board(env, (it) => it.preloadMark(steamid, "loading", games.length));
       if (queue || await preloadExpect(env, ctx, steamid, games)) await cachePut(preloadCheckKey(steamid), { open: true }, PRELOAD_CHECK_SECONDS);
     }
@@ -3403,6 +3417,21 @@ const HIDDEN_SECONDS = 600;
 /** The player's AchievementStore. */
 const achievementStore = (env, steamid) => env.ACHIEVEMENTS.get(env.ACHIEVEMENTS.idFromName(steamid));
 
+/**
+ * A fresh list of the player's games from Steam: kept in the store (setOwned), and the playtime since
+ * the last look noted for the Cheevio level (the linked account's, by RPC; the first look only sets the
+ * baseline, so no XP for minutes played before the level existed). The group's member list is public and
+ * kept an hour (groupIds): no Steam calls of its own.
+ */
+async function noteOwned(env, ctx, steamid, games) {
+  await achievementStore(env, steamid).setOwned(games.map((item) => [item.appid, item.lastPlayed, item.playtime]));
+  if (!env.ACCOUNTS || !games.length) return;
+  const total = games.reduce((sum, item) => sum + (Number(item.playtime) || 0), 0);
+  const member = await groupIds(env, ctx).then((group) => group.ids.includes(steamid)).catch(() => false);
+  await env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts")).xpPlaytime(steamid, total, member)
+    .catch((error) => console.error("xp playtime:", error));
+}
+
 // The Cheevio profile's extras, from the store (see summary): an unlock had by fewer than RARE_UNDER % of
 // a game's players counts as rare (the page's rare, epic and legendary); "Now hunting" is the game not perfect
 // yet with their latest unlock, if that came in the last HUNTING_DAYS days; the wall shows the PERFECT_WALL
@@ -3458,6 +3487,148 @@ async function rateKept(steamid, env, ctx) {
   }
 }
 
+// --- The Cheevio level: the Steam-side XP ---------------------------------------------------------------------
+// (Owned games, perfect games and finished extra sets, from what the store keeps and the games' own lists
+// (shared, kept a day, no key): no Steam calls of its own. The playtime, visit and GG parts are the
+// account's own (accounts.js); the site cheevos' XP is counted on the page (js/xp.js).)
+
+const XP_OWNED = 250;       // a game in the library (multiplied on the page)
+const XP_SET = 500;         // a finished extra set (DLC, the developer's extras)
+const XP_BATCH = 60;        // games whose XP one round of the background fill works out
+const XP_PARALLEL = 8;      // games worked out at the same time in a round (their lists are shared, kept a day)
+const XP_ROUNDS = 25;       // rounds one background fill runs at most (60 games each: a huge library in one run)
+
+/**
+ * One kept game's XP: [perfect, sets]. Perfect: every cheevo kept unlocked (the wall's own count,
+ * summary()), at the higher of two tiers — its size (how many cheevos it has: up to 4 → 100, 20 → 500,
+ * 50 → 1,000, more → 2,000) and its rarity (the average share of players who have them: over 50% → 250,
+ * 10–50% → 1,000, 1–10% → 2,500, under 1% → 5,000). Sets: each extra set (set id over 0) fully unlocked,
+ * by the game's own list (without it the kept copy can't tell sets apart, so no set XP).
+ */
+function xpOfGame(items, listed) {
+  const meta = new Map((listed ?? []).map((item) => [item.id, item]));
+  const full = items.map((item) => ({ ...item, set: Number(meta.get(item.id)?.set) || 0,
+    archived: Boolean(meta.get(item.id)?.archived), percent: meta.get(item.id)?.percent ?? null }));
+  let perfect = 0;
+  if (full.length && full.every((item) => item.achieved)) {
+    const size = full.length <= 4 ? 100 : full.length <= 20 ? 500 : full.length <= 50 ? 1000 : 2000;
+    const percents = full.map((item) => item.percent).filter(Number.isFinite);
+    let rarity = 0;
+    if (percents.length) {
+      const average = percents.reduce((sum, value) => sum + value, 0) / percents.length;
+      rarity = average > 50 ? 250 : average >= 10 ? 1000 : average >= 1 ? 2500 : 5000;
+    }
+    perfect = Math.max(size, rarity);
+  }
+  let sets = 0;
+  if (listed) {
+    // By the game's own list: every cheevo of an extra set unlocked (retired ones aren't needed).
+    // (Without the list the kept copy can't tell sets apart, so no set XP then.)
+    const have = new Set(full.filter((item) => item.achieved).map((item) => item.id));
+    const extra = new Map();
+    for (const item of listed) {
+      const set = Number(item.set) || 0;
+      if (!set || item.archived) continue;
+      if (!extra.has(set)) extra.set(set, []);
+      extra.get(set).push(item.id);
+    }
+    for (const ids of extra.values()) if (ids.length && ids.every((id) => have.has(id))) sets += XP_SET;
+  }
+  return [perfect, sets];
+}
+
+/**
+ * Work out these games' XP and keep it (their own lists: shared, kept a day, no key), a few at a time at
+ * once. Returns the appids that could not be worked out (no kept data, or no list from Steam): they are
+ * left for a later run, so a game is never kept half-counted.
+ */
+async function xpBatch(store, games, ctx) {
+  const data = await store.xpData(games.map((game) => game.appid)).catch(() => ({}));
+  const rows = [];
+  const failed = [];
+  for (let i = 0; i < games.length; i += XP_PARALLEL) {
+    const chunk = games.slice(i, i + XP_PARALLEL);
+    const results = await Promise.all(chunk.map(async (game) => {
+      const items = data[game.appid];
+      if (!items?.length) return null;
+      const listed = await gameAchievements(game.appid, ctx).catch(() => null);
+      if (!listed) return null;   // (no list: not kept half-counted, tried again on a later look)
+      const [perfect, sets] = xpOfGame(items, listed);
+      return [game.appid, perfect, sets];
+    }));
+    for (let j = 0; j < chunk.length; j++) {
+      if (results[j]) rows.push(results[j]);
+      else failed.push(chunk[j].appid);
+    }
+  }
+  if (rows.length) await store.putXp(rows);
+  return failed;
+}
+
+/**
+ * The rest of a player's games, a batch at a time, until none is missing (games Steam won't give a list
+ * for are skipped within the run and tried again on a later look). Runs after the answer (see xpFacts).
+ */
+async function fillXp(steamid, env, ctx) {
+  const store = achievementStore(env, steamid);
+  const skipped = new Set();
+  for (let round = 0; round < XP_ROUNDS; round++) {
+    const base = await store.xpBase();
+    const missing = base.games.filter((game) => !base.done[game.appid] && !skipped.has(game.appid)).slice(0, XP_BATCH);
+    if (!missing.length) return;
+    for (const appid of await xpBatch(store, missing, ctx)) skipped.add(appid);
+  }
+}
+
+// --- The one-time XP backfill ---------------------------------------------------------------------------
+// The games kept before a game's XP was worked out as it is kept (see progress) still miss theirs. The
+// profile answers fill them in lazily (see xpFacts); this walks every account with a Steam profile once,
+// a few each cron run, so nobody's number grows while they wait. Its place is kept in the accounts store
+// (Accounts.xpBackfillBatch), so a stopped run starts where it left off; once through, it never runs again.
+const XP_BACKFILL_EACH = 5;      // accounts one cron run takes at most
+const XP_BACKFILL_MS = 20000;    // and never runs longer than this
+
+async function xpBackfill(env, ctx) {
+  if (!env.ACHIEVEMENTS || !env.ACCOUNTS) return;
+  const accounts = env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts"));
+  const stopAt = Date.now() + XP_BACKFILL_MS;
+  for (;;) {
+    const batch = await accounts.xpBackfillBatch(XP_BACKFILL_EACH)
+      .catch((error) => { console.error("xp backfill batch:", error); return null; });
+    if (!batch || batch.done || !batch.accounts.length) return;
+    for (const { rowid, steamid } of batch.accounts) {
+      if (Date.now() > stopAt) return;   // (the cursor stays at the last finished one: the rest wait for the next run)
+      await fillXp(steamid, env, ctx).catch((error) => console.error("xp backfill:", steamid, error));
+      await accounts.xpBackfillCursor(rowid).catch((error) => console.error("xp backfill cursor:", error));
+    }
+  }
+}
+
+/**
+ * The Steam-side XP of a player's level: { owned, perfect, perfectN, sets, setsN } (owned: games in the
+ * library, at XP_OWNED each on the page; perfect/sets: the XP sums, with how many games/sets they came
+ * from). A game's XP is worked out when its achievements are kept (see progress); games kept before that
+ * are filled in after the answer (see fillXp), never before it, so a profile always answers at once.
+ */
+async function xpFacts(steamid, env, ctx) {
+  if (!env.ACHIEVEMENTS) return null;
+  const store = achievementStore(env, steamid);
+  let base;
+  try { base = await store.xpBase(); } catch (error) { console.error("xp base:", error); return null; }
+  if (base.games.some((game) => !base.done[game.appid])) {
+    ctx.waitUntil(fillXp(steamid, env, ctx).catch((error) => console.error("xp fill:", error)));
+  }
+  let perfect = 0, perfectN = 0, sets = 0, setsN = 0;
+  for (const game of base.games) {
+    const done = base.done[game.appid];
+    if (!done) continue;
+    perfect += done.perfect; sets += done.sets;
+    if (done.perfect) perfectN++;
+    if (done.sets) setsN += done.sets / XP_SET;
+  }
+  return { owned: base.owned, perfect, perfectN, sets, setsN };
+}
+
 /**
  * What a game's kept achievements are filed under: its last-played time, or (when Steam hides that:
  * 0) its playtime, "0-<minutes>"; 0 when neither is known. A known time keeps its old name, so
@@ -3492,6 +3663,9 @@ export class AchievementStore extends DurableObject {
     // Each kept game's rarity, for the Cheevio profile (see rarityOf): the unlocks with a known
     // percentage (got), and the rare ones among them (rare).
     this.sql.exec("CREATE TABLE IF NOT EXISTS rarity (appid INTEGER PRIMARY KEY, got INTEGER, rare INTEGER)");
+    // The level's XP worked out per game (see xpOfGame): kept when the game's achievements are kept, dropped
+    // when they are rewritten without the game's own list (worked out again on a later look, see fillXp).
+    this.sql.exec("CREATE TABLE IF NOT EXISTS xp (appid INTEGER PRIMARY KEY, perfect INTEGER, sets INTEGER)");
     // Never-played games the slower check asked Steam about, and when (ms; see UNPLAYED_AGAIN_DAYS).
     this.sql.exec("CREATE TABLE IF NOT EXISTS checked (appid INTEGER PRIMARY KEY, at INTEGER)");
   }
@@ -3599,9 +3773,10 @@ export class AchievementStore extends DurableObject {
   }
 
   /**
-   * Keep these games' achievements ([[appid, stamp, achievements, skip], …]), replacing older ones,
-   * note the games Steam just failed for ([[appid, stamp], …], or with how many seconds to hold them:
-   * see HIDDEN_SECONDS), count `calls` key calls today, and keep the games' changed rarity (`rated`: see rate).
+   * Keep these games' achievements ([[appid, stamp, achievements, skip, xp], …], xp: the game's [perfect, sets]
+   * worked out as it was kept, or none), replacing older ones, note the games Steam just failed for
+   * ([[appid, stamp], …], or with how many seconds to hold them: see HIDDEN_SECONDS), count `calls` key calls
+   * today, and keep the games' changed rarity (`rated`: see rate).
    */
   // `stretch`: whether these calls make today one of an expedition's stretches (not the slower unplayed check's,
   // whose calls still count toward the player's day).
@@ -3614,11 +3789,18 @@ export class AchievementStore extends DurableObject {
       this.sql.exec("INSERT INTO calls (day, n) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET n = n + excluded.n", day, calls);
       if (stretch) this.sql.exec("INSERT OR IGNORE INTO stretches (day) VALUES (?)", day);
     }
-    for (const [appid, stamp, achievements, skip = []] of entries) {
+    for (const [appid, stamp, achievements, skip = [], xp = null] of entries) {
       this.sql.exec(`INSERT INTO games (appid, stamp, data, skip) VALUES (?, ?, ?, ?)
         ON CONFLICT (appid) DO UPDATE SET stamp = excluded.stamp, data = excluded.data, skip = excluded.skip`,
         Number(appid), String(stamp), JSON.stringify(achievements), JSON.stringify(skip));
       this.sql.exec("DELETE FROM fails WHERE appid = ?", Number(appid));
+      if (xp) {   // (worked out as the game was kept: see progress and xpOfGame)
+        this.sql.exec(`INSERT INTO xp (appid, perfect, sets) VALUES (?, ?, ?)
+          ON CONFLICT (appid) DO UPDATE SET perfect = excluded.perfect, sets = excluded.sets`,
+          Number(appid), Number(xp[0]) || 0, Number(xp[1]) || 0);
+      } else {
+        this.sql.exec("DELETE FROM xp WHERE appid = ?", Number(appid));   // (no list then: worked out on a later look)
+      }
     }
     for (const [appid, stamp, seconds] of failed) {
       const before = this.sql.exec("SELECT stamp, count FROM fails WHERE appid = ?", Number(appid)).toArray()[0];
@@ -3661,6 +3843,40 @@ export class AchievementStore extends DurableObject {
       if (row?.total > 0 && row.got >= row.total) out[appid] = row.last || 0;
     }
     return out;
+  }
+
+  /**
+   * The level's Steam-side base: the library's size, the kept games ({ appid, total, got }), and the XP
+   * already worked out per game ({ appid: { perfect, sets } }: see xpOfGame in cheevio.js).
+   */
+  async xpBase() {
+    await this.keep();
+    const owned = JSON.parse(this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games ?? "{}");
+    const games = this.sql.exec(`SELECT appid, total, got FROM (SELECT appid, json_array_length(data) AS total,
+        (SELECT COUNT(*) FROM json_each(games.data) WHERE json_extract(value, '$.achieved')) AS got FROM games)
+      WHERE total > 0`).toArray();
+    const done = {};
+    for (const row of this.sql.exec("SELECT appid, perfect, sets FROM xp").toArray()) done[row.appid] = { perfect: row.perfect, sets: row.sets };
+    return { owned: Object.keys(owned).length, games, done };
+  }
+
+  /** The kept achievements of these games ({ appid: [{ id, achieved }] }), for working out their XP. */
+  async xpData(appids) {
+    const out = {};
+    for (const row of this.sql.exec("SELECT appid, data FROM games WHERE appid IN (SELECT value FROM json_each(?))",
+      JSON.stringify(appids.map(Number))).toArray()) {
+      out[row.appid] = JSON.parse(row.data).map((item) => ({ id: String(item.id), achieved: Boolean(item.achieved) }));
+    }
+    return out;
+  }
+
+  /** Keep the XP worked out for these games ([[appid, perfect, sets], …]: see xpOfGame). */
+  async putXp(rows) {
+    for (const [appid, perfect, sets] of rows) {
+      this.sql.exec(`INSERT INTO xp (appid, perfect, sets) VALUES (?, ?, ?)
+        ON CONFLICT (appid) DO UPDATE SET perfect = excluded.perfect, sets = excluded.sets`,
+        Number(appid), Number(perfect) || 0, Number(sets) || 0);
+    }
   }
 
   /** Kept games with something unlocked and no rarity yet, the latest hunted first: [{ appid, data }], at most `limit` (see rateKept). */

@@ -4,6 +4,7 @@
      ./?u=<profile>            a player: overview, rarest and recent unlocks, every game with achievements
      ./?u=<profile>&app=<id>   one game: every achievement, unlocked or not, with how rare it is
      ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
+     ./?u=<profile>&on-this-day  the player's unlocks on this date in past years ("On this day")
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
      ./?board&among=challenge  the weekly challenge: the Steam group's members by Hunt Score gained this week (any game)
      ./?board&among=friends    only your Steam friends (of the ♡ profile); &among=group: Cheevio's Steam group
@@ -198,6 +199,7 @@
     if (Number.isInteger(appid) && appid > 0) return showGame(input, appid);
     if (params.get("vs")) return showCompare(input, params.get("vs"));
     if (params.has("wrapped")) return showWrapped(input, Number(params.get("wrapped")) || wrappedYear());
+    if (params.has("on-this-day")) return showOnThisDay(input);
     return showProfile(input);
   }
 
@@ -1388,6 +1390,17 @@
     ["no-thoughts", "No Thoughts, Just Vibes", "10 hours in a game without unlocking a single one of its achievements.", true, false],
     ["hunted", "The HUNTED", "Typed sylent, and something started looking for you. You are now being hunted.", true, true],
   ];
+  // The level's milestones (js/xp.js): 5, 10, 25, 50, 75, 100, then every 25 up to the cap. Their cheevos are
+  // generated here (the id-listing command above doesn't see them) and in worker/feat-ids.js: keep the two in
+  // step. Never rename an id (that would lose it), only add.
+  const LEVEL_MILESTONE_CAP = 500;
+  const LEVEL_MILESTONES = [5, 10, 25, 50, 75, 100];
+  for (let n = 125; n <= LEVEL_MILESTONE_CAP; n += 25) LEVEL_MILESTONES.push(n);
+  for (const n of LEVEL_MILESTONES) {
+    SITE_ACHIEVEMENTS.push([`level-${n}`, `Level ${n}`, `Reached Cheevio level ${n}.`, false, false]);
+  }
+  // The level's count of the site cheevos (js/xp.js): their hidden and rare marks live here.
+  window.cheevio.xp.defineFeats(SITE_ACHIEVEMENTS);
   // Hidden ones with a word to type: a clue on their "???" card.
   const CLUES = {
     "hunted": "Meet your maker.",
@@ -1439,6 +1452,7 @@
       + "gravity quick-draw hello-there is-anyone-there coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
       + "keyboard-warrior flowers psychosis amaze snake tails you-bored"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking deal-hunter"],
+    ["The Cheevio level", LEVEL_MILESTONES.map((n) => `level-${n}`).join(" ")],
   ].map(([name, ids]) => [name, ids.split(" ")]);
   /** Text, with any "HUNTED" or "The HUNTED" in it glitching (css: .glitch). */
   function makeGlitchText(tag, className, text) {
@@ -4594,6 +4608,21 @@
         link.title = "Verified Steam profile: open its Stats";
         badges.appendChild(link);
       }
+      // The Cheevio level (js/xp.js): a mini ring and the level, the parts on hover or tap. Only where
+      // their Steam side shows (the worker sends `xp` only then).
+      if (profile.xp) {
+        const summed = window.cheevio.xp.sum(profile.xp);
+        if (summed) {
+          const seen = window.cheevio.xp.level(summed.total);
+          const badge = make("span", "social-badge xp-badge");
+          badge.appendChild(window.cheevio.xp.ring(seen.fraction, 18, 10));
+          badge.append("Cheevio level ", make("strong", "", String(seen.level)));
+          badge.title = `Cheevio level ${seen.level} · ${format.number(summed.total)} XP`;
+          window.cheevio.xp.tip(badge, summed, seen);
+          badges.appendChild(badge);
+          if (self) noteOwnLevel(profile.xp, profile.name, null);   // (own level: the moment it goes up)
+        }
+      }
       if (isOgHunter(profile.number)) {
         const og = make("span", "social-badge social-badge--og", "OG Hunter");
         og.title = `One of Cheevio's first ${format.number(OG_LAST)} hunters`;
@@ -5777,6 +5806,8 @@
       const makeTop = (entry) => {
         const top = make("div", "social-comment-top");
         const person = makePersonLink(entry.author);
+        // Their Steam photo, round, when the worker sends it (their Steam side shows to you).
+        if (entry.author?.avatar) person.prepend(makeImage("comment-avatar", entry.author.avatar));
         // Their hunter number, quiet, after the name (before its online dot).
         if (entry.author?.number) person.querySelector(".hunter")?.append(make("span", "comment-number", `#${format.number(entry.author.number)}`));
         top.append(person, make("span", "social-event-when", format.ago(entry.created)));
@@ -10541,6 +10572,10 @@ Type the name to confirm:`) !== row.name) return;
     });
     const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
     wrapped.textContent = `${wrappedYear()} Wrapped`;
+    const onThisDay = makeNavLink("player-action player-action--on-this-day", { u: player.input, "on-this-day": "" });
+    onThisDay.innerHTML = ON_THIS_DAY_ICON;   // our own constant SVG
+    onThisDay.append("On this day");
+    onThisDay.title = "Your unlocks on this date in past years";
     const refresh = makeRefresh(input);
     // Your own profile (the heart) gets "Challenge a friend": a link to it with an empty vs=, which opens
     // with the compare form ready, so the friend only types their own profile.
@@ -10554,7 +10589,7 @@ Type the name to confirm:`) !== row.name) return;
       challenge.addEventListener("click", () => unlockSite("those-who-come-after"));
     }
     const compare = makeCompareAction(input, profile);
-    const header = makePlayerHeader(profile, wrapped, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
+    const header = makePlayerHeader(profile, wrapped, onThisDay, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
     // Opened from someone's challenge link (?u=…&vs=): the compare form, open, with a note on who's asking.
     const params = new URLSearchParams(location.search);
     if (!own && params.has("vs") && !params.get("vs")) {
@@ -10727,7 +10762,7 @@ Type the name to confirm:`) !== row.name) return;
     : `${seconds / 60} minute${seconds === 60 ? "" : "s"}`);
 
   /**
-   * "Updated 3 minutes ago · ↻ Refresh": loads the player again from Steam. Then it waits out
+   * "Updated 3 minutes ago" and Refresh (a circular-arrow icon): loads the player again from Steam. Then it waits out
    * refreshCooldown(), counting down on the button ("Refresh in 4:32"), except for the owner and VIPs.
    */
   // The icons before "Updated …": a clock, and a clock with a tick for a moment after it was updated.
@@ -10736,6 +10771,10 @@ Type the name to confirm:`) !== row.name) return;
   const CLOCK_DONE_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" '
     + 'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.2 7.2A6.25 6.25 0 1 0 8.8 14.2"/>'
     + '<path d="M8 4.5V8l1.75 1.15"/><path d="M10.4 12.6l1.6 1.6 3.2-3.4"/></svg>';
+  // The icon on the Refresh button itself: a circular arrow.
+  const REFRESH_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" '
+    + 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/>'
+    + '<path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>';
   const JUST_NOW_SECONDS = 60;   // "Updated just now", with the tick, for this long
   const STALE_SECONDS = 24 * 3600;   // older stats than this: "Updated … ago" in amber, and Refresh stands out
 
@@ -10743,11 +10782,15 @@ Type the name to confirm:`) !== row.name) return;
     const box = make("span", "refresh");
     const when = make("span", "refresh-when");
     const icon = make("span", "refresh-icon");
-    const whenText = make("span");
+    const whenText = make("span");   // "Updated … ago" always shows in full, like Refresh
     when.append(icon, whenText);
     let shownIcon = "";
     const button = make("button", "player-action player-action--refresh");
     button.type = "button";
+    const buttonIcon = make("span", "refresh-icon");
+    buttonIcon.innerHTML = REFRESH_ICON;   // our own SVG
+    const buttonLabel = make("span");   // always in full: "Refresh", or the countdown
+    button.append(buttonIcon, buttonLabel);
     box.append(when, button);
     button.addEventListener("click", () => {
       if (refreshWait() || !player.savedAt || player.retrying || lookupWaitsFor(player.profile?.steamid)) return;
@@ -10777,7 +10820,7 @@ Type the name to confirm:`) !== row.name) return;
         : format.date(player.savedAt);
       button.disabled = loading || wait > 0 || out || player.retrying;
       button.classList.toggle("player-action--nudge", stale && !button.disabled);
-      button.textContent = wait > 0 ? `↻ Refresh in ${clock(wait)}` : "↻ Refresh";
+      buttonLabel.textContent = wait > 0 ? `Refresh in ${clock(wait)}` : "Refresh";
       const full = fullRefreshDue(player.fullAt);
       button.title = out
         ? `Not opened today, so a Refresh counts as a new profile: you can open one in ${clock(lookupsWait())}`
@@ -10978,8 +11021,33 @@ Type the name to confirm:`) !== row.name) return;
   /** Avatar, name, level, country and flairs; under them the Steam link and any `actions` (links, buttons). */
   // Cheevio's ring (the logo's "o", assets/mark/) in the link's colour: a faint track, the arc in full.
   const CHEEVIO_ICON = '<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="7.5"><circle cx="16" cy="16" r="11.25" opacity="0.3"/><circle cx="16" cy="16" r="11.25" stroke-linecap="round" stroke-dasharray="45.514 70.686" transform="rotate(-70.901 16 16)"/></svg>';
+  // "On this day": a clock turning back (the day's unlocks in past years).
+  const ON_THIS_DAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/><path d="M12 7v5l3 2"/></svg>';
   // Steam's mark (its "steam" logo glyph), drawn in the link's colour.
   const STEAM_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>';
+
+  /** The action bar at rest shows icons only: hovering or keyboard-focusing an icon shows its
+   *  label in a small bubble above it (css: .action-label), and touch screens keep every label
+   *  inline. Wraps an action's loose text in its label span, leaves its icons (svgs, ::before
+   *  glyphs) in place, and moves the element's title into the bubble as a hint line, so no
+   *  native tooltip doubles it. Idempotent. */
+  function iconizeAction(el) {
+    let label = el.querySelector(":scope > .action-label");
+    const text = [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join("").trim();
+    if (!label && text) {
+      for (const node of [...el.childNodes]) if (node.nodeType === 3) node.remove();
+      label = make("span", "action-label", text);
+      el.appendChild(label);
+    }
+    if (!label) return;
+    if (el.title) {
+      // A title that only repeats the label ("Steam profile" for "Steam") adds nothing.
+      if (!el.title.toLowerCase().startsWith(label.textContent.toLowerCase())) {
+        label.appendChild(make("span", "action-hint", el.title));
+      }
+      el.removeAttribute("title");
+    }
+  }
 
   function makePlayerHeader(profile, ...actions) {
     const header = make("header", `player${profile.champion ? " player--champion" : ""}`);
@@ -11001,6 +11069,7 @@ Type the name to confirm:`) !== row.name) return;
     steamLink.append("Steam");
     steamLink.title = "Steam profile";
     links.append(steamLink, ...actions);
+    [...links.children].forEach(iconizeAction);
     text.appendChild(links);
     header.appendChild(text);
     // The weekly challenge's honours (the crown, rosettes) come with the player's history (/history).
@@ -11066,6 +11135,29 @@ Type the name to confirm:`) !== row.name) return;
   // The Cheevio account a Steam profile is proven to (worker/social.js: by-steam): a strip under the
   // player's header, so their Stats lead to their Profile (and you can follow them from there).
   const cheevioOwners = new Map();   // steamid → the promise of its answer, asked once per page load
+
+  // The Cheevio level on a Steam profile's page: a ring around the avatar, its level on a badge on the
+  // ring, the parts on hover or tap (js/xp.js adds them up; the worker sends them with by-steam).
+  function placeLevelRing(header, xp) {
+    const avatar = header.querySelector(".player-avatar");
+    if (!avatar) return null;
+    const existing = header.querySelector(".xp-ring-wrap");
+    if (existing) return existing;   // (already placed: still the anchor a level-up burst hangs on)
+    const summed = window.cheevio.xp.sum(xp);
+    if (!summed) return null;
+    const seen = window.cheevio.xp.level(summed.total);
+    const wrap = make("span", "xp-ring-wrap");
+    avatar.parentElement.insertBefore(wrap, avatar);
+    wrap.appendChild(avatar);
+    const size = Math.round(avatar.getBoundingClientRect().width) || 80;   // (5rem, 4rem on phones)
+    wrap.appendChild(window.cheevio.xp.ring(seen.fraction, size + 18));
+    const badge = make("span", "xp-ring-badge", String(seen.level));
+    badge.title = `Cheevio level ${seen.level}`;
+    wrap.appendChild(badge);
+    window.cheevio.xp.tip(wrap, summed, seen);
+    return wrap;
+  }
+
   function showCheevioOwner(header, steamid) {
     if (!cheevioOwners.has(steamid)) cheevioOwners.set(steamid, api.account("by-steam", { steamid }).catch(() => null));
     cheevioOwners.get(steamid).then((answer) => {
@@ -11077,7 +11169,7 @@ Type the name to confirm:`) !== row.name) return;
         const mark = makeNavLink("player-verified", hunterTo(name));
         mark.title = `Verified: ${name}'s Cheevio profile`;
         mark.setAttribute("aria-label", mark.title);
-        mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="verified-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a8dff"/><stop offset="1" stop-color="#5ce1ff"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#verified-fill)"/><path d="M7.3 12.4l3 3 6.2-6.4" fill="none" stroke="#04162e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';   // our own SVG
+        mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="verified-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#aa0030"/><stop offset="1" stop-color="#ff5c86"/></linearGradient></defs><circle cx="12" cy="12" r="9.25" fill="none" stroke="url(#verified-fill)" stroke-width="3.5"/><path d="M8.2 12.2l2.5 2.5 5.1-5.3" fill="none" stroke="url(#verified-fill)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';   // our own SVG: the logo's "o" ring with a check, in Cheevio's crimson
         title.after(mark);
       }
       const links = header.querySelector(".player-links");
@@ -11086,10 +11178,66 @@ Type the name to confirm:`) !== row.name) return;
         link.innerHTML = CHEEVIO_ICON;   // our own constant SVG
         link.append("Cheevio");
         link.title = `${name} on Cheevio`;
+        iconizeAction(link);
         links.firstChild ? links.firstChild.after(link) : links.appendChild(link);
       }
       header.after(makeOwnerStrip(answer.account, answer.viewer, steamid));
+      if (answer.account.xp) {
+        const wrap = placeLevelRing(header, answer.account.xp);
+        if (answer.viewer?.self) noteOwnLevel(answer.account.xp, name, wrap);   // (own level: the moment it goes up)
+      }
     });
+  }
+
+  // --- The level-up moment (own level only) -----------------------------------------------------------------
+  // Where the site sees your own level (your ?p= page, your ?u= page with the ring), it keeps the level this
+  // browser last saw (memory, per account name). A higher one pops: the ring bursts where the big ring is
+  // (?u=), the strip at the top everywhere else. First sight is kept silently. The pop-ups' switch
+  // (TOASTS_KEY) applies. The milestones reached unlock either way (unlockSite is idempotent).
+  function noteOwnLevel(xp, name, ringWrap) {
+    const summed = window.cheevio.xp.sum(xp);
+    if (!summed) return;
+    const seen = window.cheevio.xp.level(summed.total);
+    const key = `cheevio.level.${String(name).toLowerCase()}`;
+    const was = memory.get(key, null);
+    memory.set(key, seen.level);
+    for (const n of LEVEL_MILESTONES) if (n <= seen.level) unlockSite(`level-${n}`);
+    if (was == null || seen.level <= was || memory.get(TOASTS_KEY) === "off") return;
+    if (ringWrap && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) showLevelBurst(ringWrap, seen);
+    else showLevelStrip(seen);
+  }
+
+  /** The burst on the big ring (?u=): an expanding crimson ring, the badge pops, a label rises above it. */
+  function showLevelBurst(wrap, seen) {
+    const burst = make("span", "levelup-burst");
+    const label = make("span", "levelup-label");
+    label.append(make("span", "levelup-kicker", "Level up"), make("strong", "levelup-name", `Cheevio level ${seen.level}`));
+    const badge = wrap.querySelector(".xp-ring-badge");
+    wrap.append(burst, label);
+    badge?.classList.add("levelup-pop");
+    setTimeout(() => { burst.remove(); label.remove(); badge?.classList.remove("levelup-pop"); }, 3600);
+  }
+
+  /** The strip at the top (everywhere else): the ring, the level, the way to the next, a line along its edge. */
+  function showLevelStrip(seen) {
+    const strip = make("div", "levelup-strip");
+    strip.setAttribute("role", "status");
+    strip.title = "Click to close";
+    const badge = make("span", "levelup-strip-badge");
+    badge.appendChild(window.cheevio.xp.ring(seen.fraction, 26, 9));
+    badge.appendChild(make("span", "levelup-strip-number", String(seen.level)));
+    const fill = make("span", "levelup-strip-fill");
+    fill.style.width = `${(seen.fraction * 100).toFixed(1)}%`;   // (CSSOM: the CSP allows no style attributes)
+    const bar = make("span", "levelup-strip-bar");
+    bar.appendChild(fill);
+    strip.append(badge, make("span", "levelup-kicker", "Level up"),
+      make("strong", "levelup-name", `Cheevio level ${seen.level}`),
+      make("span", "levelup-next", `${format.number(seen.into)} / ${format.number(seen.needed)} XP to level ${seen.level + 1}`),
+      bar);
+    const leave = () => { strip.classList.add("levelup-out"); setTimeout(() => strip.remove(), 600); };
+    strip.addEventListener("click", leave);
+    document.body.appendChild(strip);
+    setTimeout(leave, 6000);
   }
 
   /**
@@ -11177,7 +11325,7 @@ Type the name to confirm:`) !== row.name) return;
     text = "Copy link", hint = "Copy a link to this page", copied = "Copied!") {
     const button = make("button", "player-action player-action--copy");
     button.type = "button";
-    const label = make("span", "", text);
+    const label = make("span", "action-label", text);   // slides out on hover in the action bar (css: .action-label)
     // A chain link.
     button.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
       + 'stroke-width="1.5" stroke-linecap="round"><path d="M6.8 9.2a2.8 2.8 0 0 0 4 0l2-2a2.8 2.8 0 0 0-4-4l-.7.7"/>'
@@ -11235,7 +11383,15 @@ Type the name to confirm:`) !== row.name) return;
   function updateShareButton(button, profile) {
     const done = player.checked >= profile.games.length;
     button.disabled = !done;
-    button.title = done ? "A picture of these numbers, to post anywhere" : "Available once all your games are checked";
+    const text = done ? "A picture of these numbers, to post anywhere" : "Available once all your games are checked";
+    const label = button.querySelector(":scope > .action-label");
+    if (label) {   // in the icon bar: the bubble's hint line carries it, no native tooltip
+      let hint = label.querySelector(".action-hint");
+      if (!hint) hint = label.appendChild(make("span", "action-hint"));
+      hint.textContent = text;
+    } else {
+      button.title = text;   // outside the bar (Wrapped's big button): the native tooltip
+    }
   }
 
   const fileName = (name, extra = "") =>
@@ -14101,6 +14257,8 @@ Type the name to confirm:`) !== row.name) return;
   function makeAchComment(comment, appid, achId, comments, redraw) {
     const item = make("li", "social-comment");
     const top = make("div", "social-comment-top");
+    // Their Steam photo, round, when the worker sends it (their Steam side shows to you).
+    if (comment.author?.avatar) top.appendChild(makeImage("comment-avatar", comment.author.avatar));
     const person = make("span", "ach-comment-author", comment.author?.name || "Hunter");
     if (comment.author?.number) person.appendChild(make("span", "comment-number", `#${format.number(comment.author.number)}`));
     top.append(person, make("span", "social-event-when", format.ago(comment.created)));
@@ -14201,6 +14359,7 @@ Type the name to confirm:`) !== row.name) return;
       for (const reply of comment.replies) {
         const row = make("li", "comment-reply");
         const rTop = make("div", "social-comment-top");
+        if (reply.author?.avatar) rTop.appendChild(makeImage("comment-avatar", reply.author.avatar));
         rTop.append(make("span", "ach-comment-author", reply.author?.name || "Hunter"),
           make("span", "social-event-when", format.ago(reply.created)));
         row.append(rTop, makeCommentText(reply.text));
@@ -15103,6 +15262,7 @@ Type the name to confirm:`) !== row.name) return;
     swap.innerHTML = COMPARE_ICON;   // our own SVG
     swap.append("Swap sides");
     links.append(swap, makeCopyLink(() => location.href));
+    [...links.children].forEach(iconizeAction);
     page.append(head, links);
 
     // The numbers, row by row: the better one lit up, a bar showing the split.
@@ -15527,6 +15687,116 @@ Type the name to confirm:`) !== row.name) return;
       highlight: null,
       filename: fileName(profile.name, `-${numbers.year}-wrapped`),
     };
+  }
+
+  // --- Player: on this day ----------------------------------------------------------------------------
+
+  /** The profile's unlocks on this month and day in past years, newest year first, and the games
+   *  perfected on this day. From the achievements loaded: every game, once the load has finished. */
+  function onThisDayNumbers(profile) {
+    const today = new Date();
+    const month = today.getMonth();
+    const day = today.getDate();
+    const year = today.getFullYear();
+    // This month and day, but a past year (this year's unlocks today are in "Recent unlocks" already).
+    const onThisDay = (seconds) => {
+      const date = new Date(seconds * 1000);
+      return date.getMonth() === month && date.getDate() === day && date.getFullYear() < year;
+    };
+    const byYear = new Map();
+    for (const item of unlockedAchievements(profile)) {
+      if (!item.time || !onThisDay(item.time)) continue;
+      const when = new Date(item.time * 1000).getFullYear();
+      const entry = byYear.get(when) ?? { year: when, unlocks: [] };
+      entry.unlocks.push(item);
+      byYear.set(when, entry);
+    }
+    const years = [...byYear.values()].sort((a, b) => b.year - a.year);
+    for (const entry of years) entry.unlocks.sort((a, b) => a.time - b.time);
+    // Games whose last missing achievement came on this day in a past year (that final unlock is in
+    // its year's list too, as in Wrapped).
+    const perfected = profile.games.map(summarize)
+      .filter((game) => game.loaded && game.perfect && game.lastUnlock && onThisDay(game.lastUnlock))
+      .sort((a, b) => b.lastUnlock - a.lastUnlock);
+    const total = years.reduce((sum, entry) => sum + entry.unlocks.length, 0);
+    return { years, perfected, total };
+  }
+
+  async function showOnThisDay(input) {
+    const turn = routeTurn;
+    app.replaceChildren(makeLoading("Looking up the profile…"));
+    let profile;
+    try {
+      profile = await loadPlayer(input);
+    } catch (error) {
+      if (turn !== routeTurn) return;   // moved on meanwhile
+      showProfileError(error);
+      return;
+    }
+    const params = new URLSearchParams(location.search);
+    if (!params.has("on-this-day") || params.get("app")) return;   // moved on meanwhile
+    setTitle(`On this day · ${profile.name || "Steam player"}`);
+    if (!profile.public || !profile.games.length) {
+      app.replaceChildren(makeBack(), makeMessage("Nothing to look back on",
+        "Cheevio can only see public profiles with public game details."));
+      return;
+    }
+    if (player.checked < profile.games.length) {
+      // Every game checked first: a day only means something once the whole library is in (as Wrapped).
+      const stillHere = () => {
+        const now = new URLSearchParams(location.search);
+        return now.has("on-this-day") && !now.get("app");
+      };
+      showPlayerLoading(profile, makeBack(), stillHere, () => showOnThisDay(input));
+      return;
+    }
+
+    const when = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric" }).format(new Date());
+    const numbers = onThisDayNumbers(profile);
+    const intro = make("header", "onthisday-intro");
+    intro.appendChild(make("h1", "section-title", `On this day · ${when}`));
+    const status = make("div", "status");
+    const body = make("div", "onthisday");
+    app.replaceChildren(makeBack(), intro, status, body);
+    renderStatus(status, profile);
+
+    if (!numbers.total && !numbers.perfected.length) {
+      body.appendChild(make("p", "games-empty", `Nothing unlocked on ${when} in past years.`));
+      return;
+    }
+
+    // The big numbers.
+    const stats = make("section", "stats stats--onthisday");
+    const tile = (value, label) => {
+      const item = make("div", "stat");
+      item.append(make("span", "stat-value", value), make("span", "stat-label", label));
+      return item;
+    };
+    stats.append(
+      tile(format.number(numbers.total), numbers.total === 1 ? "Unlock on this day" : "Unlocks on this day"),
+      tile(format.number(numbers.years.length), numbers.years.length === 1 ? "Year with unlocks" : "Years with unlocks"),
+      tile(format.number(numbers.perfected.length), numbers.perfected.length === 1 ? "Game perfected that day" : "Games perfected that day"),
+    );
+    body.appendChild(stats);
+
+    // One section per year, newest first.
+    for (const entry of numbers.years) {
+      const section = make("section", "onthisday-year");
+      section.appendChild(make("h2", "section-title", `${entry.year} · ${counted(entry.unlocks.length, "unlock")}`));
+      const list = make("ol", "mini-list");
+      for (const item of entry.unlocks) list.appendChild(makeMiniAchievement(item, false));
+      section.appendChild(list);
+      body.appendChild(section);
+    }
+
+    if (numbers.perfected.length) {
+      const section = make("section", "onthisday-perfected");
+      section.appendChild(make("h2", "section-title", `Perfected on this day (${format.number(numbers.perfected.length)})`));
+      const list = make("ol", "game-list");
+      list.append(...numbers.perfected.map(makeGameRow));
+      section.appendChild(list);
+      body.appendChild(section);
+    }
   }
 
   // --- Start --------------------------------------------------------------------------------------------
