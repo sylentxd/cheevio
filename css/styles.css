@@ -661,7 +661,7 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 /* 5. Player: header, stats, highlights ---------------------------------- */
 
 .player { display: flex; align-items: center; gap: 1.25rem; margin-top: 1rem; }
-.player-avatar { width: 5rem; height: 5rem; border-radius: 0.6rem; background: #111; flex: none; }
+.player-avatar { width: 5rem; height: 5rem; border-radius: 50%; background: #111; flex: none; }
 .player-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
 .player-name { margin: 0; font-size: 1.75rem; font-weight: 600; overflow-wrap: anywhere; }
 /* Linked to a Cheevio account (showCheevioOwner): a verified mark after the name, leading to that profile. */
@@ -2035,7 +2035,7 @@ a.journal-game-link:hover { text-decoration: underline; }
 
 .wrapped-intro { display: grid; justify-items: center; gap: 0.9rem; margin: 1.5rem 0 0; text-align: center; }
 .wrapped-kicker { display: flex; align-items: center; gap: 0.6rem; margin: 0; color: var(--text-soft); font-size: 0.9rem; }
-.wrapped-avatar { width: 1.75rem; height: 1.75rem; border-radius: 0.35rem; background: #111; }
+.wrapped-avatar { width: 1.75rem; height: 1.75rem; border-radius: 50%; background: #111; }
 .wrapped-title {
   margin: 0;
   font-size: clamp(2.5rem, 8vw, 4.5rem);
@@ -2450,7 +2450,7 @@ a.challenge-name:hover { color: var(--perfect); }
 .board-mine a { color: var(--text-soft); }
 .board-mine-rank { color: var(--text); font-size: 1rem; }
 .board-jump { margin-left: 0.4rem; }
-.board-avatar { width: 2.5rem; height: 2.5rem; border-radius: 0.4rem; background: #111; }
+.board-avatar { width: 2.5rem; height: 2.5rem; border-radius: 50%; background: #111; }
 .board-who { display: grid; gap: 0.1rem; min-width: 0; }
 .board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.95rem; }
 .board-line { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
@@ -2969,7 +2969,7 @@ a.challenge-name:hover { color: var(--perfect); }
 }
 .compare-side:hover, .compare-side:focus-visible { border-color: var(--line-hover); background: var(--panel-hover); }
 .compare-side--ahead { border-color: color-mix(in srgb, var(--perfect) 55%, transparent); box-shadow: 0 0 28px -10px var(--perfect); }
-.compare-avatar { width: 4.5rem; height: 4.5rem; border-radius: 0.6rem; background: #111; }
+.compare-avatar { width: 4.5rem; height: 4.5rem; border-radius: 50%; background: #111; }
 .compare-side:first-child .compare-avatar { box-shadow: 0 0 0 2px var(--side-a); }
 .compare-side:last-child .compare-avatar { box-shadow: 0 0 0 2px var(--side-b); }
 .compare-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.2rem; font-weight: 600; }
@@ -3151,7 +3151,7 @@ a.challenge-name:hover { color: var(--perfect); }
 .vip-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 12px; background: #0a0a0a; }
 .vip-row--new { border-color: rgba(167, 139, 250, 0.6); box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.25); }
 .vip-who { display: flex; align-items: center; gap: 0.7rem; flex: 1; min-width: 0; color: var(--text); text-decoration: none; }
-.vip-avatar { width: 2.3rem; height: 2.3rem; border-radius: 8px; flex: none; }
+.vip-avatar { width: 2.3rem; height: 2.3rem; border-radius: 50%; flex: none; }
 .vip-words { display: flex; flex-direction: column; min-width: 0; }
 .vip-words strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; }
 .vip-added { color: var(--text-muted); font-size: 0.75rem; }
@@ -3574,7 +3574,7 @@ html.hunted { overflow-x: clip; }
 @keyframes person-card-in { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) { .person-card { animation: none; } }
 .person-card-top { display: flex; align-items: center; gap: 0.7rem; }
-.person-card-avatar { flex: none; width: 2.6rem; height: 2.6rem; border-radius: 8px; background: var(--panel-hover); object-fit: cover; }
+.person-card-avatar { flex: none; width: 2.6rem; height: 2.6rem; border-radius: 50%; background: var(--panel-hover); object-fit: cover; }
 .person-card-who { min-width: 0; display: grid; gap: 0.1rem; }
 .person-card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 0.95rem; }
 .person-card-online { color: var(--text-muted); font-size: 0.72rem; }
@@ -3912,9 +3912,8 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 /* The Cheevio level (js/xp.js): the ring around a Steam profile's avatar (?u=), the badge on a hunter's
    page (?p=), and the tooltip with the XP's parts (position: fixed, on the body). */
 /* The wrap hugs the avatar exactly (inline-flex kills the line-height gap), so the ring sits centered.
-   The photo itself is cropped to a circle, so square Steam photos fit inside the ring. */
+   The photo is round everywhere (see .player-avatar), so square Steam photos fit inside the ring. */
 .xp-ring-wrap { position: relative; display: inline-flex; line-height: 0; flex: none; }
-.xp-ring-wrap .player-avatar { border-radius: 50%; }
 .xp-ring { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 /* The level number: a small pill on the ring's bottom edge. Its own line-height, because the wrap's is 0. */
 .xp-ring-badge { position: absolute; bottom: -3px; left: 50%; transform: translateX(-50%);

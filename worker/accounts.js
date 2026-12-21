@@ -520,6 +520,9 @@ export class Accounts extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS sign_fails (account TEXT, net TEXT, kind TEXT, failed INTEGER, locked_until INTEGER, at INTEGER,
       PRIMARY KEY (account, net, kind))`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS cleanups (name TEXT PRIMARY KEY, at INTEGER)");
+    // The one-time XP backfill's place (see xpBackfillBatch below): the last account rowid handed out, and
+    // a done flag once every account with a Steam profile has been through.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS xpfill (id INTEGER PRIMARY KEY, cursor INTEGER, done INTEGER)");
     this.cleanFakes();
   }
 
@@ -566,6 +569,33 @@ export class Accounts extends DurableObject {
   /** The Steam profile linked to the account of this name (for a GG on one of its perfect games), or "". */
   steamOf(name) {
     return this.findAccount(name)?.steamid ?? "";
+  }
+
+  // --- The one-time XP backfill (cheevio.js: xpBackfill, on the 15-minute cron) ---------------------------
+  // The games kept before a game's XP was worked out as it is kept still miss theirs. This hands out the
+  // accounts with a Steam profile a few at a time, by their rowid, and keeps the place reached, so a stopped
+  // run starts where it left off. Once every account has been through, the done flag stops it for good.
+  // (An account that links its Steam profile only later is filled by its own profile looks, see xpFacts.)
+
+  /** The next accounts to fill: [{ rowid, steamid }], or { done: true } when there are none left. */
+  xpBackfillBatch(limit) {
+    const row = this.sql.exec("SELECT cursor, done FROM xpfill WHERE id = 1").toArray()[0];
+    if (row?.done) return { done: true, accounts: [] };
+    const accounts = this.sql.exec(`SELECT rowid, steamid FROM accounts WHERE steamid IS NOT NULL AND steamid <> ''
+      AND rowid > ? ORDER BY rowid LIMIT ?`, row?.cursor ?? 0, Math.max(1, Math.min(50, Number(limit) || 1))).toArray()
+      .map((item) => ({ rowid: item.rowid, steamid: item.steamid }));
+    if (!accounts.length) {
+      this.sql.exec("INSERT INTO xpfill (id, cursor, done) VALUES (1, ?, 1) ON CONFLICT (id) DO UPDATE SET done = 1",
+        row?.cursor ?? 0);
+      return { done: true, accounts: [] };
+    }
+    return { done: false, accounts };
+  }
+
+  /** The place reached: the last account rowid whose fill finished (the next batch starts after it). */
+  xpBackfillCursor(rowid) {
+    this.sql.exec(`INSERT INTO xpfill (id, cursor, done) VALUES (1, ?, 0)
+      ON CONFLICT (id) DO UPDATE SET cursor = excluded.cursor`, Number(rowid) || 0);
   }
 
   /**

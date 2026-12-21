@@ -413,6 +413,8 @@ export default {
     // The weekly challenge's honours: last week's top 3, once it's closed (see HONOURS_GRACE).
     ctx.waitUntil(closeLastWeek(env, ctx).catch((error) => console.error("honours:", error)));
     ctx.waitUntil(catchUpGains(env, ctx).catch((error) => console.error("gains catch-up:", error)));
+    // The one-time XP backfill: every account's kept games get their level XP (see xpBackfill below).
+    ctx.waitUntil(xpBackfill(env, ctx).catch((error) => console.error("xp backfill:", error)));
   },
 
   async fetch(request, env, ctx) {
@@ -3575,6 +3577,30 @@ async function fillXp(steamid, env, ctx) {
     const missing = base.games.filter((game) => !base.done[game.appid] && !skipped.has(game.appid)).slice(0, XP_BATCH);
     if (!missing.length) return;
     for (const appid of await xpBatch(store, missing, ctx)) skipped.add(appid);
+  }
+}
+
+// --- The one-time XP backfill ---------------------------------------------------------------------------
+// The games kept before a game's XP was worked out as it is kept (see progress) still miss theirs. The
+// profile answers fill them in lazily (see xpFacts); this walks every account with a Steam profile once,
+// a few each cron run, so nobody's number grows while they wait. Its place is kept in the accounts store
+// (Accounts.xpBackfillBatch), so a stopped run starts where it left off; once through, it never runs again.
+const XP_BACKFILL_EACH = 5;      // accounts one cron run takes at most
+const XP_BACKFILL_MS = 20000;    // and never runs longer than this
+
+async function xpBackfill(env, ctx) {
+  if (!env.ACHIEVEMENTS || !env.ACCOUNTS) return;
+  const accounts = env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts"));
+  const stopAt = Date.now() + XP_BACKFILL_MS;
+  for (;;) {
+    const batch = await accounts.xpBackfillBatch(XP_BACKFILL_EACH)
+      .catch((error) => { console.error("xp backfill batch:", error); return null; });
+    if (!batch || batch.done || !batch.accounts.length) return;
+    for (const { rowid, steamid } of batch.accounts) {
+      if (Date.now() > stopAt) return;   // (the cursor stays at the last finished one: the rest wait for the next run)
+      await fillXp(steamid, env, ctx).catch((error) => console.error("xp backfill:", steamid, error));
+      await accounts.xpBackfillCursor(rowid).catch((error) => console.error("xp backfill cursor:", error));
+    }
   }
 }
 
