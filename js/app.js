@@ -160,11 +160,19 @@
     placeDontPress();
     openTopMenu(false);
     // The top bar's link to this page (?board, ?features) is marked, so you can see where you are.
-    for (const link of document.querySelectorAll(".topbar-nav, .topbar-menu-link")) {
+    // (In the app: the sidebar's links too — buildAppShell.)
+    for (const link of document.querySelectorAll(".topbar-nav, .topbar-menu-link, .app-side-link")) {
       const [page] = new URL(link.href).searchParams.keys();
       if (page && params.has(page)) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
+    // The sidebar's Home has no ?page of its own: it is current when the address has no page either.
+    const homeLink = document.querySelector(".app-side-link[data-app-home]");
+    if (homeLink) {
+      if ([...params.keys()].length) homeLink.removeAttribute("aria-current");
+      else homeLink.setAttribute("aria-current", "page");
+    }
+    drawAppRecents();   // (the app's sidebar; no-op in a browser)
     placeSlider();
     if (params.has("board")) return showBoard();
     if (params.has("why")) {   // the old address of the features page
@@ -8244,6 +8252,20 @@ Type the name to confirm:`) !== row.name) return;
         : "All as they come: nothing changed yet.",
       button("Reset", () => { for (const key of orders) setSetting(key, null); redraw(); }, { disabled: !changed })));
 
+    // The desktop app's own settings (only in the app: buildAppShell).
+    if (appBridge) {
+      const dense = make("input", "settings-switch");
+      dense.type = "checkbox";
+      dense.checked = document.documentElement.classList.contains("app-compact");
+      dense.setAttribute("aria-label", "Compact density");
+      dense.addEventListener("change", () => setAppDensity(dense.checked));
+      const collapsed = document.documentElement.classList.contains("app-side-collapsed");
+      section("The app",
+        row("Compact density", "Less air around the content: more rows on screen.", dense),
+        row("Sidebar", collapsed ? "Collapsed to icons." : "Wide, with names.",
+          button(collapsed ? "Expand" : "Collapse", () => { toggleSidebar(); redraw(); })));
+    }
+
     // Export: the Steam data of the profile on screen (or your ♡ one), as CSV or JSON.
     const exportNote = make("p", "settings-note");
     const exportStatus = make("p", "settings-note");
@@ -8953,7 +8975,13 @@ Type the name to confirm:`) !== row.name) return;
   // The site runs unchanged in a browser. In the app, preload.js puts window.cheevioApp here:
   // native toasts for new notifications, the tray's unread count, the global hotkey, and backups.
   const appBridge = typeof window.cheevioApp === "object" && window.cheevioApp !== null ? window.cheevioApp : null;
-  if (appBridge) document.documentElement.classList.add("in-app");   // css: the app's own look
+  // The app's own small settings, kept in this browser (declared here: buildAppShell runs at once).
+  const APP_SIDE_KEY = "cheevio.appSideCollapsed";
+  const APP_DENSE_KEY = "cheevio.appCompact";
+  if (appBridge) {
+    document.documentElement.classList.add("in-app");   // css: the app's own look
+    buildAppShell();
+  }
   let appBridgePrimed = false;
   function appBridgeAlerts(before, after) {
     if (!appBridge) return;
@@ -8985,18 +9013,274 @@ Type the name to confirm:`) !== row.name) return;
     setInterval(saveBackup, 30 * 60000);
   }
 
+  // The app's own small settings, kept in this browser: the sidebar wide or collapsed to icons,
+  // and the content comfortable or compact (Settings → The app). The keys are declared above,
+  // where the bridge is (buildAppShell runs there at once).
+  function toggleSidebar(force) {
+    const collapsed = force ?? !document.documentElement.classList.contains("app-side-collapsed");
+    document.documentElement.classList.toggle("app-side-collapsed", collapsed);
+    if (collapsed) memory.set(APP_SIDE_KEY, "1"); else memory.remove(APP_SIDE_KEY);
+    const toggle = document.querySelector(".app-side-toggle");
+    if (toggle) {
+      toggle.textContent = collapsed ? "»" : "«";
+      toggle.title = collapsed ? "Expand the sidebar" : "Collapse the sidebar";
+    }
+  }
+  function setAppDensity(compact) {
+    document.documentElement.classList.toggle("app-compact", compact);
+    if (compact) memory.set(APP_DENSE_KEY, "1"); else memory.remove(APP_DENSE_KEY);
+  }
+
+  /** The sidebar's recent profiles and games (the site already keeps them: RECENT_KEY, RECENT_GAMES_KEY). */
+  function drawAppRecents() {
+    const box = document.querySelector(".app-side-recents");
+    if (!box || !appBridge) return;
+    const profiles = memory.get(RECENT_KEY, []).filter(Boolean).map((item) => ({
+      at: item.at || 0, label: item.name || item.input || "Profile",
+      params: { u: item.input || item.steamid } }));
+    const games = memory.get(RECENT_GAMES_KEY, []).filter(Boolean).map((item) => ({
+      at: item.at || 0, label: item.name || `App ${item.appid}`,
+      params: { u: item.input, app: item.appid } }));
+    const items = [...profiles, ...games].filter((item) => item.params.u).sort((a, b) => b.at - a.at).slice(0, 5);
+    box.hidden = !items.length;
+    box.replaceChildren(make("p", "app-side-heading", "Recent"),
+      ...items.map((item) => {
+        const link = makeNavLink("app-side-recent", item.params);
+        link.title = item.label;
+        link.textContent = item.label;
+        return link;
+      }));
+  }
+
+  // --- The app's own shell ---------------------------------------------------------------------------
+  // In the app the site stops looking like a page: a title bar with back/forward, a sidebar with the
+  // pages, a status bar under the content. Built by moving the top bar's own pieces (the site's
+  // renderers find them by their data- attributes wherever they are), so a browser never sees it.
+  function buildAppShell() {
+    if (memory.get(APP_DENSE_KEY)) document.documentElement.classList.add("app-compact");
+    const ICONS = {
+      back: '<path d="M15 5l-7 7 7 7"/>',
+      forward: '<path d="M9 5l7 7-7 7"/>',
+      home: '<path d="M4 11 12 4l8 7"/><path d="M6 9.5V20h12V9.5"/>',
+      board: '<path d="M7 4h10v4a5 5 0 0 1-10 0Z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 13v3M8 20h8M12 16c-2 0-3 1-3 2h6c0-1-1-2-3-2Z"/>',
+      hunt: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>',
+      features: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+      journal: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3Z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>',
+      achievements: '<circle cx="12" cy="9" r="5"/><path d="m9 14-2 7 5-3 5 3-2-7"/>',
+      settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+    };
+    const svg = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+
+    // The title bar: back/forward and the page's name. Windows' own minimize/maximize/close sit at
+    // its right end (main.js: titleBarOverlay); dragging the bar moves the window (css: app-region).
+    const titlebar = make("div", "app-titlebar");
+    const titleButton = (icon, label, onClick) => {
+      const button = make("button", "app-title-btn");
+      button.type = "button";
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.innerHTML = svg(ICONS[icon]);
+      button.addEventListener("click", onClick);
+      return button;
+    };
+    const titleText = make("span", "app-title-text", document.title.replace(/ \| Cheevio$/, ""));
+    titlebar.append(
+      titleButton("back", "Back (Alt+Left)", () => history.back()),
+      titleButton("forward", "Forward (Alt+Right)", () => history.forward()),
+      titleText);
+    document.body.appendChild(titlebar);
+    // The site sets document.title per page (setTitle); the bar shows the same words (home: just "Cheevio").
+    const HOME_TITLE = "Cheevio | Achievement hunting, on your own terms.";
+    const showTitle = () => {
+      titleText.textContent = document.title === HOME_TITLE ? "Cheevio" : document.title.replace(/ \| Cheevio$/, "");
+    };
+    showTitle();
+    const titleTag = document.querySelector("title");
+    if (titleTag) {
+      new MutationObserver(showTitle).observe(titleTag, { childList: true, characterData: true, subtree: true });
+    }
+
+    // The sidebar: the logo, the pages, the profile search, and at the bottom the bell and you.
+    const sidebar = make("aside", "app-sidebar");
+    const logo = document.querySelector(".topbar .logo");
+    if (logo) { logo.dataset.nav = ""; sidebar.appendChild(logo); }   // (home, without a reload)
+    const PAGES = [
+      ["Home", "home", {}, true],
+      ["Scoreboard", "board", { board: "" }],
+      ["Hunt Score", "hunt", { "hunt-score": "" }],
+      ["Features", "features", { features: "" }],
+      ["Hunt journal", "journal", { journal: "" }],
+      ["Achievements", "achievements", { achievements: "" }],
+      ["Settings", "settings", { settings: "" }],
+    ];
+    for (const [label, icon, params, home] of PAGES) {
+      const link = makeNavLink("app-side-link", params);
+      if (home) link.dataset.appHome = "";
+      link.title = label;   // (the word itself when the sidebar is collapsed to icons)
+      link.innerHTML = svg(ICONS[icon]);
+      link.appendChild(make("span", "app-side-label", label));
+      sidebar.appendChild(link);
+    }
+    const recents = make("div", "app-side-recents");
+    recents.hidden = true;
+    sidebar.appendChild(recents);
+    const search = document.getElementById("top-search");
+    if (search) {
+      // A paste button (the app only): a Steam link copied to the clipboard is one click away.
+      const paste = make("button", "app-paste-btn");
+      paste.type = "button";
+      paste.title = "Paste a Steam link from the clipboard and open it";
+      paste.setAttribute("aria-label", "Paste from the clipboard");
+      paste.innerHTML = svg('<rect x="8" y="4" width="8" height="4" rx="1"/><path d="M8 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2"/>');
+      paste.addEventListener("click", async () => {
+        let text = "";
+        try { text = await appBridge.readClipboard?.() || ""; } catch { text = ""; }
+        const input = document.getElementById("top-profile");
+        if (!input || !text.trim()) { paste.title = "The clipboard is empty"; return; }
+        input.value = text.trim();
+        search.requestSubmit();
+      });
+      search.insertBefore(paste, search.querySelector("button"));
+      sidebar.appendChild(search);
+    }
+    const bottom = make("div", "app-side-bottom");
+    for (const selector of ["[data-bell]", "[data-profile-pill]", "[data-feats]"]) {
+      const element = document.querySelector(`.topbar ${selector}`);
+      if (element) bottom.appendChild(element);
+    }
+    sidebar.appendChild(bottom);
+    const sideToggle = make("button", "app-side-toggle", "«");
+    sideToggle.type = "button";
+    sideToggle.title = "Collapse the sidebar";
+    sideToggle.setAttribute("aria-label", "Collapse or expand the sidebar");
+    sideToggle.addEventListener("click", () => toggleSidebar());
+    sidebar.appendChild(sideToggle);
+    document.body.appendChild(sidebar);
+    if (memory.get(APP_SIDE_KEY)) toggleSidebar(true);   // (the saved choice; also sets the button's words)
+    drawAppRecents();
+
+    // The status bar: the app's version, lookups left, the server's load, who's online — and the
+    // small links the website's footer carried.
+    const statusbar = make("footer", "app-statusbar");
+    const version = make("span", "app-status-version", "Cheevio app");
+    appBridge.version?.().then((v) => { if (v) version.textContent = `Cheevio app ${v}`; }).catch(() => {});
+    statusbar.appendChild(version);
+    for (const selector of ["[data-lookups]", "[data-energy]", "[data-online]"]) {
+      const element = document.querySelector(`.topbar-more ${selector}`);
+      if (element) statusbar.appendChild(element);
+    }
+    // Offline (api.js lights this when an answer came from the keep) and the game Steam is running.
+    const offline = make("span", "app-status-offline", "Offline — saved data");
+    offline.hidden = true;
+    const hunting = make("button", "app-status-hunting");
+    hunting.type = "button";
+    hunting.hidden = true;
+    appBridge.onNowHunting?.((game) => {
+      hunting.hidden = !game;
+      if (!game) return;
+      hunting.textContent = `Now hunting: ${game.name}`;
+      hunting.title = "Open this game on Cheevio";
+      hunting.onclick = () => {
+        const mine = myProfile();
+        const input = mine?.input || mine?.steamid || memory.get(RECENT_KEY, [])?.[0]?.input;
+        if (input) go({ u: input, app: game.appid });
+      };
+    });
+    statusbar.append(offline, hunting);
+    const right = make("span", "app-status-right");
+    const privacy = makeNavLink("app-status-link", { privacy: "" });
+    privacy.textContent = "Privacy";
+    const report = make("a", "app-status-link", "Report an issue");
+    report.href = "https://www.sylent.eu/?site=Cheevio#contact";
+    report.target = "_blank";
+    report.rel = "noopener noreferrer";
+    right.append(privacy, report);
+    statusbar.appendChild(right);
+    document.body.appendChild(statusbar);
+
+    // No web behaviours: the right-click menu is the browser's, not the app's (typing stays normal).
+    document.addEventListener("contextmenu", (event) => {
+      if (!event.target.closest("input, textarea, [contenteditable]")) event.preventDefault();
+    });
+
+    buildCommandPalette();
+  }
+
+  // The command palette (Ctrl+K): jump to any page, or to the profile search, without the mouse.
+  function buildCommandPalette() {
+    const ITEMS = [
+      { label: "Home", params: {} },
+      { label: "Scoreboard", params: { board: "" } },
+      { label: "Hunt Score", params: { "hunt-score": "" } },
+      { label: "Features", params: { features: "" } },
+      { label: "Hunt journal", params: { journal: "" } },
+      { label: "Achievements", params: { achievements: "" } },
+      { label: "Settings", params: { settings: "" } },
+      { label: "Privacy", params: { privacy: "" } },
+      { label: "Look up a Steam profile…", run: () => {
+          const search = document.getElementById("top-profile");
+          if (search) { search.focus(); search.select(); }
+        } },
+    ];
+    const box = make("div", "app-palette");
+    box.hidden = true;
+    const panel = make("div", "app-palette-panel");
+    const input = make("input", "app-palette-input");
+    Object.assign(input, { type: "text", placeholder: "Jump to… (Esc to close)", autocomplete: "off", spellcheck: false });
+    input.setAttribute("aria-label", "Jump to a page");
+    const list = make("div", "app-palette-list");
+    panel.append(input, list);
+    box.appendChild(panel);
+    document.body.appendChild(box);
+
+    let shown = [];   // the items the filter left, in order
+    let active = 0;
+    const close = () => { box.hidden = true; };
+    const run = (item) => {
+      close();
+      if (item.params) go(item.params);
+      else item.run?.();
+    };
+    const draw = () => {
+      const query = input.value.trim().toLowerCase();
+      shown = ITEMS.filter((item) => item.label.toLowerCase().includes(query));
+      if (active >= shown.length) active = Math.max(0, shown.length - 1);
+      list.replaceChildren(...shown.map((item, index) => {
+        const row = make("button", "app-palette-item");
+        row.type = "button";
+        row.textContent = item.label;
+        if (index === active) row.classList.add("is-active");
+        row.addEventListener("click", () => run(item));
+        row.addEventListener("pointerenter", () => { if (active !== index) { active = index; draw(); } });
+        return row;
+      }));
+      if (!shown.length) list.appendChild(make("p", "app-palette-empty", "Nothing matches."));
+    };
+    const open = () => { box.hidden = false; input.value = ""; active = 0; draw(); input.focus(); };
+    input.addEventListener("input", () => { active = 0; draw(); });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") { event.preventDefault(); close(); }
+      else if (event.key === "ArrowDown") { event.preventDefault(); active = Math.min(active + 1, shown.length - 1); draw(); }
+      else if (event.key === "ArrowUp") { event.preventDefault(); active = Math.max(active - 1, 0); draw(); }
+      else if (event.key === "Enter") { event.preventDefault(); if (shown[active]) run(shown[active]); }
+    });
+    box.addEventListener("pointerdown", (event) => { if (event.target === box) close(); });
+    document.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (box.hidden) open(); else close();
+      }
+      // Back and forward from the keyboard, as in a browser.
+      if (event.altKey && event.key === "ArrowLeft") { event.preventDefault(); history.back(); }
+      if (event.altKey && event.key === "ArrowRight") { event.preventDefault(); history.forward(); }
+    });
+  }
+
   // --- The hunt journal (desktop app only) ---------------------------------------------------------
   // Notes that stay on this PC: the app keeps them as a file (Documents/Cheevio/journal.json),
   // never sent to Cheevio's server. In a browser there is no journal.
   let journal = { entries: [] };   // { entries: [{ id, at, appid, game, input, text }] }
   const journalSave = () => appBridge?.journalSave?.(JSON.stringify(journal));
-
-  if (appBridge) {
-    // The menu's link to the journal, only in the app.
-    const journalLink = makeNavLink("topbar-menu-link", { journal: "" });
-    journalLink.textContent = "Journal";
-    document.getElementById("topbar-menu")?.appendChild(journalLink);
-  }
 
   /** The journal page (?journal). In a browser: a note saying it belongs to the app. */
   async function showJournal() {

@@ -1916,32 +1916,291 @@ a.journal-game-link:hover { text-decoration: underline; }
 .journal-text { margin: 0.4rem 0 0; color: var(--text-soft); font-size: 0.88rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .journal-empty { color: var(--text-muted); font-size: 0.85rem; }
 
-/* The desktop app (cheevio-app): js/app.js gives <html> the .in-app class. The top bar's page
-   links become separate buttons, like an app's toolbar; the gliding line under them is replaced
-   by the current button's own highlight. Browsers never see any of this. */
-.in-app .topbar { user-select: none; }
-.in-app .topbar input, .in-app .topbar textarea { user-select: text; }
-.in-app .topbar-nav {
-  margin-left: 0.5rem;
-  padding: 0.45rem 0.95rem;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.03);
+/* The desktop app (cheevio-app): js/app.js gives <html> the .in-app class and builds the shell
+   (js/app.js: buildAppShell) — a title bar, a sidebar, a status bar. The window itself scrolls,
+   so all the site's scroll logic keeps working; the chrome is fixed around it. Browsers never
+   see any of this. */
+.in-app {
+  --app-title-h: env(titlebar-area-height, 38px);   /* (Windows' overlay height, main.js: titleBarOverlay) */
+  --app-status-h: 30px;
+  --app-side-w: 232px;
+}
+.in-app body {
+  padding: var(--app-title-h) var(--page-pad) var(--app-status-h) calc(var(--app-side-w) + var(--page-pad));
+  user-select: none;
+  overscroll-behavior: none;
+}
+.in-app input, .in-app textarea, .in-app select, .in-app [contenteditable] { user-select: text; }
+.in-app img { -webkit-user-drag: none; }
+.in-app .topbar, .in-app .site-footer { display: none; }
+
+/* The title bar. Windows' own minimize/maximize/close sit at its right end (titleBarOverlay);
+   dragging the bar moves the window. */
+.in-app .app-titlebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: env(titlebar-area-width, 100%);
+  height: var(--app-title-h);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.5rem;
+  background: #0a0a0a;
+  border-bottom: 1px solid var(--line);
+  -webkit-app-region: drag;
+}
+.in-app .app-title-btn {
+  -webkit-app-region: no-drag;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
   color: var(--text-soft);
-  font-size: 0.92rem;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  cursor: pointer;
 }
-.in-app .topbar-nav:hover, .in-app .topbar-nav:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: var(--line-hover);
+.in-app .app-title-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.in-app .app-title-btn svg { width: 16px; height: 16px; }
+.in-app .app-title-text {
+  margin-left: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The sidebar: the logo, the pages, the search, and at the bottom the bell and you. */
+.in-app .app-sidebar {
+  position: fixed;
+  left: 0;
+  top: var(--app-title-h);
+  bottom: var(--app-status-h);
+  width: var(--app-side-w);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0.7rem 0.6rem;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+.in-app .app-sidebar .logo { padding: 0.2rem 0.45rem 0.8rem; font-size: 1.35rem; }
+.in-app .app-side-link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.48rem 0.6rem;
+  border-radius: 8px;
+  color: var(--text-soft);
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+.in-app .app-side-link svg { width: 17px; height: 17px; flex: none; }
+.in-app .app-side-link:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.in-app .app-side-link[aria-current="page"] { background: rgba(224, 32, 79, 0.14); color: var(--text); }
+.in-app .app-side-link[aria-current="page"] svg { color: var(--perfect); }
+.in-app .app-sidebar .search { margin-top: 0.7rem; }
+.in-app .app-sidebar .search--small { width: 100%; }
+.in-app .app-side-bottom {
+  margin-top: auto;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* The status bar: version, lookups, server load, who's online, the small links. */
+.in-app .app-statusbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--app-status-h);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0 0.8rem;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.in-app .app-status-version { color: var(--text-soft); }
+.in-app .app-status-right { margin-left: auto; display: flex; gap: 0.9rem; }
+.in-app .app-status-link { color: var(--text-muted); text-decoration: none; }
+.in-app .app-status-link:hover { color: var(--text); }
+/* The pills moved here from the top bar, made small. */
+.in-app .app-statusbar .lookups,
+.in-app .app-statusbar .online { margin: 0; font-size: 0.72rem; }
+.in-app .app-statusbar .energy-button { padding: 0.1rem 0.45rem; font-size: 0.72rem; gap: 0.35rem; }
+.in-app .app-statusbar .energy-bar { width: 42px; }
+
+/* Denser than a website: less air around the content. */
+.in-app main { padding: 1rem 0 2.5rem; }
+.in-app .section-title { margin: 1.7rem 0 0.7rem; }
+.in-app .loading { margin: 2rem 0; }
+
+/* Page changes fade in, like an app's views, not a browser's reload. */
+.in-app main > * { animation: app-page-in 0.16s ease-out; }
+@keyframes app-page-in { from { opacity: 0; transform: translateY(5px); } }
+@media (prefers-reduced-motion: reduce) { .in-app main > * { animation: none; } }
+
+/* Thin dark scrollbars. */
+.in-app ::-webkit-scrollbar { width: 10px; height: 10px; }
+.in-app ::-webkit-scrollbar-track { background: transparent; }
+.in-app ::-webkit-scrollbar-thumb { background: #2c2c2c; border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
+.in-app ::-webkit-scrollbar-thumb:hover { background: #454545; background-clip: content-box; border: 2px solid transparent; }
+
+/* The command palette (Ctrl+K). */
+.in-app .app-palette {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 12vh;
+  background: rgba(0, 0, 0, 0.6);
+}
+.in-app .app-palette-panel {
+  width: min(92vw, 30rem);
+  border: 1px solid var(--line-hover);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+}
+.in-app .app-palette-input {
+  width: 100%;
+  padding: 0.8rem 1rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
   color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  outline: none;
+  user-select: text;
 }
-.in-app .topbar-nav[aria-current="page"] {
-  background: rgba(224, 32, 79, 0.14);
-  border-color: var(--brand);
-  color: var(--text);
+.in-app .app-palette-list { max-height: 16rem; overflow-y: auto; padding: 0.35rem; }
+.in-app .app-palette-item {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  cursor: pointer;
 }
-.in-app .topbar-slider { display: none; }
+.in-app .app-palette-item.is-active,
+.in-app .app-palette-item:hover { background: rgba(224, 32, 79, 0.14); color: var(--text); }
+.in-app .app-palette-empty { margin: 0; padding: 0.7rem; color: var(--text-muted); font-size: 0.85rem; }
+
+/* The to-top button clears the status bar. */
+.in-app .to-top { bottom: calc(var(--app-status-h) + 1rem); }
+
+/* The sidebar collapsed to icons (its own toggle, and Settings → The app). Home stays as the
+   first icon, so the wide logo steps out. */
+.in-app.app-side-collapsed { --app-side-w: 60px; }
+.in-app.app-side-collapsed .app-sidebar .logo,
+.in-app.app-side-collapsed .app-side-label,
+.in-app.app-side-collapsed .app-side-recents,
+.in-app.app-side-collapsed .app-sidebar .search { display: none; }
+.in-app.app-side-collapsed .app-side-link { justify-content: center; padding: 0.55rem 0; }
+.in-app.app-side-collapsed .app-side-bottom { flex-direction: column; align-items: center; }
+.in-app.app-side-collapsed .profile-pill-name { display: none; }
+.in-app.app-side-collapsed .feats-pill { display: none; }   /* (its count never fits the narrow rail; the Achievements icon is right above) */
+.in-app .app-side-toggle {
+  margin-top: 0.5rem;
+  padding: 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.in-app .app-side-toggle:hover { color: var(--text); border-color: var(--line-hover); }
+
+/* The sidebar's recents (js/app.js: drawAppRecents). */
+.in-app .app-side-recents { display: flex; flex-direction: column; gap: 1px; margin-top: 0.6rem; }
+.in-app .app-side-heading {
+  margin: 0 0 0.25rem;
+  padding: 0 0.6rem;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.in-app .app-side-recent {
+  padding: 0.3rem 0.6rem;
+  border-radius: 6px;
+  color: var(--text-soft);
+  font-size: 0.82rem;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.in-app .app-side-recent:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+
+/* The paste button in the sidebar's search (the app reads the clipboard, main.js). */
+.in-app .app-paste-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.in-app .app-paste-btn:hover { border-color: var(--line-hover); color: var(--text); }
+.in-app .app-paste-btn svg { width: 15px; height: 15px; }
+
+/* Compact density (Settings → The app). */
+.in-app.app-compact main { padding: 0.6rem 0 1.5rem; }
+.in-app.app-compact .section-title { margin: 1.1rem 0 0.5rem; }
+.in-app.app-compact .loading { margin: 1.2rem 0; }
+
+/* The status bar's offline note and the game Steam is running (main.js watches, js/app.js shows). */
+.in-app .app-status-offline { color: var(--legendary); }
+.in-app .app-status-hunting {
+  max-width: 16rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.in-app .app-status-hunting:hover { border-color: var(--brand); color: var(--text); }
 
 /* "New version of Cheevio on its way" / "Cheevio is updated" (js/updating.js), as on Dealium. */
 .site-updating {

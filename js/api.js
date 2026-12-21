@@ -32,8 +32,35 @@
 
   // `signal`: an AbortSignal that cancels the request (a load that's no longer wanted). A cancelled
   // request throws an error with `aborted` set.
+  //
+  // The desktop app's offline mode (only there: window.cheevioApp exists): every answer is kept in
+  // this browser, and when the helper can't be reached the last one is answered from the keep, so
+  // the app still opens and shows your data without a network. Browsers never keep any of this.
+  const OFFLINE_KEY = "cheevio.offlineCache";
+  const offlineApp = typeof window.cheevioApp === "object" && window.cheevioApp !== null;
+  const offlineRead = () => {
+    try { return JSON.parse(localStorage.getItem(OFFLINE_KEY) || "{}"); } catch { return {}; }
+  };
+  const offlineKeep = (key, data) => {
+    if (!offlineApp) return;
+    try {
+      if (JSON.stringify(data).length > 300000) return;   // (a huge library: too big to keep)
+      const all = offlineRead();
+      all[key] = { at: Date.now(), data };
+      const newest = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
+      for (const old of newest.slice(30)) delete all[old];
+      localStorage.setItem(OFFLINE_KEY, JSON.stringify(all));
+    } catch { /* full or unavailable: no keep */ }
+  };
+  const offlineSaved = (key) => offlineApp ? offlineRead()[key]?.data ?? null : null;
+  const offlineFlag = (on) => {
+    window.cheevioApp?.setOffline?.(on);
+    document.querySelector(".app-status-offline")?.toggleAttribute("hidden", !on);
+  };
+
   async function request(path, params, signal, extra = {}) {
     if (!BASE) throw new Error("Cheevio's Steam helper is not set up yet.");
+    const keepKey = `${path}?${new URLSearchParams(params)}`;
     let response;
     try {
       // The header only when there's a code: other visitors' requests stay plain (no preflight).
@@ -43,6 +70,8 @@
         { signal, headers: Object.keys(headers).length ? headers : undefined });
     } catch (cause) {
       if (cause?.name === "AbortError") throw Object.assign(new Error("Cancelled."), { aborted: true });
+      const saved = offlineSaved(keepKey);
+      if (saved != null) { offlineFlag(true); return saved; }   // (the app, offline: the last answer)
       throw new Error("Couldn't reach Cheevio's Steam helper. Check your connection and try again.");
     }
     const data = await response.json().catch(() => null);
@@ -61,7 +90,10 @@
       if (response.status === 429 || response.status === 503) error.retryAfter = Number(response.headers.get("Retry-After")) || 60;
       throw error;
     }
-    return window.cheevio.printable(data);
+    const out = window.cheevio.printable(data);
+    offlineKeep(keepKey, out);
+    if (offlineApp) offlineFlag(false);
+    return out;
   }
 
   /**
