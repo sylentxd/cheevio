@@ -954,6 +954,12 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .score-badge:empty { display: none; }
 .score-value { color: var(--text); font-weight: 600; }
 .score-label { color: var(--text-muted); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.68rem; }
+/* Three flairs or more: a tighter line with the board's smaller flairs, so the rosettes stay on it. */
+.player-title:has(.flair ~ .flair ~ .flair) { column-gap: 0.4rem; }
+.player-title:has(.flair ~ .flair ~ .flair) .flair { padding-inline: 0.5rem; font-size: 0.65rem; }
+.player-title:has(.flair ~ .flair ~ .flair) .medals { gap: 0.4rem; padding-inline: 0.55rem; }
+.player-title:has(.flair ~ .flair ~ .flair) :is(.country-badge, .level-badge, .score-badge) { padding-inline: 0.45rem; font-size: 0.7rem; }
+.player-title:has(.flair ~ .flair ~ .flair) .score-label { font-size: 0.62rem; }
 .player-links { margin: 0.25rem 0 0; font-size: 0.8125rem; }
 .player-links a { color: var(--text-muted); text-decoration: none; }
 .player-links a:hover { color: var(--text-soft); }
