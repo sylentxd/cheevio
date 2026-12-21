@@ -10260,7 +10260,9 @@ Type the name to confirm:`) !== row.name) return;
     const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
     wrapped.textContent = `${wrappedYear()} Wrapped`;
     const onThisDay = makeNavLink("player-action player-action--on-this-day", { u: player.input, "on-this-day": "" });
-    onThisDay.textContent = "On this day";
+    onThisDay.innerHTML = ON_THIS_DAY_ICON;   // our own constant SVG
+    onThisDay.append("On this day");
+    onThisDay.title = "Your unlocks on this date in past years";
     const refresh = makeRefresh(input);
     // Your own profile (the heart) gets "Challenge a friend": a link to it with an empty vs=, which opens
     // with the compare form ready, so the friend only types their own profile.
@@ -10447,7 +10449,7 @@ Type the name to confirm:`) !== row.name) return;
     : `${seconds / 60} minute${seconds === 60 ? "" : "s"}`);
 
   /**
-   * "Updated 3 minutes ago · ↻ Refresh": loads the player again from Steam. Then it waits out
+   * "Updated 3 minutes ago" and Refresh (a circular-arrow icon): loads the player again from Steam. Then it waits out
    * refreshCooldown(), counting down on the button ("Refresh in 4:32"), except for the owner and VIPs.
    */
   // The icons before "Updated …": a clock, and a clock with a tick for a moment after it was updated.
@@ -10456,6 +10458,10 @@ Type the name to confirm:`) !== row.name) return;
   const CLOCK_DONE_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" '
     + 'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.2 7.2A6.25 6.25 0 1 0 8.8 14.2"/>'
     + '<path d="M8 4.5V8l1.75 1.15"/><path d="M10.4 12.6l1.6 1.6 3.2-3.4"/></svg>';
+  // The icon on the Refresh button itself: a circular arrow.
+  const REFRESH_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" '
+    + 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/>'
+    + '<path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>';
   const JUST_NOW_SECONDS = 60;   // "Updated just now", with the tick, for this long
   const STALE_SECONDS = 24 * 3600;   // older stats than this: "Updated … ago" in amber, and Refresh stands out
 
@@ -10463,11 +10469,15 @@ Type the name to confirm:`) !== row.name) return;
     const box = make("span", "refresh");
     const when = make("span", "refresh-when");
     const icon = make("span", "refresh-icon");
-    const whenText = make("span");
+    const whenText = make("span", "action-label");
     when.append(icon, whenText);
     let shownIcon = "";
     const button = make("button", "player-action player-action--refresh");
     button.type = "button";
+    const buttonIcon = make("span", "refresh-icon");
+    buttonIcon.innerHTML = REFRESH_ICON;   // our own SVG
+    const buttonLabel = make("span", "action-label");
+    button.append(buttonIcon, buttonLabel);
     box.append(when, button);
     button.addEventListener("click", () => {
       if (refreshWait() || !player.savedAt || player.retrying || lookupWaitsFor(player.profile?.steamid)) return;
@@ -10497,7 +10507,7 @@ Type the name to confirm:`) !== row.name) return;
         : format.date(player.savedAt);
       button.disabled = loading || wait > 0 || out || player.retrying;
       button.classList.toggle("player-action--nudge", stale && !button.disabled);
-      button.textContent = wait > 0 ? `↻ Refresh in ${clock(wait)}` : "↻ Refresh";
+      buttonLabel.textContent = wait > 0 ? `Refresh in ${clock(wait)}` : "Refresh";
       const full = fullRefreshDue(player.fullAt);
       button.title = out
         ? `Not opened today, so a Refresh counts as a new profile: you can open one in ${clock(lookupsWait())}`
@@ -10698,8 +10708,21 @@ Type the name to confirm:`) !== row.name) return;
   /** Avatar, name, level, country and flairs; under them the Steam link and any `actions` (links, buttons). */
   // Cheevio's ring (the logo's "o", assets/mark/) in the link's colour: a faint track, the arc in full.
   const CHEEVIO_ICON = '<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="7.5"><circle cx="16" cy="16" r="11.25" opacity="0.3"/><circle cx="16" cy="16" r="11.25" stroke-linecap="round" stroke-dasharray="45.514 70.686" transform="rotate(-70.901 16 16)"/></svg>';
+  // "On this day": a clock turning back (the day's unlocks in past years).
+  const ON_THIS_DAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/><path d="M12 7v5l3 2"/></svg>';
   // Steam's mark (its "steam" logo glyph), drawn in the link's colour.
   const STEAM_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>';
+
+  /** The action bar at rest shows icons only: each action's label slides out on hover or keyboard
+   *  focus, and stays out on touch screens (css: .action-label). Wraps an action's loose text in its
+   *  label span, leaving its icons (svgs, ::before glyphs) in place. Idempotent. */
+  function iconizeAction(el) {
+    if (el.querySelector(".action-label")) return;
+    const text = [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join("").trim();
+    if (!text) return;
+    for (const node of [...el.childNodes]) if (node.nodeType === 3) node.remove();
+    el.appendChild(make("span", "action-label", text));
+  }
 
   function makePlayerHeader(profile, ...actions) {
     const header = make("header", `player${profile.champion ? " player--champion" : ""}`);
@@ -10721,6 +10744,7 @@ Type the name to confirm:`) !== row.name) return;
     steamLink.append("Steam");
     steamLink.title = "Steam profile";
     links.append(steamLink, ...actions);
+    [...links.children].forEach(iconizeAction);
     text.appendChild(links);
     header.appendChild(text);
     // The weekly challenge's honours (the crown, rosettes) come with the player's history (/history).
@@ -10805,6 +10829,7 @@ Type the name to confirm:`) !== row.name) return;
         const link = makeNavLink("player-cheevio", hunterTo(name));
         link.innerHTML = CHEEVIO_ICON;   // our own constant SVG
         link.append("Cheevio");
+        iconizeAction(link);
         link.title = `${name} on Cheevio`;
         links.firstChild ? links.firstChild.after(link) : links.appendChild(link);
       }
@@ -10897,7 +10922,7 @@ Type the name to confirm:`) !== row.name) return;
     text = "Copy link", hint = "Copy a link to this page", copied = "Copied!") {
     const button = make("button", "player-action player-action--copy");
     button.type = "button";
-    const label = make("span", "", text);
+    const label = make("span", "action-label", text);   // slides out on hover in the action bar (css: .action-label)
     // A chain link.
     button.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
       + 'stroke-width="1.5" stroke-linecap="round"><path d="M6.8 9.2a2.8 2.8 0 0 0 4 0l2-2a2.8 2.8 0 0 0-4-4l-.7.7"/>'
@@ -14823,6 +14848,7 @@ Type the name to confirm:`) !== row.name) return;
     swap.innerHTML = COMPARE_ICON;   // our own SVG
     swap.append("Swap sides");
     links.append(swap, makeCopyLink(() => location.href));
+    [...links.children].forEach(iconizeAction);
     page.append(head, links);
 
     // The numbers, row by row: the better one lit up, a bar showing the split.

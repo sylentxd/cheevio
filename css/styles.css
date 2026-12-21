@@ -957,11 +957,10 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .player-links { margin: 0.25rem 0 0; font-size: 0.8125rem; }
 .player-links a { color: var(--text-muted); text-decoration: none; }
 .player-links a:hover { color: var(--text-soft); }
-/* Always one line, whatever the time and the countdown say: too narrow for all of it (a phone), it scrolls sideways,
-   without a scrollbar. (A little padding: focus rings aren't cut off by the scrolling.) */
-.player-links { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.75rem; overflow-x: auto; overflow-y: hidden;
-  scrollbar-width: none; padding: 0.15rem 0.2rem; margin-inline: -0.2rem; }
-.player-links::-webkit-scrollbar { display: none; }
+/* One line when it fits, wrapped onto a second when it doesn't: nothing is ever cut off or hidden
+   behind a sideways scroll. (A little padding: focus rings aren't cut off.) */
+.player-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem;
+  padding: 0.15rem 0.2rem; margin-inline: -0.2rem; }
 .player-links > * { flex: none; white-space: nowrap; }
 /* "2026 Wrapped" and "Share image" next to the Steam link. */
 .player-action {
@@ -1003,6 +1002,20 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .wrapped-intro .button { gap: 0.45rem; }
 .player-links .player-action--wrapped { color: #ff5c86; }
 .player-action--wrapped::before { content: "\2605  "; }
+/* "On this day", with a history icon in front (a clock turning back). */
+.player-action--on-this-day { display: inline-flex; align-items: center; gap: 0.35rem; }
+.player-action--on-this-day svg { flex: none; width: 1.05em; height: 1.05em; }
+/* The action bar at rest shows icons only: a label slides out on hover or keyboard focus, and
+   stays out on touch screens (no hover). js/app.js: iconizeAction wraps the labels. */
+.player-links > * { display: inline-flex; align-items: center; gap: 0.35rem; }
+.player-links .action-label { display: inline-block; max-width: 0; overflow: hidden; white-space: nowrap;
+  opacity: 0; transition: max-width 0.25s ease, opacity 0.2s; }
+.player-links > *:hover .action-label, .player-links > *:focus-visible .action-label { max-width: 14rem; opacity: 1; }
+.player-links .refresh { gap: 0.6rem; }   /* keep the when and the button apart when both labels are out */
+.player-links .refresh-when::after { content: none; }   /* the dot parted the label from Refresh; the gap does it now */
+@media (hover: none), (pointer: coarse) {
+  .player-links .action-label { max-width: none; opacity: 1; }
+}
 
 .stats {
   display: grid;
