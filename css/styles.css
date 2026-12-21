@@ -4148,7 +4148,7 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 
 /* A Steam stats page's Cheevio account (makeOwnerStrip): under the player's header, Profile and Follow. */
 .cheevio-owner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.7rem 1rem;
-  margin: 0.9rem 0 0; padding: 0.65rem 0.8rem 0.65rem 0.7rem; border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--line)); border-radius: 14px;
+  margin: 1.75rem 0 0; padding: 0.65rem 0.8rem 0.65rem 0.7rem; border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--line)); border-radius: 14px;
   background: linear-gradient(100deg, color-mix(in srgb, var(--brand) 16%, transparent), transparent 65%); }
 .cheevio-owner-who { display: flex; align-items: center; gap: 0.7rem; min-width: 0; color: var(--text); text-decoration: none; }
 .cheevio-owner-who:hover strong { text-decoration: underline; }
