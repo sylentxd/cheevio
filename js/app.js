@@ -1382,6 +1382,15 @@
     ["no-thoughts", "No Thoughts, Just Vibes", "10 hours in a game without unlocking a single one of its achievements.", true, false],
     ["hunted", "The HUNTED", "Typed sylent, and something started looking for you. You are now being hunted.", true, true],
   ];
+  // The level's milestones (js/xp.js): 5, 10, 25, 50, 75, 100, then every 25 up to the cap. Their cheevos are
+  // generated here (the id-listing command above doesn't see them) and in worker/feat-ids.js: keep the two in
+  // step. Never rename an id (that would lose it), only add.
+  const LEVEL_MILESTONE_CAP = 500;
+  const LEVEL_MILESTONES = [5, 10, 25, 50, 75, 100];
+  for (let n = 125; n <= LEVEL_MILESTONE_CAP; n += 25) LEVEL_MILESTONES.push(n);
+  for (const n of LEVEL_MILESTONES) {
+    SITE_ACHIEVEMENTS.push([`level-${n}`, `Level ${n}`, `Reached Cheevio level ${n}.`, false, false]);
+  }
   // The level's count of the site cheevos (js/xp.js): their hidden and rare marks live here.
   window.cheevio.xp.defineFeats(SITE_ACHIEVEMENTS);
   // Hidden ones with a word to type: a clue on their "???" card.
@@ -1435,6 +1444,7 @@
       + "gravity quick-draw hello-there is-anyone-there coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
       + "keyboard-warrior flowers psychosis amaze snake tails you-bored"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking deal-hunter"],
+    ["The Cheevio level", LEVEL_MILESTONES.map((n) => `level-${n}`).join(" ")],
   ].map(([name, ids]) => [name, ids.split(" ")]);
   /** Text, with any "HUNTED" or "The HUNTED" in it glitching (css: .glitch). */
   function makeGlitchText(tag, className, text) {
@@ -4602,6 +4612,7 @@
           badge.title = `Cheevio level ${seen.level} · ${format.number(summed.total)} XP`;
           window.cheevio.xp.tip(badge, summed, seen);
           badges.appendChild(badge);
+          if (self) noteOwnLevel(profile.xp, profile.name, null);   // (own level: the moment it goes up)
         }
       }
       if (isOgHunter(profile.number)) {
@@ -10845,9 +10856,11 @@ Type the name to confirm:`) !== row.name) return;
   // ring, the parts on hover or tap (js/xp.js adds them up; the worker sends them with by-steam).
   function placeLevelRing(header, xp) {
     const avatar = header.querySelector(".player-avatar");
-    if (!avatar || header.querySelector(".xp-ring-wrap")) return;
+    if (!avatar) return null;
+    const existing = header.querySelector(".xp-ring-wrap");
+    if (existing) return existing;   // (already placed: still the anchor a level-up burst hangs on)
     const summed = window.cheevio.xp.sum(xp);
-    if (!summed) return;
+    if (!summed) return null;
     const seen = window.cheevio.xp.level(summed.total);
     const wrap = make("span", "xp-ring-wrap");
     avatar.parentElement.insertBefore(wrap, avatar);
@@ -10858,6 +10871,7 @@ Type the name to confirm:`) !== row.name) return;
     badge.title = `Cheevio level ${seen.level}`;
     wrap.appendChild(badge);
     window.cheevio.xp.tip(wrap, summed, seen);
+    return wrap;
   }
 
   function showCheevioOwner(header, steamid) {
@@ -10884,8 +10898,62 @@ Type the name to confirm:`) !== row.name) return;
         links.firstChild ? links.firstChild.after(link) : links.appendChild(link);
       }
       header.after(makeOwnerStrip(answer.account, answer.viewer, steamid));
-      if (answer.account.xp) placeLevelRing(header, answer.account.xp);
+      if (answer.account.xp) {
+        const wrap = placeLevelRing(header, answer.account.xp);
+        if (answer.viewer?.self) noteOwnLevel(answer.account.xp, name, wrap);   // (own level: the moment it goes up)
+      }
     });
+  }
+
+  // --- The level-up moment (own level only) -----------------------------------------------------------------
+  // Where the site sees your own level (your ?p= page, your ?u= page with the ring), it keeps the level this
+  // browser last saw (memory, per account name). A higher one pops: the ring bursts where the big ring is
+  // (?u=), the strip at the top everywhere else. First sight is kept silently. The pop-ups' switch
+  // (TOASTS_KEY) applies. The milestones reached unlock either way (unlockSite is idempotent).
+  function noteOwnLevel(xp, name, ringWrap) {
+    const summed = window.cheevio.xp.sum(xp);
+    if (!summed) return;
+    const seen = window.cheevio.xp.level(summed.total);
+    const key = `cheevio.level.${String(name).toLowerCase()}`;
+    const was = memory.get(key, null);
+    memory.set(key, seen.level);
+    for (const n of LEVEL_MILESTONES) if (n <= seen.level) unlockSite(`level-${n}`);
+    if (was == null || seen.level <= was || memory.get(TOASTS_KEY) === "off") return;
+    if (ringWrap && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) showLevelBurst(ringWrap, seen);
+    else showLevelStrip(seen);
+  }
+
+  /** The burst on the big ring (?u=): an expanding crimson ring, the badge pops, a label rises above it. */
+  function showLevelBurst(wrap, seen) {
+    const burst = make("span", "levelup-burst");
+    const label = make("span", "levelup-label");
+    label.append(make("span", "levelup-kicker", "Level up"), make("strong", "levelup-name", `Cheevio level ${seen.level}`));
+    const badge = wrap.querySelector(".xp-ring-badge");
+    wrap.append(burst, label);
+    badge?.classList.add("levelup-pop");
+    setTimeout(() => { burst.remove(); label.remove(); badge?.classList.remove("levelup-pop"); }, 3600);
+  }
+
+  /** The strip at the top (everywhere else): the ring, the level, the way to the next, a line along its edge. */
+  function showLevelStrip(seen) {
+    const strip = make("div", "levelup-strip");
+    strip.setAttribute("role", "status");
+    strip.title = "Click to close";
+    const badge = make("span", "levelup-strip-badge");
+    badge.appendChild(window.cheevio.xp.ring(seen.fraction, 26, 9));
+    badge.appendChild(make("span", "levelup-strip-number", String(seen.level)));
+    const fill = make("span", "levelup-strip-fill");
+    fill.style.width = `${(seen.fraction * 100).toFixed(1)}%`;   // (CSSOM: the CSP allows no style attributes)
+    const bar = make("span", "levelup-strip-bar");
+    bar.appendChild(fill);
+    strip.append(badge, make("span", "levelup-kicker", "Level up"),
+      make("strong", "levelup-name", `Cheevio level ${seen.level}`),
+      make("span", "levelup-next", `${format.number(seen.into)} / ${format.number(seen.needed)} XP to level ${seen.level + 1}`),
+      bar);
+    const leave = () => { strip.classList.add("levelup-out"); setTimeout(() => strip.remove(), 600); };
+    strip.addEventListener("click", leave);
+    document.body.appendChild(strip);
+    setTimeout(leave, 6000);
   }
 
   /**
