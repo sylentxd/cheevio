@@ -1382,6 +1382,8 @@
     ["no-thoughts", "No Thoughts, Just Vibes", "10 hours in a game without unlocking a single one of its achievements.", true, false],
     ["hunted", "The HUNTED", "Typed sylent, and something started looking for you. You are now being hunted.", true, true],
   ];
+  // The level's count of the site cheevos (js/xp.js): their hidden and rare marks live here.
+  window.cheevio.xp.defineFeats(SITE_ACHIEVEMENTS);
   // Hidden ones with a word to type: a clue on their "???" card.
   const CLUES = {
     "hunted": "Meet your maker.",
@@ -4587,6 +4589,20 @@
         link.append("✓ Steam: ", make("strong", "", steam.name || "profile"));
         link.title = "Verified Steam profile: open its Stats";
         badges.appendChild(link);
+      }
+      // The Cheevio level (js/xp.js): a mini ring and the level, the parts on hover or tap. Only where
+      // their Steam side shows (the worker sends `xp` only then).
+      if (profile.xp) {
+        const summed = window.cheevio.xp.sum(profile.xp);
+        if (summed) {
+          const seen = window.cheevio.xp.level(summed.total);
+          const badge = make("span", "social-badge xp-badge");
+          badge.appendChild(window.cheevio.xp.ring(seen.fraction, 18, 10));
+          badge.append("Cheevio level ", make("strong", "", String(seen.level)));
+          badge.title = `Cheevio level ${seen.level} · ${format.number(summed.total)} XP`;
+          window.cheevio.xp.tip(badge, summed, seen);
+          badges.appendChild(badge);
+        }
       }
       if (isOgHunter(profile.number)) {
         const og = make("span", "social-badge social-badge--og", "OG Hunter");
@@ -10822,6 +10838,26 @@ Type the name to confirm:`) !== row.name) return;
   // The Cheevio account a Steam profile is proven to (worker/social.js: by-steam): a strip under the
   // player's header, so their Stats lead to their Profile (and you can follow them from there).
   const cheevioOwners = new Map();   // steamid → the promise of its answer, asked once per page load
+
+  // The Cheevio level on a Steam profile's page: a ring around the avatar, its level on a badge on the
+  // ring, the parts on hover or tap (js/xp.js adds them up; the worker sends them with by-steam).
+  function placeLevelRing(header, xp) {
+    const avatar = header.querySelector(".player-avatar");
+    if (!avatar || header.querySelector(".xp-ring-wrap")) return;
+    const summed = window.cheevio.xp.sum(xp);
+    if (!summed) return;
+    const seen = window.cheevio.xp.level(summed.total);
+    const wrap = make("span", "xp-ring-wrap");
+    avatar.parentElement.insertBefore(wrap, avatar);
+    wrap.appendChild(avatar);
+    const size = Math.round(avatar.getBoundingClientRect().width) || 80;   // (5rem, 4rem on phones)
+    wrap.appendChild(window.cheevio.xp.ring(seen.fraction, size + 18));
+    const badge = make("span", "xp-ring-badge", String(seen.level));
+    badge.title = `Cheevio level ${seen.level}`;
+    wrap.appendChild(badge);
+    window.cheevio.xp.tip(wrap, summed, seen);
+  }
+
   function showCheevioOwner(header, steamid) {
     if (!cheevioOwners.has(steamid)) cheevioOwners.set(steamid, api.account("by-steam", { steamid }).catch(() => null));
     cheevioOwners.get(steamid).then((answer) => {
@@ -10846,6 +10882,7 @@ Type the name to confirm:`) !== row.name) return;
         links.firstChild ? links.firstChild.after(link) : links.appendChild(link);
       }
       header.after(makeOwnerStrip(answer.account, answer.viewer, steamid));
+      if (answer.account.xp) placeLevelRing(header, answer.account.xp);
     });
   }
 

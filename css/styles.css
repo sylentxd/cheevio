@@ -3907,6 +3907,33 @@ html.hunted { overflow-x: clip; }
 button.social-badge { font-family: inherit; cursor: pointer; }
 button.social-badge:hover, button.social-badge:focus-visible { border-color: var(--line-hover); }
 
+/* The Cheevio level (js/xp.js): the ring around a Steam profile's avatar (?u=), the badge on a hunter's
+   page (?p=), and the tooltip with the XP's parts (position: fixed, appended to the body). */
+.xp-ring-wrap { position: relative; display: inline-block; flex: none; }
+.xp-ring { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.xp-ring-badge { position: absolute; bottom: -4px; left: 50%; transform: translateX(-50%);
+  background: var(--panel); border: 1.5px solid var(--progress); color: var(--text); border-radius: 999px;
+  padding: 0 7px; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.xp-badge { position: relative; color: var(--text-soft); cursor: help;
+  border-color: color-mix(in srgb, var(--progress) 45%, transparent); }
+.xp-badge strong { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.xp-badge svg { flex: none; }
+.xp-badge .xp-ring { position: static; transform: none; }   /* (in the badge the ring sits in the line, not over an avatar) */
+.xp-tip { position: fixed; z-index: 200; width: 23rem; max-width: calc(100vw - 2rem);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 0.6rem;
+  padding: 0.8rem 1rem; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); font-size: 0.8rem; text-align: left; }
+.xp-tip h3 { margin: 0 0 0.15rem; font-size: 0.95rem; color: var(--text); }
+.xp-tip h3 b { color: var(--progress); }
+.xp-tip .xp-next { color: var(--text-soft); font-variant-numeric: tabular-nums; margin-bottom: 0.4rem; }
+.xp-tip .xp-bar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; margin-bottom: 0.6rem; }
+.xp-tip .xp-bar span { display: block; height: 100%; background: var(--progress); border-radius: 999px; }
+.xp-tip .xp-row { display: flex; justify-content: space-between; gap: 0.8rem; padding: 0.18rem 0;
+  color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.xp-tip .xp-row b { color: var(--text); font-weight: 600; white-space: nowrap; }
+.xp-tip .xp-row small { color: var(--text-muted); }
+.xp-tip .xp-total { border-top: 1px solid var(--line); margin-top: 0.35rem; padding-top: 0.35rem; }
+.xp-tip .xp-total b { color: var(--progress); }
+
 /* The profile's header (showSocialProfile): their name, one line under it, their badges, and what you can do on the right. */
 .hunter-head { display: flex; align-items: flex-start; gap: 1rem 1.5rem; padding: 1.6rem 2rem; }
 .social-banner--colour { border-color: color-mix(in srgb, var(--number-b) 22%, #151515); }
