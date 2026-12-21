@@ -10469,14 +10469,14 @@ Type the name to confirm:`) !== row.name) return;
     const box = make("span", "refresh");
     const when = make("span", "refresh-when");
     const icon = make("span", "refresh-icon");
-    const whenText = make("span", "action-label");
+    const whenText = make("span");   // "Updated … ago" always shows in full, like Refresh
     when.append(icon, whenText);
     let shownIcon = "";
     const button = make("button", "player-action player-action--refresh");
     button.type = "button";
     const buttonIcon = make("span", "refresh-icon");
     buttonIcon.innerHTML = REFRESH_ICON;   // our own SVG
-    const buttonLabel = make("span", "action-label");
+    const buttonLabel = make("span");   // always in full: "Refresh", or the countdown
     button.append(buttonIcon, buttonLabel);
     box.append(when, button);
     button.addEventListener("click", () => {
@@ -10713,15 +10713,27 @@ Type the name to confirm:`) !== row.name) return;
   // Steam's mark (its "steam" logo glyph), drawn in the link's colour.
   const STEAM_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>';
 
-  /** The action bar at rest shows icons only: each action's label slides out on hover or keyboard
-   *  focus, and stays out on touch screens (css: .action-label). Wraps an action's loose text in its
-   *  label span, leaving its icons (svgs, ::before glyphs) in place. Idempotent. */
+  /** The action bar at rest shows icons only: hovering or keyboard-focusing an icon shows its
+   *  label in a small bubble above it (css: .action-label), and touch screens keep every label
+   *  inline. Wraps an action's loose text in its label span, leaves its icons (svgs, ::before
+   *  glyphs) in place, and moves the element's title into the bubble as a hint line, so no
+   *  native tooltip doubles it. Idempotent. */
   function iconizeAction(el) {
-    if (el.querySelector(".action-label")) return;
+    let label = el.querySelector(":scope > .action-label");
     const text = [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join("").trim();
-    if (!text) return;
-    for (const node of [...el.childNodes]) if (node.nodeType === 3) node.remove();
-    el.appendChild(make("span", "action-label", text));
+    if (!label && text) {
+      for (const node of [...el.childNodes]) if (node.nodeType === 3) node.remove();
+      label = make("span", "action-label", text);
+      el.appendChild(label);
+    }
+    if (!label) return;
+    if (el.title) {
+      // A title that only repeats the label ("Steam profile" for "Steam") adds nothing.
+      if (!el.title.toLowerCase().startsWith(label.textContent.toLowerCase())) {
+        label.appendChild(make("span", "action-hint", el.title));
+      }
+      el.removeAttribute("title");
+    }
   }
 
   function makePlayerHeader(profile, ...actions) {
@@ -10829,8 +10841,8 @@ Type the name to confirm:`) !== row.name) return;
         const link = makeNavLink("player-cheevio", hunterTo(name));
         link.innerHTML = CHEEVIO_ICON;   // our own constant SVG
         link.append("Cheevio");
-        iconizeAction(link);
         link.title = `${name} on Cheevio`;
+        iconizeAction(link);
         links.firstChild ? links.firstChild.after(link) : links.appendChild(link);
       }
       header.after(makeOwnerStrip(answer.account, answer.viewer, steamid));
@@ -10980,7 +10992,15 @@ Type the name to confirm:`) !== row.name) return;
   function updateShareButton(button, profile) {
     const done = player.checked >= profile.games.length;
     button.disabled = !done;
-    button.title = done ? "A picture of these numbers, to post anywhere" : "Available once all your games are checked";
+    const text = done ? "A picture of these numbers, to post anywhere" : "Available once all your games are checked";
+    const label = button.querySelector(":scope > .action-label");
+    if (label) {   // in the icon bar: the bubble's hint line carries it, no native tooltip
+      let hint = label.querySelector(".action-hint");
+      if (!hint) hint = label.appendChild(make("span", "action-hint"));
+      hint.textContent = text;
+    } else {
+      button.title = text;   // outside the bar (Wrapped's big button): the native tooltip
+    }
   }
 
   const fileName = (name, extra = "") =>
