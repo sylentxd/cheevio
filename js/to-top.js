@@ -1,7 +1,8 @@
-/* Cheevio: to-top.js (the same as Dealium's)
-   A round "↑" button at the bottom right, shown once the page has been scrolled well down
-   (one and a half screens), lifted above the footer bar when that's on screen. It scrolls back to the top and moves keyboard focus there too, so the
-   next Tab starts from the top of the page instead of where the button was. */
+/* Cheevio: to-top.js
+   A round "↑" button beside the page (at the bottom right on phones), shown once the page has been scrolled well
+   down (one and a half screens), lifted above the footer bar when that's on screen. The ring around it fills with
+   how far down the page you are. It scrolls back to the top and moves keyboard focus there too, so the next Tab
+   starts from the top of the page instead of where the button was. */
 
 (() => {
   "use strict";
@@ -12,8 +13,13 @@
   button.title = "Back to top";
   button.setAttribute("aria-label", "Back to top");
   button.innerHTML =
-    '<svg viewBox="0 0 16 16" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" ' +
-    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>';
+    '<svg class="to-top-ring" viewBox="0 0 52 52" aria-hidden="true" fill="none" stroke-width="3">' +
+    '<defs><linearGradient id="to-top-red" x2="1" y2="1"><stop stop-color="#ff5c86"/><stop offset="1" stop-color="#c2003a"/></linearGradient></defs>' +
+    '<circle cx="26" cy="26" r="24" stroke="#2b2b2b"/>' +
+    '<circle cx="26" cy="26" r="24" pathLength="100" stroke="url(#to-top-red)" stroke-linecap="round"/></svg>' +
+    '<svg class="to-top-arrow" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>';
+  const ring = button.querySelector("[pathLength]");
   button.hidden = true;
   button.addEventListener("click", () => {
     window.dispatchEvent(new Event("cheevio:to-top"));   // (counted by js/app.js: the You Bored? cheevo)
@@ -38,7 +44,10 @@
   const update = () => {
     ticking = false;
     button.hidden = window.scrollY < window.innerHeight * 1.5;
-    if (button.hidden || !footer) return;
+    if (button.hidden) return;
+    const read = window.scrollY / (document.documentElement.scrollHeight - window.innerHeight);
+    ring.setAttribute("stroke-dasharray", `${Math.min(100, 100 * read)} 100`);
+    if (!footer) return;
     const bottom = parseFloat(getComputedStyle(button).bottom) || 0;
     const lift = Math.max(0, window.innerHeight - bottom - (footer.getBoundingClientRect().top - GAP));
     button.style.translate = lift ? `0 ${-Math.round(lift)}px` : "";

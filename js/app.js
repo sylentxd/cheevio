@@ -3848,6 +3848,7 @@
         try { await run(); } catch (error) {
           status.textContent = error.message || "That didn't work. Try again.";
           status.classList.add("account-status--error");
+          status.scrollIntoView({ block: "nearest" });   // (a phone: the form is taller than the screen)
           for (const other of box.querySelectorAll("button, input")) other.disabled = false;
           return;
         }
@@ -15252,6 +15253,7 @@
       reveal.append(make("p", "hunt-wheel-says", "The wheel picked"), list, makeResultActions(slice));
       if (!matchMedia("(prefers-reduced-motion: reduce)").matches) reveal.appendChild(makeWheelBurst());
       result.replaceChildren(reveal);
+      reveal.scrollIntoView({ block: "nearest" });   // (a phone: it lands under the screen's edge)
     }
 
     /** Accept the challenge (pinned on Hunt next), Share, Never show this. */
@@ -17305,33 +17307,6 @@
       titleRow.append(makeBoardTitle(country, countries, total), makeCountryPicker(countries, country));
       intro.append(titleRow, tabs);
     }
-    const about = make("p", "board-about");
-    if (among === "friends") {
-      about.append(`${mine.name || "Your profile"} and their Steam friends who have been looked up on Cheevio, ranked by Hunt Score.`);
-    } else if (among === "group") {
-      const link = makeLink("", GROUP_URL, "Cheevio's Steam group");
-      about.append("Members of ", link, " who have been looked up on Cheevio, ranked by Hunt Score.");
-    } else {
-      about.append(country
-        ? `Public Steam profiles from ${countryName(country)} looked up on Cheevio, ranked by Hunt Score once all their games are counted.`
-        : "Public Steam profiles looked up on Cheevio, ranked by Hunt Score once all their games are counted.");
-    }
-    intro.appendChild(about);
-    // Rather not be listed: its own line, the way off (a verified account: worker/social.js, board-hide).
-    if (!among) {
-      const own = api.signedIn();   // (accountInfo comes later than this page)
-      const unlist = make("p", "board-unlist");
-      const go = own && myHunter() ? makeNavLink("button button--small board-unlist-go", { p: myHunter() })
-        : makeNavLink("button button--small board-unlist-go", { account: "" });
-      go.textContent = own ? "Hide me →" : "Make an account →";
-      unlist.append(make("strong", "board-unlist-title", "Rather not be listed?"),
-        make("span", "board-unlist-text", own
-          ? "Hide yourself from your profile's Edit panel (Steam profile linked). You stay counted and keep your rosettes."
-          : "Make a free Cheevio account, link your Steam profile, and hide yourself. You stay counted and keep your rosettes."),
-        go);
-      intro.appendChild(unlist);
-    }
-
     // Only you on your friends board: say why it's lonely, and how to fill it.
     const friendsHint = () => make("p", "board-mine-hint", hidden
       ? "Your Steam friends list is private, so Cheevio can't see who your friends are. Make it public in Steam's privacy settings to compare."
@@ -17353,10 +17328,9 @@
         : "Nobody is on the scoreboard yet. Look up a profile and let it load fully."));
       return;
     }
+    const foot = makeBoardFoot(among, country, mine);
+    const index = players.findIndex((entry) => entry.steamid === mine?.steamid);
     if (among) {
-      const list = make("ol", "board-list");
-      players.forEach((entry, i) => list.appendChild(makeBoardRow(entry, i + 1, entry.steamid === mine?.steamid)));
-      const index = players.findIndex((entry) => entry.steamid === mine?.steamid);
       // Your place among your friends: Among Friends; with at least one of them on Cheevio too: We're in This Together.
       if (among === "friends" && index >= 0) unlockSite("among-friends");
       if (among === "friends" && index >= 0 && players.length > 1) unlockSite("together");
@@ -17389,40 +17363,35 @@
         const friends = new Set(siteState().friends ?? []);
         if (players.filter((entry) => friends.has(entry.steamid)).length >= 3) unlockSite("squad-goals");
       }
-      if (index >= 0) intro.appendChild(makeMyPlace(mine, { rank: index + 1, moved: players[index].moved }, true));
+      const board = makeBoard(players, HUNT_BOARD, mine?.steamid);
+      if (index >= 0) intro.appendChild(makeMyPlace(board, HUNT_BOARD, { ...players[index], rank: index + 1 }, players[index - 1], players[index + 1]));
       else if (among === "group" && mine?.steamid) {
         const join = make("p", "board-mine-hint");
         join.append(`${mine.name || "Your profile"} isn't here yet: `, makeLink("", GROUP_URL, "join the group"), " to climb this board.");
         intro.appendChild(join);
       }
-      app.replaceChildren(intro, list);
+      app.replaceChildren(intro, board, foot);
       if (index >= 0) stickMyPlace(players[index], index + 1);
       return;
     }
-    const list = make("ol", "board-list");
-    players.forEach((entry, i) => list.appendChild(makeBoardRow(entry, i + 1, entry.steamid === mine?.steamid)));
-    const shown = [intro, list];
 
-    // My place: highlighted in the list, or under it when past the top BOARD_SIZE, with a way to jump to it.
+    // My place: highlighted on the board, or under it when past the top BOARD_SIZE, with a way to jump to it.
+    let near = [];
+    let up = me?.above?.at(-1);
+    let down = me?.below?.[0];
+    if (index >= 0) {   // from the list itself (also with an older helper)
+      me = { ...players[index], rank: index + 1 };
+      up = players[index - 1];
+      down = players[index + 1] ?? down;
+    } else if (me) {
+      // Me with the players just around me (those not already in the list above).
+      near = [...(me.above ?? []).filter((entry) => entry.rank > players.length), me, ...(me.below ?? [])];
+    }
+    const board = makeBoard(players, HUNT_BOARD, mine?.steamid, near);
     if (mine?.steamid) {
-      const index = players.findIndex((entry) => entry.steamid === mine.steamid);
-      const inTop = index >= 0;
-      if (inTop) me = { ...players[index], rank: index + 1 };   // from the list itself (also with an older helper)
-      if (me && !inTop) {
-        // Me with the players just around me (those not already in the list above).
-        const around = [
-          ...(me.above ?? []).filter((entry) => entry.rank > players.length).map((entry) => [entry, false]),
-          [me, true],
-          ...(me.below ?? []).map((entry) => [entry, false]),
-        ];
-        const near = make("ol", "board-list board-list--me");
-        for (const [entry, isMe] of around) near.appendChild(makeBoardRow(entry, entry.rank, isMe));
-        // "⋯" only when there's a gap between the list and these.
-        if (around[0][0].rank > players.length + 1) shown.push(make("p", "board-gap", "⋯"));
-        shown.push(near);
-      }
       // In one country's list, only when the player is one of them (no "isn't on the scoreboard" otherwise).
-      if (me || !country) intro.appendChild(makeMyPlace(mine, me, inTop, meHidden));
+      if (me) intro.appendChild(makeMyPlace(board, HUNT_BOARD, me, up, down));
+      else if (!country) intro.appendChild(makeNoPlace(mine, meHidden));
       // Your own country's board (the helper only gives `me` there when you're from it): the top 10, and the top.
       if (country && Number.isInteger(me?.rank)) {
         if (me.rank <= 50) unlockSite("prime-asset");
@@ -17433,14 +17402,48 @@
       intro.appendChild(make("p", "board-mine-hint",
         "Mark your own profile with the ♡ on the home page to see your place here."));
     }
-    app.replaceChildren(...shown);
+    app.replaceChildren(intro, board, foot);
     if (me) stickMyPlace(me, me.rank);
   }
 
-  /** Your place, kept at the bottom of the window while your own row is off the screen. A click goes to the row. */
+  /** Under a board: who's on it, and (everyone's or a country's) the way off it. */
+  function makeBoardFoot(among, country, mine) {
+    const foot = make("div", "board-foot");
+    const about = make("p");
+    foot.appendChild(about);
+    if (among === "friends") {
+      about.append(`${mine.name || "Your profile"} and their Steam friends who have been looked up on Cheevio.`);
+    } else if (among === "group") {
+      about.append("Members of ", makeLink("", GROUP_URL, "Cheevio's Steam group"), " who have been looked up on Cheevio.");
+    } else {
+      // Rather not be listed: the way off (a verified account: worker/social.js, board-hide).
+      const own = api.signedIn();   // (accountInfo comes later than this page)
+      const ask = make("button", "board-unlist", "Rather not be listed?");
+      ask.type = "button";
+      ask.setAttribute("aria-expanded", "false");
+      const how = make("p", "board-unlist-how", own
+        ? "Hide yourself from your profile's Edit panel (Steam profile linked). You stay counted and keep your rosettes. "
+        : "Make a free Cheevio account, link your Steam profile, and hide yourself. You stay counted and keep your rosettes. ");
+      how.hidden = true;
+      const go = makeNavLink("", own && myHunter() ? { p: myHunter() } : { account: "" });
+      go.textContent = own ? "Hide me →" : "Make an account →";
+      how.appendChild(go);
+      ask.addEventListener("click", () => {
+        how.hidden = !how.hidden;
+        ask.setAttribute("aria-expanded", String(!how.hidden));
+      });
+      about.append(`Public Steam profiles${country ? ` from ${countryName(country)}` : ""} looked up on Cheevio, once all their games are counted. `, ask);
+      foot.appendChild(how);
+    }
+    return foot;
+  }
+
+  /** Your place, kept at the bottom of the window once your strip has scrolled away, until you reach your row (none on
+   *  the podium: it's right at the top). A click goes to the row. */
   function stickMyPlace(entry, rank) {
     const row = app.querySelector(".board-row--me");
-    if (!row || !window.IntersectionObserver) return;
+    const strip = app.querySelector(".board-strip");
+    if (!row || !strip || !window.IntersectionObserver) return;
     const bar = make("button", "board-stick");
     bar.type = "button";
     bar.setAttribute("aria-label", `Your place: number ${format.number(rank)}, Hunt Score ${format.number(entry.score)}. Go to your row`);
@@ -17450,10 +17453,14 @@
       make("span", "board-stick-name", entry.name || "Steam player"), make("span", "board-you", "You"), score);
     bar.addEventListener("click", () => jumpToMyRow());
     app.appendChild(bar);
-    new IntersectionObserver(([seen], watch) => {
-      if (!row.isConnected) return watch.disconnect();   // (another page)
-      bar.classList.toggle("board-stick--on", !seen.isIntersecting);
-    }, { threshold: 0.5 }).observe(row);
+    const seen = new Map([[strip, true], [row, true]]);
+    const watch = (target, rootMargin) => new IntersectionObserver((entries, watcher) => {
+      if (!row.isConnected) return watcher.disconnect();   // (another page)
+      seen.set(target, entries.at(-1).isIntersecting);
+      bar.classList.toggle("board-stick--on", !seen.get(strip) && !seen.get(row));
+    }, { threshold: 0.5, rootMargin }).observe(target);
+    watch(strip, "0px 0px 1000000px");   // on the screen, or still to come
+    watch(row, "1000000px 0px 0px");     // on the screen, or already passed
   }
 
   /** Down (or up) to your own row on the scoreboard. */
@@ -17504,6 +17511,9 @@
     return `${Math.max(1, minutes)}m`;
   }
 
+  /** Ends the line under the title (not on phones: css). */
+  const makeRankedBy = () => make("span", "board-ranked-by", ", ranked by Hunt Score");
+
   /** The title for the friends or group board: the trophy, "Scoreboard", and whose board it is
    *  (`emblem`: the weekly challenge's own, this week's). */
   function makeBoardHeading(among, players, emblem) {
@@ -17511,7 +17521,8 @@
     const where = heading.querySelector(".board-where");
     where.replaceChildren(make("span", "board-where-globe", emblem ?? { friends: "👥", group: "🛡️", challenge: "📈" }[among]),
       make("span", "board-where-name", BOARD_CIRCLES[among]));
-    if (players) where.append(` · ${format.number(players)} ${players === 1 ? "hunter" : "hunters"}`);
+    if (players) where.append(` · ${counted(players, "hunter")}`);
+    if (players && among !== "challenge") where.appendChild(makeRankedBy());
     const row = make("div", "board-title-row");
     row.appendChild(heading);
     return row;
@@ -17596,8 +17607,20 @@
     // Group Effort: the members' gains this week add up to 5,000, yours among them.
     if (index >= 0 && players[index].points > 0
       && players.reduce((sum, entry) => sum + (Number(entry.points) || 0), 0) >= 5000) unlockSite("group-effort");
+    // The small columns: unlocks and games, without the one the challenge itself counts.
+    const extra = [["Unlocks", (entry) => entry.unlocks], ["Games", (entry) => entry.games]].filter(([head]) => head !== challenge.label);
+    if (extra.length < 2) extra.unshift(["", () => null]);
+    const kind = {
+      heads: [...extra.map(([head]) => head), challenge.label],
+      value: valueOf,
+      cells: (entry) => [...extra.map(([, of]) => (of(entry) == null ? "" : format.number(of(entry)))), shown(challenge, valueOf(entry))],
+      small: (entry) => `${counted(entry.unlocks, "unlock")} in ${counted(entry.games, "game")}`,
+      mine: (value) => units(challenge, value),
+      gap: (value) => counted(value, ...challenge.unit),
+    };
+    const board = makeBoard(players, kind, mine?.steamid);
     if (index >= 0) {
-      intro.appendChild(makeMyPlace(mine, { rank: index + 1 }, true));
+      intro.appendChild(makeMyPlace(board, kind, { ...players[index], rank: index + 1 }, players[index - 1], players[index + 1]));
     } else if (me && !me.member && valueOf(me) > 0) {
       // Not in the group, but gaining: where they'd stand among the members. The pull to join.
       const place = players.filter((entry) => valueOf(entry) > valueOf(me)).length + 1;
@@ -17617,20 +17640,9 @@
       intro.appendChild(hint);
     }
 
-    if (!players.length) {
-      app.replaceChildren(intro, make("p", "games-empty", "Nobody's on the board this week yet. The first spot is yours!"));
-      return;
-    }
-    const list = make("ol", "board-list");
-    players.forEach((entry, i) => {
-      const row = makeBoardRow({ ...entry, score: valueOf(entry), games: 0, counted: 0 }, i + 1, entry.steamid === mine?.steamid);
-      row.querySelector(".board-score-value").textContent = shown(challenge, valueOf(entry));
-      row.querySelector(".board-score-label").textContent = challenge.label;
-      row.querySelector(".board-meta").textContent = `${format.number(entry.unlocks)} ${entry.unlocks === 1 ? "unlock" : "unlocks"} in `
-        + `${format.number(entry.games)} ${entry.games === 1 ? "game" : "games"} this week`;
-      list.appendChild(row);
-    });
-    app.replaceChildren(intro, list);
+    app.replaceChildren(intro, players.length ? board
+      : make("p", "games-empty", "Nobody's on the board this week yet. The first spot is yours!"));
+    tabs.scrollLeft = tabs.scrollWidth;   // (phones: the tabs are one row that scrolls, this one is the last)
   }
 
   /**
@@ -17650,7 +17662,7 @@
     where.appendChild(make("span", "board-where-name", country ? countryName(country) : "Global"));
     const players = country ? (countries ?? []).find((entry) => entry.code === country)?.players : total;
     if (players) {
-      where.append(` · ${format.number(players)} ${players === 1 ? "hunter" : "hunters"}`);
+      where.append(` · ${counted(players, "hunter")}`, makeRankedBy());
       where.title = "Steam profiles looked up on Cheevio, with all their games counted. The cheevos page's \u201c% of hunters\u201d counts "
         + "everyone who has earned cheevos on Cheevio lately instead, so its number differs.";
     }
@@ -17735,28 +17747,58 @@
     return menu;
   }
 
-  /** "You're #12 · Jump to me", or why you aren't on the scoreboard yet. */
-  function makeMyPlace(mine, me, inTop, hiddenSelf = false) {
+  /** Why you aren't on the scoreboard (yet). */
+  function makeNoPlace(mine, hiddenSelf) {
     const line = make("p", "board-mine");
-    if (!me && hiddenSelf) {
+    if (hiddenSelf) {
       // Hidden by its own verified account (worker/social.js: board-hide): still counted, only not shown.
       line.append(`${mine.name || "Your profile"} is hidden from the scoreboard. It's still counted: `,
         myHunter() ? makeNavLink("", { p: myHunter() }) : makeNavLink("", { account: "" }), " to show it again.");
       line.querySelector("a").textContent = myHunter() ? "edit your profile" : "sign in";
       return line;
     }
-    if (!me) {
-      line.append(`${mine.name || "Your profile"} isn't on the scoreboard yet. `,
-        makeNavLink("", { u: mine.input }), " and let all its games load.");
-      line.querySelector("a").textContent = "Open it";
-      return line;
-    }
-    const jump = make("button", "button button--small board-jump", "Jump to me");
-    jump.type = "button";
-    jump.addEventListener("click", jumpToMyRow);
-    line.append("You're ", make("strong", "board-mine-rank", `#${format.number(me.rank)}`),
-      inTop ? "" : ` (outside the top ${BOARD_SIZE})`, " ", ...(me.moved ? [makeMoved(me.moved), " "] : []), jump);
+    line.append(`${mine.name || "Your profile"} isn't on the scoreboard yet. `,
+      makeNavLink("", { u: mine.input }), " and let all its games load.");
+    line.querySelector("a").textContent = "Open it";
     return line;
+  }
+
+  /**
+   * Your own strip above a board: your place and score, how far the hunter above you is (`up`; in first place, your
+   * lead over `down`), and a button to your row (not when you're on the podium, right under it).
+   */
+  function makeMyPlace(board, kind, me, up, down) {
+    const strip = make("div", "board-strip");
+    const place = make("span", "board-place");
+    place.appendChild(make("strong", "board-strip-rank", `#${format.number(me.rank)}`));
+    if (me.moved) place.appendChild(makeMoved(me.moved));
+    const who = make("span", "board-strip-who");
+    who.append(make("strong", "board-name", me.name || "Steam player"), make("span", "", kind.mine(kind.value(me))));
+    strip.append(place, makeImage("board-avatar", me.avatar), who);
+    const other = up ?? (me.rank === 1 ? down : null);
+    if (other) {
+      const mine = kind.value(me);
+      const theirs = kind.value(other);
+      const next = make("span", "board-strip-next");
+      const text = make("span", "board-name");
+      const name = other.name || "Steam player";
+      if (up) text.append(make("strong", "", kind.gap(theirs - mine + 1)), ` to pass ${name}`);
+      else if (mine > theirs) text.append(make("strong", "", kind.gap(mine - theirs)), ` ahead of ${name}`);
+      else text.append(`Level with ${name}`);
+      // The bar goes from the hunter behind you to the one ahead.
+      const from = down ? kind.value(down) : 0;
+      const bar = makeProgressBar(up && theirs > from ? (100 * (mine - from)) / (theirs - from) : 100);
+      bar.setAttribute("aria-hidden", "true");   // (the words say it)
+      next.append(text, bar);
+      strip.appendChild(next);
+    }
+    if (board.querySelector(".board-row--me")) {
+      const jump = make("button", "button button--small board-jump", "Jump to me");
+      jump.type = "button";
+      jump.addEventListener("click", jumpToMyRow);
+      strip.appendChild(jump);
+    }
+    return strip;
   }
 
   let boardSince = "";   // the day the board's moves are counted from ("2026-12-10")
@@ -17771,7 +17813,7 @@
     return mark;
   }
 
-  const PODIUM = 3;   // the first places get a trophy and a row in their medal's colour
+  const PODIUM = 3;   // the first places stand on the podium
 
   /** A trophy in the medal's colour (CSS sets it), with the place on the cup. */
   function trophySvg(position) {
@@ -17787,44 +17829,108 @@
     </svg>`;
   }
 
-  /** One row: position (a trophy for the top 3), avatar, name with country and level pills, the Hunt Score. Opens the profile. */
-  function makeBoardRow(entry, position, isMe = false) {
-    const row = make("li");
-    const top = position <= PODIUM;
-    const link = makeNavLink(`board-row${top ? ` board-row--top board-row--${position}` : ""}${isMe ? " board-row--me" : ""}`
-      + `${entry.champion ? " board-row--champion" : ""}`, { u: entry.steamid });
+  /** What a board shows of a player: its three columns (the last is the score it ranks by), the small line on the podium,
+   *  and the words in your own strip. The weekly challenge has its own (showChallenge). */
+  const HUNT_BOARD = {
+    heads: ["Games", "Counted", "Hunt Score"],
+    value: (entry) => entry.score,
+    cells: (entry) => [entry.games ? format.number(entry.games) : "", format.ago(entry.counted), format.number(entry.score)],
+    small: (entry) => (entry.games ? counted(entry.games, "game") : ""),
+    mine: (score) => `${format.number(score)} Hunt Score`,
+    gap: (points) => format.number(points),
+  };
+
+  /**
+   * A board's players: the first three on a podium, everyone after them in one table under its headings (fewer than
+   * three: only the table). `near`: you and the players around you, when you're past the end of the list.
+   */
+  function makeBoard(players, kind, mineId, near = []) {
+    const podium = make("ol", "board-podium");
+    const list = make("ol", "board-list");
+    list.start = players.length < PODIUM ? 1 : PODIUM + 1;
+    players.forEach((entry, i) => {
+      const isMe = entry.steamid === mineId;
+      if (i + 1 < list.start) podium.appendChild(makePodiumPlace(entry, i + 1, isMe, kind));
+      else list.appendChild(makeBoardRow(entry, i + 1, isMe, kind));
+    });
+    const heads = make("div", "board-heads");
+    heads.setAttribute("aria-hidden", "true");   // (each row says them itself)
+    heads.append(...["#", "Hunter", ...kind.heads].map((head) => make("span", "", head)));
+    const table = make("div", "board-table");
+    table.append(heads, list);
+    if (near.length) {
+      const own = make("ol", "board-list");
+      for (const entry of near) own.appendChild(makeBoardRow(entry, entry.rank, entry.steamid === mineId, kind));
+      // "⋯" only when there's a gap between the list and these.
+      if (near[0].rank > players.length + 1) table.appendChild(make("p", "board-gap", "⋯"));
+      table.appendChild(own);
+    }
+    const board = make("div", "board");
+    if (podium.children.length) board.appendChild(podium);
+    if (list.children.length || near.length) board.appendChild(table);
+    return board;
+  }
+
+  /** What the podium and the table both show of a player: the link to the profile, picture, name and tags. */
+  function boardPlayer(entry, isMe, className) {
+    const link = makeNavLink(`${className}${isMe ? ` ${className}--me` : ""}${entry.champion ? ` ${className}--champion` : ""}`, { u: entry.steamid });
     link.addEventListener("click", () => { fromBoard = true; });   // Eeny, Meeny, Miny, Moe
-    const pos = make("span", "board-pos", top ? "" : String(position));
+    const tags = [
+      makeCountryBadge(entry.country),
+      Number.isInteger(entry.level) && makeLevelBadge(entry.level),
+      // Every flair the player has, as on their profile: Developer, Friend of Cheevio, then Grand Collector.
+      ...flairsFor(entry.steamid).map((flair) => makeFlair(flair)),
+      entry.games >= EXPEDITION_LIBRARY && makeHoardFlair(),
+      entry.champion && makeChampionFlair(entry.championFor),
+      isMe && make("span", "board-you", "You"),   // after the flairs, so a long name never hides it
+      makeMedals(entry.medals),   // in a row at the far right, apart from the flairs (CSS)
+    ].filter(Boolean);
+    return {
+      link, tags,
+      avatar: crownAvatar(makeImage("board-avatar", entry.avatar), entry.champion),
+      name: make("span", "board-name", entry.name || "Steam player"),
+    };
+  }
+
+  /** One column of a player: its value, with the heading for screen readers. */
+  function makeBoardCell(kind, column, entry) {
+    const cell = make("span", column === 2 ? "board-score" : "board-cell");
+    const text = kind.cells(entry)[column];
+    if (text) cell.append(make("span", "sr-only", `${kind.heads[column]} `), text);
+    return cell;
+  }
+
+  /** A place on the podium: a card in its medal's colour. */
+  function makePodiumPlace(entry, place, isMe, kind) {
+    const { link, avatar, name, tags } = boardPlayer(entry, isMe, "board-card");
+    const face = make("span", "board-face");
+    face.append(avatar, make("span", "board-face-place", String(place)));
+    const pills = make("span", "board-tags");
+    pills.append(...tags);
+    link.append(face, name, pills, makeBoardCell(kind, 2, entry), make("span", "board-small", kind.small(entry)));
+    if (entry.moved) link.appendChild(makeMoved(entry.moved));
+    const item = make("li", `board-step board-step--${place}`);
+    item.appendChild(link);
+    return item;
+  }
+
+  /** One row of the table: place (a trophy for the top 3, on a board too small for a podium), picture, name with its tags, the columns. */
+  function makeBoardRow(entry, position, isMe, kind) {
+    const { link, avatar, name, tags } = boardPlayer(entry, isMe, "board-row");
+    const top = position <= PODIUM;
+    const pos = make("span", `board-pos${top ? ` board-pos--${position}` : ""}`, top ? "" : String(position));
     if (top) {
       pos.innerHTML = trophySvg(position);   // our own SVG, the number is an integer
+      pos.setAttribute("role", "img");
       pos.setAttribute("aria-label", `Place ${position}`);
     }
     const place = make("span", "board-place");
     place.appendChild(pos);
     if (entry.moved) place.appendChild(makeMoved(entry.moved));
-    link.append(place, crownAvatar(makeImage("board-avatar", entry.avatar), entry.champion));
-    const who = make("span", "board-who");
-    // The name, then the country and level pills (as on a profile); the name gives way when space is short.
     const line = make("span", "board-line");
-    line.appendChild(make("span", "board-name", entry.name || "Steam player"));
-    const country = makeCountryBadge(entry.country);
-    if (country) line.appendChild(country);
-    if (Number.isInteger(entry.level)) line.appendChild(makeLevelBadge(entry.level));
-    // Every flair the player has, as on their profile: Developer, Friend of Cheevio, then Grand Collector.
-    for (const flair of flairsFor(entry.steamid)) line.appendChild(makeFlair(flair));
-    if (entry.games >= EXPEDITION_LIBRARY) line.appendChild(makeHoardFlair());
-    if (entry.champion) line.appendChild(makeChampionFlair(entry.championFor));
-    if (isMe) line.appendChild(make("span", "board-you", "You"));   // after the flairs, so a long name never hides it
-    const medals = makeMedals(entry.medals);
-    if (medals) line.appendChild(medals);   // at the line's far right, apart from the flairs (CSS)
-    who.append(line);
-    const meta = [];
-    if (entry.games) meta.push(counted(entry.games, "game"));
-    if (entry.counted) meta.push(`counted ${format.ago(entry.counted)}`);
-    who.append(make("span", "board-meta", meta.join(" · ")));
-    const points = make("span", "board-score");
-    points.append(make("span", "board-score-value", format.number(entry.score)), make("span", "board-score-label", "Hunt Score"));
-    link.append(who, points);
+    line.append(name, ...tags);
+    link.append(place, avatar, line, ...[0, 1, 2].map((column) => makeBoardCell(kind, column, entry)));
+    const row = make("li");
     row.appendChild(link);
     return row;
   }
