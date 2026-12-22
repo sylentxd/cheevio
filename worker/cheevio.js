@@ -284,6 +284,7 @@ const LIMITS = { all: 300, profile: 10 };
 // Requests per visitor per day (from midnight UTC). Each /progress request can make up to BATCH calls
 // to Steam with the key (the global percentages need none), and the key allows about 100,000 a day:
 // 1,000 requests is about 25,000 games, a quarter of that at most.
+const ACCOUNTS_A_DAY = 3;   // new Cheevio accounts per network a day (they use up the OG Hunter numbers)
 const DAILY_LIMITS = { all: 1000 };
 // Key calls per visitor per day (from midnight UTC): the calls for players' achievements and owned
 // games, the ones that grow with use (profile lookups have their own waits). Past it, that visitor's
@@ -514,6 +515,9 @@ export default {
         network: visitor,
         memberHere: (account) => board(env, (it) => it.presence(visitor, Date.now(), account)),
         // This network's use of today's limits (its DailyCounter), for the owner's look at an account.
+        // A new account from this network: a place taken (true; false: none left today), or given back (false).
+        accountSlot: (take) => (env.DAILY_LIMIT && !exempt
+          ? dailyCounter(env.DAILY_LIMIT, visitor).accountSlot(take, ACCOUNTS_A_DAY).catch(() => true) : true),
         usageToday: () => (env.DAILY_LIMIT ? dailyCounter(env.DAILY_LIMIT, visitor).usage() : null),
         // A verified account hides its Steam profile from the scoreboard, or shows it again (true, false; null: asks).
         boardHide: (steamid, hide) => board(env, (it) => it.selfHide(steamid, hide)),
@@ -1210,9 +1214,13 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     }
     // The weekly challenge: what these games gained this week (from the answer itself: no calls).
     const week = challengeWeek();
-    const gained = games.map((item) => ({ appid: item.appid, ...weekGain(item.achievements, week) }))
-      .filter((item) => item.unlocks > 0);
-    if (gained.length && !quiet) ctx.waitUntil(board(env, (it) => it.gainsNote(week.key, steamid, gained)));
+    // (And last week's, until its honours are given: unlocks made then but only loaded now, see HONOURS_GRACE.)
+    const weeks = Date.now() / 1000 < week.start + HONOURS_GRACE ? [challengeWeek(week.start - 1), week] : [week];
+    for (const which of quiet ? [] : weeks) {
+      const gained = games.map((item) => ({ appid: item.appid, ...weekGain(item.achievements, which) }))
+        .filter((item) => item.unlocks > 0);
+      if (gained.length) ctx.waitUntil(board(env, (it) => it.gainsNote(which.key, steamid, gained)));
+    }
     // The Hunt Score: these games' points, counted here from Steam's own answers. A game Steam won't
     // answer for (even after a retry) counts 0, as on the page: else one such game, and some always
     // fail, would keep the player off the scoreboard for good.
@@ -1790,7 +1798,7 @@ async function scoreboard(url, env, ctx, cors) {
 }
 
 /** The hunters who finished one game first: GET /fastest?appid=440 → { players: [{ steamid, name, avatar, at }] }.
- *  From the weekly gains (perfect: the game's main set was finished that week; last: its final unlock's time),
+ *  From `finishes` (when each player finished the game's main set, kept for good),
  *  so only finishes Cheevio has seen count. No Steam calls; kept a minute, like /scoreboard. */
 async function fastest(url, env, ctx, cors) {
   const appid = Math.floor(Number(url.searchParams.get("appid"))) || 0;
@@ -2016,6 +2024,11 @@ export class Scoreboard extends DurableObject {
     // made itself. No Steam ID and no address: only that id, when it last said, and its cheevos' ids.
     this.sql.exec("CREATE TABLE IF NOT EXISTS feat_hunters (hunter TEXT PRIMARY KEY, seen INTEGER)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS feat_holders (hunter TEXT, feat TEXT, PRIMARY KEY (hunter, feat))");
+    // Who finished which game, and when (Fastest hunters): kept for good, as the weekly gains go after CHALLENGE_WEEKS.
+    if (!this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'finishes'").toArray().length) {
+      this.sql.exec("CREATE TABLE finishes (appid INTEGER, steamid TEXT, at INTEGER, PRIMARY KEY (appid, steamid))");
+      this.sql.exec("INSERT INTO finishes SELECT appid, steamid, MIN(last) FROM gains WHERE perfect = 1 GROUP BY appid, steamid");
+    }
     this.purgeHugeLibraries();
   }
 
@@ -2086,6 +2099,12 @@ export class Scoreboard extends DurableObject {
     return { days, now, total: this.total().players };
   }
 
+  /** A game's main set finished at `at` (Unix seconds): kept for good, the first time counts (Fastest hunters). */
+  noteFinish(appid, steamid, at) {
+    this.sql.exec(`INSERT INTO finishes (appid, steamid, at) VALUES (?, ?, ?)
+      ON CONFLICT (appid, steamid) DO UPDATE SET at = MIN(at, excluded.at)`, appid, steamid, at);
+  }
+
   /**
    * Note what a player gained this week in some games ([{ appid, points, unlocks, last, perfect, best }], see weekGain);
    * nothing for a player taken off the scoreboard. A game's row is replaced: it's counted whole each time.
@@ -2098,6 +2117,7 @@ export class Scoreboard extends DurableObject {
           last = excluded.last, perfect = excluded.perfect, best = excluded.best`,
         week, steamid, appid, points, unlocks, last, perfect, best);
     }
+    for (const { appid, last, perfect = 0, finished = 0 } of games) if (perfect) this.noteFinish(appid, steamid, finished || last);
     // Weeks older than CHALLENGE_WEEKS: not shown any more.
     const oldest = new Date(Date.parse(week) - CHALLENGE_WEEKS * 7 * DAY * 1000).toISOString().slice(0, 10);
     this.sql.exec("DELETE FROM gains WHERE week < ?", oldest);
@@ -2515,11 +2535,11 @@ export class Scoreboard extends DurableObject {
   /** The hunters who finished one game first (the /fastest endpoint): [{ steamid, name, avatar, at }] (at: when
    *  they finished, unix seconds), the earliest first. Hidden and veiled players are left out, as on the boards. */
   fastest(appid) {
-    return this.sql.exec(`SELECT p.steamid, p.name, p.avatar, MAX(g.last) AS at FROM gains g
+    return this.sql.exec(`SELECT p.steamid, p.name, p.avatar, g.at FROM finishes g
       JOIN players p ON p.steamid = g.steamid
-      WHERE g.appid = ? AND g.perfect = 1 AND p.rules = ? AND p.score > 0 AND p.${SHOWN}
+      WHERE g.appid = ? AND p.rules = ? AND p.score > 0 AND p.${SHOWN}
         AND p.steamid NOT IN (SELECT steamid FROM hidden)
-      GROUP BY p.steamid ORDER BY at ASC LIMIT 10`, appid, SCORE_RULES).toArray();
+      ORDER BY g.at ASC LIMIT 10`, appid, SCORE_RULES).toArray();
   }
 
   /** A hunter's cheevos out of the counts: a deleted account's, or a browser's now counted under its account. */
@@ -2633,6 +2653,7 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("DELETE FROM points WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM history WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM gains WHERE steamid = ?", steamid);
+    this.sql.exec("DELETE FROM finishes WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM honours WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM expeditions WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM preload WHERE steamid = ?", steamid);
@@ -3152,20 +3173,26 @@ async function preloadRun(params, env, ctx) {
 
 const DEPLOY_REPO = "sylentxd/cheevio";   // keep in step with js/updating.js and .github/workflows/deploy.yml
 const DEPLOY_WORKFLOW = "deploy.yml";
-const DEPLOY_SECONDS = 10;                // GitHub is asked at most this often per data centre
+const DEPLOY_SECONDS = 10;                // GitHub is asked at most this often per data centre (with GITHUB_TOKEN)
+const DEPLOY_SECONDS_NO_TOKEN = 90;       // without it: GitHub allows only 60 questions an hour
 
 async function deployStatus(env, ctx, cors) {
-  const run = await cached(ctx, "deploy", async () => {
+  // GitHub refused lately: the last finished run meanwhile (never one under way, which would look stuck).
+  const last = () => cacheGet("deploy/last").catch(() => null);
+  const seconds = env.GITHUB_TOKEN ? DEPLOY_SECONDS : DEPLOY_SECONDS_NO_TOKEN;
+  const asked = await cached(ctx, "deploy", async () => {
     const headers = { Accept: "application/vnd.github+json", "User-Agent": "cheevio-helper" };
     if (env.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
     const response = await fetch(
       `https://api.github.com/repos/${DEPLOY_REPO}/actions/workflows/${DEPLOY_WORKFLOW}/runs?per_page=1`, { headers });
-    if (!response.ok) return null;   // not kept: asked again next time
+    if (!response.ok) return { refused: true };   // (kept too: asking again at once would only be refused again)
     const latest = (await response.json())?.workflow_runs?.[0];
     return latest
       ? { id: latest.id, status: latest.status, conclusion: latest.conclusion, started: latest.run_started_at || latest.created_at }
       : { run: null };
-  }, DEPLOY_SECONDS).catch(() => null);
+  }, seconds).catch(() => null);
+  const run = !asked || asked.refused ? await last() : asked;
+  if (run === asked && run?.status === "completed") ctx.waitUntil(cachePut("deploy/last", run, DAY));
   if (!run) return reply({ error: "GitHub didn't answer." }, 502, cors);
   return reply(run, 200, { ...cors, "Cache-Control": "no-store" });
 }
@@ -3323,7 +3350,8 @@ function weekGain(achievements, week) {
   }
   const finished = finishedSets(achievements).filter((set) => set.newest >= week.start && set.newest < week.end);
   points += finished.reduce((sum, set) => sum + set.bonus, 0);
-  return { points, unlocks, last, perfect: finished.some((set) => set.main) ? 1 : 0, best };
+  const main = finished.find((set) => set.main);
+  return { points, unlocks, last, perfect: main ? 1 : 0, best, finished: main?.newest ?? 0 };
 }
 
 // Nobody's gains were noted from 2026-12-13 until the fix of 2026-12-17, and the page doesn't ask again for a
@@ -3501,7 +3529,8 @@ const XP_PARALLEL = 8;      // games worked out at the same time in a round (the
 const XP_ROUNDS = 25;       // rounds one background fill runs at most (60 games each: a huge library in one run)
 
 /**
- * One kept game's XP: [perfect, sets]. Perfect: every cheevo kept unlocked (the wall's own count,
+ * One kept game's XP: [perfect, sets, main] (main: 1 when its main set is finished, a perfect game as everywhere
+ * else on Cheevio, DLC not needed; null: not known without the list). Perfect: every cheevo kept unlocked (the wall's own count,
  * summary()), at the higher of two tiers — its size (how many cheevos it has: up to 4 → 100, 20 → 500,
  * 50 → 1,000, more → 2,000) and its rarity (the average share of players who have them: over 50% → 250,
  * 10–50% → 1,000, 1–10% → 2,500, under 1% → 5,000). Sets: each extra set (set id over 0) fully unlocked,
@@ -3509,24 +3538,25 @@ const XP_ROUNDS = 25;       // rounds one background fill runs at most (60 games
  */
 function xpOfGame(items, listed) {
   const meta = new Map((listed ?? []).map((item) => [item.id, item]));
-  const full = items.map((item) => ({ ...item, set: Number(meta.get(item.id)?.set) || 0,
+  const all = items.map((item) => ({ ...item, set: Number(meta.get(item.id)?.set) || 0,
     archived: Boolean(meta.get(item.id)?.archived), percent: meta.get(item.id)?.percent ?? null }));
-  let perfect = 0;
-  if (full.length && full.every((item) => item.achieved)) {
-    const size = full.length <= 4 ? 100 : full.length <= 20 ? 500 : full.length <= 50 ? 1000 : 2000;
-    const percents = full.map((item) => item.percent).filter(Number.isFinite);
-    let rarity = 0;
-    if (percents.length) {
-      const average = percents.reduce((sum, value) => sum + value, 0) / percents.length;
-      rarity = average > 50 ? 250 : average >= 10 ? 1000 : average >= 1 ? 2500 : 5000;
-    }
-    perfect = Math.max(size, rarity);
-  }
+  const tier = (list) => {
+    const size = list.length <= 4 ? 100 : list.length <= 20 ? 500 : list.length <= 50 ? 1000 : 2000;
+    const percents = list.map((item) => item.percent).filter(Number.isFinite);
+    if (!percents.length) return size;
+    const average = percents.reduce((sum, value) => sum + value, 0) / percents.length;
+    return Math.max(size, average > 50 ? 250 : average >= 10 ? 1000 : average >= 1 ? 2500 : 5000);
+  };
+  const done = (list) => list.length > 0 && list.every((item) => item.achieved);
+  // The main set alone, or everything, whichever is worth more: finishing the DLC too never lowers it.
+  const mainSet = all.filter((item) => !item.set && !item.archived);
+  const main = done(mainSet) || done(all);
+  const perfect = Math.max(done(mainSet) ? tier(mainSet) : 0, done(all) ? tier(all) : 0);
   let sets = 0;
   if (listed) {
     // By the game's own list: every cheevo of an extra set unlocked (retired ones aren't needed).
     // (Without the list the kept copy can't tell sets apart, so no set XP then.)
-    const have = new Set(full.filter((item) => item.achieved).map((item) => item.id));
+    const have = new Set(all.filter((item) => item.achieved).map((item) => item.id));
     const extra = new Map();
     for (const item of listed) {
       const set = Number(item.set) || 0;
@@ -3536,7 +3566,7 @@ function xpOfGame(items, listed) {
     }
     for (const ids of extra.values()) if (ids.length && ids.every((id) => have.has(id))) sets += XP_SET;
   }
-  return [perfect, sets];
+  return [perfect, sets, listed ? (main ? 1 : 0) : null];
 }
 
 /**
@@ -3555,8 +3585,8 @@ async function xpBatch(store, games, ctx) {
       if (!items?.length) return null;
       const listed = await gameAchievements(game.appid, ctx).catch(() => null);
       if (!listed) return null;   // (no list: not kept half-counted, tried again on a later look)
-      const [perfect, sets] = xpOfGame(items, listed);
-      return [game.appid, perfect, sets];
+      const [perfect, sets, main] = xpOfGame(items, listed);
+      return [game.appid, perfect, sets, main];
     }));
     for (let j = 0; j < chunk.length; j++) {
       if (results[j]) rows.push(results[j]);
@@ -3576,7 +3606,7 @@ async function fillXp(steamid, env, ctx) {
   const skipped = new Set();
   for (let round = 0; round < XP_ROUNDS; round++) {
     const base = await store.xpBase();
-    const missing = base.games.filter((game) => !base.done[game.appid] && !skipped.has(game.appid)).slice(0, XP_BATCH);
+    const missing = base.games.filter((game) => base.done[game.appid]?.main == null && !skipped.has(game.appid)).slice(0, XP_BATCH);
     if (!missing.length) return;
     for (const appid of await xpBatch(store, missing, ctx)) skipped.add(appid);
   }
@@ -3617,7 +3647,7 @@ async function xpFacts(steamid, env, ctx) {
   const store = achievementStore(env, steamid);
   let base;
   try { base = await store.xpBase(); } catch (error) { console.error("xp base:", error); return null; }
-  if (base.games.some((game) => !base.done[game.appid])) {
+  if (base.games.some((game) => base.done[game.appid]?.main == null)) {
     ctx.waitUntil(fillXp(steamid, env, ctx).catch((error) => console.error("xp fill:", error)));
   }
   let perfect = 0, perfectN = 0, sets = 0, setsN = 0;
@@ -3668,6 +3698,8 @@ export class AchievementStore extends DurableObject {
     // The level's XP worked out per game (see xpOfGame): kept when the game's achievements are kept, dropped
     // when they are rewritten without the game's own list (worked out again on a later look, see fillXp).
     this.sql.exec("CREATE TABLE IF NOT EXISTS xp (appid INTEGER PRIMARY KEY, perfect INTEGER, sets INTEGER)");
+    // (main: whether the game's main set is finished, see xpOfGame; null: from before it was kept, worked out by fillXp.)
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('xp') WHERE name = 'main'").toArray().length) this.sql.exec("ALTER TABLE xp ADD COLUMN main INTEGER");
     // Never-played games the slower check asked Steam about, and when (ms; see UNPLAYED_AGAIN_DAYS).
     this.sql.exec("CREATE TABLE IF NOT EXISTS checked (appid INTEGER PRIMARY KEY, at INTEGER)");
   }
@@ -3797,9 +3829,9 @@ export class AchievementStore extends DurableObject {
         Number(appid), String(stamp), JSON.stringify(achievements), JSON.stringify(skip));
       this.sql.exec("DELETE FROM fails WHERE appid = ?", Number(appid));
       if (xp) {   // (worked out as the game was kept: see progress and xpOfGame)
-        this.sql.exec(`INSERT INTO xp (appid, perfect, sets) VALUES (?, ?, ?)
-          ON CONFLICT (appid) DO UPDATE SET perfect = excluded.perfect, sets = excluded.sets`,
-          Number(appid), Number(xp[0]) || 0, Number(xp[1]) || 0);
+        this.sql.exec(`INSERT INTO xp (appid, perfect, sets, main) VALUES (?, ?, ?, ?)
+          ON CONFLICT (appid) DO UPDATE SET perfect = excluded.perfect, sets = excluded.sets, main = excluded.main`,
+          Number(appid), Number(xp[0]) || 0, Number(xp[1]) || 0, xp[2] ?? null);
       } else {
         this.sql.exec("DELETE FROM xp WHERE appid = ?", Number(appid));   // (no list then: worked out on a later look)
       }
@@ -3840,9 +3872,10 @@ export class AchievementStore extends DurableObject {
     for (const appid of appids.slice(0, 60)) {
       const row = this.sql.exec(`SELECT json_array_length(data) AS total,
           (SELECT COUNT(*) FROM json_each(games.data) WHERE json_extract(value, '$.achieved')) AS got,
-          (SELECT MAX(json_extract(value, '$.time')) FROM json_each(games.data)) AS last
+          (SELECT MAX(json_extract(value, '$.time')) FROM json_each(games.data)) AS last,
+          (SELECT main FROM xp WHERE xp.appid = games.appid) AS main
         FROM games WHERE appid = ?`, appid).toArray()[0];
-      if (row?.total > 0 && row.got >= row.total) out[appid] = row.last || 0;
+      if (row?.total > 0 && (row.got >= row.total || row.main === 1)) out[appid] = row.last || 0;
     }
     return out;
   }
@@ -3858,7 +3891,7 @@ export class AchievementStore extends DurableObject {
         (SELECT COUNT(*) FROM json_each(games.data) WHERE json_extract(value, '$.achieved')) AS got FROM games)
       WHERE total > 0`).toArray();
     const done = {};
-    for (const row of this.sql.exec("SELECT appid, perfect, sets FROM xp").toArray()) done[row.appid] = { perfect: row.perfect, sets: row.sets };
+    for (const row of this.sql.exec("SELECT appid, perfect, sets, main FROM xp").toArray()) done[row.appid] = { perfect: row.perfect, sets: row.sets, main: row.main };
     return { owned: Object.keys(owned).length, games, done };
   }
 
@@ -3874,10 +3907,10 @@ export class AchievementStore extends DurableObject {
 
   /** Keep the XP worked out for these games ([[appid, perfect, sets], …]: see xpOfGame). */
   async putXp(rows) {
-    for (const [appid, perfect, sets] of rows) {
-      this.sql.exec(`INSERT INTO xp (appid, perfect, sets) VALUES (?, ?, ?)
-        ON CONFLICT (appid) DO UPDATE SET perfect = excluded.perfect, sets = excluded.sets`,
-        Number(appid), Number(perfect) || 0, Number(sets) || 0);
+    for (const [appid, perfect, sets, main = null] of rows) {
+      this.sql.exec(`INSERT INTO xp (appid, perfect, sets, main) VALUES (?, ?, ?, ?)
+        ON CONFLICT (appid) DO UPDATE SET perfect = excluded.perfect, sets = excluded.sets, main = excluded.main`,
+        Number(appid), Number(perfect) || 0, Number(sets) || 0, main);
     }
   }
 
@@ -3918,13 +3951,14 @@ export class AchievementStore extends DurableObject {
     const owned = JSON.parse(this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games ?? "{}");
     const rows = this.sql.exec(`SELECT appid, json_array_length(data) AS total,
         (SELECT COUNT(*) FROM json_each(games.data) WHERE json_extract(value, '$.achieved')) AS got,
-        (SELECT MAX(json_extract(value, '$.time')) FROM json_each(games.data)) AS last
+        (SELECT MAX(json_extract(value, '$.time')) FROM json_each(games.data)) AS last,
+        (SELECT main FROM xp WHERE xp.appid = games.appid) AS main
       FROM games`).toArray().filter((row) => row.total > 0 && row.got > 0);
     rows.sort((a, b) => (b.last || 0) - (a.last || 0));
     const totals = {
       owned: Object.keys(owned).length,
       started: rows.length,
-      perfect: rows.filter((row) => row.got >= row.total).length,
+      perfect: rows.filter((row) => row.got >= row.total || row.main === 1).length,
       achievements: rows.reduce((sum, row) => sum + row.got, 0),
       completion: rows.length ? Math.round(rows.reduce((sum, row) => sum + row.got / row.total, 0) / rows.length * 1000) / 10 : null,
       playtime: Object.values(owned).reduce((sum, item) => sum + (Number(item?.[1]) || 0), 0),
@@ -3940,7 +3974,7 @@ export class AchievementStore extends DurableObject {
         AND json_extract(value, '$.achieved') AND json_extract(value, '$.time') >= ?`, latest.appid, challengeWeek(now).start).toArray()[0]?.n ?? 0;
       hunting = { appid: latest.appid, got: latest.got, total: latest.total, last: latest.last, week };
     }
-    const perfectAll = rows.filter((row) => row.got >= row.total).map((row) => ({ appid: row.appid, at: row.last || 0 }));
+    const perfectAll = rows.filter((row) => row.got >= row.total || row.main === 1).map((row) => ({ appid: row.appid, at: row.last || 0 }));
     const perfects = perfectAll.slice(0, PERFECT_WALL);
 
     const rated = this.sql.exec("SELECT appid, got, rare FROM rarity").toArray();
@@ -4120,6 +4154,18 @@ export class DailyCounter extends DurableObject {
     await this.ctx.storage.put("today", today);
     // Allowed; the key calls used today (see VISITOR_DAILY_KEY_CALLS).
     return { keys: today.keys ?? 0, grace: today.grace ?? "" };
+  }
+
+  /** A new account from this network: `take` true takes one of today's `cap` places (false: none left), false gives one back. */
+  async accountSlot(take, cap) {
+    return this.serial(async () => {
+      const today = await this.today();
+      const made = today.accounts ?? 0;
+      if (take && made >= cap) return false;
+      today.accounts = Math.max(0, made + (take ? 1 : -1));
+      await this.ctx.storage.put("today", today);
+      return true;
+    });
   }
 
   /** A browser's id new to the cheevos' counts: allowed for `cap` different ones a day from this network. */

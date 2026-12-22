@@ -3872,6 +3872,44 @@
         }
         devices.replaceChildren(devicesTitle, items);
       };
+      // The passkeys, each with a Remove (a lost or stolen device's). Asked twice: the first click only changes the button.
+      const passkeys = make("div", "account-devices");
+      const passkeysTitle = make("h3", "account-subtitle", "Your passkeys");
+      const drawPasskeys = (list) => {
+        passkeys.hidden = !list.length;
+        const items = make("ul", "account-device-list");
+        for (const passkey of list) {
+          const item = make("li", "account-device");
+          const words = make("div", "account-device-words");
+          words.append(make("strong", "", passkey.device ? `Made with ${passkey.device}` : "Passkey"),
+            make("span", "", `Added ${format.date(passkey.created)} · last used ${format.ago(passkey.used)}`));
+          const remove = make("button", "button button--small", "Remove");
+          remove.type = "button";
+          let sure = false;
+          remove.addEventListener("click", async () => {
+            if (!sure) { sure = true; remove.textContent = "Really remove?"; return; }
+            remove.disabled = true;
+            try {
+              const answer = await api.account("passkey-remove", { id: passkey.id });
+              noteAccount(answer.account ?? accountInfo);
+              drawPasskeys(answer.passkeys);
+              status.classList.remove("account-status--error");
+              status.textContent = "Passkey removed: it can't sign in to your account any more.";
+            } catch (error) {
+              remove.disabled = false;
+              sure = false;
+              remove.textContent = "Remove";
+              status.textContent = error.message;
+              status.classList.add("account-status--error");
+            }
+          });
+          item.append(words, remove);
+          items.appendChild(item);
+        }
+        passkeys.replaceChildren(passkeysTitle, items);
+      };
+      drawPasskeys([]);
+      api.account("passkeys").then((answer) => drawPasskeys(answer.passkeys ?? [])).catch(() => {});
       api.account("devices").then((answer) => drawDevices(answer.devices ?? []))
         .catch(() => devices.replaceChildren(devicesTitle, make("p", "account-words", "Couldn't load your devices. Try again in a minute.")));
       // In groups, each under its own heading: what you came for, sign-in, devices, your data, then leaving.
@@ -3894,6 +3932,7 @@
             status.textContent = "Passkey added: this device can sign in with it now.";
           })] : []),
           action("New recovery code", false, async () => showRecovery((await api.account("recovery-new")).recovery, false)))),
+        passkeys,
         devices,
         section("Your data", row(download, remove),
           words("Deleting the account deletes what it kept, not what's in this browser.")),
@@ -13983,7 +14022,9 @@ Type the name to confirm:`) !== row.name) return;
           name: profile.name || "Steam player",
           avatar: profile.avatar,
           game: game.name,
-          achievements: format.number(game.total),
+          achievements: format.number(game.unlocked),
+          total: format.number(game.total),
+          open: game.unlocked < game.total,   // (perfect, with DLC still to do)
           playtime: game.playtime ? format.playtime(game.playtime) : "—",
           score: format.number(points.total),
           date: lastUnlock ? format.date(lastUnlock) : format.date(Math.floor(Date.now() / 1000)),

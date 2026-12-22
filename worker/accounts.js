@@ -63,7 +63,7 @@ const DATA_MAX = 64 * 1024;            // what an account keeps in sync, at most
 const BODY_MAX = 96 * 1024;
 // Signing in and making accounts: the actions that get the stricter limit per minute (see cheevio.js).
 export const ACCOUNT_STRICT = ["register-options", "register-verify", "login-options", "login-verify", "recover",
-  "passkey-options", "passkey-verify", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set", "rename", "export"];
+  "passkey-options", "passkey-verify", "passkey-remove", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set", "rename", "export"];
 const FRESH_SECONDS = 15 * 60;   // a first password, added to a passkey account: only this soon after signing in
 const HUNT_NEXT = 4;            // locked achievements shown under a pinned game when none are picked ("Hunting right now")
 const PERFECT_WALL_SHOWN = 8;   // perfect games on an Overview's wall (cheevio.js: PERFECT_WALL; the last place: "+N more")
@@ -136,6 +136,13 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
           text: String(item.description ?? "").slice(0, 240), icon: /^https:\/\//.test(item.icon) ? item.icon : "", percent: item.percent ?? null }));
       }
     }
+    // A comment on an achievement: only on one the game really has.
+    if (action === "ach-comment") {
+      const appid = Number(body.appid);
+      const all = Number.isInteger(appid) && appid > 0 && appid < 1e10 ? await Promise.resolve(helpers.achievements?.(appid)).catch(() => null) : [];
+      if (!all) return json({ error: "Steam didn't give that game's achievements. Try again in a minute." }, 502, headers);
+      if (!all.some((item) => item.id === String(body.ach_id ?? ""))) return json({ error: "That game doesn't have this achievement." }, 404, headers);
+    }
     // The achievements picked under a pinned game ("Hunting right now"): by id, their names and pictures from Steam.
     if (action === "hunt-wants") {
       const appid = Number(body.appid) || 0;
@@ -167,8 +174,14 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
       const perfected = steamid && appid > 0 ? await Promise.resolve(helpers.perfected?.(steamid, [appid])).catch(() => null) : null;
       body.perfectOk = Boolean(perfected && appid in perfected);
     }
+    // New accounts: only so many a day from one network (cheevio.js: ACCOUNTS_A_DAY). Taken before, given back when none was made.
+    const making = action === "register-password" || action === "register-verify";
+    if (making && (await helpers.accountSlot?.(true)) === false) {
+      return json({ error: "That's enough new accounts from your connection for today. Try again tomorrow." }, 429, headers);
+    }
     const answer = await store.act(action, body, { origin, rpID, token, badge: helpers.badge ?? "", device: deviceLabel(request.headers.get("User-Agent")),
       net: String(helpers.network ?? "") });
+    if (making && !answer.body?.session) await helpers.accountSlot?.(false);
     if (action === "here" && answer.account) {
       // (And, for the owner's Details: what the network they're on has used of today's limits, as the limits count it.)
       const usage = await Promise.resolve(helpers.usageToday?.()).catch(() => null);
@@ -479,6 +492,8 @@ async function steamChecks(store, token, helpers) {
     Promise.resolve(helpers.steamGames?.(steamid)).catch(() => null),
     Promise.resolve(helpers.steamFacts?.([steamid], true)).catch(() => null),
     Promise.resolve(helpers.honours?.(steamid)).catch(() => null),
+    // (Also has the kept games' main sets worked out, when some aren't yet: the perfect games count them.)
+    Promise.resolve(helpers.xpFacts?.(steamid)).catch(() => null),
   ]);
   const totals = games?.totals ?? {};
   return { steamid, perfect: Number(totals.perfect) || 0, achievements: Number(totals.achievements) || 0, owned: Number(totals.owned) || 0,
@@ -513,6 +528,7 @@ export class Accounts extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS passkeys (
       id TEXT PRIMARY KEY, account TEXT, public_key TEXT, counter INTEGER, transports TEXT, created INTEGER, used INTEGER)`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS passkeys_account ON passkeys (account)");
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('passkeys') WHERE name = 'device'").toArray().length) this.sql.exec("ALTER TABLE passkeys ADD COLUMN device TEXT");
     this.sql.exec("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, account TEXT, created INTEGER, seen INTEGER)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account)");
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'device'").toArray().length) this.sql.exec("ALTER TABLE sessions ADD COLUMN device TEXT");
@@ -645,7 +661,7 @@ export class Accounts extends DurableObject {
     };
     switch (action) {
       case "register-options": return this.registerOptions(body, rpID, now);
-      case "register-verify": return labelled(this.badged(await this.registerVerify(body, origin, rpID, now), badge));
+      case "register-verify": return labelled(this.badged(await this.registerVerify(body, origin, rpID, now, device), badge));
       case "login-options": return this.loginOptions(rpID, now);
       case "login-verify": return labelled(await this.loginVerify(body, origin, rpID, now));
       case "recover": return labelled(await this.recover(body, now, net));
@@ -665,7 +681,9 @@ export class Accounts extends DurableObject {
         return { body: { account: this.summary(account), data: account.data ? JSON.parse(account.data) : null, version: account.version } };
       case "save": return this.save(account, body, now);
       case "passkey-options": return this.passkeyOptions(account, rpID, now);
-      case "passkey-verify": return this.passkeyVerify(account, body, origin, rpID, now);
+      case "passkey-verify": return this.passkeyVerify(account, body, origin, rpID, now, device);
+      case "passkeys": return { body: { passkeys: await this.passkeysOf(account) } };
+      case "passkey-remove": return this.passkeyRemove(account, body, token, now);
       case "password-set": return this.passwordSet(account, body, token, now, net);
       case "rename": return this.rename(account, body, now);
       case "devices": return { body: { devices: await this.devicesOf(account, token) } };
@@ -803,7 +821,7 @@ export class Accounts extends DurableObject {
   adminUnlink(name) {
     const account = this.sql.exec("SELECT id, steamid FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
     if (!account) return { status: 404, body: { error: "No account with that name." } };
-    this.sql.exec("UPDATE accounts SET steamid = NULL, steam_name = NULL, steam_avatar = NULL, steam_pending = NULL, steam_code = NULL WHERE id = ?", account.id);
+    this.sql.exec("UPDATE accounts SET steamid = NULL, steam_name = NULL, steam_avatar = NULL, steam_pending = NULL, steam_code = NULL, xp_last = NULL WHERE id = ?", account.id);
     return { body: { unlinked: account.steamid || null }, unhide: account.steamid || null };
   }
 
@@ -900,6 +918,7 @@ export class Accounts extends DurableObject {
     if (!row) return;   // (no Cheevio account proven to this Steam profile)
     const minutes = Math.max(0, Math.round(Number(total) || 0));
     const first = row.xp_last == null;
+    if (first && !minutes) return;   // (playtime hidden on Steam: no start to count from yet)
     const delta = first ? 0 : Math.max(0, minutes - Number(row.xp_last));
     // (xp_last only ever grows: a game leaving and re-entering the library isn't counted twice.)
     this.sql.exec("UPDATE accounts SET xp_last = MAX(COALESCE(xp_last, 0), ?), xp_play = COALESCE(xp_play, 0) + ? WHERE id = ?",
@@ -938,7 +957,11 @@ export class Accounts extends DurableObject {
       friends: all("SELECT CASE WHEN a = ?1 THEN b ELSE a END AS who, status, asker, created FROM friends WHERE a = ?1 OR b = ?1 ORDER BY created", id)
         .map((row) => ({ name: name(row.who), status: row.status === "friends" ? "friends" : row.asker === id ? "you asked" : "they asked", since: row.created })),
       blocked: all("SELECT blocked AS who, created FROM blocks WHERE owner = ? ORDER BY created", id).map((row) => ({ name: name(row.who), since: row.created })),
-      guestbookWritten: all("SELECT profile, text, created FROM comments WHERE author = ? ORDER BY created", id).map((row) => ({ on: name(row.profile), text: row.text, at: row.created })),
+      guestbookWritten: all("SELECT profile, text, created FROM comments WHERE author = ? AND profile NOT LIKE 'ach:%' ORDER BY created", id).map((row) => ({ on: name(row.profile), text: row.text, at: row.created })),
+      achievementComments: all("SELECT profile, text, created FROM comments WHERE author = ? AND profile LIKE 'ach:%' ORDER BY created", id).map((row) => {
+        const [, appid, achievement] = /^ach:(\d+):([^]*)$/.exec(row.profile) ?? [];
+        return { appid: Number(appid) || null, achievement: achievement ?? "", text: row.text, at: row.created };
+      }),
       guestbookReceived: all("SELECT author, text, created FROM comments WHERE profile = ? AND author != ? ORDER BY created", id, id).map((row) => ({ from: name(row.author), text: row.text, at: row.created })),
       ggsGiven: all("SELECT target, item, created FROM reactions WHERE author = ? ORDER BY created", id).map((row) => ({ on: name(row.target), item: row.item, at: row.created })),
       helpWanted: all("SELECT appid, name, note, created FROM help WHERE account = ? ORDER BY created", id),
@@ -995,17 +1018,17 @@ export class Accounts extends DurableObject {
   }
 
   /** The passkey made checks out: the account, its first passkey, a recovery code and a sign-in. */
-  async registerVerify(body, origin, rpID, now) {
+  async registerVerify(body, origin, rpID, now, device = "") {
     const pending = this.takeChallenge(body.challengeId, "register", now);
     if (!pending) return { status: 400, body: { error: "That took too long. Try again." } };
     const credential = await this.checkNewPasskey(body.response, pending.challenge, origin, rpID);
     if (!credential) return { status: 400, body: { error: "The passkey couldn't be checked. Try again." } };
     if (this.nameTaken(pending.name)) return { status: 409, body: { error: "That name was just taken. Try another." } };
-    return this.createAccount(pending.name, now, { passkey: credential });
+    return this.createAccount(pending.name, now, { passkey: credential, device });
   }
 
   /** A new account (with its first passkey or its password), a recovery code and a sign-in. */
-  async createAccount(name, now, { passkey = null, password = null }) {
+  async createAccount(name, now, { passkey = null, password = null, device = "" }) {
     const id = hex(randomBytes(16));
     const recovery = newRecoveryCode();
     const recoveryHash = await sha256(plainCode(recovery));
@@ -1016,7 +1039,7 @@ export class Accounts extends DurableObject {
       VALUES (?, ?, ?, ?, ?, ?, NULL, 0, 0, ?, ?)`,
       id, name, name.toLowerCase(), nameLook(name), hex(randomBytes(12)), now, recoveryHash, password);
     giveNumbers(this.sql);   // (the order they joined in: social.js)
-    if (passkey) this.keepPasskey(passkey, id, now);
+    if (passkey) this.keepPasskey(passkey, id, now, device);
     const session = await this.newSession(id, now);
     const account = this.sql.exec("SELECT * FROM accounts WHERE id = ?", id).toArray()[0];
     return { body: { session, account: this.summary(account), recovery } };
@@ -1123,10 +1146,36 @@ export class Accounts extends DurableObject {
     }
   }
 
-  keepPasskey(credential, accountId, now) {
+  /** An account's passkeys, the latest used first. `id`: the start of its hash; `device`: where it was made ("" from before that was kept). */
+  async passkeysOf(account) {
+    const rows = this.sql.exec("SELECT id, device, created, used FROM passkeys WHERE account = ? ORDER BY used DESC", account.id).toArray();
+    return Promise.all(rows.map(async (row) => ({ id: (await sha256(row.id)).slice(0, 12), device: row.device || "", created: row.created, used: row.used })));
+  }
+
+  /** A passkey off the account (a lost or stolen device's): soon after signing in, and never the only way in. */
+  async passkeyRemove(account, body, token, now) {
+    const session = this.sql.exec("SELECT created FROM sessions WHERE token = ?", await sha256(token)).toArray()[0];
+    if (!session || now - session.created > FRESH_SECONDS) {
+      return { status: 403, body: { error: "For safety, sign out and in again, then remove the passkey within 15 minutes." } };
+    }
+    const kept = this.sql.exec("SELECT id FROM passkeys WHERE account = ?", account.id).toArray();
+    const ids = await Promise.all(kept.map(async (row) => (await sha256(row.id)).slice(0, 12)));
+    const at = ids.indexOf(String(body.id ?? ""));
+    if (at < 0) return { status: 404, body: { error: "No such passkey." } };
+    // (Counted in the same step as the delete: two removals at once can't take the last two.)
+    const left = this.sql.exec("SELECT COUNT(*) AS n FROM passkeys WHERE account = ?", account.id).toArray()[0].n;
+    if (left <= 1 && !this.sql.exec("SELECT password FROM accounts WHERE id = ?", account.id).toArray()[0]?.password) {
+      return { status: 400, body: { error: "That's your only way to sign in. Add a password or another passkey first." } };
+    }
+    this.sql.exec("DELETE FROM passkeys WHERE id = ? AND account = ?", kept[at].id, account.id);
+    return { body: { passkeys: await this.passkeysOf(account), account: this.summary(account) } };
+  }
+
+  keepPasskey(credential, accountId, now, device = "") {
     this.sql.exec("INSERT INTO passkeys (id, account, public_key, counter, transports, created, used) VALUES (?, ?, ?, ?, ?, ?, ?)",
       credential.id, accountId, isoBase64URL.fromBuffer(credential.publicKey), credential.counter ?? 0,
       JSON.stringify(credential.transports ?? []), now, now);
+    this.sql.exec("UPDATE passkeys SET device = ? WHERE id = ?", device || null, credential.id);
   }
 
   async loginOptions(rpID, now) {
@@ -1223,12 +1272,12 @@ export class Accounts extends DurableObject {
     return { body: { challengeId: this.keepChallenge(options.challenge, "add", now, { account: account.id }), options } };
   }
 
-  async passkeyVerify(account, body, origin, rpID, now) {
+  async passkeyVerify(account, body, origin, rpID, now, device = "") {
     const pending = this.takeChallenge(body.challengeId, "add", now);
     if (!pending || pending.account !== account.id) return { status: 400, body: { error: "That took too long. Try again." } };
     const credential = await this.checkNewPasskey(body.response, pending.challenge, origin, rpID);
     if (!credential) return { status: 400, body: { error: "The passkey couldn't be checked, or it's on the account already." } };
-    this.keepPasskey(credential, account.id, now);
+    this.keepPasskey(credential, account.id, now, device);
     return { body: { account: this.summary(account) } };
   }
 }

@@ -481,7 +481,7 @@
     // "All N achievements unlocked".
     ctx.font = `400 24px ${FONT}`;
     ctx.fillStyle = COLOURS.soft;
-    ctx.fillText(`All ${card.achievements} achievements unlocked`, cx, 375);
+    ctx.fillText(card.open ? `Main set complete · ${card.achievements} of ${card.total} achievements unlocked` : `All ${card.achievements} achievements unlocked`, cx, 375);
 
     // Three stats in a row.
     const stats = [
@@ -489,8 +489,8 @@
       [card.playtime, "Playtime"],
       [card.score, "Hunt Score"],
     ];
-    const statY = 430;
-    const statGap = 120;
+    const statY = 440;
+    const statGap = 270;   // (room for "12,345 h" beside "1,234,567")
     const totalW = statGap * (stats.length - 1);
     stats.forEach(([value, label], i) => {
       const x = cx - totalW / 2 + i * statGap;
@@ -503,7 +503,7 @@
     });
 
     // The trophy seal.
-    drawTrophySeal(ctx, cx, 560, 36);
+    drawTrophySeal(ctx, cx, 530, 34);
 
     // The date and the site.
     ctx.font = `400 18px ${FONT}`;

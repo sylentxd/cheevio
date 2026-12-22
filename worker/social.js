@@ -150,7 +150,7 @@ const ALERTS = {
   mention: `SELECT c.author AS who, c.created AS at, '' AS item, c.text,
     CASE WHEN c.profile LIKE 'ach:%' THEN c.profile ELSE (SELECT name FROM accounts WHERE id = c.profile) END AS place
     FROM mentions m JOIN comments c ON c.id = m.comment
-    WHERE m.account = ?1 AND c.author != ?1 AND m.created > ?2
+    WHERE m.account = ?1 AND c.author != ?1 AND COALESCE(m.gone, 0) = 0 AND m.created > ?2
       AND NOT EXISTS (SELECT 1 FROM comments parent WHERE parent.id = c.parent AND parent.author = m.account)`,
   gg: "SELECT author AS who, created AS at, item, '' AS text, '' AS place FROM reactions WHERE target = ?1 AND created > ?2",
   emoji: `SELECT r.author AS who, r.created AS at, r.emoji AS item, c.text, (SELECT name FROM accounts WHERE id = c.profile) AS place
@@ -227,6 +227,7 @@ export function socialTables(sql) {
   if (!sql.exec("SELECT 1 FROM pragma_table_info('comments') WHERE name = 'parent'").toArray().length) sql.exec("ALTER TABLE comments ADD COLUMN parent INTEGER");
   sql.exec("CREATE INDEX IF NOT EXISTS comments_parent ON comments (parent)");
   sql.exec("CREATE TABLE IF NOT EXISTS mentions (comment INTEGER, account TEXT, created INTEGER, PRIMARY KEY (comment, account))");
+  if (!sql.exec("SELECT 1 FROM pragma_table_info('mentions') WHERE name = 'gone'").toArray().length) sql.exec("ALTER TABLE mentions ADD COLUMN gone INTEGER DEFAULT 0");
   sql.exec("CREATE INDEX IF NOT EXISTS mentions_account ON mentions (account, created)");
   // The word filter's verdict on each comment (commentFlag): NULL not checked yet, "" clean, else JSON { level, words };
   // flag_ok: the owner looked and let it be.
@@ -383,7 +384,7 @@ export const socialMethods = {
         return answer;
       });
       case "steam-unlink":
-        this.sql.exec("UPDATE accounts SET steamid = NULL, steam_name = NULL, steam_avatar = NULL, steam_pending = NULL, steam_code = NULL WHERE id = ?", me.id);
+        this.sql.exec("UPDATE accounts SET steamid = NULL, steam_name = NULL, steam_avatar = NULL, steam_pending = NULL, steam_code = NULL, xp_last = NULL WHERE id = ?", me.id);
         return { body: {}, unhide: me.steamid || null };   // (not verified any more: back on the scoreboard, if it hid itself)
       case "board-hide":
         // Off the scoreboard, or back on: for a verified Steam profile only (accounts.js asks cheevio.js). No `hide`: only asks.
@@ -1023,10 +1024,13 @@ export const socialMethods = {
     const achId = String(body.ach_id ?? "").slice(0, 100);
     if (!appid || !achId) return { status: 400, body: { error: "No achievement given." } };
     const thread = `ach:${appid}:${achId}`;
+    // Not the ones by people you blocked.
+    const hidden = new Set(me ? this.sql.exec("SELECT blocked FROM blocks WHERE owner = ?", me.id).toArray().map((row) => row.blocked) : []);
     const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, c.author, a.name AS author_name, a.number AS author_number,
       a.steam_avatar AS author_avatar, a.steam_show AS author_steam_show
       FROM comments c LEFT JOIN accounts a ON a.id = c.author
-      WHERE c.profile = ? ORDER BY c.created`, thread).toArray();
+      WHERE c.profile = ? ORDER BY c.created`, thread).toArray()
+      .filter((row) => !hidden.has(row.author));   // (and the replies under theirs: below)
     const ids = rows.map((r) => r.id);
     const reactions = this.commentReactions(me, ids);
     const byId = new Map();
@@ -1044,9 +1048,9 @@ export const socialMethods = {
       };
       byId.set(row.id, entry);
       if (row.parent && byId.has(row.parent)) byId.get(row.parent).replies.push(entry);
-      else top.push(entry);
+      else if (!row.parent) top.push(entry);
     }
-    return { body: { comments: top, count: rows.length } };
+    return { body: { comments: top, count: top.reduce((sum, entry) => sum + 1 + entry.replies.length, 0) } };
   },
 
   /** The accounts @named in a comment's text (at most MENTIONS_MAX, not the writer): their ids. */
@@ -1062,11 +1066,17 @@ export const socialMethods = {
   },
 
   /** The @names in a comment told, kept in step with its text (written, or edited). */
-  noteMentions(comment, text, me, now, kept = new Map()) {
-    this.sql.exec("DELETE FROM mentions WHERE comment = ?", comment);
+  noteMentions(comment, text, me, now) {
+    // (Taken out of the text: kept as `gone`, so putting the @name back doesn't tell them again. And never more
+    // than MENTIONS_MAX people told by one comment, however often it's edited.)
+    this.sql.exec("UPDATE mentions SET gone = 1 WHERE comment = ?", comment);
     for (const account of this.mentionsIn(text, me)) {
       // (An old @name keeps its first time, so an edit doesn't tell them again; a new one is told now.)
-      this.sql.exec("INSERT OR IGNORE INTO mentions (comment, account, created) VALUES (?, ?, ?)", comment, account, kept.get(account) ?? now);
+      if (this.count("SELECT COUNT(*) AS n FROM mentions WHERE comment = ? AND account = ?", comment, account)) {
+        this.sql.exec("UPDATE mentions SET gone = 0 WHERE comment = ? AND account = ?", comment, account);
+      } else if (this.count("SELECT COUNT(*) AS n FROM mentions WHERE comment = ?", comment) < MENTIONS_MAX) {
+        this.sql.exec("INSERT INTO mentions (comment, account, created, gone) VALUES (?, ?, ?, 0)", comment, account, now);
+      }
     }
   },
 
@@ -1106,16 +1116,15 @@ export const socialMethods = {
 
   /** Edit an achievement comment: the author's own. New @names in the text are told (old ones keep their first time). */
   editAchComment(me, body, now) {
+    if (me.comment_ban) return { status: 403, body: { error: "You can't write comments on Cheevio." } };
     const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(body.id) || 0).toArray()[0];
     if (!row || !String(row.profile).startsWith("ach:") || row.author !== me.id) {
       return { status: 404, body: { error: "No such comment." } };
     }
     const text = cleanText(body.text, COMMENT_MAX);
     if (!text) return { status: 400, body: { error: "Write something first." } };
-    this.sql.exec("UPDATE comments SET text = ?, flag = ? WHERE id = ?", text, commentFlag(text), row.id);
-    const kept = new Map(this.sql.exec("SELECT account, created FROM mentions WHERE comment = ?", row.id).toArray()
-      .map((mention) => [mention.account, mention.created]));
-    this.noteMentions(row.id, text, me, now, kept);
+    this.sql.exec("UPDATE comments SET text = ?, flag = ?, flag_ok = 0 WHERE id = ?", text, commentFlag(text), row.id);
+    this.noteMentions(row.id, text, me, now);
     return { body: { comment: { id: row.id, text } } };
   },
 
@@ -1213,7 +1222,9 @@ export const socialMethods = {
     }
     const name = cleanText(field("steamID"), 64);
     const avatar = /^https:\/\/[^\s"<>]+$/.test(field("avatarFull").trim()) ? field("avatarFull").trim() : "";
-    this.sql.exec("UPDATE accounts SET steamid = NULL, steam_name = NULL, steam_avatar = NULL WHERE steamid = ? AND id != ?", me.steam_pending, me.id);
+    this.sql.exec("UPDATE accounts SET steamid = NULL, steam_name = NULL, steam_avatar = NULL, xp_last = NULL WHERE steamid = ? AND id != ?", me.steam_pending, me.id);
+    // (Another profile: its playtime from before isn't new. The level starts counting from its first look: xpPlaytime.)
+    if (me.steamid !== me.steam_pending) this.sql.exec("UPDATE accounts SET xp_last = NULL WHERE id = ?", me.id);
     this.sql.exec("UPDATE accounts SET steamid = ?, steam_name = ?, steam_avatar = ?, steam_pending = NULL, steam_code = NULL WHERE id = ?",
       me.steam_pending, name, avatar, me.id);
     return { body: { steam: { steamid: me.steam_pending, name, avatar } } };
@@ -1243,16 +1254,19 @@ export const socialMethods = {
         return { kind, who: this.card(row), whom: row.whom_name, at: row.at, text: row.text };
       }))
       .sort((a, b) => b.at - a.at).slice(0, 40);
-    return { body: { items: kept, people, social, reactions: this.reactionsFor(me, rows.map((row) => row.id)) } };
+    return { body: { items: kept, people, social, reactions: this.reactionsFor(me, rows) } };
   },
 
   /** The GGs on these accounts' unlocks: { "<name>|<item>": { count, mine } }. */
-  reactionsFor(me, ids) {
+  reactionsFor(me, rows) {
+    const ids = rows.map((row) => row.id);
+    const open = new Set(rows.filter((row) => this.seesSteam(row, me)).map((row) => row.id));   // (whose Steam side they may see)
     const out = {};
     if (!ids.length) return out;
     const marks = ids.map(() => "?").join(",");
-    for (const r of this.sql.exec(`SELECT a.name, r.item, COUNT(*) AS n, MAX(r.author = ?) AS mine FROM reactions r JOIN accounts a ON a.id = r.target
+    for (const r of this.sql.exec(`SELECT a.id, a.name, r.item, COUNT(*) AS n, MAX(r.author = ?) AS mine FROM reactions r JOIN accounts a ON a.id = r.target
       WHERE r.target IN (${marks}) GROUP BY r.target, r.item`, me.id, ...ids).toArray()) {
+      if (r.item.startsWith("perfect:") && !open.has(r.id)) continue;
       out[`${r.name}|${r.item}`] = { count: r.n, mine: Boolean(r.mine) };
     }
     return out;
