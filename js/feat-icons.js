@@ -150,6 +150,18 @@
     versus: "<path d=\"M4 8h13l-3-3M20 16H7l3 3\"/>",
     // Deal Hunter: a crosshair, its bullseye a price tag.
     // Their own (once shared with another cheevo), and the Companion app's.
+    "stopwatch-plus": "<circle cx=\"11\" cy=\"12.5\" r=\"7.5\"/><path d=\"M11 8.5v4l2.5 1.5M9 3h4M11 3v2\"/><path d=\"M19.5 3v5M17 5.5h5\"/>",
+    "mouse-right": "<rect x=\"3.5\" y=\"3\" width=\"11\" height=\"17\" rx=\"5.5\"/><path d=\"M9 3v6.5M3.5 9.5h11\"/><path d=\"M9 3a5.5 5.5 0 0 1 5.5 5.5v1H9z\" fill=\"currentColor\" fill-opacity=\".45\"/><rect x=\"15\" y=\"11\" width=\"6.5\" height=\"9\" rx=\"1\"/><path d=\"M16.8 13.5h3M16.8 15.5h3M16.8 17.5h2\"/>",
+    "printer": "<path d=\"M7 9V3.5h10V9\"/><rect x=\"3.5\" y=\"9\" width=\"17\" height=\"8\" rx=\"1.5\"/><path d=\"M7 14.5h10v6H7z\"/><path d=\"M9.5 17h5M9.5 19h3\"/><circle cx=\"17.2\" cy=\"11.8\" r=\".6\" fill=\"currentColor\"/>",
+    "clock-1337": "<rect x=\"2\" y=\"6\" width=\"20\" height=\"12\" rx=\"2\"/><text x=\"12\" y=\"14.9\" text-anchor=\"middle\" font-family=\"Consolas, monospace\" font-size=\"7\" font-weight=\"700\" fill=\"currentColor\" stroke=\"none\">13:37</text>",
+    "person-plus": "<circle cx=\"9\" cy=\"8\" r=\"3.5\"/><path d=\"M2.5 20a6.5 6.5 0 0 1 13 0\"/><path d=\"M19 8v6M16 11h6\"/>",
+    "ice-cube": "<path d=\"M12 2.5l8 4.5v10l-8 4.5L4 17V7z\"/><path d=\"M4 7l8 4.5L20 7M12 11.5v10\"/><path d=\"M7 10.5l1.6 2.5-1.2 1.6 1.7 2.6\" stroke-width=\"1.3\"/>",
+    "ring-of-friends": "<circle cx=\"12\" cy=\"12\" r=\"2.8\" fill=\"currentColor\" fill-opacity=\".4\"/><circle cx=\"12\" cy=\"3.8\" r=\"1.8\"/><circle cx=\"19.1\" cy=\"7.9\" r=\"1.8\"/><circle cx=\"19.1\" cy=\"16.1\" r=\"1.8\"/><circle cx=\"12\" cy=\"20.2\" r=\"1.8\"/><circle cx=\"4.9\" cy=\"16.1\" r=\"1.8\"/><circle cx=\"4.9\" cy=\"7.9\" r=\"1.8\"/>",
+    "two-houses": "<path d=\"M2 12l4.5-4 4.5 4v8.5H2z\"/><path d=\"M13 12l4.5-4 4.5 4v8.5h-9z\"/><path d=\"M5 20.5v-4h3v4M16 20.5v-4h3v4\"/><path d=\"M12 6.6s-1.6-1-1.6-2a.8.8 0 0 1 1.6-.4.8.8 0 0 1 1.6.4c0 1-1.6 2-1.6 2z\" fill=\"currentColor\" fill-opacity=\".45\"/>",
+    "open-door": "<path d=\"M4 21V3.5h10V21\"/><path d=\"M4 3.5l6 2.5v17L4 21\" fill=\"currentColor\" fill-opacity=\".2\"/><circle cx=\"8.5\" cy=\"13\" r=\".7\" fill=\"currentColor\"/><path d=\"M2 21h20\"/><path d=\"M18.5 13.5s-2.6-1.6-2.6-3.3a1.3 1.3 0 0 1 2.6-.6 1.3 1.3 0 0 1 2.6.6c0 1.7-2.6 3.3-2.6 3.3z\" fill=\"currentColor\" fill-opacity=\".4\"/>",
+    "link-plus": "<path d=\"M9.5 14.5l5-5\"/><path d=\"M11 6.5l1.5-1.5a3.5 3.5 0 0 1 5 5L16 11.5M13 17.5L11.5 19a3.5 3.5 0 0 1-5-5L8 12.5\"/><path d=\"M19.5 15.5v6M16.5 18.5h6\"/>",
+    "megaphone": "<path d=\"M3 10v4h3l8 5V5L6 10z\"/><path d=\"M17 9a4 4 0 0 1 0 6M19.5 6.5a7.5 7.5 0 0 1 0 11\"/>",
+    "high-five": "<path d=\"M8.5 21v-3.5L5.3 13a1.4 1.4 0 0 1 2.3-1.6l1.6 2V5.8a1.3 1.3 0 0 1 2.6 0V11V4.3a1.3 1.3 0 0 1 2.6 0V11V5.8a1.3 1.3 0 0 1 2.6 0v8.4c0 3.4-1.4 5.4-3.4 6.8z\"/><path d=\"M19.5 3.5l1.6-1.6M20.8 7.3h1.8M4 3.5L2.4 1.9\" stroke-width=\"1.4\"/>",
     "diary": "<path d=\"M5 4.5A1.5 1.5 0 0 1 6.5 3H17v15H6.5A1.5 1.5 0 0 0 5 19.5z\"/><path d=\"M5 19.5A1.5 1.5 0 0 0 6.5 21H17v-3\"/><path d=\"M17 8.5h2.5v4H17\"/><path d=\"M8.5 7.5h5M8.5 10.5h3.5\"/><path d=\"M12.6 15.4s-1.9-1.1-1.9-2.3a.95.95 0 0 1 1.9-.5.95.95 0 0 1 1.9.5c0 1.2-1.9 2.3-1.9 2.3z\" fill=\"currentColor\" fill-opacity=\".35\"/>",
     "bell-off": "<path d=\"M6 16.5V11a6 6 0 0 1 9.4-4.9M18 10.6v5.9l1.5 1.5H7\"/><path d=\"M10 20.5a2 2 0 0 0 4 0\"/><path d=\"M3.5 3.5l17 17\"/>",
     "gem": "<path d=\"M6.5 5h11l3.5 5-9 11L3 10z\"/><path d=\"M3 10h18M10 5l-1.5 5L12 21l3.5-11L14 5\"/><path d=\"M20 1.5v3M18.5 3h3M3.5 15.5v2.5M2.3 16.8h2.4\" stroke-width=\"1.3\"/>",
@@ -453,6 +465,18 @@
     "do-not-disturb": "bell-off",
     "shiny-hunter": "gem",
     "full-spectrum": "prism",
+    "overtime": "stopwatch-plus",
+    "right-click": "mouse-right",
+    "paper-trail": "printer",
+    "leet": "clock-1337",
+    "plus-one": "person-plus",
+    "ice-breaker": "ice-cube",
+    "inner-circle": "ring-of-friends",
+    "neighbourly": "two-houses",
+    "welcome-wagon": "open-door",
+    "recruiter": "link-plus",
+    "cheerleader": "megaphone",
+    "high-five": "high-five",
   };
 
   /** The drawn ones: what each refers to, then the drawing. */

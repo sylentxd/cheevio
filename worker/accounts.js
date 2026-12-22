@@ -313,7 +313,7 @@ async function withPasswordHashes(action, body, store, token, env) {
     if (tooLong(body.password)) return { error: `Use at most ${PASSWORD_MAX} characters.` };
     const weak = await weakPassword(body.password, name);
     if (weak) return { error: weak };
-    return { body: { name, passwordHash: await hashPassword(body.password, pepper) } };
+    return { body: { name, passwordHash: await hashPassword(body.password, pepper), ref: body.ref } };
   }
   if (action === "login-password") {
     const name = String(body.name ?? "").trim();
@@ -508,7 +508,7 @@ function newRecoveryCode() {
  * The app's stars, goals and notes as it sent them, each part checked (ids and lengths), or null when they're
  * not that. "at": when they last changed (ms), never later than now.
  */
-const COMPANION_FEATS = ["sync-or-swim", "called-it", "silent-night", "do-not-disturb"];
+const COMPANION_FEATS = ["sync-or-swim", "called-it", "silent-night", "do-not-disturb", "overtime"];
 function cleanCompanion(value, now) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const map = (item) => (item && typeof item === "object" && !Array.isArray(item) ? Object.entries(item) : []);
@@ -659,7 +659,7 @@ export class Accounts extends DurableObject {
     // Passwords (added later): the stored hash (passwords.js), and wrong tries in a row / when it may try again.
     // (And, later still, when it last took a new name: see rename.)
     for (const [column, type] of [["password", "TEXT"], ["failed", "INTEGER DEFAULT 0"], ["locked_until", "INTEGER DEFAULT 0"], ["renamed", "INTEGER DEFAULT 0"],
-      ["name_look", "TEXT"], ["usage", "TEXT"], ["feats_set", "TEXT"]]) {   // (feats_set: the cheevos the owner gave or took, see adminCheevo)
+      ["name_look", "TEXT"], ["usage", "TEXT"], ["feats_set", "TEXT"], ["invited_by", "TEXT"]]) {   // (invited_by: whose profile link brought it, see createAccount)   // (feats_set: the cheevos the owner gave or took, see adminCheevo)
       if (!this.sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
         this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
       }
@@ -1353,11 +1353,11 @@ export class Accounts extends DurableObject {
     const credential = await this.checkNewPasskey(body.response, pending.challenge, origin, rpID);
     if (!credential) return { status: 400, body: { error: "The passkey couldn't be checked. Try again." } };
     if (this.nameTaken(pending.name)) return { status: 409, body: { error: "That name was just taken. Try another." } };
-    return this.createAccount(pending.name, now, { passkey: credential, device });
+    return this.createAccount(pending.name, now, { passkey: credential, device, ref: body.ref });
   }
 
   /** A new account (with its first passkey or its password), a recovery code and a sign-in. */
-  async createAccount(name, now, { passkey = null, password = null, device = "" }) {
+  async createAccount(name, now, { passkey = null, password = null, device = "", ref = null }) {
     const id = hex(randomBytes(16));
     const recovery = newRecoveryCode();
     const recoveryHash = await sha256(plainCode(recovery));
@@ -1368,6 +1368,10 @@ export class Accounts extends DurableObject {
       VALUES (?, ?, ?, ?, ?, ?, NULL, 0, 0, ?, ?)`,
       id, name, name.toLowerCase(), nameLook(name), hex(randomBytes(12)), now, recoveryHash, password);
     giveNumbers(this.sql);   // (the order they joined in: social.js)
+    // Recruiter: the hunter whose profile this browser opened first (js/app.js: REF_KEY), if there is one.
+    const inviter = typeof ref === "string" && KNOWN_NAME.test(ref)
+      ? this.sql.exec("SELECT id FROM accounts WHERE name_key = ? AND id != ?", ref.toLowerCase(), id).toArray()[0] : null;
+    if (inviter) this.sql.exec("UPDATE accounts SET invited_by = ? WHERE id = ?", inviter.id, id);
     if (passkey) this.keepPasskey(passkey, id, now, device);
     const session = await this.newSession(id, now);
     const account = this.sql.exec("SELECT * FROM accounts WHERE id = ?", id).toArray()[0];
@@ -1381,7 +1385,7 @@ export class Accounts extends DurableObject {
     if (!NAME.test(name)) return { status: 400, body: { error: "A name of 3 to 20 letters, digits, _ or -." } };
     if (!passwordParams(body.passwordHash)) return { status: 400, body: { error: "Something went wrong. Try again." } };
     if (this.nameTaken(name)) return { status: 409, body: { error: "That name is taken, or looks too much like one that is. Try another." } };
-    return this.createAccount(name, now, { password: body.passwordHash });
+    return this.createAccount(name, now, { password: body.passwordHash, ref: body.ref });
   }
 
   /** The salt to hash a sign-in attempt with (null: no such account, or no password: the Worker makes one up). */

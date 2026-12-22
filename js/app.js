@@ -1176,6 +1176,19 @@
     ["dear-diary", "Dear Diary", "Wrote 10 notes on achievements for the Companion app.", false, false, 10],
     ["do-not-disturb", "Do Not Disturb", "Set quiet hours of your own in the Companion app.", false, false],
     ["shiny-hunter", "Shiny Hunter", "Unlocked a rare cheevo.", false, false],
+    ["overtime", "Overtime", "Played 3 hours in one go with the Companion app open.", false, false],
+    ["right-click", "Right Click Enjoyer", "Right-clicked 10 times in one visit. Looking for something?", true, false],
+    ["paper-trail", "Paper Trail", "Tried to print a Cheevio page. In 2026.", true, false],
+    ["leet", "Leet", "On Cheevio at exactly 13:37.", true, false],
+    // Worked out by the helper (worker/social.js: earnedBy), Recruiter from the profile link a new hunter came by (createAccount).
+    ["plus-one", "Plus One", "Made your first friend on Cheevio.", false, false],
+    ["ice-breaker", "Ice Breaker", "Sent your first friend request.", false, false],
+    ["inner-circle", "Inner Circle", "10 friends on Cheevio.", false, false],
+    ["neighbourly", "Neighbourly", "Followed 10 hunters.", false, false],
+    ["welcome-wagon", "Welcome Wagon", "Wrote in the guestbook of a hunter who joined that week.", false, false],
+    ["recruiter", "Recruiter", "A hunter made an account after opening your profile link.", false, true],
+    ["cheerleader", "Cheerleader", "Gave a GG to 5 different hunters in one day.", false, false],
+    ["high-five", "High Five", "You and a friend both unlocked something through the Companion app on the same day.", false, false],
     ["full-spectrum", "Full Spectrum", "Own a red, a purple and a gold cheevo: a normal, a hidden and a rare one.", false, true],
     ["tanker", "Tanker", "Looked up a player on Spotted.", false, false],
     ["best-user", "The Hero We Deserve", "Reported an issue. Thank you!", false, false],
@@ -1467,6 +1480,9 @@
     "gta": "San Andreas. You still know it by heart.",
     "you-spin-me-round": "One letter in the logo is still loading.",
     "silent-night": "Some unlocks happen after bedtime.",
+    "right-click": "There's another button on your mouse.",
+    "paper-trail": "Some people still like it on paper.",
+    "leet": "What time do hackers have lunch?",
   };
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
   const FEAT_GROUPS = [
@@ -1478,7 +1494,7 @@
     ["Comparing", "rival self-love matchmaker underdog one-batch fist-my-bump preem-choom nemesis far-lands kindred-spirits great-minds generation-gap"],
     ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 conversation-starter hall-of-fame mixed-feelings next-door return-address ghost-mode caught-you doomscroller "
       + "i-got-you player-2 better-together identity-crisis top-5 left-on-read emoji-movie full-set new-phone its-really-me fan-mail "
-      + "trophy-cabinet just-right witness-protection rebrand three-am-thoughts"],
+      + "trophy-cabinet just-right witness-protection rebrand three-am-thoughts plus-one ice-breaker inner-circle neighbourly welcome-wagon recruiter cheerleader"],
     ["Friends and scoreboards", "among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us "
       + "squad-goals among-the-best very-best prime-asset champion podium group-effort not-entertained ghost-town tourist aura-farming paul-allen"],
     ["Your Steam profile", "perfectionist perfectionist-2 full-stack perfectionist-3 needle addict fresh-unlock weekend-warrior on-fire grand-collector "
@@ -1496,9 +1512,9 @@
       + "blake tread-lightly offline-mode shift-tab"],
     ["Secrets", "curious grinder nice cookie-clicker you-spin-me-round meow dont-press gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
       + "gravity quick-draw hello-there is-anyone-there coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
-      + "keyboard-warrior flowers psychosis amaze snake tails you-bored"],
+      + "keyboard-warrior flowers psychosis amaze snake tails you-bored right-click paper-trail leet"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking deal-hunter"],
-    ["Companion app", "second-screen sync-or-swim target-acquired called-it silent-night dear-diary do-not-disturb"],
+    ["Companion app", "second-screen sync-or-swim target-acquired called-it silent-night dear-diary do-not-disturb overtime high-five"],
     ["The Cheevio level", LEVEL_MILESTONES.map((n) => `level-${n}`).join(" ")],
   ].map(([name, ids]) => [name, ids.split(" ")]);
   /** Text, with any "HUNTED" or "The HUNTED" in it glitching (css: .glitch). */
@@ -3606,6 +3622,14 @@
       if ([0, 1, 2, 3, 4].every((n) => kept.includes(dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n))))) unlockSite("morning-coffee");
     }
     if (now.getHours() >= 2 && now.getHours() < 5) unlockSite("night-owl");
+    // Leet: here at 13:37 (now, and every 20 seconds while the page stays open).
+    const leet = () => { const at = new Date(); if (at.getHours() === 13 && at.getMinutes() === 37) unlockSite("leet"); };
+    leet();
+    setInterval(leet, 20000);
+    // Right Click Enjoyer (10 in one visit) and Paper Trail (printing a page).
+    let rightClicks = 0;
+    document.addEventListener("contextmenu", () => { if (++rightClicks >= 10) unlockSite("right-click"); });
+    addEventListener("beforeprint", () => unlockSite("paper-trail"));
     if (memory.get(MINE_KEY)) unlockSite("know-thyself");
     readSiteCookie();
     readPendingSite();
@@ -4006,7 +4030,7 @@
       const create = action("Create account", true, async () => {
         const wanted = wantedName();
         checkNew(password.value, wanted);
-        await afterSignIn(await api.account("register-password", { name: wanted, password: password.value }), true);
+        await afterSignIn(await api.account("register-password", { name: wanted, password: password.value, ref: memory.get(REF_KEY) ?? undefined }), true);
       });
       const buttons = [create];
       // Or no password at all: a passkey (the device's fingerprint, face or PIN).
@@ -4015,7 +4039,7 @@
           const wanted = wantedName();
           const { challengeId, options } = await api.account("register-options", { name: wanted });
           const response = await api.makePasskey(options);
-          await afterSignIn(await api.account("register-verify", { challengeId, response }), true);
+          await afterSignIn(await api.account("register-verify", { challengeId, response, ref: memory.get(REF_KEY) ?? undefined }), true);
         }));
       }
       buttons.push(action("Back", false, async () => showSignedOut()));
@@ -4941,10 +4965,13 @@
   }
 
   /** A hunter's profile. `rawName`: their name, or "Hunter #42" (their number: old links). */
+  const REF_KEY = "cheevio.ref";
   async function showSocialProfile(rawName) {
     const name = String(rawName ?? "").trim();
     const whoInAddress = () => { const params = new URLSearchParams(location.search); return params.get("p") ?? params.get("hunter"); };
     const cameFor = whoInAddress();
+    // Recruiter: the first hunter whose profile this browser opened before it had an account (sent at sign-up).
+    if (name && !api.signedIn() && !memory.get(REF_KEY)) memory.set(REF_KEY, name);
     const turn = routeTurn;
     setTitle(name || "Profile");
     app.replaceChildren(makeLoading());

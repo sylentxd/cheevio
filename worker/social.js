@@ -689,7 +689,7 @@ export const socialMethods = {
 
   /** The cheevos that take two accounts, as far as `me` has earned them: Companionship, Dear Hunter, Pen Pals, thx u2, Conversation Starter,
    *  Hall of Fame, Mixed Feelings, Next Door, Return Address,
-   *  I Got You, Fam, Player 2; and Full Set. */
+   *  I Got You, Fam, Player 2; Full Set; and the friendly ones (Plus One to High Five). */
   earnedBy(me) {
     const has = (query) => this.sql.exec(query, me.id).toArray().length > 0;
     return [
@@ -718,6 +718,19 @@ export const socialMethods = {
       this.usedEveryEmoji(me) && "full-set",
       has(`SELECT 1 FROM comments WHERE profile = ?1 AND author != ?1 GROUP BY profile HAVING COUNT(DISTINCT author) >= 5`) && "fan-mail",
       has(`SELECT 1 FROM accounts WHERE id = ?1 AND json_valid(showcase) AND json_array_length(showcase) >= ${SHOWCASE}`) && "trophy-cabinet",
+      // The friendly ones: friends, follows, a new hunter's guestbook, GGs, and who came by their profile link.
+      has("SELECT 1 FROM friends WHERE (a = ?1 OR b = ?1) AND status = 'friends' LIMIT 1") && "plus-one",
+      has("SELECT 1 FROM friends WHERE asker = ?1 LIMIT 1") && "ice-breaker",
+      has("SELECT 1 WHERE (SELECT COUNT(*) FROM friends WHERE (a = ?1 OR b = ?1) AND status = 'friends') >= 10") && "inner-circle",
+      has("SELECT 1 WHERE (SELECT COUNT(*) FROM follows WHERE follower = ?1 AND followee != ?1) >= 10") && "neighbourly",
+      has(`SELECT 1 FROM comments c JOIN accounts a ON a.id = c.profile
+        WHERE c.author = ?1 AND c.profile != ?1 AND c.created - a.created BETWEEN 0 AND 604800 LIMIT 1`) && "welcome-wagon",
+      has("SELECT 1 FROM accounts WHERE invited_by = ?1 LIMIT 1") && "recruiter",
+      has("SELECT 1 FROM reactions WHERE author = ?1 AND target != ?1 GROUP BY created / 86400 HAVING COUNT(DISTINCT target) >= 5 LIMIT 1") && "cheerleader",
+      // High Five: an unlock of theirs and one of a friend's, told by the app on the same day (UTC).
+      has(`SELECT 1 FROM app_unlocks m JOIN friends f ON f.status = 'friends' AND (f.a = ?1 OR f.b = ?1)
+        JOIN app_unlocks o ON o.account = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END AND o.at / 86400 = m.at / 86400
+        WHERE m.account = ?1 LIMIT 1`) && "high-five",
     ].filter(Boolean);
   },
 
