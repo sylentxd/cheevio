@@ -23,6 +23,10 @@
      login-password   { name, password }     → { session, account }            (5 wrong in a row: that account waits, longer each time)
      recover          { name, code }         → { session, account, recovery }  signed in with the recovery code
                                                                                 (used up: a new one comes back)
+   The Cheevio Companion app (no passkey there): it asks for a code, shows it, and opens the site, where the
+   signed-in player allows it. Its sign-in can only sync the app's own part of the data (APP_ACTIONS).
+     app-start        {}                     → { code, secret, expires }   a code (APP_LINK_SECONDS) and the app's secret
+     app-poll         { code, secret }       → { waiting: true } | { session, name }   once allowed: its sign-in (once)
    and, signed in (X-Cheevio-Session):
      me               {}                     → { account, data, version }
      save             { data, version }      → { version }, or 409 { data, version } when another device saved first
@@ -37,6 +41,9 @@
      device-end       { id }                 → { devices }   that sign-in ends (another device's: this one's is logout)
      export           {}                     → { export }    everything kept about the account (no secrets: no password
                                                               or recovery hash, no tokens, no passkeys' keys)
+     app-allow        { code }               → {}            the Cheevio Companion app on a PC may sign in (the code it shows)
+     app-sync         { companion }          → { companion, name }   the app's own stars, goals and notes: the newer of the
+                                                              two (by its "at") is kept and comes back. Only the app writes them.
      logout           {}                     → {}
      delete           {}                     → { hunter }                      everything about the account, gone */
 
@@ -64,8 +71,12 @@ const DATA_MAX = 64 * 1024;            // what an account keeps in sync, at most
 const BODY_MAX = 96 * 1024;
 // Signing in and making accounts: the actions that get the stricter limit per minute (see cheevio.js).
 export const ACCOUNT_STRICT = ["register-options", "register-verify", "login-options", "login-verify", "recover",
-  "passkey-options", "passkey-verify", "passkey-remove", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set", "rename", "export"];
-const FRESH_SECONDS = 15 * 60;   // a first password, added to a passkey account: only this soon after signing in
+  "passkey-options", "passkey-verify", "passkey-remove", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set", "rename", "export", "app-start"];
+const FRESH_SECONDS = 15 * 60;
+const APP_LINK_SECONDS = 10 * 60;   // an app's sign-in code: allowed within this, or asked for again
+const APP_LINKS_MAX = 1000;         // codes waiting at once, at most (each is a row till it runs out)
+const APP_ACTIONS = ["app-sync", "logout"];   // all the app's sign-in may do
+const COMPANION_MAX = 48 * 1024;    // the app's stars, goals and notes, at most (JSON text)   // a first password, added to a passkey account: only this soon after signing in
 const HUNT_NEXT = 4;            // locked achievements shown under a pinned game when none are picked ("Hunting right now")
 const PERFECT_WALL_SHOWN = 8;   // perfect games on an Overview's wall (cheevio.js: PERFECT_WALL; the last place: "+N more")
 const OLD_NAME_SECONDS = 30 * 86400;   // a name given up (renamed, or the account deleted) stays held this long: old ?p= links don't open a stranger
@@ -455,6 +466,24 @@ function newRecoveryCode() {
   const chars = [...randomBytes(20)].map((byte) => CODE_LETTERS[byte % 32]).join("");
   return chars.match(/.{4}/g).join("-");
 }
+/**
+ * The app's stars, goals and notes as it sent them, each part checked (ids and lengths), or null when they're
+ * not that. "at": when they last changed (ms), never later than now.
+ */
+function cleanCompanion(value, now) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const map = (item) => (item && typeof item === "object" && !Array.isArray(item) ? Object.entries(item) : []);
+  const game = (key) => /^\d{1,10}$/.test(key);
+  const text = (item, max) => typeof item === "string" && item.length > 0 && item.length <= max;
+  const out = {
+    hunts: Object.fromEntries(map(value.hunts).filter(([key, ids]) => game(key) && Array.isArray(ids)).slice(0, 500)
+      .map(([key, ids]) => [key, [...new Set(ids.filter((id) => text(id, 100)))].slice(0, 500)])),
+    goals: Object.fromEntries(map(value.goals).filter(([key, id]) => game(key) && text(id, 100))),
+    notes: Object.fromEntries(map(value.notes).filter(([key, note]) => /^\d{1,10}:.{1,100}$/.test(key) && text(note, 300))),
+    at: Math.min(Number(value.at) || 0, now * 1000 + 60_000),
+  };
+  return JSON.stringify(out).length <= COMPANION_MAX ? out : null;
+}
 const plainCode = (code) => String(code ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
 /** A sign-in's device, from its browser's User-Agent: "Chrome on Windows". Only a label (the browser says it). */
 // The cheevos earned from the ♡ profile's Steam stats or its place on the boards: kept in step with
@@ -575,6 +604,10 @@ export class Accounts extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, account TEXT, created INTEGER, seen INTEGER)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account)");
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'device'").toArray().length) this.sql.exec("ALTER TABLE sessions ADD COLUMN device TEXT");
+    // "app": the Cheevio Companion app's sign-in (APP_ACTIONS only).
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'scope'").toArray().length) this.sql.exec("ALTER TABLE sessions ADD COLUMN scope TEXT");
+    // An app's sign-in code: the SHA-256 of its secret, and the account once allowed.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS app_links (code TEXT PRIMARY KEY, secret TEXT, created INTEGER, account TEXT)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS challenges (
       id TEXT PRIMARY KEY, challenge TEXT, kind TEXT, account TEXT, name TEXT, user_id TEXT, expires INTEGER)`);
     socialTables(this.sql);
@@ -713,6 +746,13 @@ export class Accounts extends DurableObject {
       case "recover": return labelled(await this.recover(body, now, net));
       case "register-password": return labelled(this.badged(await this.registerPassword(body, now), badge));
       case "login-password": return labelled(await this.loginPassword(body, now, net));
+      case "app-start": return this.appStart(now);
+      case "app-poll": return this.appPoll(body, now);
+    }
+    // The app's sign-in: its sync only (not even what a visitor may see).
+    if (/^[A-Za-z0-9_-]{30,100}$/.test(token) && !APP_ACTIONS.includes(action)
+      && this.sql.exec("SELECT scope FROM sessions WHERE token = ?", await sha256(token)).toArray()[0]?.scope === "app") {
+      return { status: 403, body: { error: "The app's sign-in can only sync the app." } };
     }
     // Profiles are public: a sign-in only adds how the viewer stands with one.
     if (isPublicSocialAction(action)) return this.social(action, body, await this.signedIn(token, now, device), now);
@@ -728,6 +768,8 @@ export class Accounts extends DurableObject {
         if (this.giveBadge(account, account.steamid === OWNER_STEAMID ? "owner" : badge)) account = this.sql.exec("SELECT * FROM accounts WHERE id = ?", account.id).toArray()[0];
         return { body: { account: this.summary(account), data: account.data ? JSON.parse(account.data) : null, version: account.version } };
       case "save": return this.save(account, body, now);
+      case "app-allow": return this.appAllow(account, body, now);
+      case "app-sync": return this.appSync(account, body, now);
       case "passkey-options": return this.passkeyOptions(account, rpID, now);
       case "passkey-verify": return this.passkeyVerify(account, body, origin, rpID, now, device);
       case "passkeys": return { body: { passkeys: await this.passkeysOf(account) } };
@@ -1095,6 +1137,58 @@ export class Accounts extends DurableObject {
     };
   }
 
+  // --- The Cheevio Companion app ---
+
+  appStart(now) {
+    this.sql.exec("DELETE FROM app_links WHERE created < ?", now - APP_LINK_SECONDS);
+    if (this.sql.exec("SELECT COUNT(*) AS n FROM app_links").toArray()[0].n >= APP_LINKS_MAX) {
+      return { status: 503, body: { error: "Too many sign-ins at once. Try again in a few minutes." } };
+    }
+    const secret = isoBase64URL.fromBuffer(randomBytes(32));
+    const letters = [...randomBytes(6)].map((byte) => CODE_LETTERS[byte % 32]).join("");
+    return sha256(secret).then((hash) => {
+      this.sql.exec("INSERT OR IGNORE INTO app_links (code, secret, created) VALUES (?, ?, ?)", letters, hash, now);
+      return { body: { code: `${letters.slice(0, 3)}-${letters.slice(3)}`, secret, expires: now + APP_LINK_SECONDS } };
+    });
+  }
+
+  appAllow(account, body, now) {
+    const code = plainCode(body.code);
+    const row = this.sql.exec("SELECT account FROM app_links WHERE code = ? AND created >= ?", code, now - APP_LINK_SECONDS).toArray()[0];
+    if (!row || (row.account && row.account !== account.id)) return { status: 404, body: { error: "That code has run out. Click Sign in in the app again." } };
+    this.sql.exec("UPDATE app_links SET account = ? WHERE code = ?", account.id, code);
+    return { body: {} };
+  }
+
+  async appPoll(body, now) {
+    const code = plainCode(body.code);
+    const row = this.sql.exec("SELECT secret, account FROM app_links WHERE code = ? AND created >= ?", code, now - APP_LINK_SECONDS).toArray()[0];
+    // (A wrong secret looks the same as no code: nothing to learn from guessing.)
+    if (!row || row.secret !== await sha256(String(body.secret ?? ""))) return { status: 404, body: { error: "That sign-in has run out.", gone: true } };
+    if (!row.account) return { body: { waiting: true } };
+    this.sql.exec("DELETE FROM app_links WHERE code = ?", code);
+    const account = this.sql.exec("SELECT * FROM accounts WHERE id = ?", row.account).toArray()[0];
+    if (!account) return { status: 404, body: { error: "That sign-in has run out.", gone: true } };
+    const session = await this.newSession(account.id, now);
+    this.sql.exec("UPDATE sessions SET device = 'Cheevio Companion', scope = 'app' WHERE token = ?", await sha256(session));
+    return { body: { session, name: account.name } };
+  }
+
+  /** The app's part of the data: the newer of the two kept, and sent back. */
+  appSync(account, body, now) {
+    let data = {};
+    try { data = JSON.parse(account.data || "{}") ?? {}; } catch { /* nothing kept yet */ }
+    const mine = cleanCompanion(body.companion, now);
+    if (body.companion != null && !mine) return { status: 400, body: { error: "That's too much to keep." } };
+    if (mine && !(data.companion?.at >= mine.at)) {
+      data.companion = mine;
+      const text = JSON.stringify(data);
+      if (text.length > DATA_MAX) return { status: 413, body: { error: "That's too much to keep." } };
+      this.sql.exec("UPDATE accounts SET data = ?, version = version + 1, synced = ? WHERE id = ?", text, now, account.id);
+    }
+    return { body: { companion: data.companion ?? null, name: account.name } };
+  }
+
   async newSession(accountId, now) {
     const token = isoBase64URL.fromBuffer(randomBytes(32));
     this.sql.exec("INSERT INTO sessions (token, account, created, seen) VALUES (?, ?, ?, ?)", await sha256(token), accountId, now, now);
@@ -1380,6 +1474,10 @@ export class Accounts extends DurableObject {
       try { had = JSON.parse(account.data || "{}")?.feats?.unlocked ?? {}; } catch { /* nothing kept yet */ }
       data.feats.unlocked = had;
     }
+    // The app's own part (appSync): only the app writes it, so the page's copy never takes its place.
+    let kept;
+    try { kept = JSON.parse(account.data || "{}")?.companion; } catch { /* none */ }
+    if (kept) data.companion = kept; else delete data.companion;
     const text = JSON.stringify(data);
     if (text.length > DATA_MAX) return { status: 413, body: { error: "That's too much to keep." } };
     if (Number(body.version) !== account.version) {

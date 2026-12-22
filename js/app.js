@@ -202,6 +202,7 @@
     }
     if (params.has("features")) return showFeatures();
     if (params.has("companion")) return showCompanion();
+    if (params.has("link")) return showAppLink(params.get("link"));
     if (params.has("expedition")) return showExpeditionInfo();
     if (params.has("admin")) return showAdmin();
     if (params.has("achievements")) return showAchievementsPage();
@@ -6604,7 +6605,7 @@
     // (From someone's profile, e.g. "Sign in to follow": that profile again, now with its buttons.)
     const toProfile = () => {
       const under = new URL(signInUnder ?? location.href);
-      if (under.searchParams.has("hunter") || under.searchParams.has("p")) {
+      if (under.searchParams.has("hunter") || under.searchParams.has("p") || under.searchParams.has("link")) {
         history.replaceState(null, "", under);   // the ?account entry becomes the profile again
         close();
         route();
@@ -9756,6 +9757,62 @@
     );
 
     page.append(intro, shots, features, faq, end);
+    app.replaceChildren(page);
+  }
+
+  /**
+   * ?link=K7Q4MP: the Cheevio Companion app asks to sign in to this account (worker/accounts.js: app-allow).
+   * Its sign-in can only sync the app's stars, goals and notes. Signed out: sign in here first.
+   */
+  function showAppLink(code) {
+    setTitle("Sign in the app");
+    const plain = String(code ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 6);
+    const shown = plain.length === 6 ? `${plain.slice(0, 3)}-${plain.slice(3)}` : "";
+    const page = make("article", "why why--companion");
+    const intro = make("header", "why-intro");
+    const kicker = make("p", "why-kicker", "Cheevio Companion");
+    intro.append(kicker, make("h1", "why-title app-link-title", "Sign in the app?"));
+    const button = (text) => {
+      const it = make("button", "companion-download");
+      it.type = "button";
+      it.appendChild(make("span", "", text));
+      return it;
+    };
+    if (!shown) {
+      intro.appendChild(make("p", "why-lead", "This link has no code. Click Sign in in the app again."));
+    } else if (!api.signedIn()) {
+      intro.appendChild(make("p", "why-lead", "Sign in to Cheevio first. Then you can allow the app."));
+      const signIn = button("Sign in");
+      signIn.addEventListener("click", openSignIn);
+      intro.appendChild(signIn);
+    } else {
+      const lead = make("p", "why-lead");
+      lead.append("The app on your PC asks to sign in as ", make("b", "", accountInfo?.name ?? memory.get(ACCOUNT_NAME_KEY) ?? "you"), ".",
+        make("br"), "Check that it shows the same code:");
+      const allow = button("Allow");
+      const no = make("button", "app-link-no", "Not me");
+      no.type = "button";
+      const actions = make("div", "app-link-actions");
+      actions.append(allow, no);
+      const status = make("p", "app-link-status");
+      status.setAttribute("role", "status");
+      allow.addEventListener("click", async () => {
+        allow.disabled = true;
+        status.textContent = "";
+        try {
+          await api.account("app-allow", { code: shown });
+          intro.replaceChildren(kicker, make("h1", "why-title app-link-title", "Done!"),
+            make("p", "why-lead", "The app is signed in. You can close this page."));
+        } catch (error) {
+          allow.disabled = false;
+          status.textContent = error.message;
+        }
+      });
+      no.addEventListener("click", () => go({}));
+      intro.append(lead, make("p", "app-link-code", shown), actions, status,
+        make("p", "why-note", "Only allow it if you just clicked Sign in in your own app. It can then sync your stars, goals and notes, and nothing else. Sign it out any time under Devices."));
+    }
+    page.appendChild(intro);
     app.replaceChildren(page);
   }
 
