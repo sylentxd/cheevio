@@ -9128,7 +9128,7 @@ Type the name to confirm:`) !== row.name) return;
       const item = make("li");
       const link = makeNavLink("online-list-name", hunterTo(person.name));
       link.textContent = person.name;
-      if (person.name === accountInfo?.name) link.append(make("span", "online-list-you", "you"));
+      if (person.name === myHunter()) link.append(make("span", "online-list-you", "you"));
       item.appendChild(link);
       names.appendChild(item);
     }
@@ -15039,9 +15039,9 @@ Type the name to confirm:`) !== row.name) return;
     intro.appendChild(about);
     // Rather not be listed: its own line, the way off (a verified account: worker/social.js, board-hide).
     if (!among) {
-      const own = Boolean(accountInfo?.name);
+      const own = api.signedIn();   // (accountInfo comes later than this page)
       const unlist = make("p", "board-unlist");
-      const go = own ? makeNavLink("button button--small board-unlist-go", { p: accountInfo.name })
+      const go = own && myHunter() ? makeNavLink("button button--small board-unlist-go", { p: myHunter() })
         : makeNavLink("button button--small board-unlist-go", { account: "" });
       go.textContent = own ? "Hide me →" : "Make an account →";
       unlist.append(make("strong", "board-unlist-title", "Rather not be listed?"),
@@ -15432,8 +15432,8 @@ Type the name to confirm:`) !== row.name) return;
     if (!me && hiddenSelf) {
       // Hidden by its own verified account (worker/social.js: board-hide): still counted, only not shown.
       line.append(`${mine.name || "Your profile"} is hidden from the scoreboard. It's still counted: `,
-        accountInfo?.name ? makeNavLink("", { p: accountInfo.name }) : makeNavLink("", { account: "" }), " to show it again.");
-      line.querySelector("a").textContent = accountInfo?.name ? "edit your profile" : "sign in";
+        myHunter() ? makeNavLink("", { p: myHunter() }) : makeNavLink("", { account: "" }), " to show it again.");
+      line.querySelector("a").textContent = myHunter() ? "edit your profile" : "sign in";
       return line;
     }
     if (!me) {
