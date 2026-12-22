@@ -172,6 +172,12 @@
     const params = new URLSearchParams(location.search);
     const input = params.get("u")?.trim();   // (an address with only spaces: the home page, not an empty lookup)
     const appid = Number(params.get("app"));
+    // A link from the Companion app (&from=app): Second Screen, and the address without it.
+    if (params.get("from") === "app") {
+      params.delete("from");
+      history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
+      unlockSite("second-screen");
+    }
     onProgress = null;
     clearInterval(viewTimer);
     clearTimeout(personCardTimer);
@@ -1162,6 +1168,15 @@
     // From Sylent's other sites (a cookie on .sylent.eu they leave, read by readSiteCookie):
     ["ball-knower", "Ball-Knower", "Opened a deal on Dealium.", false, false],
     ["deal-hunter", "Deal Hunter", "Opened 5 different game pages on Dealium in one visit.", false, false, 5],
+    ["second-screen", "Second Screen", "Opened Cheevio from the Companion app.", false, false],
+    ["sync-or-swim", "Sync or Swim", "Signed in to the Companion app with your Cheevio account.", false, false],
+    ["target-acquired", "Target Acquired", "Starred 10 achievements to hunt in the Companion app.", false, false, 10],
+    ["called-it", "Called It", "Unlocked the achievement you pinned as your goal in the Companion app.", false, false],
+    ["silent-night", "Silent Night", "Got an unlock during the Companion app's quiet hours. Shh.", true, false],
+    ["dear-diary", "Dear Diary", "Wrote 10 notes on achievements for the Companion app.", false, false, 10],
+    ["do-not-disturb", "Do Not Disturb", "Set quiet hours of your own in the Companion app.", false, false],
+    ["shiny-hunter", "Shiny Hunter", "Unlocked a rare cheevo.", false, false],
+    ["full-spectrum", "Full Spectrum", "Own a red, a purple and a gold cheevo: a normal, a hidden and a rare one.", false, true],
     ["tanker", "Tanker", "Looked up a player on Spotted.", false, false],
     ["best-user", "The Hero We Deserve", "Reported an issue. Thank you!", false, false],
     ["carl", "Found Carl!", "Owns Deep Rock Galactic. Rock and stone!", true, false],
@@ -1451,12 +1466,13 @@
     "say-my-name": "You're goddamn right.",
     "gta": "San Andreas. You still know it by heart.",
     "you-spin-me-round": "One letter in the logo is still loading.",
+    "silent-night": "Some unlocks happen after bedtime.",
   };
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
   const FEAT_GROUPS = [
     ["Getting around", "first-hunt know-thyself lurker look-back explorer scholar fine-print detective credits better-call-saul lost redacted "
       + "show-off business-card those-who-come-after desire wheel-of-fortune spin-doctor fate-accepted gambler iron-will window-shopping peer-pressure blind-date last-mile dj spoiler dark-passenger time-traveller patience speedy-delivery videotapes thank-you mentalist "
-      + "set-complete"],
+      + "set-complete shiny-hunter full-spectrum"],
     ["Profiles and pins", "collector collector-2 collector-3 blood-slides globetrotter north-remembers speedrunner eeny-meeny picking-favorites "
       + "shelby full-house precious mayhem-vote the-purge surprise imposter second-opinion press-f echo"],
     ["Comparing", "rival self-love matchmaker underdog one-batch fist-my-bump preem-choom nemesis far-lands kindred-spirits great-minds generation-gap"],
@@ -1482,6 +1498,7 @@
       + "gravity quick-draw hello-there is-anyone-there coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
       + "keyboard-warrior flowers psychosis amaze snake tails you-bored"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking deal-hunter"],
+    ["Companion app", "second-screen sync-or-swim target-acquired called-it silent-night dear-diary do-not-disturb"],
     ["The Cheevio level", LEVEL_MILESTONES.map((n) => `level-${n}`).join(" ")],
   ].map(([name, ids]) => [name, ids.split(" ")]);
   /** Text, with any "HUNTED" or "The HUNTED" in it glitching (css: .glitch). */
@@ -1624,6 +1641,7 @@
     // Set Complete: this one finished its group (after the rest, so it's counted as it's shown).
     const group = FEAT_GROUPS.find(([, ids]) => ids.includes(id));
     if (group && groupFinished(group[1], state.unlocked)) setTimeout(() => unlockSite("set-complete"));
+    setTimeout(checkColors);
     showUnlockToast(item[1], item[2], item[4], id);
     recentUnlocks.push(Date.now());
     while (recentUnlocks.length && Date.now() - recentUnlocks[0] > 60000) recentUnlocks.shift();
@@ -1634,6 +1652,14 @@
     reportTimer = setTimeout(reportFeats, 5000);   // for the rarity (a few unlocks at once: told together)
     syncSoon();
     renderSiteCount();
+  }
+
+  /** Shiny Hunter (a rare cheevo) and Full Spectrum (a normal, a hidden and a rare one: the tiles' red, purple and gold). */
+  function checkColors() {
+    const got = SITE_ACHIEVEMENTS.filter(([key]) => siteState().unlocked[key]);
+    const rare = got.some(([, , , , isRare]) => isRare);
+    if (rare) unlockSite("shiny-hunter");
+    if (rare && got.some(([, , , hidden, isRare]) => hidden && !isRare) && got.some(([, , , hidden, isRare]) => !hidden && !isRare)) unlockSite("full-spectrum");
   }
 
   /** Count towards one with a goal (`list`: "profiles" or "days"), unlocking it when reached. */
@@ -1674,6 +1700,8 @@
       case "collector": return [state.profiles.length, 10];
       case "collector-2": return [state.profiles.length, 50];
       case "collector-3": return [state.profiles.length, 151];
+      case "target-acquired": return companionStars == null ? null : [companionStars, 10];
+      case "dear-diary": return [Object.keys(companionNotes).length, 10];
       case "regular": return [state.days.length, 7];
       case "loyal": return [state.days.length, 30];
       case "photographic-memory": return [(state.typedNameList ?? []).length, 10];
@@ -2343,6 +2371,7 @@
   let syncing = null;
   // The Cheevio Companion app's notes on achievements ("appid:id" → text), as the account last had them: shown on game pages.
   let companionNotes = {};
+  let companionStars = null;   // how many achievements the app has starred (null: not known yet)
   let lastSyncAt = 0;   // when this page last synced (ms): the cheevos page doesn't again right after
   // This device's own: never synced (the rarity's told list goes with the hunter id; the last search and
   // the screen's pixel ratio are this device's).
@@ -2566,6 +2595,11 @@
         kept.data = kept.data ? theirs : null;
         companionNotes = companion?.notes ?? {};
         document.dispatchEvent(new Event("companion-notes"));   // (game pages drawn before it came: their notes now)
+        // The Companion app's cheevos: its stars, and what it saw itself (worker/accounts.js: cleanCompanion).
+        companionStars = companion ? Object.values(companion.hunts ?? {}).flat().length : null;
+        if (Object.keys(companionNotes).length >= 10) unlockSite("dear-diary");
+        if (companionStars >= 10) unlockSite("target-acquired");
+        for (const id of companion?.feats ?? []) if (featById.has(id)) unlockSite(id);
         noteAccount(kept.account);
         useAccountHunter(kept.account?.hunter);
         // New Phone, Who Dis?: the account brought cheevos this device didn't have (earned on another one).
@@ -6686,6 +6720,7 @@
 
   /** ?achievements: every site achievement, unlocked ones lit, locked ones greyed, hidden ones "???". */
   function showAchievementsPage() {
+    checkColors();   // (for those who had the colors before these two came)
     setTitle("Cheevos");
     { const state = siteState(); if (!state.lookedAtPage) { state.lookedAtPage = true; memory.set(SITE_KEY, state); } }   // no Mentalist after this
     // (Past 50 before this achievement existed, so no day was kept: today counts as that day.)
@@ -6723,7 +6758,7 @@
       const at = state.unlocked[id];
       const secret = hidden && !at;
       const fresh = !known.includes(id);
-      const item = make("li", `feat${at ? " feat--on" : ""}${at && rare ? " feat--rare" : ""}${secret ? " feat--secret" : ""}${fresh ? " feat--new" : ""}`);
+      const item = make("li", `feat${at ? " feat--on" : ""}${at && rare ? " feat--rare" : ""}${at && hidden && !rare ? " feat--hidden" : ""}${secret ? " feat--secret" : ""}${fresh ? " feat--new" : ""}`);
       const icon = make("span", "feat-icon");
       icon.innerHTML = featIcon(id, secret);   // our own SVG (js/feat-icons.js)
       const words = make("div", "feat-words");

@@ -41,6 +41,8 @@ export const FEAT_IDS = new Set([
   "you-spin-me-round",
   "zero-to-hero", "hall-of-fame", "mixed-feelings", "next-door", "overkill", "return-address", "dont-press",
   "deal-hunter",
+  "second-screen", "sync-or-swim", "target-acquired", "called-it", "silent-night",
+  "dear-diary", "do-not-disturb", "shiny-hunter", "full-spectrum",
 ]);
 
 // The level's milestone cheevos (js/app.js: LEVEL_MILESTONES — keep the two in step): 5, 10, 25, 50, 75,

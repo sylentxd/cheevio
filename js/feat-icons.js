@@ -149,6 +149,32 @@
     trophy: "<path d=\"M8 4h8v6a4 4 0 0 1-8 0z\"/><path d=\"M8 6H5c0 3 1.5 4.5 3.5 5M16 6h3c0 3-1.5 4.5-3.5 5M12 14v3.5M8.5 20.5h7M9.5 17.5h5\"/>",
     versus: "<path d=\"M4 8h13l-3-3M20 16H7l3 3\"/>",
     // Deal Hunter: a crosshair, its bullseye a price tag.
+    // Their own (once shared with another cheevo), and the Companion app's.
+    "diary": "<path d=\"M5 4.5A1.5 1.5 0 0 1 6.5 3H17v15H6.5A1.5 1.5 0 0 0 5 19.5z\"/><path d=\"M5 19.5A1.5 1.5 0 0 0 6.5 21H17v-3\"/><path d=\"M17 8.5h2.5v4H17\"/><path d=\"M8.5 7.5h5M8.5 10.5h3.5\"/><path d=\"M12.6 15.4s-1.9-1.1-1.9-2.3a.95.95 0 0 1 1.9-.5.95.95 0 0 1 1.9.5c0 1.2-1.9 2.3-1.9 2.3z\" fill=\"currentColor\" fill-opacity=\".35\"/>",
+    "bell-off": "<path d=\"M6 16.5V11a6 6 0 0 1 9.4-4.9M18 10.6v5.9l1.5 1.5H7\"/><path d=\"M10 20.5a2 2 0 0 0 4 0\"/><path d=\"M3.5 3.5l17 17\"/>",
+    "gem": "<path d=\"M6.5 5h11l3.5 5-9 11L3 10z\"/><path d=\"M3 10h18M10 5l-1.5 5L12 21l3.5-11L14 5\"/><path d=\"M20 1.5v3M18.5 3h3M3.5 15.5v2.5M2.3 16.8h2.4\" stroke-width=\"1.3\"/>",
+    "prism": "<path d=\"M11 4l7 13H4z\"/><path d=\"M1.5 12.5l6-1\"/><path d=\"M14.7 11.3l7.3-2.3M15 12.6l7 .6M15.3 13.9l6.7 3.1\"/>",
+    "cursor-fire": "<path d=\"M8 11l11 6-4.6 1.4-2 4.6z\" fill=\"currentColor\" fill-opacity=\".3\"/><path d=\"M7.5 8.5C6 7 6.3 4.8 8 3c.2 1.2.9 1.8 1.6 1.2 1.3 1.4 1.2 3.2-.3 4.6M12.8 9.8c-1.2-1.4-.9-3 .4-4.3.2.9.7 1.3 1.2.9 1 1 .9 2.4-.2 3.5M4.2 13.2c-1.4-1-1.6-2.6-.7-4 .4.8 1 1 1.4.6.8 1 .8 2.3-.1 3.3\"/>",
+    "thx-bubbles": "<path d=\"M2.5 5.5A1.5 1.5 0 0 1 4 4h10a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 14 13H8l-3.5 3v-3H4a1.5 1.5 0 0 1-1.5-1.5z\"/><text x=\"9\" y=\"10.9\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"5.6\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">thx</text><path d=\"M17.5 9.5h2.5a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5h-.5v2.5l-3-2.5h-4.5A1.5 1.5 0 0 1 10.5 16v-1\" fill=\"currentColor\" fill-opacity=\".25\"/><text x=\"16.3\" y=\"16\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"4.8\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">u2</text>",
+    "owl": "<path d=\"M5.5 8.5C5.5 5.5 8 3.5 12 3.5s6.5 2 6.5 5V15c0 3.6-2.9 6.5-6.5 6.5S5.5 18.6 5.5 15z\"/><path d=\"M5.5 3.5l2.5 2.3M18.5 3.5L16 5.8\"/><circle cx=\"9.2\" cy=\"10.5\" r=\"2.3\"/><circle cx=\"14.8\" cy=\"10.5\" r=\"2.3\"/><circle cx=\"9.2\" cy=\"10.5\" r=\".7\" fill=\"currentColor\"/><circle cx=\"14.8\" cy=\"10.5\" r=\".7\" fill=\"currentColor\"/><path d=\"M11.2 13.3l.8 1.2.8-1.2z\" fill=\"currentColor\"/><path d=\"M9 17.5l1 .8 1-.8 1 .8 1-.8 1 .8\" stroke-width=\"1.3\"/>",
+    "cake-one": "<path d=\"M5 20.5v-6a1.5 1.5 0 0 1 1.5-1.5h11a1.5 1.5 0 0 1 1.5 1.5v6M3.5 20.5h17\"/><path d=\"M5 16.8c1.2 1 2.3 1 3.5 0s2.3-1 3.5 0 2.3 1 3.5 0 2.3-1 3.5 0\"/><path d=\"M10.6 9l1.6-1.4V13\" stroke-width=\"1.9\"/><path d=\"M12.2 2.6c.9 1 1.2 1.8.8 2.5a.8.8 0 0 1-1.5 0c-.4-.7-.1-1.5.7-2.5z\" fill=\"currentColor\" fill-opacity=\".5\"/>",
+    "second": "<rect x=\"2.5\" y=\"4\" width=\"13\" height=\"10\" rx=\"1.5\"/><path d=\"M6 17.5h6M9 14v3.5\"/><rect x=\"13\" y=\"9.5\" width=\"8.5\" height=\"11\" rx=\"1.5\" fill=\"currentColor\" fill-opacity=\".25\"/><path d=\"M16 17.8h2.5\"/>",
+    "sync-swim": "<path d=\"M6.8 9.2A5.3 5.3 0 0 1 16.6 6.3M16.9 3v3.6h-3.6\"/><path d=\"M17.2 9.6a5.3 5.3 0 0 1-9.8 2.9M7.1 16v-3.6h3.6\"/><path d=\"M2.5 20c1.6-1.3 3.2-1.3 4.8 0s3.2 1.3 4.8 0 3.2-1.3 4.8 0 3.2 1.3 4.8 0\"/>",
+    "target-star": "<circle cx=\"12\" cy=\"12\" r=\"7.5\"/><path d=\"M12 2v3M12 19v3M2 12h3M19 12h3\"/><path d=\"M12 8.4l1.1 2.2 2.4.4-1.7 1.7.4 2.4-2.2-1.2-2.2 1.2.4-2.4-1.7-1.7 2.4-.4z\" fill=\"currentColor\" fill-opacity=\".3\"/>",
+    "called-it": "<path d=\"M8.5 2.5h7l-1.2 5 3.2 3.2h-11l3.2-3.2z\"/><path d=\"M12 10.7v6.8\"/><circle cx=\"17.8\" cy=\"17.8\" r=\"3.9\" fill=\"currentColor\" fill-opacity=\".25\"/><path d=\"M16.1 17.9l1.2 1.2 2.3-2.4\"/>",
+    "moon-zz": "<path d=\"M14.5 3.5a8.5 8.5 0 1 0 6 13.8A7.5 7.5 0 0 1 14.5 3.5z\"/><path d=\"M17.5 3h3.5l-3.5 3.8H21\" stroke-width=\"1.5\"/><path d=\"M8 11.5h.01M11 15h.01\" />",
+    "mirror-heart": "<ellipse cx=\"12\" cy=\"10\" rx=\"6\" ry=\"7.5\"/><path d=\"M12 17.5V21M9 21h6\"/><path d=\"M12 12.6s-2.5-1.5-2.5-3.1a1.25 1.25 0 0 1 2.5-.6 1.25 1.25 0 0 1 2.5.6c0 1.6-2.5 3.1-2.5 3.1z\" fill=\"currentColor\" fill-opacity=\".3\"/>",
+    "pair": "<circle cx=\"6.5\" cy=\"7.5\" r=\"2.5\"/><circle cx=\"17.5\" cy=\"7.5\" r=\"2.5\"/><path d=\"M2.5 19v-2.5a4 4 0 0 1 6.5-3.1M21.5 19v-2.5a4 4 0 0 0-6.5-3.1\"/><path d=\"M9 13.4l3 2.6 3-2.6\"/>",
+    "cursor-69": "<path d=\"M3.5 3l9 5-4 1.3-1.7 4z\"/><text x=\"16.2\" y=\"20.6\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"9.5\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">69</text>",
+    "trophy-star": "<path d=\"M7 3.5h10v5a5 5 0 0 1-10 0z\"/><path d=\"M7 5H4.5v1.3a3.2 3.2 0 0 0 3 3.2M17 5h2.5v1.3a3.2 3.2 0 0 1-3 3.2\"/><path d=\"M12 13.5V17M9.5 17h5v3.5h-5zM7.5 20.5h9\"/><path d=\"M12 5.6l.8 1.6 1.7.2-1.2 1.2.3 1.7-1.6-.8-1.6.8.3-1.7-1.2-1.2 1.7-.2z\" fill=\"currentColor\" fill-opacity=\".35\" stroke-width=\"1.2\"/>",
+    "crowd-you": "<circle cx=\"12\" cy=\"7.5\" r=\"2.6\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M7.8 17a4.2 4.2 0 0 1 8.4 0z\" fill=\"currentColor\" fill-opacity=\".35\"/><circle cx=\"5\" cy=\"10\" r=\"2\"/><path d=\"M1.8 17.5a3.2 3.2 0 0 1 5-2.6\"/><circle cx=\"19\" cy=\"10\" r=\"2\"/><path d=\"M22.2 17.5a3.2 3.2 0 0 0-5-2.6\"/><path d=\"M3 20.5h18\"/>",
+    "tag-clock": "<path d=\"M2.8 10.5V4.3a1.5 1.5 0 0 1 1.5-1.5h6.2l6.8 6.8\"/><path d=\"M10.5 18.2L2.8 10.5\"/><circle cx=\"7\" cy=\"7\" r=\"1.3\"/><circle cx=\"16.8\" cy=\"16.8\" r=\"4.7\" fill=\"currentColor\" fill-opacity=\".2\"/><path d=\"M16.8 14.4v2.4l1.6 1.1\"/>",
+    "spotlight": "<path d=\"M9.5 2.5h5l5.5 16H4z\" fill=\"currentColor\" fill-opacity=\".14\"/><path d=\"M12 9l1.2 2.3 2.5.4-1.8 1.8.4 2.5-2.3-1.2-2.3 1.2.4-2.5-1.8-1.8 2.5-.4z\" fill=\"currentColor\" fill-opacity=\".45\"/><path d=\"M2.5 21.5h19\"/>",
+    "flame-hot": "<path d=\"M12 21.5c-4 0-6.5-2.6-6.5-6.2 0-4.3 4-6 4.5-10.8 3 2 5 4.6 4.6 7.8 1-.6 1.6-1.7 1.8-3 1.7 1.6 2.1 3.7 2.1 5.9 0 3.7-2.5 6.3-6.5 6.3z\"/><path d=\"M12 21.5c-1.8 0-3-1.2-3-3 0-2 1.6-2.7 2.3-4.6 1.7 1.2 3.7 2.4 3.7 4.6 0 1.8-1.2 3-3 3z\" fill=\"currentColor\" fill-opacity=\".4\"/>",
+    "library-card": "<rect x=\"2.5\" y=\"5\" width=\"19\" height=\"14\" rx=\"2\"/><rect x=\"5.5\" y=\"8.5\" width=\"5\" height=\"6.5\" rx=\"1\"/><path d=\"M13 9.5h5.5M13 12h5.5M13 14.5h3.5\"/>",
+    "stopwatch-flag": "<circle cx=\"10\" cy=\"13.5\" r=\"7\"/><path d=\"M10 13.5V10M8 3.5h4M10 3.5v3\"/><path d=\"M17.5 2.5v7.5M17.5 2.5h4l-1 1.7 1 1.7h-4\" fill=\"currentColor\" fill-opacity=\".3\"/>",
+    "calendar-seasons": "<rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15.5\" rx=\"2\"/><path d=\"M3.5 9.5h17M8 3v4M16 3v4\"/><circle cx=\"8.5\" cy=\"15\" r=\"1.8\"/><path d=\"M8.5 11.8v.8M8.5 17.4v.8M5.3 15h.8M10.9 15h.8\"/><path d=\"M15.5 12.4v5.2M13.3 13.7l4.4 2.6M13.3 16.3l4.4-2.6\"/>",
+    "calendar-heart": "<rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15.5\" rx=\"2\"/><path d=\"M3.5 9.5h17M8 3v4M16 3v4\"/><path d=\"M12 18.2s-3.2-1.9-3.2-4a1.6 1.6 0 0 1 3.2-.8 1.6 1.6 0 0 1 3.2.8c0 2.1-3.2 4-3.2 4z\" fill=\"currentColor\" fill-opacity=\".3\"/>",
     "deal-hunter": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><circle cx=\"12\" cy=\"12\" r=\"4.5\"/><path d=\"M12 9.5l2.5 2.5-2.5 2.5-2.5-2.5z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M12 1v3M12 20v3M1 12h3M20 12h3\"/>",
   };
 
@@ -259,7 +285,7 @@
     "pen-pals": "pen-pals",
     "good-sport": "good-sport",
     "first-gg": "first-gg",
-    "thx-u2": "thx-u2",
+    "thx-u2": "thx-bubbles",
     "conversation-starter": "conversation-starter",
     "ghost-mode": "ghost-mode",
     "caught-you": "caught-you",
@@ -308,12 +334,12 @@
     "explorer": "compass",
     "regular": "calendar",
     "show-off": "camera",
-    "night-owl": "moon",
+    "night-owl": "owl",
     "spoiler": "eye",
     "among-friends": "people",
     "curious": "cursor",
-    "grinder": "cursor",
-    "nice": "cursor",
+    "grinder": "cursor-fire",
+    "nice": "cursor-69",
     "among-the-best": "pennant",
     "very-best": "crown",
     "group-activity": "crowd",
@@ -333,30 +359,30 @@
     "addict": "gamepad",
     "fresh-unlock": "sparkle",
     "weekend-warrior": "flame",
-    "on-fire": "flame",
+    "on-fire": "flame-hot",
     "grand-collector": "map",
-    "champion": "crown",
+    "champion": "trophy-star",
     "podium": "medal",
-    "one-of-us": "crowd",
-    "together": "people",
+    "one-of-us": "crowd-you",
+    "together": "pair",
     "scholar": "book",
     "fine-print": "scroll",
     "detective": "magnifydoc",
     "speedrunner": "stopwatch",
     "picking-favorites": "pin",
     "patience": "hourglass",
-    "self-love": "heart",
+    "self-love": "mirror-heart",
     "redacted": "redacted",
     "thank-you": "letter",
     "wishful-thinking": "gift",
     "ho-ho-ho": "tree",
     "new-year": "firework",
     "early-adopter": "seedling",
-    "anniversary": "cake",
+    "anniversary": "cake-one",
     "long-haul": "long-haul",
     "so-close": "so-close",
     "globetrotter": "globe",
-    "speedrun": "stopwatch",
+    "speedrun": "stopwatch-flag",
     "balanced-diet": "apple",
     "night-shift": "night-shift",
     "jack-of-all-trades": "toolbox",
@@ -365,12 +391,12 @@
     "alpha-omega": "alpha-omega",
     "sequel-hunter": "sequel",
     "mastered-remaster": "remaster",
-    "all-year-round": "calendar",
-    "library-card": "book",
-    "main-character": "star",
+    "all-year-round": "calendar-seasons",
+    "library-card": "library-card",
+    "main-character": "spotlight",
     "two-weeks-notice": "two-weeks",
-    "free-trial": "tag",
-    "loyal": "calendar",
+    "free-trial": "tag-clock",
+    "loyal": "calendar-heart",
     "speed-freak": "speed",
     "one-more-run": "dice",
     "nemesis": "nemesis",
@@ -418,6 +444,15 @@
     "old-faithful": "faithful",
     "second-chance": "second-chance",
     "deal-hunter": "deal-hunter",
+    "second-screen": "second",
+    "sync-or-swim": "sync-swim",
+    "target-acquired": "target-star",
+    "called-it": "called-it",
+    "silent-night": "moon-zz",
+    "dear-diary": "diary",
+    "do-not-disturb": "bell-off",
+    "shiny-hunter": "gem",
+    "full-spectrum": "prism",
   };
 
   /** The drawn ones: what each refers to, then the drawing. */
@@ -521,4 +556,18 @@
   }
 
   window.cheevioFeatIcon = featIcon;
+
+  // The foils the unlocked cheevos are drawn in (css: .feat--on .feat-icon), in their card's color: red, purple for hidden ones, gold for rare.
+  // In the drawing's own units (24 or 32 across), so a straight line gets its colors too.
+  const FOILS = {
+    common: ["#ffd0d8", "#ff4d6d", "#aa0030", "#ff9aae"],
+    hidden: ["#f0d6ff", "#a974ff", "#5b2bb8", "#e0c2ff"],
+    rare: ["#fff3b0", "#e8c15a", "#a8781e", "#fff0a0"],
+  };
+  const foils = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  foils.setAttribute("aria-hidden", "true");
+  foils.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
+  foils.innerHTML = `<defs>${Object.entries(FOILS).map(([name, stops]) => `<linearGradient id="foil-${name}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="28" y2="28">`
+    + `${stops.map((color, i) => `<stop offset="${i / (stops.length - 1)}" stop-color="${color}"/>`).join("")}</linearGradient>`).join("")}</defs>`;
+  document.documentElement.append(foils);
 })();

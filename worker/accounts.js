@@ -42,7 +42,7 @@
      export           {}                     → { export }    everything kept about the account (no secrets: no password
                                                               or recovery hash, no tokens, no passkeys' keys)
      app-allow        { code }               → {}            the Cheevio Companion app on a PC may sign in (the code it shows)
-     app-sync         { companion }          → { companion, name }   the app's own stars, goals and notes: the newer of the
+     app-sync         { companion }          → { companion, name }   the app's own stars, goals, notes and cheevos: the newer of the
                                                               two (by its "at") is kept and comes back. Only the app writes them
                                                               (and companion-note, one note from the site).
      app-unlock       { appid, id, time }    → { kept }      an unlock the app just saw (Unix seconds): the home page's "Just
@@ -508,6 +508,7 @@ function newRecoveryCode() {
  * The app's stars, goals and notes as it sent them, each part checked (ids and lengths), or null when they're
  * not that. "at": when they last changed (ms), never later than now.
  */
+const COMPANION_FEATS = ["sync-or-swim", "called-it", "silent-night", "do-not-disturb"];
 function cleanCompanion(value, now) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const map = (item) => (item && typeof item === "object" && !Array.isArray(item) ? Object.entries(item) : []);
@@ -519,6 +520,8 @@ function cleanCompanion(value, now) {
     goals: Object.fromEntries(map(value.goals).filter(([key, id]) => game(key) && text(id, 100))),
     notes: Object.fromEntries(map(value.notes).filter(([key, note]) => /^\d{1,10}:.{1,100}$/.test(key) && text(note, 300))),
     at: Math.min(Number(value.at) || 0, now * 1000 + 60_000),
+    // The app's own cheevos it saw (js/app.js: syncAccount unlocks them).
+    feats: [...new Set((Array.isArray(value.feats) ? value.feats : []).filter((id) => COMPANION_FEATS.includes(id)))],
   };
   return JSON.stringify(out).length <= COMPANION_MAX ? out : null;
 }

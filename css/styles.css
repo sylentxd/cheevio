@@ -3625,6 +3625,20 @@ a.challenge-name:hover { color: var(--perfect); }
 .feat--on .feat-icon { color: #ff5c86; background: color-mix(in srgb, var(--brand) 18%, transparent); }
 .feat--rare { border-color: rgba(255, 207, 92, 0.5); background: linear-gradient(135deg, #1d1608, #0a0a0a 70%); }
 .feat--rare .feat-icon { color: #ffcf5c; background: rgba(255, 207, 92, 0.14); }
+/* Unlocked: a glossy black tile, its drawing and edge in foil (js/feat-icons.js: FOILS). In the card's color: red; purple for hidden; gold for rare. */
+.feat--on .feat-icon {
+  --foil: url(#foil-common); --edge: linear-gradient(135deg, #ffd0d8, #ff4d6d 35%, #aa0030 70%, #ff9aae);
+  position: relative; overflow: hidden; width: 3.2rem; height: 3.2rem; border-radius: 12px; border: 1px solid transparent;
+  background: linear-gradient(#0d0c10, #0d0c10) padding-box, var(--edge) border-box; box-shadow: 0 3px 6px rgba(0, 0, 0, 0.6);
+}
+.feat--hidden { border-color: rgba(169, 116, 255, 0.5); background: linear-gradient(135deg, #140c20, #0a0a0a 70%); }
+.feat--hidden .feat-icon { --foil: url(#foil-hidden); --edge: linear-gradient(135deg, #f0d6ff, #a974ff 35%, #5b2bb8 70%, #e0c2ff); }
+.feat--rare .feat-icon { --foil: url(#foil-rare); --edge: linear-gradient(135deg, #fff3b0, #e8c15a 35%, #a8781e 70%, #fff0a0); }
+.feat--on .feat-icon::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(130% 60% at 50% -12%, rgba(255, 255, 255, 0.08) 60%, transparent 61%); }
+.feat--on .feat-icon svg { width: 1.95rem; height: 1.95rem; stroke: var(--foil); }
+.feat--on .feat-icon svg.feat-art { width: 2.3rem; height: 2.3rem; }
+.feat--on .feat-icon [fill="currentColor"], .feat--on .feat-icon .s { fill: var(--foil); }
+.feat--on .feat-icon .a { fill: var(--foil); fill-opacity: 0.22; }
 
 /* Meow!: the hidden cat (js/app.js: placeCat). Tiny and faint, so it takes a sharp eye. */
 .hidden-cat {
