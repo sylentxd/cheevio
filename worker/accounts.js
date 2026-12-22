@@ -776,14 +776,16 @@ export class Accounts extends DurableObject {
   /** The accounts, newest first (or those whose name has `query` in it, or that hunter number), with a few numbers each. */
   adminList(query = "") {
     const q = String(query).trim().toLowerCase().replace(/[^\p{L}\p{N}_. -]/gu, "").slice(0, 32);
-    const rows = this.sql.exec(`SELECT a.id, a.name, a.number, a.created, a.steamid, a.steam_name, a.steam_avatar, a.badge,
+    const rows = this.sql.exec(`SELECT a.id, a.name, a.number, a.created, a.steamid, a.steam_name, a.steam_avatar, a.badge, a.comment_ban, a.comment_ban_why, a.frozen,
+        (SELECT COUNT(*) FROM warnings WHERE account = a.id) AS warnings,
         (SELECT MAX(seen) FROM sessions WHERE account = a.id) AS seen,
         (SELECT COUNT(*) FROM follows WHERE followee = a.id) AS followers,
         (SELECT COUNT(*) FROM comments WHERE author = a.id) AS comments,
         (SELECT COUNT(*) FROM passkeys WHERE account = a.id) AS passkeys
       FROM accounts a WHERE ? = '' OR instr(a.name_key, ?) > 0 OR CAST(a.number AS TEXT) = ? ORDER BY a.created DESC LIMIT 100`, q, q, q).toArray();
     const total = this.sql.exec("SELECT COUNT(*) AS n FROM accounts").toArray()[0].n;
-    return { total, accounts: rows.map(({ id, ...row }) => row) };
+    return { total, accounts: rows.map(({ id, comment_ban, comment_ban_why, frozen, ...row }) => ({ ...row,
+      commentBan: banOf({ comment_ban, comment_ban_why }), frozen: Boolean(frozen) })) };
   }
 
   /** The owner renames an account (an offensive or impersonating name). Its passkeys keep working. */

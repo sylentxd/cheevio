@@ -1126,7 +1126,7 @@ export const socialMethods = {
     const from = Number(before) || 0;
     const REPORTED = "c.id IN (SELECT comment FROM reports WHERE COALESCE(seen, 0) = 0)";
     const WAITING = `((c.flag <> '' AND COALESCE(c.flag_ok, 0) = 0) OR ${REPORTED})`;
-    const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, c.flag, c.profile AS thread,
+    const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, CASE WHEN COALESCE(c.flag_ok, 0) = 0 THEN c.flag ELSE '' END AS flag, c.profile AS thread,
       (SELECT COUNT(*) FROM reports r WHERE r.comment = c.id AND COALESCE(r.seen, 0) = 0) AS reports, w.name AS author, w.comment_ban, w.comment_ban_why, p.name AS profile
       FROM comments c LEFT JOIN accounts w ON w.id = c.author LEFT JOIN accounts p ON p.id = c.profile
       WHERE (? = 0 OR c.id < ?) AND (? = 0 OR ${WAITING}) AND (? = '' OR c.author = ?)

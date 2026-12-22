@@ -5052,5 +5052,41 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 .admin-cheevo.is-had strong { color: var(--progress); }
 .admin-notice-day { width: auto; color-scheme: dark; }
 .admin-planned { margin-top: 0.5rem; }
+/* One person on the owner's page: the row is the button, the details under it */
+.admin-account { flex-wrap: wrap; gap: 0; padding: 0; }
+.admin-open { display: flex; align-items: center; gap: 0.7rem; flex: 1 0 100%; width: 100%; min-width: 0; padding: 0.6rem 0.9rem 0.6rem 0.75rem; border: 0; border-radius: 12px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.admin-open:hover { background: #111; }
+.admin-open .vip-words { flex: 1; gap: 0.1rem; }
+.admin-account-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; min-width: 0; }
+.admin-account-name strong { min-width: 0; max-width: 100%; }
+.admin-account-flags { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; }
+.admin-account-flags:empty { display: none; }
+.admin-account-flags .admin-flag { margin: 0; padding: 0.05rem 0.5rem; font-size: 0.7rem; }
+.admin-flag--warned { background: rgba(245, 197, 66, 0.15); color: var(--legendary); }
+.admin-letter { display: grid; place-items: center; background: var(--line); color: var(--text-soft); font-weight: 600; }
+.admin-open-arrow { flex: none; width: 0.5rem; height: 0.5rem; margin: -0.25rem 0.2rem 0 0; border: solid var(--text-muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.admin-open[aria-expanded="true"] .admin-open-arrow { margin-top: 0.25rem; transform: rotate(225deg); }
+.admin-account .admin-details { gap: 1.4rem; min-width: 0; margin: 0; padding: 1rem 0.9rem; }
+.admin-part { display: grid; align-content: start; gap: 0.5rem; min-width: 0; }
+.admin-part .vip-panel-status { margin: 0; min-height: 0; color: var(--text); }
+.admin-part .vip-panel-status:empty { display: none; }
+.admin-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem 2rem; }
+.admin-column { display: grid; align-content: start; gap: 1.4rem; min-width: 0; }
+.admin-accounts .vip-list { grid-template-columns: minmax(0, 1fr); }
+.admin-part--end { padding-top: 1rem; border-top: 1px solid var(--line); }
+.admin-end { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; }
+.admin-end .button { color: var(--text-muted); }
+/* Comments and problems on the owner's page */
+.admin-comment.is-flagged { border-color: rgba(255, 92, 134, 0.45); }
+.admin-list-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; color: var(--text); font-weight: 600; font-size: 0.95rem; }
+.admin-comment ~ .admin-list-head { margin-top: 0.9rem; }
+.admin-dots { min-width: 2.4rem; }
+.admin-rest { flex: 1 0 100%; }
+.admin-rest[hidden] { display: none; }
+.admin-problem-more { margin-top: 0.4rem; color: var(--text-muted); font-size: 0.78rem; }
+.admin-problem-more summary { width: fit-content; cursor: pointer; }
+.admin-problem-more summary:hover { color: var(--text); }
+.admin-problem-raw { margin: 0.4rem 0; padding: 0.5rem 0.7rem; border-radius: 8px; background: #111; color: var(--text-soft); font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .admin-columns { grid-template-columns: minmax(0, 1fr); } }
 .alert--warning { border-left: 3px solid var(--legendary); background: rgba(245, 197, 66, 0.07); }
 @media (max-width: 560px) { .admin-finder { flex: 1 0 100%; } .admin-spark { width: 3.7rem; } .admin-page { position: relative; } .admin-help { position: absolute; top: 0.3rem; right: 0; } .admin-tab-row .admin-tab { padding-inline: 0.3rem; font-size: 0.84rem; } .admin-tab-row .admin-tab-count { margin-left: 0.2rem; padding: 0 0.32rem; } .admin-tab-row .admin-tabs { justify-content: space-between; } .admin-today-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .admin-planned .vip-row { flex-wrap: wrap; } }
