@@ -568,7 +568,7 @@ export class Accounts extends DurableObject {
     // Passwords (added later): the stored hash (passwords.js), and wrong tries in a row / when it may try again.
     // (And, later still, when it last took a new name: see rename.)
     for (const [column, type] of [["password", "TEXT"], ["failed", "INTEGER DEFAULT 0"], ["locked_until", "INTEGER DEFAULT 0"], ["renamed", "INTEGER DEFAULT 0"],
-      ["name_look", "TEXT"], ["usage", "TEXT"]]) {
+      ["name_look", "TEXT"], ["usage", "TEXT"], ["feats_set", "TEXT"]]) {   // (feats_set: the cheevos the owner gave or took, see adminCheevo)
       if (!this.sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
         this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
       }
@@ -775,26 +775,28 @@ export class Accounts extends DurableObject {
 
   /** The accounts, newest first (or those whose name has `query` in it, or that hunter number), with a few numbers each. */
   adminList(query = "") {
-    const q = String(query).trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
+    const q = String(query).trim().toLowerCase().replace(/[^\p{L}\p{N}_. -]/gu, "").slice(0, 32);
     const rows = this.sql.exec(`SELECT a.id, a.name, a.number, a.created, a.steamid, a.steam_name, a.steam_avatar, a.badge,
         (SELECT MAX(seen) FROM sessions WHERE account = a.id) AS seen,
         (SELECT COUNT(*) FROM follows WHERE followee = a.id) AS followers,
         (SELECT COUNT(*) FROM comments WHERE author = a.id) AS comments,
         (SELECT COUNT(*) FROM passkeys WHERE account = a.id) AS passkeys
-      FROM accounts a WHERE ? = '' OR a.name_key LIKE '%' || ? || '%' OR CAST(a.number AS TEXT) = ? ORDER BY a.created DESC LIMIT 100`, q, q, q).toArray();
+      FROM accounts a WHERE ? = '' OR instr(a.name_key, ?) > 0 OR CAST(a.number AS TEXT) = ? ORDER BY a.created DESC LIMIT 100`, q, q, q).toArray();
     const total = this.sql.exec("SELECT COUNT(*) AS n FROM accounts").toArray()[0].n;
     return { total, accounts: rows.map(({ id, ...row }) => row) };
   }
 
   /** The owner renames an account (an offensive or impersonating name). Its passkeys keep working. */
-  adminRename(name, to) {
+  adminRename(name, to, why = "", tell = false) {
     const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
     if (!account) return { status: 404, body: { error: "No account with that name." } };
     const wanted = String(to ?? "").trim();
     if (!KNOWN_NAME.test(wanted)) return { status: 400, body: { error: "A name of 1 to 32 letters, digits, _ . - or spaces between." } };
     if (this.nameTaken(wanted, account.id)) return { status: 409, body: { error: "That name is taken, or looks like one that is." } };
     this.sql.exec("UPDATE accounts SET name = ?, name_key = ?, name_look = ? WHERE id = ?", wanted, wanted.toLowerCase(), nameLook(wanted), account.id);
-    this.adminNote("rename", account.name, `to ${wanted}`, account.id);
+    const reason = cleanReason(why);
+    if (tell) this.ringBell(account.id, `Your name is now ${wanted}.${reason ? ` Reason: ${reason}` : ""}`);
+    this.adminNote("rename", account.name, `to ${wanted}${reason ? `. Reason: ${reason}` : ""}`, account.id);
     return { body: { renamed: { from: account.name, to: wanted } } };
   }
 
@@ -830,8 +832,51 @@ export class Accounts extends DurableObject {
       steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
       passkeys: n("SELECT COUNT(*) AS n FROM passkeys WHERE account = ?"), comments: n("SELECT COUNT(*) AS n FROM comments WHERE author = ?"),
       followers: n("SELECT COUNT(*) AS n FROM follows WHERE followee = ?"), sessions,
-      usage: todaysUsage(account.usage),
+      usage: todaysUsage(account.usage), warnings: this.warningsOf(account.id), notes: this.notesOn(account.id), cheevos: this.unlockedOf(account),
     } } };
+  }
+
+  /** The cheevos an account keeps ({ id: when }), and the ones the owner gave it or took from it ({ given, taken }: ids). */
+  unlockedOf(account) {
+    try { return JSON.parse(account.data || "{}")?.feats?.unlocked ?? {}; } catch { return {}; }
+  }
+  featsSetOf(account) {
+    try { const set = JSON.parse(account.feats_set || "{}"); return { given: set.given ?? [], taken: set.taken ?? [] }; } catch { return { given: [], taken: [] }; }
+  }
+
+  /**
+   * The owner gives an account one of Cheevio's cheevos, or takes one away. A taken one stays away (save drops it, and the
+   * page doesn't unlock it: summary) until it's given back. Its GGs and showcase place go with it. (dropFeat: the
+   * hunter whose rarity count it leaves, for cheevio.js.)
+   */
+  adminCheevo(name, id, on) {
+    const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    if (!FEAT_IDS.has(id)) return { status: 400, body: { error: "No such cheevo." } };
+    let data = {};
+    try { data = JSON.parse(account.data || "{}") ?? {}; } catch { return { status: 409, body: { error: "This account's saved data can't be read." } }; }
+    if (!data.feats || typeof data.feats !== "object") data.feats = {};
+    if (!data.feats.unlocked || typeof data.feats.unlocked !== "object") data.feats.unlocked = {};
+    const unlocked = data.feats.unlocked;
+    const set = this.featsSetOf(account);
+    const without = (list) => list.filter((other) => other !== id);
+    if (on && !unlocked[id]) {
+      unlocked[id] = Math.floor(Date.now() / 1000);
+      set.given = [...without(set.given), id];
+    } else if (!on) {
+      delete unlocked[id];
+      set.given = without(set.given);
+      this.sql.exec("DELETE FROM reactions WHERE target = ? AND item = ?", account.id, `feat:${id}`);
+      let showcase = [];
+      try { showcase = JSON.parse(account.showcase || "[]"); } catch { /* none */ }
+      this.sql.exec("UPDATE accounts SET showcase = ? WHERE id = ?", JSON.stringify(without(showcase)), account.id);
+    }
+    set.taken = on ? without(set.taken) : [...without(set.taken), id];
+    // (A new version: a device that saves over an older one merges with this first.)
+    this.sql.exec("UPDATE accounts SET data = ?, version = version + 1, feats_set = ? WHERE id = ?", JSON.stringify(data), JSON.stringify(set), account.id);
+    this.alertCounts?.clear();
+    this.adminNote(on ? "cheevo-give" : "cheevo-take", account.name, id, account.id);
+    return { body: { cheevos: unlocked }, ...(on ? {} : { dropFeat: account.hunter }) };
   }
 
   /**
@@ -922,7 +967,7 @@ export class Accounts extends DurableObject {
       password: Boolean(account.password), renameAfter: account.renamed ? account.renamed + RENAME_SECONDS : 0,
       steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
       steamPending: account.steam_pending ? { steamid: account.steam_pending, code: account.steam_code } : null,
-      showcase: JSON.parse(account.showcase || "[]"), badge: account.badge || "",
+      showcase: JSON.parse(account.showcase || "[]"), badge: account.badge || "", featsSet: this.featsSetOf(account),
       muted: mutedOf(account) };
   }
 
@@ -1024,6 +1069,7 @@ export class Accounts extends DurableObject {
       ggsGiven: all("SELECT target, item, created FROM reactions WHERE author = ? ORDER BY created", id).map((row) => ({ on: name(row.target), item: row.item, at: row.created })),
       helpWanted: all("SELECT appid, name, note, created FROM help WHERE account = ? ORDER BY created", id),
       messagesFromCheevio: all("SELECT text, created AS at FROM owner_notes WHERE account = ? ORDER BY created", id),
+      warningsFromCheevio: all("SELECT why, created AS at FROM warnings WHERE account = ? ORDER BY created", id),
       helpOffered: all("SELECT account, appid, created FROM help_offers WHERE author = ? ORDER BY created", id).map((row) => ({ to: name(row.account), appid: row.appid, at: row.created })),
     };
   }
@@ -1305,6 +1351,7 @@ export class Accounts extends DurableObject {
       if (!proven) for (const id of Object.keys(unlocked)) if (PROVEN_FEATS.has(id) && !(id in had)) delete unlocked[id];
       const checks = body.checks && body.checks.steamid === account.steamid ? body.checks : null;
       cleanFeats(unlocked, had, now, checks);
+      for (const id of this.featsSetOf(account).taken) delete unlocked[id];   // (the owner took it: adminCheevo)
     } else if (data.feats) {
       // No list of cheevos (an old or broken device): the account keeps the ones it had, never loses them.
       if (typeof data.feats !== "object" || Array.isArray(data.feats)) return { status: 400, body: { error: "Nothing to keep." } };

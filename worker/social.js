@@ -14,6 +14,9 @@
      help       games an account wants help with (Hunting buddies: its friends see them)
      help_offers  a friend's "I can help" on one of those
      helped     who offered whom help with what, kept after the request is taken out (Better Together)
+     warnings   the owner's warnings to an account (in its bell, and counted on the owner's page)
+     account_notes  the owner's private notes on an account
+     bin, binned  comments the owner deleted, for BIN_DAYS: one bin row a delete, and in binned each row it took
      hunter_numbers  the last hunter number given
    Everyone sees an account by its name (what it signs in with too; card). Each also has a number, in the order
    they joined (never changed or given again): old ?hunter=<number> links, and { name: "Hunter #42" }, still find it
@@ -93,17 +96,20 @@ export const OWNER_ACCOUNT = "sylent";
 // The owner's log (adminLog): how long a line is kept, and the words of a comment or note in it.
 const LOG_DAYS = 365;
 const LOG_WORDS_DAYS = 90;
-const LOG_WORDS = "('comment-delete', 'comment-ok', 'help-delete', 'help-ok', 'message')";
+const LOG_WORDS = "('comment-delete', 'comment-ok', 'help-delete', 'help-ok', 'message')";   // (a warning's reason stays, as a ban's)
 const GROWTH_DAYS = 30;
 const PROBLEM_DAYS = 14;      // the owner's list of what went wrong (problems.js): how long one stays after it last came
 const PROBLEMS_MAX = 200;
 const PROBLEM_BAD = 20;       // this many times within a day: "bad" (red, and in the owner's bell)
 const WORDS_MAX = 300;        // the owner's own words for the filter
 const MESSAGE_MAX = 300;      // a message to one account
+const BIN_DAYS = 7;           // comments the owner deleted can be put back this long
+const BIN_SHOWN = 2;          // the words of this many of them are listed
+const NOTES_MAX = 50;         // the owner's private notes on one account
 // The owner's backup: these tables, without the columns that could open an account (and never the sessions, passkeys or
 // wrong tries). A part is at most BACKUP_ROWS rows, or about BACKUP_BYTES.
 const BACKUP_TABLES = ["accounts", "old_names", "hunter_numbers", "follows", "friends", "comments", "mentions", "reports", "reactions",
-  "comment_reactions", "blocks", "help", "help_offers", "helped", "owner_notes", "my_words", "admin_log", "active_days", "switched_off"];
+  "comment_reactions", "blocks", "help", "help_offers", "helped", "owner_notes", "warnings", "account_notes", "bin", "binned", "my_words", "admin_log", "active_days", "switched_off"];
 const BACKUP_SECRET = /pass|recover|token|secret|^(?:failed|locked_until|usage|steam_code|steam_pending)$/i;
 const BACKUP_ROWS = 1000;
 const BACKUP_BYTES = 2_000_000;
@@ -310,6 +316,15 @@ export function socialTables(sql) {
   sql.exec("CREATE TABLE IF NOT EXISTS my_words (word_key TEXT PRIMARY KEY, word TEXT, stop INTEGER, added INTEGER)");
   sql.exec("CREATE TABLE IF NOT EXISTS owner_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT, text TEXT, created INTEGER)");
   sql.exec("CREATE INDEX IF NOT EXISTS owner_notes_account ON owner_notes (account, created)");
+  sql.exec("CREATE TABLE IF NOT EXISTS warnings (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT, why TEXT, created INTEGER)");
+  sql.exec("CREATE INDEX IF NOT EXISTS warnings_account ON warnings (account, created)");
+  sql.exec("CREATE TABLE IF NOT EXISTS account_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT, text TEXT, created INTEGER)");
+  sql.exec("CREATE INDEX IF NOT EXISTS account_notes_account ON account_notes (account, created)");
+  // The bin. what: "one", "person" (account: whose) or "text" (who: the words looked for). binned: kind is the table a row
+  // came from, or "pin" (the profile it was pinned on); author: whose row; main: not only a reply that went along.
+  sql.exec("CREATE TABLE IF NOT EXISTS bin (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, what TEXT, who TEXT, account TEXT)");
+  sql.exec("CREATE TABLE IF NOT EXISTS binned (bin INTEGER, kind TEXT, comment INTEGER, profile TEXT, author TEXT, main INTEGER, row TEXT)");
+  sql.exec("CREATE INDEX IF NOT EXISTS binned_bin ON binned (bin, kind)");
   // (day_from, day_count: how often within a day; bad_at: when that last became PROBLEM_BAD.)
   sql.exec(`CREATE TABLE IF NOT EXISTS problems (id INTEGER PRIMARY KEY AUTOINCREMENT, problem_key TEXT UNIQUE, what TEXT, text TEXT, first INTEGER, last INTEGER,
     count INTEGER, day_from INTEGER, day_count INTEGER, bad_at INTEGER)`);
@@ -341,6 +356,14 @@ function dropOrphans(sql) {
   sql.exec("DELETE FROM reports WHERE comment NOT IN (SELECT id FROM comments)");
 }
 
+/** In the bin: replies to entries that are nowhere any more, what was on them, and deletes with nothing left in them. */
+function dropBinOrphans(sql) {
+  sql.exec(`DELETE FROM binned WHERE kind = 'comments' AND json_extract(row, '$.parent') IS NOT NULL
+    AND json_extract(row, '$.parent') NOT IN (SELECT id FROM comments) AND json_extract(row, '$.parent') NOT IN (SELECT comment FROM binned WHERE kind = 'comments')`);
+  sql.exec("DELETE FROM binned WHERE kind <> 'comments' AND comment NOT IN (SELECT comment FROM binned WHERE kind = 'comments')");
+  sql.exec("DELETE FROM bin WHERE id NOT IN (SELECT bin FROM binned)");
+}
+
 const dayOf = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 10);
 const flagOf = (flag) => { try { return flag ? JSON.parse(flag) : null; } catch { return null; } };
 /** An account's comment ban: null, or { until (0: for good), why }. comment_ban: 0 none, 1 for good, else when it ends. */
@@ -358,7 +381,10 @@ export function frozenAnswer(me, action) {
 
 /** Everything social about an account, gone (its deletion). */
 export function dropSocial(sql, id) {
-  sql.exec("DELETE FROM owner_notes WHERE account = ?", id);
+  for (const table of ["owner_notes", "warnings", "account_notes"]) sql.exec(`DELETE FROM ${table} WHERE account = ?`, id);
+  // (Out of the bin too: what it wrote, what was on its profile, and the replies and emojis on those.)
+  sql.exec("DELETE FROM binned WHERE author = ? OR profile = ?", id, id);
+  dropBinOrphans(sql);
   sql.exec("UPDATE admin_log SET who = 'a deleted account', note = '', account = NULL WHERE account = ?", id);
   sql.exec("DELETE FROM follows WHERE follower = ? OR followee = ?", id, id);
   sql.exec("DELETE FROM friends WHERE a = ? OR b = ?", id, id);
@@ -826,17 +852,19 @@ export const socialMethods = {
       const since = Math.max(me.alerts_seen ?? 0, now - ALERT_DAYS * 86400);
       counts.set(me.id, this.alertRows(me, since, me.alerts_seen ?? 0, "COUNT(*) AS n").reduce((sum, { n }) => sum + n, 0)
         + this.count("SELECT COUNT(*) AS n FROM owner_notes WHERE account = ? AND created > ?", me.id, since)
+        + this.count("SELECT COUNT(*) AS n FROM warnings WHERE account = ? AND created > ?", me.id, since)
         + (this.isOwner(me) ? this.watchOf(me.alerts_seen ?? 0).total : 0));
     }
     return counts.get(me.id);
   },
 
   alertsOf(me, now) {
-    const notes = this.sql.exec("SELECT text, created AS at FROM owner_notes WHERE account = ? AND created > ? ORDER BY created DESC LIMIT 20", me.id, now - ALERT_DAYS * 86400)
-      .toArray().map((row) => ({ ...row, kind: "owner", item: "", place: "" }));   // (from Cheevio: nobody's card)
+    const notes = this.sql.exec(`SELECT 'owner' AS kind, text, created AS at FROM owner_notes WHERE account = ?1 AND created > ?2
+      UNION ALL SELECT 'warning', why, created FROM warnings WHERE account = ?1 AND created > ?2 ORDER BY at DESC LIMIT 20`, me.id, now - ALERT_DAYS * 86400)
+      .toArray().map((row) => ({ ...row, item: "", place: "" }));   // (from Cheevio: nobody's card)
     const items = [...this.alertRows(me, now - ALERT_DAYS * 86400, 0, "x.*, p.id, p.name, p.number", `ORDER BY x.at DESC LIMIT ${ALERTS_SHOWN}`), ...notes]
       .sort((a, b) => b.at - a.at).slice(0, ALERTS_SHOWN)
-      .map((row) => ({ kind: row.kind, who: row.kind === "owner" ? { name: "" } : this.card(row, me), at: row.at, item: row.item, text: row.text, place: row.place }));
+      .map((row) => ({ kind: row.kind, who: row.kind === "owner" || row.kind === "warning" ? { name: "" } : this.card(row, me), at: row.at, item: row.item, text: row.text, place: row.place }));
     this.sql.exec("UPDATE accounts SET alerts_seen = ? WHERE id = ?", now, me.id);
     const { total, ...watch } = this.isOwner(me) ? this.watchOf(0) : { total: 0 };
     return { body: { items, seen: me.alerts_seen ?? 0, ...(total ? { watch } : {}), earned: this.earnedBy(me) } };
@@ -1129,25 +1157,115 @@ export const socialMethods = {
     const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(id) || 0).toArray()[0];
     if (!row) return { status: 404, body: { error: "No such comment." } };
     this.logComment("comment-delete", row.id);
-    this.alertCounts?.clear();
-    this.sql.exec("DELETE FROM mentions WHERE comment = ? OR comment IN (SELECT id FROM comments WHERE parent = ?)", row.id, row.id);
-    this.sql.exec("DELETE FROM reports WHERE comment = ? OR comment IN (SELECT id FROM comments WHERE parent = ?)", row.id, row.id);
-    this.sql.exec("DELETE FROM comment_reactions WHERE comment = ?", row.id);
-    this.sql.exec("DELETE FROM comment_reactions WHERE comment IN (SELECT id FROM comments WHERE parent = ?)", row.id);
-    this.sql.exec("DELETE FROM comments WHERE id = ? OR parent = ?", row.id, row.id);
-    this.sql.exec("UPDATE accounts SET pinned = NULL WHERE id = ? AND pinned = ?", row.profile, row.id);
+    this.binComments("one", "", row.author, "id = ?", row.id);
     return { body: { deleted: row.id } };
+  },
+
+  /**
+   * The comments `where` picks, with the replies under them, into the bin (with their emojis, @names, reports and pins).
+   * → how many it picked.
+   */
+  binComments(what, who, account, where, value) {
+    const now = Math.floor(Date.now() / 1000);
+    const picked = this.sql.exec(`SELECT * FROM comments WHERE ${where}`, value).toArray();
+    if (!picked.length) return 0;
+    const all = new Map(picked.map((row) => [row.id, { row, main: 1 }]));
+    for (const { id } of picked) {
+      for (const row of this.sql.exec("SELECT * FROM comments WHERE parent = ?", id).toArray()) if (!all.has(row.id)) all.set(row.id, { row, main: 0 });
+    }
+    this.sql.exec("INSERT INTO bin (at, what, who, account) VALUES (?, ?, ?, ?)", now, what, who, account);
+    const bin = this.sql.exec("SELECT MAX(id) AS id FROM bin").toArray()[0].id;
+    const keep = (kind, comment, profile, author, main, row) => this.sql.exec("INSERT INTO binned (bin, kind, comment, profile, author, main, row) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      bin, kind, comment, profile, author, main, JSON.stringify(row));
+    for (const [id, { row, main }] of all) {
+      keep("comments", id, row.profile, row.author, main, row);
+      for (const [table, whose] of [["comment_reactions", "author"], ["mentions", "account"], ["reports", "account"]]) {
+        for (const extra of this.sql.exec(`SELECT * FROM ${table} WHERE comment = ?`, id).toArray()) keep(table, id, row.profile, extra[whose], 0, extra);
+        this.sql.exec(`DELETE FROM ${table} WHERE comment = ?`, id);
+      }
+      for (const pin of this.sql.exec("SELECT id FROM accounts WHERE id = ? AND pinned = ?", row.profile, id).toArray()) keep("pin", id, row.profile, pin.id, 0, {});
+      this.sql.exec("UPDATE accounts SET pinned = NULL WHERE id = ? AND pinned = ?", row.profile, id);
+      this.sql.exec("DELETE FROM comments WHERE id = ?", id);
+    }
+    this.trimBin(now);
+    this.alertCounts?.clear();
+    return picked.length;
+  },
+  trimBin(now = Math.floor(Date.now() / 1000)) {
+    this.sql.exec("DELETE FROM binned WHERE bin IN (SELECT id FROM bin WHERE at <= ?)", now - BIN_DAYS * 86400);
+    dropBinOrphans(this.sql);
+  },
+
+  /** The bin, the latest delete first: { bin: [{ id, at, until, what, who, count, comments: [{ author, text }] }] }. */
+  adminBin() {
+    this.trimBin();
+    return { body: { bin: this.sql.exec("SELECT b.*, a.name FROM bin b LEFT JOIN accounts a ON a.id = b.account ORDER BY b.id DESC").toArray().map((row) => ({
+      id: row.id, at: row.at, until: row.at + BIN_DAYS * 86400, what: row.what, who: row.what === "text" ? row.who : row.name ?? "",
+      count: this.count("SELECT COUNT(*) AS n FROM binned WHERE bin = ? AND kind = 'comments'", row.id),
+      comments: this.sql.exec(`SELECT json_extract(c.row, '$.text') AS text, COALESCE(a.name, '(deleted account)') AS author FROM binned c LEFT JOIN accounts a ON a.id = c.author
+        WHERE c.bin = ? AND c.kind = 'comments' ORDER BY c.main DESC, c.comment DESC LIMIT ${BIN_SHOWN}`, row.id).toArray(),
+    })) } };
+  },
+
+  /**
+   * One delete put back: each comment where it was, with all that was on it. Not on the guestbook of someone who has
+   * blocked its writer since (those are dropped). A reply whose entry is itself deleted stays in the bin.
+   */
+  adminBinBack(id) {
+    this.trimBin();
+    const bin = this.sql.exec("SELECT b.*, a.name FROM bin b LEFT JOIN accounts a ON a.id = b.account WHERE b.id = ?", Number(id) || 0).toArray()[0];
+    if (!bin) return { status: 404, body: { error: "That's not in the bin any more." } };
+    const put = (table, row) => {
+      const known = new Set(this.sql.exec("SELECT name FROM pragma_table_info(?)", table).toArray().map((column) => column.name));
+      const names = Object.keys(row).filter((name) => known.has(name));
+      this.sql.exec(`INSERT OR IGNORE INTO ${table} (${names.map((name) => `"${name}"`).join(", ")}) VALUES (${names.map(() => "?").join(", ")})`, ...names.map((name) => row[name]));
+    };
+    const drop = (comment) => this.sql.exec("DELETE FROM binned WHERE bin = ? AND comment = ?", bin.id, comment);
+    let back = 0;
+    let waiting = 0;
+    const kept = this.sql.exec("SELECT comment, profile, author, row FROM binned WHERE bin = ? AND kind = 'comments' ORDER BY json_extract(row, '$.parent') IS NOT NULL, comment", bin.id).toArray();
+    for (const { comment, profile, author, row } of kept) {
+      const said = JSON.parse(row);
+      if (this.blocks(profile, author)) { drop(comment); continue; }
+      if (said.parent && !this.count("SELECT COUNT(*) AS n FROM comments WHERE id = ?", said.parent)) { waiting++; continue; }
+      put("comments", said);
+      for (const extra of this.sql.exec("SELECT kind, author, row FROM binned WHERE bin = ? AND comment = ? AND kind <> 'comments'", bin.id, comment).toArray()) {
+        if (extra.kind === "pin") this.sql.exec("UPDATE accounts SET pinned = ? WHERE id = ? AND pinned IS NULL", comment, extra.author);
+        else put(extra.kind, JSON.parse(extra.row));
+      }
+      drop(comment);
+      back++;
+    }
+    dropBinOrphans(this.sql);
+    this.alertCounts?.clear();
+    if (!back) {
+      return { status: 409, body: { error: waiting ? "The comment it answered is deleted too. Put that one back first." : "The person whose guestbook it was on has blocked its writer since, so it can't go back." } };
+    }
+    this.adminNote("bin-back", bin.what === "text" ? `"${bin.who}"` : bin.name ?? "a deleted account", `${back} ${back === 1 ? "comment" : "comments"}`, bin.account);
+    return { body: { back, bin: this.adminBin().body.bin } };
+  },
+  /** One delete's comments, gone for good now. */
+  adminBinEmpty(id) {
+    const bin = this.sql.exec("SELECT b.*, a.name FROM bin b LEFT JOIN accounts a ON a.id = b.account WHERE b.id = ?", Number(id) || 0).toArray()[0];
+    if (bin) {
+      const n = this.count("SELECT COUNT(*) AS n FROM binned WHERE bin = ? AND kind = 'comments'", bin.id);
+      this.sql.exec("DELETE FROM binned WHERE bin = ?", bin.id);
+      this.adminNote("bin-empty", bin.what === "text" ? `"${bin.who}"` : bin.name ?? "a deleted account", `${n} ${n === 1 ? "comment" : "comments"}`, bin.account);
+    }
+    return this.adminBin();
+  },
+
+  /** What's kept only so long, let go (cheevio.js: once an hour): the bin and the log. */
+  tidy() {
+    this.trimBin();
+    this.trimLog();
   },
 
   /** The owner deletes everything an account wrote in comments, with the replies under them (spam). */
   adminCommentsClear(name) {
     const account = this.sql.exec("SELECT id, name FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
     if (!account) return { status: 404, body: { error: "No account with that name." } };
-    const deleted = this.count("SELECT COUNT(*) AS n FROM comments WHERE author = ?", account.id);
-    this.sql.exec("DELETE FROM comments WHERE author = ?", account.id);
-    dropOrphans(this.sql);
-    this.sql.exec("UPDATE accounts SET pinned = NULL WHERE pinned IS NOT NULL AND pinned NOT IN (SELECT id FROM comments)");
-    this.alertCounts?.clear();
+    const deleted = this.binComments("person", "", account.id, "author = ?", account.id);
     this.adminNote("comments-clear", account.name, `${deleted} ${deleted === 1 ? "comment" : "comments"}`, account.id);
     return { body: { deleted } };
   },
@@ -1226,27 +1344,93 @@ export const socialMethods = {
   adminCommentsClearText(has) {
     const text = String(has ?? "").trim().slice(0, 100);
     if (text.length < 3) return { status: 400, body: { error: "Type at least 3 letters." } };
-    const deleted = this.count("SELECT COUNT(*) AS n FROM comments WHERE instr(lower(text), lower(?)) > 0", text);
-    this.sql.exec("DELETE FROM comments WHERE instr(lower(text), lower(?)) > 0", text);
-    dropOrphans(this.sql);
-    this.sql.exec("UPDATE accounts SET pinned = NULL WHERE pinned IS NOT NULL AND pinned NOT IN (SELECT id FROM comments)");
-    this.alertCounts?.clear();
+    const deleted = this.binComments("text", text, null, "instr(lower(text), lower(?)) > 0", text);
     this.adminNote("text-clear", `"${text.slice(0, 60)}"`, `${deleted} ${deleted === 1 ? "comment" : "comments"}`);
     return { body: { deleted } };
   },
 
   /** A note from the owner in one account's bell (ALERT_DAYS, as the rest of it). */
+  ringBell(id, text) {
+    const now = Math.floor(Date.now() / 1000);
+    this.sql.exec("DELETE FROM owner_notes WHERE created < ?", now - ALERT_DAYS * 86400);
+    this.sql.exec("INSERT INTO owner_notes (account, text, created) VALUES (?, ?, ?)", id, text, now);
+    this.alertCounts?.clear();
+  },
   adminMessage(name, asked) {
     const account = this.sql.exec("SELECT id, name FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
     if (!account) return { status: 404, body: { error: "No account with that name." } };
     const text = cleanText(asked, MESSAGE_MAX);
     if (!text) return { status: 400, body: { error: "Write something first." } };
-    const now = Math.floor(Date.now() / 1000);
-    this.sql.exec("DELETE FROM owner_notes WHERE created < ?", now - ALERT_DAYS * 86400);
-    this.sql.exec("INSERT INTO owner_notes (account, text, created) VALUES (?, ?, ?)", account.id, text, now);
-    this.alertCounts?.clear();
+    this.ringBell(account.id, text);
     this.adminNote("message", account.name, `"${text}"`, account.id);
     return { body: { sent: true } };
+  },
+
+  /** An account's warnings, the latest first (seen: its bell was opened since), and the owner's notes on it. */
+  warningsOf(id) {
+    return this.sql.exec("SELECT w.id, w.created AS at, w.why, COALESCE(a.alerts_seen, 0) >= w.created AS seen FROM warnings w JOIN accounts a ON a.id = w.account WHERE a.id = ? ORDER BY w.id DESC", id)
+      .toArray().map((row) => ({ ...row, seen: Boolean(row.seen) }));
+  },
+  notesOn(id) {
+    return this.sql.exec("SELECT id, created AS at, text FROM account_notes WHERE account = ? ORDER BY id DESC", id).toArray();
+  },
+  /** Warn an account, with a reason (in its bell). */
+  adminWarn(name, asked) {
+    const account = this.sql.exec("SELECT id, name, name_key FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    if (this.isOwner(account)) return { status: 400, body: { error: "That's you." } };
+    const why = cleanText(asked, 120).replace(/\s+/g, " ").trim();
+    if (!why) return { status: 400, body: { error: "Write the reason first." } };
+    this.sql.exec("INSERT INTO warnings (account, why, created) VALUES (?, ?, ?)", account.id, why, Math.floor(Date.now() / 1000));
+    this.alertCounts?.clear();
+    this.adminNote("warn", account.name, `Reason: ${why}`, account.id);
+    return { body: { warnings: this.warningsOf(account.id) } };
+  },
+  adminWarnRemove(name, id) {
+    const account = this.sql.exec("SELECT id, name FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    const row = this.sql.exec("SELECT why FROM warnings WHERE id = ? AND account = ?", Number(id) || 0, account.id).toArray()[0];
+    if (row) {
+      this.sql.exec("DELETE FROM warnings WHERE id = ?", Number(id));
+      this.alertCounts?.clear();
+      this.adminNote("warn-remove", account.name, row.why, account.id);
+    }
+    return { body: { warnings: this.warningsOf(account.id) } };
+  },
+  /** The owner's private note on an account (its words aren't in the log). */
+  adminAccountNote(name, asked) {
+    const account = this.sql.exec("SELECT id, name FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    const text = cleanText(asked, MESSAGE_MAX);
+    if (!text) return { status: 400, body: { error: "Write something first." } };
+    if (this.count("SELECT COUNT(*) AS n FROM account_notes WHERE account = ?", account.id) >= NOTES_MAX) return { status: 400, body: { error: `${NOTES_MAX} notes is the most. Remove one first.` } };
+    this.sql.exec("INSERT INTO account_notes (account, text, created) VALUES (?, ?, ?)", account.id, text, Math.floor(Date.now() / 1000));
+    this.adminNote("note-add", account.name, "", account.id);
+    return { body: { notes: this.notesOn(account.id) } };
+  },
+  adminAccountNoteRemove(name, id) {
+    const account = this.sql.exec("SELECT id, name FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    if (this.count("SELECT COUNT(*) AS n FROM account_notes WHERE id = ? AND account = ?", Number(id) || 0, account.id)) {
+      this.sql.exec("DELETE FROM account_notes WHERE id = ?", Number(id));
+      this.adminNote("note-remove", account.name, "", account.id);
+    }
+    return { body: { notes: this.notesOn(account.id) } };
+  },
+
+  /**
+   * The owner's first look: what waits (watchOf), the switches, the last 7 days (oldest first; today is the last),
+   * who joined this week, and the bans that end within two weeks (cheevio.js adds the notices).
+   */
+  adminToday(now = Math.floor(Date.now() / 1000)) {
+    const { total, ...waits } = this.watchOf(0);
+    const days = this.adminGrowth(now).body.days.slice(-7);
+    return { body: { ...waits, switches: this.switches(),
+      serious: this.count(`SELECT COUNT(*) AS n FROM comments WHERE flag LIKE '%"serious"%' AND COALESCE(flag_ok, 0) = 0
+        AND id NOT IN (SELECT comment FROM reports WHERE COALESCE(seen, 0) = 0)`),
+      joined: days.map((day) => day.joined), active: days.map((day) => day.active), comments: days.map((day) => day.comments),
+      newest: this.sql.exec("SELECT name, number, created, COALESCE(steam_name, '') AS steam FROM accounts WHERE created >= ? ORDER BY created DESC, number DESC LIMIT 5", now - 7 * 86400).toArray(),
+      coming: this.sql.exec("SELECT 'ban' AS kind, name AS who, comment_ban AS at, '' AS text FROM accounts WHERE comment_ban > ? AND comment_ban <= ? ORDER BY comment_ban LIMIT 5", now, now + 14 * 86400).toArray() } };
   },
 
   /** Problems from the Worker (problems.js): [{ key, what, text, first, last, count }], each added to the one it is already. */

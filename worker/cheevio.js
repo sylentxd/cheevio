@@ -408,6 +408,10 @@ export default {
       after();
       return;
     }
+    // Once an hour: what the accounts keep only so long (deleted comments, the owner's log), let go.
+    if (new Date(controller.scheduledTime ?? Date.now()).getUTCMinutes() < 15 && env.ACCOUNTS) {
+      wait(env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts")).tidy().catch((error) => trouble("tidy:", error)));
+    }
     wait(guardSpending(env).catch((error) => trouble("spending guard:", error)));
     // The Hunt Score history: everyone's score and place, once a UTC day (the first run of the day).
     wait(board(env, (it) => it.snapshot(utcToday())));
@@ -2395,8 +2399,40 @@ export class Scoreboard extends DurableObject {
     return { online: this.online.size, members: this.members.size, guests, notice: this.notice(now) };
   }
 
-  /** The site notice the owner wrote ({ text, tone, until }), while it lasts; null otherwise. */
+  /** The notices planned for later ([{ id, from, until, text, tone }], times in ms), the first one first. */
+  planned() {
+    if (this.plannedKept === undefined) {
+      const row = this.sql.exec("SELECT value FROM settings WHERE key = 'notice-plan'").toArray()[0];
+      try { this.plannedKept = row ? JSON.parse(row.value) : []; } catch { this.plannedKept = []; }
+    }
+    return this.plannedKept;
+  }
+  setPlanned(list) {
+    this.plannedKept = [...list].sort((a, b) => a.from - b.from);
+    if (list.length) this.setSetting("notice-plan", this.plannedKept);
+    else this.sql.exec("DELETE FROM settings WHERE key = 'notice-plan'");
+  }
+  /** Plan one, for `from` to `until`. False when there are NOTICES_PLANNED already. */
+  planNotice(notice) {
+    const list = this.planned();
+    if (list.length >= NOTICES_PLANNED) return false;
+    this.setPlanned([...list, { ...notice, id: Math.max(0, ...list.map((item) => item.id)) + 1 }]);
+    return true;
+  }
+  unplanNotice(id) {
+    const gone = this.planned().find((item) => item.id === id);
+    if (gone) this.setPlanned(this.planned().filter((item) => item.id !== id));
+    return gone ?? null;
+  }
+
+  /** The site notice the owner wrote ({ text, tone, until }), while it lasts; null otherwise. A planned one goes up here, once it's time. */
   notice(now) {
+    const due = this.planned().filter((item) => item.from <= now);
+    if (due.length) {
+      const { text, tone, until } = due[due.length - 1];
+      this.setPlanned(this.planned().filter((item) => item.from > now));
+      if (until > now) this.setNotice({ text, tone, until });
+    }
     if (this.noticeKept === undefined) {
       const row = this.sql.exec("SELECT value FROM settings WHERE key = 'notice'").toArray()[0];
       try { this.noticeKept = row ? JSON.parse(row.value) : null; } catch { this.noticeKept = null; }
@@ -2551,6 +2587,11 @@ export class Scoreboard extends DurableObject {
       WHERE g.appid = ? AND p.rules = ? AND p.score > 0 AND p.${SHOWN}
         AND p.steamid NOT IN (SELECT steamid FROM hidden)
       ORDER BY g.at ASC LIMIT 10`, appid, SCORE_RULES).toArray();
+  }
+
+  /** One cheevo of a hunter's out of the counts (the owner took it: accounts.js, adminCheevo). */
+  dropFeat(hunter, id) {
+    this.sql.exec("DELETE FROM feat_holders WHERE hunter = ? AND feat = ?", hunter, id);
   }
 
   /** A hunter's cheevos out of the counts: a deleted account's, or a browser's now counted under its account. */
@@ -4834,6 +4875,7 @@ async function vipIds(env, ctx, cors) {
  */
 const OWNER_FRIENDS_MAX = 500;   // /vips/friends: the most friends listed (5 summary calls)
 const NOTICE_MAX = 240;          // the site notice's most characters
+const NOTICES_PLANNED = 10;      // planned for later, at once
 const OWNER_SIZES_AT_ONCE = 10;  // /vips/sizes: profiles counted per request
 // Signed in to the owner's Cheevio account (OWNER_ACCOUNT in social.js; the OWNER_ACCOUNT variable overrides it), the owner's
 // page answers from any address too. (/scoreboard/hide and /guard, typed in the address bar, stay the owner's address only.)
@@ -4946,15 +4988,37 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
     await board(env, (it) => it.preloadTonight(day, url.searchParams.get("on") ?? "auto", Number.isFinite(total) ? total : 0));
     return done((await board(env, (it) => it.preloadAdmin(day))) ?? {});
   }
-  if (url.pathname === "/vips/notice") return done({ notice: (await board(env, (it) => it.notice(Date.now()))) ?? null });
+  // (Planned ones: their times in seconds, as the page's other times.)
+  const notices = async () => {
+    const notice = (await board(env, (it) => it.notice(Date.now()))) ?? null;
+    const planned = (await board(env, (it) => it.planned())) ?? [];
+    return done({ notice, planned: planned.map((item) => ({ ...item, from: Math.floor(item.from / 1000), until: Math.floor(item.until / 1000) })) });
+  };
+  if (url.pathname === "/vips/notice") return notices();
+  if (url.pathname === "/vips/notice/cancel") {
+    const gone = await board(env, (it) => it.unplanNotice(Number(url.searchParams.get("id")) || 0));
+    if (gone) await log("notice-cancel", "", `"${gone.text}"`);
+    return notices();
+  }
   if (url.pathname === "/vips/notice/set") {
     // The site notice (on every page, through /pulse): text, for `hours` (0 or no text: taken down).
     const text = String(url.searchParams.get("text") ?? "").replace(/\s+/g, " ").trim().slice(0, NOTICE_MAX);
     const hours = Math.min(Math.max(Number(url.searchParams.get("hours")) || 0, 0), 24 * 30);
     const tone = url.searchParams.get("tone") === "warn" ? "warn" : "info";
+    const from = (Number(url.searchParams.get("from")) || 0) * 1000;
+    if (from) {
+      // Planned: it goes up by itself then.
+      if (!text || !hours) return reply({ error: "Write the notice first." }, 400, cors);
+      if (from <= Date.now() || from > Date.now() + 366 * DAY * 1000) return reply({ error: "Pick a day and time within the next year." }, 400, cors);
+      const planned = await board(env, (it) => it.planNotice({ text, tone, from, until: from + hours * 3600 * 1000 }));
+      if (planned === null) return reply({ error: "That didn't work. Try again in a moment." }, 502, cors);
+      if (!planned) return reply({ error: `${NOTICES_PLANNED} planned notices is the most. Cancel one first.` }, 400, cors);
+      await log("notice-plan", "", `"${text}" from ${new Date(from).toUTCString().slice(5, 22)} UTC, for ${hours} ${hours === 1 ? "hour" : "hours"}`);
+      return notices();
+    }
     await board(env, (it) => it.setNotice(text && hours ? { text, tone, until: Date.now() + hours * 3600 * 1000 } : null));
     await (text && hours ? log("notice", "", `"${text}" for ${hours} ${hours === 1 ? "hour" : "hours"}`) : log("notice-off"));
-    return done({ notice: (await board(env, (it) => it.notice(Date.now()))) ?? null });
+    return notices();
   }
   if (url.pathname === "/vips/blocks") return done({ blocks: (await board(env, (it) => it.blockList(utcToday()))) ?? [], strikes: SPAM_STRIKES });
   if (url.pathname === "/vips/blocks/lift") {
@@ -4997,7 +5061,30 @@ async function accountsAdmin(url, env, cors, request) {
   const done = (answer) => reply(answer.body ?? answer, answer.status ?? 200, { ...cors, "Cache-Control": "no-store" });
   const name = url.searchParams.get("name") ?? "";
   if (url.pathname === "/vips/accounts") return done(await accounts.adminList(url.searchParams.get("q") ?? ""));
-  if (url.pathname === "/vips/accounts/rename") return done(await accounts.adminRename(name, url.searchParams.get("to") ?? ""));
+  if (url.pathname === "/vips/accounts/rename") return done(await accounts.adminRename(name, url.searchParams.get("to") ?? "", url.searchParams.get("why") ?? "", url.searchParams.get("tell") === "1"));
+  if (url.pathname === "/vips/accounts/warn") return done(await accounts.adminWarn(name, url.searchParams.get("why") ?? ""));
+  if (url.pathname === "/vips/accounts/warn/remove") return done(await accounts.adminWarnRemove(name, url.searchParams.get("id")));
+  if (url.pathname === "/vips/accounts/note") return done(await accounts.adminAccountNote(name, url.searchParams.get("text") ?? ""));
+  if (url.pathname === "/vips/accounts/note/remove") return done(await accounts.adminAccountNoteRemove(name, url.searchParams.get("id")));
+  if (url.pathname === "/vips/accounts/cheevo") {
+    const id = url.searchParams.get("id") ?? "";
+    const answer = await accounts.adminCheevo(name, id, url.searchParams.get("on") === "1");
+    if (answer.dropFeat) await board(env, (it) => it.dropFeat(answer.dropFeat, id));   // out of its rarity count too
+    delete answer.dropFeat;
+    return done(answer);
+  }
+  if (url.pathname === "/vips/accounts/bin") return done(await accounts.adminBin());
+  if (url.pathname === "/vips/accounts/bin/back") return done(await accounts.adminBinBack(url.searchParams.get("id")));
+  if (url.pathname === "/vips/accounts/bin/empty") return done(await accounts.adminBinEmpty(url.searchParams.get("id")));
+  if (url.pathname === "/vips/accounts/today") {
+    const answer = await accounts.adminToday();
+    // The notices, with the bans that end: what comes first, first.
+    const up = await board(env, (it) => it.notice(Date.now())).catch(() => null);
+    const planned = (await board(env, (it) => it.planned()).catch(() => null)) ?? [];
+    answer.body.coming = [...answer.body.coming, ...(up ? [{ kind: "notice-end", at: Math.floor(up.until / 1000), text: up.text }] : []),
+      ...planned.map((item) => ({ kind: "notice", at: Math.floor(item.from / 1000), text: item.text }))].sort((a, b) => a.at - b.at);
+    return done(answer);
+  }
   if (url.pathname === "/vips/accounts/details") return done(await accounts.adminDetails(name));
   if (url.pathname === "/vips/accounts/signout") return done(await accounts.adminSignOut(name));
   if (url.pathname === "/vips/accounts/ban") {

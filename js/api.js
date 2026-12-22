@@ -209,7 +209,22 @@
   /** How many games each of up to 10 profiles has: { sizes: { steamid: games or null } }. */
   const vipSizes = (ids) => owned("/vips/sizes", { ids: ids.join(",") });
   const accountsList = (q = "") => owned("/vips/accounts", { q });
-  const accountRename = (name, to) => owned("/vips/accounts/rename", { name, to });
+  /** Rename an account; with `tell`, a note in its bell says so (and `why`). */
+  const accountRename = (name, to, why = "", tell = false) => owned("/vips/accounts/rename", { name, to, why, tell: tell ? "1" : "0" });
+  /** Warn an account (in its bell, with the reason), or take a warning back: { warnings: [{ id, at, why, seen }] }. */
+  const accountWarn = (name, why) => owned("/vips/accounts/warn", { name, why });
+  const accountWarnRemove = (name, id) => owned("/vips/accounts/warn/remove", { name, id: String(id) });
+  /** The owner's private notes on an account: { notes: [{ id, at, text }] }. */
+  const accountNote = (name, text) => owned("/vips/accounts/note", { name, text });
+  const accountNoteRemove = (name, id) => owned("/vips/accounts/note/remove", { name, id: String(id) });
+  /** Give an account one of Cheevio's own cheevos, or take it away: { cheevos: { id: when } }. */
+  const accountCheevo = (name, id, on) => owned("/vips/accounts/cheevo", { name, id, on: on ? "1" : "0" });
+  /** What waits for the owner and how today goes (worker/social.js: adminToday). */
+  const adminToday = () => owned("/vips/accounts/today", {});
+  /** Comments the owner deleted in the last 7 days, one entry a delete: { bin: [{ id, at, until, what, who, count, comments }] }. */
+  const adminBin = () => owned("/vips/accounts/bin", {});
+  const adminBinBack = (id) => owned("/vips/accounts/bin/back", { id: String(id) });
+  const adminBinEmpty = (id) => owned("/vips/accounts/bin/empty", { id: String(id) });
   const accountDelete = (name) => owned("/vips/accounts/delete", { name });
   const accountDetails = (name) => owned("/vips/accounts/details", { name });
   const accountSignOut = (name) => owned("/vips/accounts/signout", { name });
@@ -259,7 +274,9 @@
   const adminPreloadRemove = (steamid) => owned("/vips/preload/remove", { steamid });
   const adminPreloadTonight = (on) => owned("/vips/preload/tonight", { on });
   const adminNotice = () => owned("/vips/notice", {});
-  const adminNoticeSet = (text, hours, tone) => owned("/vips/notice/set", { text, hours: String(hours), tone });
+  /** `from` (seconds): when it goes up; 0: now. Answers { notice, planned: [{ id, from, until, text, tone }] }. */
+  const adminNoticeSet = (text, hours, tone, from = 0) => owned("/vips/notice/set", { text, hours: String(hours), tone, from: String(from) });
+  const adminNoticeCancel = (id) => owned("/vips/notice/cancel", { id: String(id) });
   const adminBlocks = () => owned("/vips/blocks", {});
   const adminBlockLift = (visitor) => owned("/vips/blocks/lift", { visitor });
   /** The site's last deploy on GitHub: { id, status, conclusion, started } (worker: deployStatus). */
@@ -425,7 +442,7 @@
 
   window.cheevio.api = {
     enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, art, store, quota, pulse, member, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
-    accountDetails, accountSignOut, accountUnlink, accountBan, accountFreeze, adminComments, adminCommentsClear, adminCommentsClearText, adminWords, adminWordSet, adminWordRemove, accountMessage, adminProblems, adminProblemClear, adminBackup, adminHelp, adminHelpOk, adminHelpDelete, adminGrowth, adminLog, adminSwitches, adminHidden, adminHide, adminUnhide, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
+    accountDetails, accountSignOut, accountUnlink, accountBan, accountFreeze, adminComments, adminCommentsClear, adminCommentsClearText, adminWords, adminWordSet, adminWordRemove, accountMessage, accountWarn, accountWarnRemove, accountNote, accountNoteRemove, accountCheevo, adminToday, adminBin, adminBinBack, adminBinEmpty, adminNoticeCancel, adminProblems, adminProblemClear, adminBackup, adminHelp, adminHelpOk, adminHelpDelete, adminGrowth, adminLog, adminSwitches, adminHidden, adminHide, adminUnhide, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
     adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, fastest, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
   };

@@ -1582,6 +1582,7 @@
   const FEATS_FILTER_KEY = "cheevio.featsFilter";   // the ?achievements page's filter: all, unlocked, locked, rare, hidden, new
   const FEATS_SORT_KEY = "cheevio.featsSort";       // and its order: groups, newest, closest, rarest, az
   const RARITY_MIN_HUNTERS = 10;   // fewer browsers than this have told (reportFeats): no "…% of hunters" yet
+  const FEATS_TAKEN_KEY = "cheevio.featsTaken";   // ids the owner took from this account (dropTaken)
   const SITE_KEY = "cheevio.feats";   // { unlocked: { id: Unix seconds }, profiles: [steamid], days: ["2026-12-12"] }
   // (profiles: up to SITE_LIST_MAX; seen: steamid → when last opened; reveals: hidden Steam achievements revealed;
   // streak: { day, run }: days in a row with a visit.)
@@ -1623,6 +1624,7 @@
     const state = siteState();
     const item = SITE_ACHIEVEMENTS.find(([key]) => key === id);
     if (!item || state.unlocked[id]) return;
+    if (memory.get(FEATS_TAKEN_KEY, []).includes(id)) return;
     if (PROVEN_FEATS.has(id) && !steamProven()) return;   // someone else's ♡ profile earns you nothing
     state.unlocked[id] = Math.floor(Date.now() / 1000);
     // (Only the cheevos there still are: a removed one may still be in a browser's list.)
@@ -1819,12 +1821,26 @@
     if (info?.name) {
       memory.set(ACCOUNT_NAME_KEY, info.name);
       memory.set(ACCOUNT_STEAM_KEY, info.steam?.steamid ?? "");
+      if (info.featsSet) dropTaken(info.featsSet.taken ?? []);
       if (info.steam?.steamid) unlockSite("its-really-me");   // (a verified link only: a pending one is steamPending)
     } else if (!info && !api.signedIn()) {
       memory.remove(ACCOUNT_NAME_KEY);
       memory.remove(ACCOUNT_STEAM_KEY);
+      memory.remove(FEATS_TAKEN_KEY);
     }
     renderProfileNav();
+  }
+
+  // Cheevos Cheevio's owner took from this account (worker/accounts.js: adminCheevo): out of this browser too, and not
+  // unlocked again while signed in, until given back.
+  function dropTaken(taken) {
+    if (taken.length) memory.set(FEATS_TAKEN_KEY, taken); else memory.remove(FEATS_TAKEN_KEY);
+    const state = siteState();
+    if (!taken.some((id) => state.unlocked[id])) return;
+    for (const id of taken) delete state.unlocked[id];
+    if (Array.isArray(state.toldFeats)) state.toldFeats = state.toldFeats.filter((id) => !taken.includes(id));   // (given back, it's counted again)
+    memory.set(SITE_KEY, state);
+    renderSiteCount();
   }
   let alertCount = 0;   // new notifications, as the helper last counted them (sayHere, once a minute)
 
@@ -1978,9 +1994,10 @@
       const words = make("div", "social-event-words");
       const what = make("span", "social-event-text");
       const toBook = (name, label) => { const link = makeNavLink("alert-link", hunterTo(name, { tab: "guestbook" })); link.textContent = label; return link; };
-      if (alert.kind === "owner") {   // a note from Cheevio's owner: no one to open, only its words
+      if (alert.kind === "owner" || alert.kind === "warning") {   // a note from Cheevio's owner: no one to open, only its words
         row.classList.add("alert--owner");
-        words.append(make("strong", "", "Message from Cheevio"), make("span", "social-event-when", format.ago(alert.at)), make("p", "alert-message", alert.text));
+        if (alert.kind === "warning") row.classList.add("alert--warning");
+        words.append(make("strong", "", alert.kind === "warning" ? "Warning from Cheevio" : "Message from Cheevio"), make("span", "social-event-when", format.ago(alert.at)), make("p", "alert-message", alert.text));
         row.appendChild(words);
         list.appendChild(row);
         continue;
@@ -2353,7 +2370,8 @@
         useAccountHunter(kept.account?.hunter);
         // New Phone, Who Dis?: the account brought cheevos this device didn't have (earned on another one).
         const mineHere = siteState().unlocked;
-        const fromAccount = Object.keys(kept.data?.feats?.unlocked ?? {}).filter((key) => featById.has(key) && !mineHere[key]);
+        const fromAccount = Object.keys(kept.data?.feats?.unlocked ?? {}).filter((key) => featById.has(key) && !mineHere[key]
+          && !kept.account?.featsSet?.given?.includes(key));   // (nor given by the owner)
         const merged = mergeSync(localSync(), kept.data);
         applySync(merged);
         if (fromAccount.length) unlockSite("new-phone");
@@ -7306,12 +7324,18 @@
 
   // --- The owner's page (?admin, ?admin=friends, ?admin=accounts) ----------------------------------------
   // Not linked anywhere. Only the owner's address gets an answer (worker/cheevio.js: vipsAdmin); anyone
-  // else sees "Page not found". Three tabs: loading a profile and its friends, the Friends of Cheevio (each
+  // else sees "Page not found". Today first (what waits, and how the day goes), then a tab a job: loading a profile and its friends, the Friends of Cheevio (each
   // gets a personal link, ?vip=<code>: unlimited lookups, no expedition stretch, the flair), and Cheevio accounts.
-  // ?admin=comments also takes &show=flagged or help, and &by=<name>: one person's comments.
+  // ?admin=accounts also takes &who=<name>: that person, opened. ?admin=comments also takes &show=flagged, help or bin, and &by=<name>: one person's comments.
 
-  const ADMIN_TABS = [["load", "Load"], ["friends", "Friends"], ["accounts", "Accounts"], ["comments", "Comments"], ["hidden", "Hidden"],
-    ["growth", "Growth"], ["steam", "Costs"], ["preload", "Preload"], ["site", "Site"], ["problems", "Problems"], ["log", "Log"]];
+  // The tabs, each with its parts ([id, label]: ?admin=<id>); one part: no row of them.
+  const ADMIN_TABS = [
+    ["Today", [["today", "Today"]]],
+    ["People", [["accounts", "Accounts"], ["friends", "Friends of Cheevio"], ["hidden", "Hidden"]]],
+    ["Comments", [["comments", "Comments"]]],
+    ["Site", [["site", "Controls"], ["problems", "Problems"], ["log", "Log"]]],
+    ["Numbers", [["growth", "Growth"], ["steam", "Costs"], ["load", "Load a profile"], ["preload", "Preload"]]],
+  ];
 
   const VIP_LINK = (code) => `https://cheevio.sylent.eu/?vip=${code}`;
 
@@ -7329,11 +7353,35 @@
 
     const page = make("section", "vip-panel admin-page");
     const head = make("div", "admin-head");
-    head.append(make("h1", "admin-title", "Admin"), make("span", "admin-only", "Only you can see this page"));
+    // Finding a person, from any tab.
+    const finder = make("form", "search admin-finder");
+    const finding = make("input");
+    Object.assign(finding, { type: "search", placeholder: "Find a person", autocomplete: "off", spellcheck: false, maxLength: 40 });
+    finding.setAttribute("aria-label", "Find a person by name or hunter number");
+    finder.appendChild(finding);
+    finder.addEventListener("submit", (event) => {
+      event.preventDefault();
+      open("accounts");
+      panes.get("accounts").find(finding.value.trim());
+    });
+    head.append(make("h1", "admin-title", "Admin"), make("span", "admin-only", "Only you can see this page"), finder);
     const tabBar = make("div", "admin-tabs");
     tabBar.setAttribute("role", "tablist");
     const holder = make("div", "admin-holder");
-    page.append(head, tabBar, holder);
+    const partBars = make("div", "admin-parts");
+    // What a part is for, behind a "?" at the end of the tabs.
+    const help = adminButton("?", "admin-help");
+    help.setAttribute("aria-label", "What is this part for?");
+    help.setAttribute("aria-expanded", "false");
+    const helpText = make("p", "admin-help-text");
+    helpText.hidden = true;
+    help.addEventListener("click", () => {
+      helpText.hidden = !helpText.hidden;
+      help.setAttribute("aria-expanded", String(!helpText.hidden));
+    });
+    const tabRow = make("div", "admin-tab-row");
+    tabRow.append(tabBar, help);
+    page.append(head, tabRow, partBars, helpText, holder);
 
     // Friends of Cheevio: its tab's pane (the others are made when first opened).
     const friendsPane = make("section", "admin-friends");
@@ -7400,44 +7448,67 @@
     draw(vips ?? []);
 
     // The tabs: each pane made once, when first opened (Accounts asks for its list then), kept as it was after.
-    const makers = { load: makeFriendLoader, friends: () => friendsPane, accounts: makeAccountsAdmin, comments: makeCommentsAdmin,
+    const makers = { today: () => makeTodayAdmin(open), load: makeFriendLoader, friends: () => friendsPane, accounts: makeAccountsAdmin, comments: makeCommentsAdmin,
       hidden: makeHiddenAdmin, growth: makeGrowthAdmin, steam: makeSteamAdmin, preload: makePreloadAdmin, site: makeSiteAdmin, problems: makeProblemsAdmin, log: makeLogAdmin };
     const panes = new Map();
-    const buttons = new Map();
-    const open = (id, focus = false) => {
-      if (!panes.has(id)) panes.set(id, makers[id]());
-      for (const [key, button] of buttons) {
-        button.setAttribute("aria-selected", String(key === id));
-        button.tabIndex = key === id ? 0 : -1;
+    const intros = new Map();   // part → what it's for
+    const tabs = ADMIN_TABS.map(([label, parts]) => {
+      const button = make("button", "admin-tab", label);
+      const bar = make("div", "hunter-edit-choices");
+      const tab = { button, bar, parts: parts.map(([id]) => id), last: parts[0][0] };
+      button.type = "button";
+      button.dataset.tab = tab.parts.join(" ");
+      button.setAttribute("role", "tab");
+      button.addEventListener("click", () => open(tab.last, true));
+      button.addEventListener("keydown", (event) => {   // ← → between the tabs
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        const next = tabs[(tabs.indexOf(tab) + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+        open(next.last);
+        next.button.focus();
+      });
+      for (const [id, name] of parts.length > 1 ? parts : []) {
+        const chip = adminButton(name, "social-pick-chip");
+        chip.dataset.tab = id;
+        chip.addEventListener("click", () => open(id, true));
+        bar.appendChild(chip);
       }
+      tabBar.appendChild(button);
+      partBars.appendChild(bar);
+      return tab;
+    });
+    const open = (id, focus = false) => {
+      if (!panes.has(id)) {
+        const pane = makers[id]();
+        const intro = pane.querySelector(":scope > .vip-panel-text, :scope > .admin-pane-top > .vip-panel-text");
+        if (intro) { intros.set(id, intro.textContent); intro.remove(); }
+        panes.set(id, pane);
+      }
+      for (const { button, bar, parts } of tabs) {
+        const mine = parts.includes(id);
+        button.setAttribute("aria-selected", String(mine));
+        button.tabIndex = mine ? 0 : -1;
+        bar.hidden = !mine || parts.length < 2;
+        for (const chip of bar.children) chip.setAttribute("aria-pressed", String(chip.dataset.tab === id));
+      }
+      tabs.find(({ parts }) => parts.includes(id)).last = id;
+      partBars.hidden = [...partBars.children].every((bar) => bar.hidden);
+      help.hidden = !intros.has(id);
+      helpText.hidden = true;
+      help.setAttribute("aria-expanded", "false");
+      helpText.textContent = intros.get(id) ?? "";
       holder.replaceChildren(panes.get(id));
       const params = new URLSearchParams(location.search);
-      if ((params.get("admin") || "load") !== id) {
-        params.set("admin", id === "load" ? "" : id);
+      if ((params.get("admin") || "today") !== id) {
+        params.set("admin", id === "today" ? "" : id);
         params.delete("show");
         params.delete("by");
+        params.delete("who");
         history.replaceState(history.state, "", `?${params}`.replace(/=(&|$)/, "$1"));
       }
       if (focus) holder.querySelector("input")?.focus();
     };
-    for (const [id, label] of ADMIN_TABS) {
-      const button = make("button", "admin-tab", label);
-      button.type = "button";
-      button.dataset.tab = id;
-      button.setAttribute("role", "tab");
-      button.addEventListener("click", () => open(id, true));
-      button.addEventListener("keydown", (event) => {   // ← → between the tabs
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-        const ids = ADMIN_TABS.map(([key]) => key);
-        const next = ids[(ids.indexOf(id) + (event.key === "ArrowRight" ? 1 : ids.length - 1)) % ids.length];
-        open(next);
-        buttons.get(next).focus();
-      });
-      buttons.set(id, button);
-      tabBar.appendChild(button);
-    }
     const asked = new URLSearchParams(location.search).get("admin");
-    open(ADMIN_TABS.some(([id]) => id === asked) ? asked : "load", true);
+    open(Object.hasOwn(makers, asked) ? asked : "today", true);
     app.replaceChildren(page);   // (shown now: bringing in the earlier friends below can take a while)
     holder.querySelector("input")?.focus();
     // Flagged comments waiting: their count on the Comments tab, whichever tab is open.
@@ -7734,7 +7805,7 @@
    * A small window that asks before something is done to a person: a title, a line, how long (`lengths`: [days, label],
    * or none), and a reason they'll see. → { days, why }, or null when closed.
    */
-  function adminAsk({ title, text, lengths = [], reason = "", yes }) {
+  function adminAsk({ title, text, lengths = [], reason = "", yes, need = false }) {
     return new Promise((resolve) => {
       const box = make("dialog", "admin-ask");
       const form = make("form", "admin-ask-form");
@@ -7756,7 +7827,7 @@
         form.appendChild(row);
       }
       const why = make("input", "account-input");
-      Object.assign(why, { type: "text", maxLength: 120, placeholder: "Reason (you can leave it empty)", autocomplete: "off" });
+      Object.assign(why, { type: "text", maxLength: 120, placeholder: need ? "The reason" : "Reason (you can leave it empty)", autocomplete: "off", required: need });
       why.setAttribute("aria-label", "Reason");
       form.append(why, make("p", "admin-tile-note", reason));
       const go = make("button", "button button--primary button--small", yes);
@@ -7806,6 +7877,101 @@
     });
   }
 
+  /** A small window over the page: `fill(form, close)` puts its parts in. → what `close` was given, or null. */
+  function adminWindow(title, fill) {
+    return new Promise((resolve) => {
+      const box = make("dialog", "admin-ask");
+      const form = make("form", "admin-ask-form");
+      box.setAttribute("aria-label", title);
+      form.appendChild(make("h2", "admin-ask-title", title));
+      let answer = null;
+      fill(form, (value = null) => { answer = value; box.close(); });
+      box.addEventListener("click", (event) => { if (event.target === box) box.close(); });
+      box.addEventListener("close", () => { box.remove(); resolve(answer); });
+      box.appendChild(form);
+      document.body.appendChild(box);
+      box.showModal();
+    });
+  }
+  /** The window's buttons: `yes` (sends the form) and one that closes it. */
+  function adminWindowButtons(yes, close) {
+    const row = make("div", "admin-row-tools");
+    const go = make("button", "button button--primary button--small", yes);
+    go.type = "submit";
+    const cancel = adminButton("Cancel");
+    cancel.addEventListener("click", () => close());
+    row.append(go, cancel);
+    return row;
+  }
+
+  /** Renaming someone: the new name, why, and whether they're told. → { to, why, tell }, or null. */
+  const adminRenameAsk = (name) => adminWindow(`Rename ${name}`, (form, close) => {
+    const to = make("input", "account-input");
+    Object.assign(to, { type: "text", value: name, maxLength: 32, required: true, autocomplete: "off", spellcheck: false });
+    to.setAttribute("aria-label", "New name");
+    const why = make("input", "account-input");
+    Object.assign(why, { type: "text", maxLength: 120, placeholder: "Reason (you can leave it empty)", autocomplete: "off" });
+    why.setAttribute("aria-label", "Reason");
+    const tellRow = make("label", "admin-check");
+    const tell = make("input");
+    Object.assign(tell, { type: "checkbox", checked: true });
+    tellRow.append(tell, "Tell them in their bell");
+    const shown = make("p", "admin-quote");
+    const draw = () => {
+      shown.hidden = !tell.checked;
+      shown.textContent = `Your name is now ${to.value.trim() || "…"}.${why.value.trim() ? ` Reason: ${why.value.trim()}` : ""}`;
+    };
+    for (const field of [to, why, tell]) field.addEventListener("input", draw);
+    draw();
+    form.append(make("p", "vip-panel-text", "1 to 32 letters, numbers, _ . - or spaces between. Their sign-in keeps working."), to, why, tellRow, shown, adminWindowButtons("Rename", close));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (to.value.trim() && to.value.trim() !== name) close({ to: to.value.trim(), why: why.value.trim(), tell: tell.checked });
+      else to.focus();
+    });
+    setTimeout(() => to.select());
+  });
+
+  /** Someone's site cheevos: found by name, given or taken away one at a time. `had`: { id: when }; `changed(now)` after each. */
+  const adminCheevos = (name, had, changed) => adminWindow(`${name}'s cheevos`, (form, close) => {
+    const status = adminStatus();
+    const query = make("input", "account-input");
+    Object.assign(query, { type: "search", placeholder: "Find a cheevo by name", autocomplete: "off", spellcheck: false });
+    query.setAttribute("aria-label", "Find a cheevo");
+    const list = make("ul", "admin-cheevo-list");
+    const draw = () => {
+      const wanted = query.value.trim().toLowerCase();
+      list.replaceChildren(...SITE_ACHIEVEMENTS.filter(([, title, text]) => `${title} ${text}`.toLowerCase().includes(wanted)).map(([id, title, text]) => {
+        const item = make("li", `admin-cheevo${had[id] ? " is-had" : ""}`);
+        const words = make("span", "vip-words");
+        words.append(make("strong", "", title), make("span", "vip-added", had[id] ? `Has it since ${adminDay(had[id])}` : text));
+        const turn = adminButton(had[id] ? "Take away" : "Give", `button button--small${had[id] ? " vip-remove" : ""}`);
+        turn.setAttribute("aria-label", `${turn.textContent}: ${title}`);
+        turn.addEventListener("click", () => adminDo(turn, status, async () => {
+          const on = !had[id];
+          if (!on && !window.confirm(`Take ${title} away from ${name}? They can't earn it again until you give it back.`)) return;
+          had = (await api.accountCheevo(name, id, on)).cheevos ?? {};
+          changed(had);
+          const at = list.scrollTop;
+          draw();
+          list.scrollTop = at;
+          status.textContent = on ? `${title} given.` : `${title} taken away.`;
+        }));
+        item.append(words, turn);
+        return item;
+      }));
+      if (!list.children.length) list.appendChild(make("li", "vip-empty", "No cheevo by that name."));
+    };
+    query.addEventListener("input", draw);
+    draw();
+    const done = adminButton("Done");
+    done.addEventListener("click", () => close());
+    const foot = make("div", "admin-row-tools");
+    foot.append(done, status);
+    form.append(make("p", "vip-panel-text", "For one that didn't unlock because of a bug, or one that wasn't earned."), query, list, foot);
+    form.addEventListener("submit", (event) => event.preventDefault());
+  });
+
   /** The comment ban's button for one person. `banned`: null, or { until (0: for good), why }. `changed(now)` after. */
   function adminBanButton(name, banned, status, changed) {
     const button = adminButton(banned ? "Let them comment" : "Ban from commenting", `button button--small${banned ? "" : " vip-remove"}`);
@@ -7823,6 +7989,163 @@
       changed(commentBan);
     }));
     return button;
+  }
+
+  // --- Today: what waits for the owner, how the day goes, what's coming up ------------------------------------
+  function makeTodayAdmin(open) {
+    const section = make("section", "admin-today");
+    const status = adminStatus();
+    const waiting = make("ul", "vip-list");
+    const tiles = make("div", "admin-tiles admin-today-tiles");
+    const people = make("ul", "vip-list");
+    const coming = make("ul", "vip-list");
+    const refresh = adminButton("Refresh");
+    const top = make("div", "admin-pane-top");
+    top.append(make("h3", "admin-sub", "Needs you"), refresh);
+    /** A row in `list`; with `params`, the whole of it opens that. */
+    const line = (list, title, note, params = null, bad = false) => {
+      const look = `vip-row admin-today-row${bad ? " is-bad" : ""}`;
+      const row = params ? makeNavLink(look, params) : make("div", look);
+      const words = make("span", "vip-words");
+      words.appendChild(make("strong", "", title));
+      if (note) words.appendChild(make("span", "vip-added", note));
+      row.appendChild(words);
+      if (params) {
+        const arrow = make("span", "admin-today-arrow", "→");
+        arrow.setAttribute("aria-hidden", "true");
+        row.appendChild(arrow);
+      }
+      list.appendChild(make("li")).appendChild(row);
+    };
+    const load = async () => {
+      showLoading(status);
+      // (Costs and the deploy are asked elsewhere, and can be slow or fail: the rest doesn't wait for them.)
+      const costs = api.adminGuard().catch(() => null);
+      const deploy = api.deploy().catch(() => null);
+      const today = await api.adminToday();
+      waiting.replaceChildren();
+      const wait = (n, one, many, note, params, bad) => { if (n > 0) line(waiting, counted(n, one, many), note, params, bad); };
+      wait(today.reports + today.flagged, "comment to look at", "comments to look at", [today.reports ? `${format.number(today.reports)} reported by people` : "",
+        today.flagged ? `${format.number(today.flagged)} flagged by the word filter${today.serious ? ` (${format.number(today.serious)} with a slur)` : ""}` : ""].filter(Boolean).join(" · "),
+      { admin: "comments", show: "flagged" }, today.reports + today.serious > 0);
+      wait(today.help, "help note flagged", "help notes flagged", "", { admin: "comments", show: "help" }, false);
+      wait(today.problems, "server problem keeps coming back", "server problems keep coming back", "", { admin: "problems" }, true);
+      for (const [id, label] of [["join", "New accounts are turned off"], ["comments", "Comments are turned off"]]) {
+        if (today.switches?.[id] === false) line(waiting, label, "Your emergency switch. It stays off until you turn it back on.", { admin: "site" }, true);
+      }
+      const drawCalm = () => { waiting.querySelector(".vip-empty")?.remove(); if (!waiting.children.length) waiting.appendChild(make("li", "vip-empty", "Nothing needs you. 🎉")); };
+      drawCalm();
+      const dayTile = (label, days) => {
+        const tile = adminTile(label, format.number(days.at(-1) ?? 0), { note: `${format.number(days.at(-2) ?? 0)} yesterday` });
+        const line7 = adminSpark(label, days.slice(0, -1));
+        if (line7) tile.appendChild(line7);
+        return tile;
+      };
+      const steamTile = adminTile("Steam calls", "…");
+      const costTile = adminTile("Costs this month", "…");
+      const deployTile = adminTile("Last deploy", "…");
+      tiles.replaceChildren(dayTile("New members", today.joined), dayTile("Active people", today.active), dayTile("Comments", today.comments), steamTile, costTile, deployTile);
+      people.replaceChildren();
+      for (const row of today.newest) {
+        line(people, `${row.name} · #${format.number(row.number)}`, `Joined ${format.ago(row.created)}${row.steam ? ` · Steam: ${row.steam}` : ""}`, { admin: "accounts", who: row.name });
+      }
+      if (!today.newest.length) people.appendChild(make("li", "vip-empty", "Nobody new this week."));
+      coming.replaceChildren();
+      for (const row of today.coming) {
+        const when = new Date(row.at * 1000).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+        line(coming, row.kind === "ban" ? `${row.who} can comment again` : row.kind === "notice" ? "A notice goes up" : "The notice comes down", row.text ? `${when} · "${row.text}"` : when);
+      }
+      comingPart.hidden = !today.coming.length;
+      status.textContent = "";
+      const [guard, run] = await Promise.all([costs, deploy]);
+      const steam = guard?.steam;
+      steamTile.replaceWith(adminTile("Steam calls", steam ? format.number(steam.calls ?? 0) : "?", steam?.limit ? { used: (steam.calls ?? 0) / steam.limit } : {}));
+      const used = guard?.usage && guard?.included ? Math.max(...Object.keys(guard.included).map((key) => (guard.usage[key] ?? 0) / guard.included[key])) : null;
+      costTile.replaceWith(used === null ? adminTile("Costs this month", "?", { note: "Couldn't ask Cloudflare" })
+        : adminTile("Costs this month", used < 1 ? "In the plan" : "Over the plan", { used }));
+      const ok = run?.status === "completed" && run.conclusion === "success";
+      const failed = run?.status === "completed" && !ok;
+      const tile = adminTile("Last deploy", !run?.id ? "?" : ok ? "Worked" : failed ? "Failed" : "Running", run?.id ? { note: format.ago(Math.floor(Date.parse(run.started) / 1000)) } : {});
+      if (run?.id) tile.querySelector(".admin-tile-value").classList.add(`admin-deploy--${ok ? "ok" : failed ? "failed" : "running"}`);
+      deployTile.replaceWith(tile);
+      if (failed) line(waiting, "The last deploy failed", "The site still shows the version from before it.", { admin: "site" }, true);
+      if (used >= 0.7) line(waiting, "Costs are getting close to the plan's limit", `${Math.round(used * 100)}% used`, { admin: "steam" }, true);
+      drawCalm();
+    };
+    const comingPart = make("div");
+    comingPart.append(make("h3", "admin-sub", "Coming up"), coming);
+    comingPart.hidden = true;
+    refresh.addEventListener("click", () => adminDo(refresh, status, load));
+    const all = adminButton("All accounts");
+    all.addEventListener("click", () => open("accounts", true));
+    const peopleTop = make("div", "admin-pane-top");
+    peopleTop.append(make("h3", "admin-sub", "New this week"), all);
+    section.append(top, status, waiting, make("h3", "admin-sub", "Today"), tiles, comingPart, peopleTop, people);
+    adminDo(refresh, status, load);
+    return section;
+  }
+
+  /** A tile's small line: `days` (oldest first, up to yesterday; null: not counted then). Null with under two of them. */
+  function adminSpark(label, days) {
+    const known = days.map((n, i) => [i, n]).filter(([, n]) => n !== null && n !== undefined);
+    if (known.length < 2) return null;
+    const top = Math.max(1, ...known.map(([, n]) => n));
+    const at = ([i, n]) => [4 + (i / (days.length - 1)) * 80, 26 - (n / top) * 22].map((value) => value.toFixed(1));
+    const box = make("span", "admin-spark");
+    const [x, y] = at(known.at(-1));
+    box.innerHTML = `<svg viewBox="0 0 88 30" aria-hidden="true"><polyline points="${known.map((day) => at(day).join(",")).join(" ")}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${x}" cy="${y}" r="3" fill="currentColor"/></svg>`;   // our own SVG, numbers only
+    box.title = `${label}, the ${days.length} days up to yesterday: ${days.map((n) => n ?? "–").join(", ")}`;
+    box.setAttribute("role", "img");
+    box.setAttribute("aria-label", box.title);
+    return box;
+  }
+
+  // --- The bin: comments the owner deleted, kept 7 days, put back or gone for good --------------------------
+  function makeBinAdmin() {
+    const pane = make("div", "admin-bin");
+    const status = adminStatus();
+    const list = make("ul", "vip-list");
+    const draw = (rows) => {
+      list.replaceChildren(...rows.map((row) => {
+        const item = make("li", "vip-row admin-comment");
+        const words = make("div", "admin-comment-words");
+        const head = make("div", "admin-comment-head");
+        head.append(make("strong", "", row.what === "one" ? row.who || "(deleted account)" : row.what === "person" ? `All of ${row.who}'s` : `All with "${row.who}"`),
+          row.count > 1 ? ` · ${counted(row.count, "comment", "comments")}` : "", ` · deleted ${format.ago(row.at)}`);
+        words.appendChild(head);
+        for (const comment of row.comments) {
+          const said = make("p", "admin-comment-text", comment.text);
+          if (row.what === "text") said.prepend(make("strong", "", `${comment.author}: `));
+          words.appendChild(said);
+        }
+        if (row.count > row.comments.length) words.appendChild(make("p", "vip-added", `and ${format.number(row.count - row.comments.length)} more`));
+        const left = Math.max(1, Math.ceil((row.until - Date.now() / 1000) / 86400));
+        words.appendChild(make("p", "admin-bin-left", `Gone for good in ${counted(left, "day", "days")}`));
+        const tools = make("div", "admin-row-tools");
+        const back = adminButton(row.count > 1 ? `Put all ${format.number(row.count)} back` : "Put back");
+        back.addEventListener("click", () => adminDo(back, status, async () => {
+          const answer = await api.adminBinBack(row.id);
+          draw(answer.bin ?? []);
+          status.textContent = `${counted(answer.back, "comment", "comments")} back where ${answer.back === 1 ? "it was" : "they were"}.`;
+        }));
+        const gone = adminButton("Delete for good", "button button--small vip-remove");
+        gone.addEventListener("click", () => adminDo(gone, status, async () => {
+          if (!window.confirm(`Delete ${row.count > 1 ? `these ${row.count} comments` : "this comment"} for good? This can't be undone.`)) return;
+          draw((await api.adminBinEmpty(row.id)).bin ?? []);
+          status.textContent = "Gone for good.";
+        }));
+        tools.append(back, gone);
+        item.append(words, tools);
+        return item;
+      }));
+      if (!rows.length) list.appendChild(make("li", "vip-empty", "The bin is empty."));
+    };
+    pane.append(make("p", "vip-panel-text", "Comments you deleted, kept for 7 days. Nobody else can see them. Put back, a comment is where it was, with its replies."), status, list);
+    pane.load = () => {
+      showLoading(status);
+      return api.adminBin().then((answer) => { status.textContent = ""; draw(answer.bin ?? []); }, (error) => { status.textContent = error.message; });
+    };
+    return pane;
   }
 
   // --- Comments: the newest anywhere, with delete and a ban on their writer ----------------------------------
@@ -7844,8 +8167,10 @@
     const wordsChip = adminButton("My words", "social-pick-chip");
     let has = "";          // only the comments with this in them
     let myWords = false;   // the owner's own words for the filter, in place of the comments
+    let bin = !by && params.get("show") === "bin";   // what the owner deleted lately, in place of the comments
+    const binChip = adminButton("Bin", "social-pick-chip");
     const drawFilter = () => {
-      allChip.setAttribute("aria-pressed", String(!onlyFlagged && !helpNotes && !by && !has && !myWords));
+      allChip.setAttribute("aria-pressed", String(!onlyFlagged && !helpNotes && !by && !has && !myWords && !bin));
       flaggedChip.setAttribute("aria-pressed", String(onlyFlagged));
       helpChip.setAttribute("aria-pressed", String(helpNotes));
       wordsChip.setAttribute("aria-pressed", String(myWords));
@@ -7854,9 +8179,12 @@
       clear.textContent = by ? "Delete all their comments" : "Delete all of these";
       personCount.textContent = "";
       wordsPane.hidden = !myWords;
+      binChip.setAttribute("aria-pressed", String(bin));
+      binPane.hidden = !bin;
     };
     const wordsPane = makeWordsAdmin();
-    filter.append(allChip, flaggedChip, helpChip, wordsChip);
+    const binPane = makeBinAdmin();
+    filter.append(allChip, flaggedChip, helpChip, wordsChip, binChip);
     const find = make("form", "search vip-panel-add admin-comment-find");
     const findName = make("input");
     Object.assign(findName, { type: "search", autocomplete: "off", spellcheck: false, maxLength: 100 });
@@ -7888,13 +8216,13 @@
     clear.addEventListener("click", () => adminDo(clear, status, async () => {
       if (has) {
         const text = has;
-        if (window.prompt(`Delete every comment with "${text}" in it (${personCount.textContent}), with the replies under them? This can't be undone.\nType DELETE to confirm:`) !== "DELETE") return;
+        if (window.prompt(`Delete every comment with "${text}" in it (${personCount.textContent}), with the replies under them? They stay in the Bin for 7 days.\nType DELETE to confirm:`) !== "DELETE") return;
         const { deleted } = await api.adminCommentsClearText(text);
         await show({ words: text });
         status.textContent = `${counted(deleted, "comment", "comments")} deleted.`;
         return;
       }
-      if (window.prompt(`Delete every comment ${by} wrote, everywhere, with the replies under them? This can't be undone.\nType the name to confirm:`) !== by) return;
+      if (window.prompt(`Delete every comment ${by} wrote, everywhere, with the replies under them? They stay in the Bin for 7 days.\nType the name to confirm:`) !== by) return;
       const name = by;
       const { deleted } = await api.adminCommentsClear(name);
       await show({ name });
@@ -7903,7 +8231,7 @@
     person.append(personText, clear);
     section.append(make("p", "vip-panel-text", "The newest comments from every guestbook. Delete one (its replies go with it), "
       + "or stop its writer commenting anywhere (their account stays). The word filter flags slurs and swearing (in English, and My words): "
-      + "flagged comments are still posted, for you to look at. Comments people reported are listed with them."), find, filter, person, wordsPane, status, list, more);
+      + "flagged comments are still posted, for you to look at. Comments people reported are listed with them."), find, filter, person, wordsPane, binPane, status, list, more);
     let last = 0;
     const counts = (answer) => {
       flaggedChip.textContent = answer.flagged ? `Flagged · ${format.number(answer.flagged)}` : "Flagged";
@@ -7980,10 +8308,9 @@
         const tools = make("div", "admin-row-tools");
         const remove = adminButton("Delete", "button button--small vip-remove");
         remove.addEventListener("click", () => adminDo(remove, status, async () => {
-          if (!window.confirm("Delete this comment, and its replies?")) return;
-          await api.adminCommentDelete(row.id);
+          await api.adminCommentDelete(row.id);   // (not asked first: it's in the bin)
           item.remove();
-          status.textContent = "Deleted.";
+          status.textContent = "Deleted. It's in the Bin for 7 days, if you change your mind.";
         }));
         tools.append(remove);
         if (row.flag || row.reports) {
@@ -8023,9 +8350,10 @@
           return;
         }
         if (myWords) { status.textContent = ""; return; }
+        if (bin) { status.textContent = ""; await binPane.load(); return; }
         const asked = by + "|" + has;
         const answer = await api.adminComments(last, onlyFlagged, by, has);
-        if (asked !== by + "|" + has || helpNotes || myWords) return;
+        if (asked !== by + "|" + has || helpNotes || myWords || bin) return;
         draw(answer.comments ?? []);
         counts(answer);
         if (by || has) {
@@ -8042,7 +8370,8 @@
       }
     };
     more.addEventListener("click", () => adminDo(more, status, load));
-    const show = ({ flagged = false, help = false, name = "", words = "", mine = false } = {}) => {
+    const show = ({ flagged = false, help = false, name = "", words = "", mine = false, deleted = false } = {}) => {
+      bin = deleted;
       has = words;
       myWords = mine;
       onlyFlagged = flagged;
@@ -8058,6 +8387,7 @@
     flaggedChip.addEventListener("click", () => show({ flagged: true }));
     helpChip.addEventListener("click", () => show({ help: true }));
     wordsChip.addEventListener("click", () => show({ mine: true }));
+    binChip.addEventListener("click", () => show({ deleted: true }));
     drawFilter();
     load();
     return section;
@@ -8119,12 +8449,12 @@
     return pane;
   }
 
-  /** A count on an admin tab's label (the flagged comments, on Comments), red when `alert`. */
+  /** A count on an admin part's label and its tab's (the flagged comments, on Comments), red when `alert`. */
   function adminTabCount(id, n, alert = false) {
-    const tab = document.querySelector(`.admin-tab[data-tab="${id}"]`);
-    if (!tab) return;
-    tab.querySelector(".admin-tab-count")?.remove();
-    if (n > 0) tab.appendChild(make("span", `admin-tab-count${alert ? " is-alert" : ""}`, format.number(n)));
+    for (const tab of document.querySelectorAll(`.admin-page [data-tab~="${id}"]`)) {
+      tab.querySelector(".admin-tab-count")?.remove();
+      if (n > 0) tab.appendChild(make("span", `admin-tab-count${alert ? " is-alert" : ""}`, format.number(n)));
+    }
   }
 
   // --- Steam & costs: the /guard report, readable --------------------------------------------------------------
@@ -8354,11 +8684,40 @@
     hours.setAttribute("aria-label", "For how long");
     for (const [value, label] of [[1, "1 hour"], [6, "6 hours"], [24, "1 day"], [72, "3 days"], [168, "1 week"]]) hours.appendChild(Object.assign(make("option", "", label), { value: String(value) }));
     hours.value = "24";
+    const start = make("select", "account-input");
+    start.setAttribute("aria-label", "When it goes up");
+    for (const [value, label] of [["now", "Right away"], ["later", "On a day I pick"]]) start.appendChild(Object.assign(make("option", "", label), { value }));
+    const day = make("input", "account-input admin-notice-day");
+    Object.assign(day, { type: "datetime-local", hidden: true });
+    day.setAttribute("aria-label", "The day and time, on your clock");
+    const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    start.addEventListener("change", () => {
+      day.hidden = start.value === "now";
+      put.textContent = day.hidden ? "Put it up" : "Plan it";
+      day.min = local(Date.now());
+      if (!day.hidden && !day.value) day.value = local(Math.ceil(Date.now() / 3600000) * 3600000 + 86400000);
+    });
+    const plannedList = make("ul", "vip-list admin-planned");
+    const drawPlanned = (rows = []) => {
+      plannedList.hidden = !rows.length;
+      plannedList.replaceChildren(...rows.map((row) => {
+        const item = make("li", "vip-row");
+        const words = make("span", "vip-words admin-word");
+        words.append(make("strong", "", row.text), make("span", "vip-added", `Goes up ${new Date(row.from * 1000).toLocaleString()}, until ${new Date(row.until * 1000).toLocaleString()}`));
+        const cancel = adminButton("Cancel it", "button button--small vip-remove");
+        cancel.addEventListener("click", () => adminDo(cancel, noticeStatus, async () => {
+          drawPlanned((await api.adminNoticeCancel(row.id)).planned);
+          noticeStatus.textContent = "Cancelled.";
+        }));
+        item.append(words, cancel);
+        return item;
+      }));
+    };
     const put = make("button", "button button--primary button--small", "Put it up");
     put.type = "submit";
     const down = adminButton("Take it down");
     const noticeRow = make("div", "admin-notice-row");
-    noticeRow.append(tone, hours, put, down);
+    noticeRow.append(tone, hours, start, day, put, down);
     noticeForm.append(text, noticeRow);
     const showNotice = (notice) => {
       noticeNow.textContent = notice ? `Up now, until ${new Date(notice.until).toLocaleString()}: "${notice.text}"` : "No notice up.";
@@ -8368,17 +8727,23 @@
     noticeForm.addEventListener("submit", (event) => {
       event.preventDefault();
       if (!text.value.trim()) { noticeStatus.textContent = "Write the notice first."; return; }
+      const from = start.value === "now" ? 0 : Math.floor(new Date(day.value).getTime() / 1000);
+      if (start.value !== "now" && !(from > Date.now() / 1000)) { noticeStatus.textContent = "Pick a day and time that's still to come."; return; }
       adminDo(put, noticeStatus, async () => {
-        showNotice((await api.adminNoticeSet(text.value.trim(), Number(hours.value), tone.value)).notice);
-        noticeStatus.textContent = "Up: every open page shows it within a minute.";
+        const answer = await api.adminNoticeSet(text.value.trim(), Number(hours.value), tone.value, from);
+        showNotice(answer.notice);
+        drawPlanned(answer.planned);
+        noticeStatus.textContent = from ? "Planned: it goes up by itself." : "Up: every open page shows it within a minute.";
+        text.value = "";
       });
     });
     down.addEventListener("click", () => adminDo(down, noticeStatus, async () => {
       showNotice((await api.adminNoticeSet("", 0, "info")).notice);
       noticeStatus.textContent = "Taken down.";
     }));
-    part("Site notice", make("p", "vip-panel-text", "A line at the top of every page, for everyone, until it ends or you take it down."), noticeNow, noticeForm, noticeStatus);
-    api.adminNotice().then((answer) => showNotice(answer.notice), (error) => { noticeStatus.textContent = error.message; });
+    part("Site notice", make("p", "vip-panel-text", "A line at the top of every page, for everyone, until it ends or you take it down. Or plan one: it goes up by itself, in place of any that's up."), noticeNow, noticeForm, noticeStatus, plannedList);
+    drawPlanned();
+    api.adminNotice().then((answer) => { showNotice(answer.notice); drawPlanned(answer.planned); }, (error) => { noticeStatus.textContent = error.message; });
 
     // Who's online
     const onlineFacts = make("div", "admin-tiles");
@@ -8627,7 +8992,9 @@
     notice: "Put up a notice", "notice-off": "Took the notice down", "join-off": "Turned new accounts off", "join-on": "Turned new accounts on",
     "comments-off": "Turned comments off", "comments-on": "Turned comments on", "vip-add": "Made a Friend of Cheevio", "vip-remove": "Took back Friend of Cheevio from",
     lift: "Lifted a spam block", message: "Sent a message to", "word-add": "Added to my words:", "word-remove": "Removed from my words:",
-    "text-clear": "Deleted all comments with", backup: "Downloaded a backup",
+    "text-clear": "Deleted all comments with", backup: "Downloaded a backup", warn: "Warned", "warn-remove": "Took back a warning for",
+    "note-add": "Wrote a note on", "note-remove": "Removed a note on", "cheevo-give": "Gave a cheevo to", "cheevo-take": "Took a cheevo from",
+    "bin-back": "Put back deleted comments by", "bin-empty": "Deleted for good, comments by", "notice-plan": "Planned a notice", "notice-cancel": "Cancelled a planned notice",
   };
   function makeLogAdmin() {
     const section = make("section", "admin-log");
@@ -8672,29 +9039,36 @@
     const section = make("section", "admin-accounts");
     const heading = make("h2", "vip-panel-title admin-accounts-title", "Cheevio accounts");
     heading.hidden = true;   // (the tab says it)
-    const search = make("form", "search vip-panel-add");
-    const query = make("input");
-    Object.assign(query, { type: "search", placeholder: "Find an account by name or hunter number", autocomplete: "off", spellcheck: false });
-    const find = make("button", "button", "Find");
-    find.type = "submit";
-    search.append(query, find);
+    let asked = new URLSearchParams(location.search).get("who") ?? "";   // (the page's "Find a person", or &who=)
     const status = make("p", "vip-panel-status");
     const list = make("ul", "vip-list");
-    section.append(heading, make("p", "vip-panel-text", "Rename one (an offensive or impersonating name: its passkeys keep working) or delete one with everything it kept."),
-      search, status, list);
+    section.append(heading, make("p", "vip-panel-text", "Everyone with a Cheevio account, the newest first. Find someone with the box at the top. Details has your tools for one person."),
+      status, list);
 
     const load = async () => {
       showLoading(status);
       try {
-        const { total, accounts } = await api.accountsList(query.value.trim());
-        status.textContent = query.value.trim()
+        const wanted = asked;
+        const { total, accounts } = await api.accountsList(wanted);
+        if (wanted !== asked) return;   // (someone else asked for meanwhile)
+        status.textContent = wanted
           ? `${accounts.length} matching, of ${format.number(total)} accounts.`
           : `${format.number(total)} ${total === 1 ? "account" : "accounts"}${total > accounts.length ? ` (the newest ${accounts.length} shown)` : ""}.`;
+        // Asked for by their whole name: first, and opened. So is the only one found.
+        const exact = wanted ? accounts.findIndex((row) => row.name.toLowerCase() === wanted.toLowerCase()) : -1;
+        if (exact > 0) accounts.unshift(...accounts.splice(exact, 1));
         draw(accounts);
+        if (wanted && (exact >= 0 || accounts.length === 1)) list.querySelector(".admin-open")?.click();
+        if (wanted) {
+          const all = adminButton("Show everyone");
+          all.addEventListener("click", () => section.find(""));
+          status.append(" ", all);
+        }
       } catch (error) {
         status.textContent = error.message;
       }
     };
+    section.find = (name) => { asked = name; return load(); };
     const draw = (accounts) => {
       list.replaceChildren(...accounts.map((row) => {
         const item = make("li", "vip-row admin-account");
@@ -8709,21 +9083,20 @@
         const rename = make("button", "button vip-copy", "Rename");
         rename.type = "button";
         rename.addEventListener("click", async () => {
-          const to = window.prompt(`Rename ${row.name} to (1–32 letters, numbers, _ . - or spaces between; only you can go past the usual 3–20):`, row.name);
-          if (!to || to.trim() === row.name) return;
+          const ask = await adminRenameAsk(row.name);
+          if (!ask) return;
           rename.disabled = true;
           try {
-            const { renamed } = await api.accountRename(row.name, to.trim());
+            const { renamed } = await api.accountRename(row.name, ask.to, ask.why, ask.tell);
             status.textContent = `${renamed.from} is now ${renamed.to}.`;
             await load();
-            status.textContent = `${renamed.from} is now ${renamed.to}.`;
+            status.textContent = `${renamed.from} is now ${renamed.to}.${ask.tell ? " They'll see it in their bell." : ""}`;
           } catch (error) {
             status.textContent = error.message;
             rename.disabled = false;
           }
         });
-        const remove = make("button", "button vip-remove", "Delete");
-        remove.type = "button";
+        const remove = adminButton("Delete the account", "button button--small vip-remove");
         remove.addEventListener("click", async () => {
           if (window.prompt(`Delete ${row.name} for good? Its profile, passkeys, follows, friends, comments and GGs all go.
 Type the name to confirm:`) !== row.name) return;
@@ -8737,7 +9110,7 @@ Type the name to confirm:`) !== row.name) return;
             remove.disabled = false;
           }
         });
-        const more = make("button", "button vip-copy", "Details");
+        const more = make("button", "button vip-copy admin-open", "Details");
         more.type = "button";
         more.setAttribute("aria-expanded", "false");
         let details = null;
@@ -8747,23 +9120,22 @@ Type the name to confirm:`) !== row.name) return;
           showLoading(details);
           item.appendChild(details);
           more.setAttribute("aria-expanded", "true");
-          drawDetails(row.name, details);
+          drawDetails(row.name, details, remove);
         });
         item.classList.add("admin-account--open-able");
-        item.append(who, more, rename, remove);
+        item.append(who, more, rename);
         return item;
       }));
-      if (!accounts.length) list.appendChild(make("li", "vip-empty", query.value.trim() ? "No account with that in its name." : "No accounts yet."));
+      if (!accounts.length) list.appendChild(make("li", "vip-empty", asked ? "No account with that in its name." : "No accounts yet."));
     };
     /** One account's details under its row: its facts, where it's signed in, and the owner's tools for it. */
-    const drawDetails = async (name, box) => {
+    const drawDetails = async (name, box, remove) => {
       let account;
       try { ({ account } = await api.accountDetails(name)); } catch (error) { box.textContent = error.message; return; }
       if (!box.isConnected) return;
-      const facts = [`Joined ${format.date(account.created)}`, account.renamed ? `renamed ${format.ago(account.renamed)}` : "",
-        account.password ? "has a password" : "no password", `${account.passkeys} passkey${account.passkeys === 1 ? "" : "s"}`,
-        `${account.comments} comment${account.comments === 1 ? "" : "s"}`, account.badge ? `badge: ${account.badge}` : "",
-        ""].filter(Boolean);
+      // (What the row above says already isn't said again.)
+      const facts = [account.password ? "Has a password" : "No password", account.renamed ? `renamed ${format.ago(account.renamed)}` : "",
+        account.badge ? `badge: ${account.badge}` : ""].filter(Boolean);
       const limits = make("div", "admin-limits");
       const drawLimits = () => {
         const why = (it) => (it.why ? ` Reason: ${it.why}` : "");
@@ -8790,6 +9162,7 @@ Type the name to confirm:`) !== row.name) return;
       if (!account.sessions.length) sessions.appendChild(make("li", "", "Not signed in anywhere."));
       const line = adminStatus();
       const tools = make("div", "admin-row-tools");
+      const limitTools = make("div", "admin-row-tools admin-limit-tools");
       const signOut = adminButton("Sign out everywhere", "button button--small vip-remove");
       signOut.disabled = !account.sessions.length;
       signOut.addEventListener("click", () => adminDo(signOut, line, async () => {
@@ -8827,7 +9200,67 @@ Type the name to confirm:`) !== row.name) return;
         await api.accountMessage(name, text);
         line.textContent = `Sent: it's in ${name}'s bell.`;
       }));
-      tools.append(message, theirs, makeBan(), freeze, signOut);
+      // Warnings: a step before a ban. In their bell, with the reason; how many, and whether they saw it.
+      const warnings = make("div", "admin-kept");
+      const drawWarnings = (rows) => {
+        warnings.hidden = !rows.length;
+        warnings.replaceChildren(make("p", "admin-details-head", counted(rows.length, "warning", "warnings")), ...rows.map((row) => {
+          const line2 = make("div", "admin-kept-row admin-kept-row--warning");
+          const words = make("span", "admin-kept-words", row.why);
+          words.appendChild(make("span", "vip-added", `${format.ago(row.at)} · ${row.seen ? "they saw it" : "not seen yet"}`));
+          const back = adminButton("Take back", "admin-kept-x");
+          back.addEventListener("click", () => adminDo(back, line, async () => { drawWarnings((await api.accountWarnRemove(name, row.id)).warnings ?? []); line.textContent = "Warning taken back."; }));
+          line2.append(words, back);
+          return line2;
+        }));
+        warned = rows.length;
+      };
+      let warned = 0;
+      drawWarnings(account.warnings ?? []);
+      const warn = adminButton("Warn");
+      warn.addEventListener("click", () => adminDo(warn, line, async () => {
+        const ask = await adminAsk({ title: `Warn ${name}?`, need: true, yes: "Send the warning",
+          text: warned ? `They already have ${counted(warned, "warning", "warnings")}.` : "This is their first warning. Nothing is taken from them.",
+          reason: "It shows in their bell as \"Warning from Cheevio\", with the reason." });
+        if (!ask) return;
+        drawWarnings((await api.accountWarn(name, ask.why)).warnings ?? []);
+        line.textContent = `${name} is warned.`;
+      }));
+      // The owner's own notes: only seen here.
+      const notes = make("div", "admin-kept");
+      const noteForm = make("form", "admin-note-form");
+      const noteText = make("input", "account-input");
+      Object.assign(noteText, { type: "text", maxLength: 300, placeholder: "Write a note", autocomplete: "off" });
+      noteText.setAttribute("aria-label", `A note on ${name}`);
+      const noteAdd = make("button", "button button--small", "Add");
+      noteAdd.type = "submit";
+      noteForm.append(noteText, noteAdd);
+      const noteRows = make("div", "admin-kept-rows");
+      const drawNotes = (rows) => noteRows.replaceChildren(...rows.map((row) => {
+        const one = make("div", "admin-kept-row");
+        const words = make("span", "admin-kept-words", row.text);
+        words.appendChild(make("span", "vip-added", adminDay(row.at)));
+        const remove = adminButton("Remove", "admin-kept-x");
+        remove.addEventListener("click", () => adminDo(remove, line, async () => { drawNotes((await api.accountNoteRemove(name, row.id)).notes ?? []); }));
+        one.append(words, remove);
+        return one;
+      }));
+      drawNotes(account.notes ?? []);
+      noteForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const text = noteText.value.trim();
+        if (text) adminDo(noteAdd, line, async () => { drawNotes((await api.accountNote(name, text)).notes ?? []); noteText.value = ""; });
+      });
+      const notesHead = make("p", "admin-details-head", "My notes");
+      notesHead.appendChild(make("span", "vip-added", " only you see them"));
+      notes.append(notesHead, noteRows, noteForm);
+      let cheevosHad = account.cheevos ?? {};
+      const cheevos = adminButton("");
+      const drawCheevos = () => { cheevos.textContent = `Cheevos · ${format.number(SITE_ACHIEVEMENTS.filter(([id]) => cheevosHad[id]).length)}`; };
+      drawCheevos();
+      cheevos.addEventListener("click", () => adminCheevos(name, cheevosHad, (now) => { cheevosHad = now; drawCheevos(); }));
+      tools.append(message, theirs, cheevos);
+      limitTools.append(warn, makeBan(), freeze, signOut);
       const steamLine = make("p", "admin-details-steam");
       if (account.steam) {
         const link = makeNavLink("", { u: account.steam.steamid });
@@ -8840,11 +9273,12 @@ Type the name to confirm:`) !== row.name) return;
           steamLine.textContent = "Steam: not linked.";
           line.textContent = "Unlinked.";
         }));
-        tools.append(unlink);
+        limitTools.append(unlink);
       } else steamLine.textContent = "Steam: not linked.";
-      box.replaceChildren(make("p", "vip-added", facts.join(" · ")), limits, usageLine, steamLine, make("p", "admin-details-head", "Signed in on"), sessions, tools, line);
+      limitTools.append(remove);
+      box.replaceChildren(limits, tools, steamLine, make("p", "vip-added", facts.join(" · ")), usageLine, warnings, notes,
+        make("p", "admin-details-head", "Signed in on"), sessions, make("p", "admin-details-head", "Limits"), limitTools, line);
     };
-    search.addEventListener("submit", (event) => { event.preventDefault(); load(); });
     load();
     return section;
   }
@@ -9366,6 +9800,9 @@ Type the name to confirm:`) !== row.name) return;
       "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase and banner, which notifications you turned off, and the Steam profile you linked, if you did.",
       "What Cheevio's owner did about an account or its comments (a ban, a deleted comment) and the reason: for a year. The words of a deleted or checked comment: for 90 days. They go when the account is deleted, but for the name of an account the owner deleted.",
       "A message Cheevio's owner sent you: 30 days in your bell, and its words for 90 days in the owner's log.",
+      "Comments Cheevio's owner deleted: hidden from everyone at once, and kept for 7 more days in case it was a mistake.",
+      "Warnings from Cheevio's owner, with the reason, and notes the owner writes about an account, which only the owner sees: until the owner removes them, or the account is deleted.",
+      "Which cheevos Cheevio's owner gave you or took back.",
       "Copies for safety (backups), kept by Cheevio's owner only, without passwords, passkeys or sign-ins. An account you delete can stay in an older copy until that copy is deleted.",
       "Your hunter page is public. Who sees your Steam stats on it is your choice: everyone, friends, or nobody. The same people see \"Has it\" by your comment on an achievement you have.");
     section("Others involved",

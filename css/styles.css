@@ -4982,7 +4982,7 @@ body:has(.board-stick--on) .unlock-toast { bottom: calc(5rem + env(safe-area-ins
 
 /* The owner's page: finding comments by words, my words, problems, a message (js/app.js) */
 /* (Wide enough for all its tabs on one line.) */
-.vip-panel.admin-page { width: min(100%, 54rem); }
+.vip-panel.admin-page { width: min(100%, 58rem); }
 .admin-ask .admin-row-tools { align-items: center; }
 .admin-find-by { flex: none; width: auto; border-radius: 999px; }
 .admin-mark { padding: 0 0.15rem; border-radius: 4px; background: rgba(245, 197, 66, 0.28); color: inherit; }
@@ -5000,3 +5000,57 @@ body:has(.board-stick--on) .unlock-toast { bottom: calc(5rem + env(safe-area-ins
 .alert--owner .social-event-words { justify-content: space-between; }
 .alert-message { flex-basis: 100%; margin: 0.15rem 0 0; color: var(--text); font-size: 0.88rem; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 @media (max-width: 560px) { .admin-words .vip-row { flex-wrap: wrap; } .admin-word { flex-basis: 100%; } }
+
+/* The owner's page: today, the bin, warnings, notes, cheevos, a planned notice (js/app.js) */
+.admin-today .admin-pane-top { align-items: center; margin: 1.5rem 0 0.6rem; }
+.admin-today > .admin-pane-top:first-child { margin-top: 0; }
+.admin-today .admin-pane-top .admin-sub { margin: 0; }
+.admin-today .vip-panel-status:empty, .admin-bin .vip-panel-status:empty, .admin-bin:not([hidden]) + .vip-panel-status:empty { display: none; }
+.admin-today-row { justify-content: space-between; padding: 0.7rem 0.9rem; color: inherit; text-decoration: none; }
+a.admin-today-row:hover, a.admin-today-row:focus-visible { border-color: var(--line-hover); background: #111; }
+.admin-today-arrow { flex: none; color: var(--text-muted); }
+a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
+.admin-today-row strong, .admin-planned strong { white-space: normal; }
+.admin-today-row.is-bad { border-color: rgba(255, 92, 134, 0.45); }
+.admin-today-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.admin-today-tiles .admin-tile { position: relative; align-content: start; }
+.admin-today-tiles .admin-tile > :not(.admin-meter) { justify-self: start; }
+.admin-spark { position: absolute; right: 0.9rem; bottom: 0.85rem; width: 5.5rem; max-width: 50%; color: var(--progress); }
+.admin-pane-top + .vip-panel-status:empty { min-height: 0; margin: 0 0 0.75rem; }
+.admin-spark svg { display: block; width: 100%; height: auto; }
+/* Five tabs with their parts under them, "Find a person", and what a part is for behind its "?" */
+.admin-head { align-items: center; }
+.admin-finder { flex: 0 1 16rem; margin-left: auto; }
+.admin-tab-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 1.1rem; border-bottom: 1px solid var(--line); }
+.admin-tab-row .admin-tabs { flex: 1; min-width: 0; margin-bottom: 0; border-bottom: 0; }
+.admin-tab-row .admin-tab { padding-inline: 0.8rem; font-size: 0.95rem; }
+.admin-help { flex: none; width: 1.7rem; height: 1.7rem; padding: 0; border: 1px solid var(--line-hover); border-radius: 50%; background: none; color: var(--text-muted); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.admin-help:hover, .admin-help[aria-expanded="true"] { color: var(--text); border-color: var(--text-muted); }
+.admin-help-text { margin: 0 0 1.1rem; padding: 0.7rem 0.9rem; border-left: 2px solid var(--line-hover); color: var(--text-soft); font-size: 0.88rem; line-height: 1.5; }
+.admin-parts { margin-bottom: 1.1rem; }
+.admin-pane-top > :only-child { margin-left: auto; }
+.admin-limit-tools .button { border-color: rgba(255, 92, 134, 0.4); color: var(--perfect); }
+.admin-limit-tools .button:hover { border-color: var(--perfect); color: var(--perfect); }
+.admin-bin { margin-top: 1rem; }
+.admin-bin-left { margin: 0.4rem 0 0; color: var(--legendary); font-size: 0.75rem; }
+.admin-kept, .admin-kept-rows { display: grid; gap: 0.35rem; }
+.admin-kept-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; padding: 0.45rem 0.7rem; border-left: 2px solid var(--line-hover); border-radius: 0 8px 8px 0; background: rgba(255, 255, 255, 0.03); }
+.admin-kept-row--warning { border-left-color: var(--legendary); }
+.admin-kept-words { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.admin-kept-words .vip-added { display: block; }
+.admin-kept-x { flex: none; padding: 0.1rem 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 0.78rem; cursor: pointer; }
+.admin-kept-x:hover, .admin-kept-x:focus-visible { color: var(--text); text-decoration: underline; }
+.admin-details-head .vip-added { font-weight: 400; }
+.admin-note-form { display: flex; gap: 0.5rem; }
+.admin-note-form input { flex: 1; min-width: 0; width: auto; }
+.admin-check { display: flex; align-items: center; gap: 0.5rem; color: var(--text-soft); font-size: 0.88rem; cursor: pointer; }
+.admin-check input { width: 1rem; height: 1rem; accent-color: var(--brand); }
+.admin-ask-form .admin-quote { padding: 0.55rem 0.8rem; border-left: 2px solid var(--line-hover); color: var(--text-soft); font-size: 0.85rem; overflow-wrap: anywhere; }
+.admin-cheevo-list { display: grid; align-content: start; gap: 0.1rem; height: min(20rem, 45vh); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.admin-cheevo { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 0.5rem 0.5rem 0.2rem; border-bottom: 1px solid var(--line); }
+.admin-cheevo .button { flex: none; }
+.admin-cheevo.is-had strong { color: var(--progress); }
+.admin-notice-day { width: auto; color-scheme: dark; }
+.admin-planned { margin-top: 0.5rem; }
+.alert--warning { border-left: 3px solid var(--legendary); background: rgba(245, 197, 66, 0.07); }
+@media (max-width: 560px) { .admin-finder { flex: 1 0 100%; } .admin-spark { width: 3.7rem; } .admin-page { position: relative; } .admin-help { position: absolute; top: 0.3rem; right: 0; } .admin-tab-row .admin-tab { padding-inline: 0.3rem; font-size: 0.84rem; } .admin-tab-row .admin-tab-count { margin-left: 0.2rem; padding: 0 0.32rem; } .admin-tab-row .admin-tabs { justify-content: space-between; } .admin-today-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .admin-planned .vip-row { flex-wrap: wrap; } }
