@@ -3028,6 +3028,7 @@ a.challenge-name:hover { color: var(--perfect); }
 /* Screenshots: picture and words side by side, alternating sides. */
 .why-shots { margin-top: 1rem; }
 .why-shots > .why-heading { margin-bottom: 2rem; }
+.why-shots + .why-promises { margin-top: 3rem; }   /* (the Companion page: room under "Shown over …") */
 .why-shot { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; gap: 2rem; margin: 0 0 2.5rem; }
 .why-shot:nth-of-type(even) .why-shot-image { order: 2; }
 .why-shot-image { width: 100%; height: auto; border: 1px solid var(--line-hover); border-radius: 12px; box-shadow: 0 18px 50px -20px color-mix(in srgb, var(--brand) 45%, transparent); }
