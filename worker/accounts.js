@@ -318,6 +318,11 @@ async function withSteam(action, body, helpers) {
     body.listed = !body.items.length || Boolean(mine?.listed);
     const owned = new Set(mine?.owned ?? []);
     body.items = body.items.filter((item) => owned.has(item.appid));
+    // (`loaded`: Cheevio has your achievements in it, so the page links to its page there, not to Steam's store.)
+    const ids = [...new Set(body.items.map((item) => item.appid))];
+    const parts = Array.from({ length: Math.ceil(ids.length / 30) }, (_, i) => ids.slice(i * 30, i * 30 + 30));
+    const kept = Object.assign({}, ...await Promise.all(parts.map((part) => Promise.resolve(helpers.steamProgress?.(steamid, part)).catch(() => null))));
+    for (const item of body.items) if (kept[item.appid]) item.loaded = true;
     return;
   }
   // The game pickers: every game on your own Steam account.

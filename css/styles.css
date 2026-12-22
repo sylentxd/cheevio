@@ -224,7 +224,21 @@ img.is-broken { visibility: hidden; }
 .settings-note { margin: 0.2rem 0 0; color: var(--text-muted); font-size: 0.82rem; line-height: 1.45; }
 .settings-note a { color: var(--progress); }
 .settings-row > .button { flex: none; }
-.settings-switch { flex: none; width: 1.15rem; height: 1.15rem; accent-color: var(--perfect); cursor: pointer; }
+.settings-switch { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 2.75rem; height: 1.55rem; margin: 0; border-radius: 999px; background: #34343a; cursor: pointer; transition: background 0.18s; }
+.settings-switch::after { content: ""; position: absolute; top: 0.2rem; left: 0.2rem; width: 1.15rem; height: 1.15rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); transition: transform 0.18s; }
+.settings-switch:checked { background: var(--perfect); }
+.settings-switch:checked::after { transform: translateX(1.2rem); }
+.settings-switch:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.settings-switch:disabled { opacity: 0.45; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .settings-switch, .settings-switch::after { transition: none; } }
+@media (forced-colors: active) { .settings-switch { -webkit-appearance: auto; appearance: auto; } .settings-switch::after { display: none; } }
+/* Small headings over each group, on the left: less to scroll. */
+.settings-page { padding-top: 1.5rem; }
+.settings-page .why-intro { margin-bottom: 1.5rem; }
+.settings-page .why-title { font-size: clamp(1.7rem, 4vw, 2.2rem); }
+.settings-page .privacy-section { margin-top: 1.6rem; }
+.settings-page .why-heading { margin: 0 0 0.55rem 0.2rem; background: none; color: var(--text-soft); -webkit-text-fill-color: currentColor; font-size: 0.95rem; font-weight: 600; text-align: left; }
+.settings-page .settings-row { padding: 0.75rem 1.1rem; }
 .settings-danger { border-color: rgba(255, 92, 134, 0.5); color: #ff8aa8; }
 .settings-danger:hover, .settings-danger:focus-visible { border-color: #ff5c86; color: #fff; background: rgba(170, 0, 48, 0.35); }
 @media (max-width: 560px) { .settings-row { flex-wrap: wrap; } .settings-row > .button { margin-left: auto; } }
@@ -1238,6 +1252,7 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
   .calendar-grid .calendar-day { border-radius: 2px; }
 }
 .calendar-month { white-space: nowrap; }
+@container (max-width: 760px) { .calendar-month--tight { visibility: hidden; } }
 .calendar-grid { grid-template-rows: repeat(7, auto); grid-auto-flow: column; }
 .calendar-grid .calendar-day { width: auto; height: auto; aspect-ratio: 1; }
 .calendar-day { display: inline-block; width: var(--cell, 0.75rem); height: var(--cell, 0.75rem); border-radius: 3px; background: #141414; }
@@ -4814,4 +4829,23 @@ span.helped { padding-left: 0; border-color: transparent; color: var(--text-mute
   .social-comment-top .comment-avatar { margin-left: -2.7rem; }
   .comment-reply .social-comment-top { padding-left: 2.2rem; }
   .comment-reply .comment-avatar { margin-left: -2.2rem; }
+}
+
+/* A long comment in the bell: its first lines (the whole of it is a click away). */
+.bell-panel-list .alert-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+/* Phones: flairs stay clear of the score, and an unlock's date of the achievement's words. */
+@media (max-width: 560px) {
+  .board-score { min-width: 0; padding-right: 0; }
+  .board-row { padding-right: 0.6rem; }
+  .board-line > * { max-width: 100%; box-sizing: border-box; }
+  .board-line .flair { overflow: hidden; padding-left: 0.4rem; padding-right: 0.4rem; font-size: 0.58rem; letter-spacing: 0; }
+  .achievement-when { max-width: 5.6rem; white-space: normal; text-align: right; }
+  .achievement { gap: 0.5rem; }
+  .achievement-text { overflow-wrap: break-word; }
+}
+@media (max-width: 374px) {
+  .achievement { grid-template-columns: 2.4rem minmax(0, 1fr) auto auto; gap: 0.4rem; }
+  .achievement-icon { width: 2.4rem; height: 2.4rem; }
+  .achievement-when { max-width: 4rem; }
+  .achievement-text { overflow-wrap: anywhere; }
 }

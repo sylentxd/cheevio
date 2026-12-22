@@ -5830,7 +5830,7 @@
         const item = make("li", "help-item");
         const top = make("div", "social-comment-top");
         top.append(makePersonLink(game.who), make("span", "social-event-when", format.ago(game.at)));
-        item.append(top, tileFor(game), ...makeWants(game));
+        item.append(top, makeGameTile(game, game.loaded ? steam?.steamid : ""), ...makeWants(game));
         if (game.note) item.appendChild(makeEmojiText("p", "help-note", game.note));
         item.appendChild(makeOffer(game.who.name, game));
         list.appendChild(item);
@@ -5881,7 +5881,7 @@
      * A guestbook entry with its emojis and replies. With `redraw` (on the Guestbook tab: it draws the list again) also
      * what can be done with it: reply, pin (on your own guestbook) and delete.
      */
-    const isMine = (entry) => entry.author?.name === accountInfo?.name;
+    const isMine = (entry) => Boolean(entry.author?.name) && entry.author.name === (myHunter() || (viewer?.self ? profile.name : ""));
     function makeComment(comment, redraw = null) {
       const item = make("li", `social-comment${comment.pinned ? " is-pinned" : ""}`);
       const replies = comment.replies ??= [];
@@ -5950,23 +5950,23 @@
         return row;
       }));
       drawReplies();
-      let form = null;
+      comment.drawReplies = drawReplies;   // (this row's: a box kept from the row before draws here)
+      const closeReply = () => { comment.replyForm?.remove(); comment.replyForm = null; };
       if (viewer && !viewer.blockedBy && !viewer.blocked) {
         act(actions, "Reply", () => {
-          if (form) { form.remove(); form = null; return; }
-          form = makeComposer({ label: `Reply to ${comment.author.name}`, placeholder: `Reply to ${comment.author.name}…`, send: "Reply",
-            onCancel: () => { form.remove(); form = null; },
+          if (comment.replyForm) return closeReply();
+          comment.replyForm = makeComposer({ label: `Reply to ${comment.author.name}`, placeholder: `Reply to ${comment.author.name}…`, send: "Reply",
+            onCancel: closeReply,
             onSend: async (text) => {
               const { comment: reply } = noteEarned(await api.account("comment", { name: profile.name, text, reply: comment.id }));
               if (onlyEmojis(reply.text)) unlockSite("emoji-movie");
               if (new Date().getHours() === 3) unlockSite("three-am-thoughts");
               replies.push(reply);
-              form?.remove();
-              form = null;
-              drawReplies();
+              closeReply();
+              comment.drawReplies();
             } });
-          item.appendChild(form);
-          form.querySelector("textarea").focus();
+          item.appendChild(comment.replyForm);
+          comment.replyForm.querySelector("textarea").focus();
         });
       }
       if (self) {
@@ -5988,6 +5988,7 @@
       if (viewer && !isMine(comment)) actions.appendChild(makeReport(comment, item));
       foot.appendChild(actions);
       item.append(error, list);
+      if (comment.replyForm) item.appendChild(comment.replyForm);
       return item;
     }
 
@@ -8386,11 +8387,18 @@ Type the name to confirm:`) !== row.name) return;
 
     // Which notifications the bell tells about: kept with the account (worker/social.js: alerts-mute).
     if (api.signedIn()) {
-      const muted = new Set(accountInfo?.muted ?? []);
+      const muted = new Set();
+      const switches = new Map();
+      // (Opened straight here, the account isn't in yet: off limits until it is, so nothing wrong shows or is saved.)
+      const drawSwitches = () => {
+        muted.clear();
+        for (const id of accountInfo?.muted ?? []) muted.add(id);
+        for (const [id, box] of switches) { box.disabled = !accountInfo; box.checked = Boolean(accountInfo) && !muted.has(id); }
+      };
       section("Notifications", ...ALERT_GROUPS.map(([id, name, note]) => {
         const box = make("input", "settings-switch");
         box.type = "checkbox";
-        box.checked = !muted.has(id);
+        switches.set(id, box);
         box.setAttribute("aria-label", name);
         const line = row(name, note, box);
         box.addEventListener("change", async () => {
@@ -8406,6 +8414,13 @@ Type the name to confirm:`) !== row.name) return;
         });
         return line;
       }));
+      drawSwitches();
+      if (!accountInfo) {
+        syncAccount().then(() => {
+          drawSwitches();
+          if (!accountInfo) page.querySelector(".settings-switch:disabled")?.closest(".settings-list").before(make("p", "social-error", "Couldn't load your choices. Reload the page to try again."));
+        });
+      }
     }
 
     // The desktop app's own settings (only in the app: buildAppShell).
@@ -12395,7 +12410,9 @@ Type the name to confirm:`) !== row.name) return;
       if (i % 7 === 0 && date.getMonth() !== lastMonth) {
         lastMonth = date.getMonth();
         const label = make("span", "calendar-month", date.toLocaleString("en", { month: "short" }));
-        label.style.gridColumn = String(i / 7 + 1);
+        const before = months.lastElementChild;
+        if (before && i / 7 + 1 - Number(before.dataset.week) < 4) before.classList.add("calendar-month--tight");   // (no room for both on a phone)
+        label.dataset.week = label.style.gridColumn = String(i / 7 + 1);
         months.appendChild(label);
       }
     }
@@ -14630,18 +14647,22 @@ Type the name to confirm:`) !== row.name) return;
   }
   /** "Edit" on your own comment: its words become the writing box, with what it says now in it. */
   function makeEdit(comment, action, words, redraw) {
-    let form = null;
-    const close = () => { form?.remove(); form = null; words.hidden = false; };
+    // (`editing`: the open box, kept with the comment, so drawing the list again doesn't lose what's in it.)
+    const editing = comment.editing ??= { form: null };
+    Object.assign(editing, { words, redraw });
+    const close = () => { editing.form?.remove(); editing.form = null; editing.words.hidden = false; };
+    if (editing.form) queueMicrotask(() => { if (editing.form && editing.words === words) { words.hidden = true; words.after(editing.form); } });
     return makeCommentTool("Edit", () => {
-      if (form) return close();
-      form = makeComposer({ label: "Edit your comment", value: comment.text, send: "Save", max: action === "ach-comment-edit" ? ACH_COMMENT_MAX : COMMENT_MAX, onCancel: close, onSend: async (text) => {
+      if (editing.form) return close();
+      editing.form = makeComposer({ label: "Edit your comment", value: comment.text, send: "Save", max: action === "ach-comment-edit" ? ACH_COMMENT_MAX : COMMENT_MAX, onCancel: close, onSend: async (text) => {
         const { comment: updated } = await api.account(action, { id: comment.id, text });
         Object.assign(comment, { text: updated.text, edited: updated.edited });
-        redraw();
+        close();
+        editing.redraw();
       } });
       words.hidden = true;
-      words.after(form);
-      form.querySelector("textarea").focus();
+      words.after(editing.form);
+      editing.form.querySelector("textarea").focus();
     });
   }
 
@@ -14855,19 +14876,20 @@ Type the name to confirm:`) !== row.name) return;
     item.append(makeCommentTop(comment), words, foot, error);
     if (!signedIn && !comment.replies?.length) return item;
 
-    let form = null;
+    const closeReply = () => { comment.replyForm?.remove(); comment.replyForm = null; };   // (kept with the comment: see makeEdit)
     if (signedIn) {
       actions.appendChild(makeCommentTool("Reply", () => {
-        if (form) { form.remove(); form = null; return; }
-        form = makeComposer({ label: `Reply to ${comment.author?.name || "hunter"}`, placeholder: `Reply to ${comment.author?.name || "hunter"}…`, send: "Reply", max: ACH_COMMENT_MAX,
-          onCancel: () => { form.remove(); form = null; },
+        if (comment.replyForm) return closeReply();
+        comment.replyForm = makeComposer({ label: `Reply to ${comment.author?.name || "hunter"}`, placeholder: `Reply to ${comment.author?.name || "hunter"}…`, send: "Reply", max: ACH_COMMENT_MAX,
+          onCancel: closeReply,
           onSend: async (text) => {
             const { comment: reply } = await api.account("ach-comment", { appid, ach_id: achId, text, reply: comment.id });
             (comment.replies ??= []).push(reply);
+            closeReply();
             redraw();
           } });
-        item.appendChild(form);
-        form.querySelector("textarea").focus();
+        item.appendChild(comment.replyForm);
+        comment.replyForm.querySelector("textarea").focus();
       }));
       if (comment.canDelete) {
         actions.append(makeEdit(comment, "ach-comment-edit", words, redraw), makeCommentTool("Delete", async () => {
@@ -14897,6 +14919,7 @@ Type the name to confirm:`) !== row.name) return;
       }
       item.appendChild(replies);
     }
+    if (comment.replyForm) item.appendChild(comment.replyForm);
     return item;
   }
 
