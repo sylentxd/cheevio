@@ -4749,8 +4749,9 @@
     watermark.style.setProperty("--mark", `${[11, 17, 14, 11.5, 9.5][digits - 1] ?? 8}rem`);
     const inner = make("div", "hunter-head");
     const about = make("div", "hunter-about");
+    const badges = make("div", "social-badges");   // (under the name and the buttons, the banner's whole width: one line)
     const drawAbout = () => {
-      const badges = make("div", "social-badges");
+      badges.replaceChildren();
       if (steam) {
         const link = makeNavLink("social-badge social-badge--steam", { u: steam.steamid });
         link.append("✓ Steam: ", make("strong", "", steam.name || "profile"));
@@ -4812,7 +4813,8 @@
       const nameRow = make("div", "social-name-row");
       nameRow.appendChild(make("h1", "social-name", profile.name));
       if (profile.online) nameRow.appendChild(makeOnlineBadge(profile.online, self));
-      about.replaceChildren(nameRow, meta, ...(badges.childElementCount ? [badges] : []));
+      about.replaceChildren(nameRow, meta);
+      badges.hidden = !badges.childElementCount;
     };
     drawAbout();
 
@@ -4902,7 +4904,7 @@
       actions.appendChild(more);
     }
     side.appendChild(actions);
-    inner.append(about, side);
+    inner.append(about, side, badges);
     banner.append(watermark, inner);
 
     /**
@@ -11518,7 +11520,7 @@ Type the name to confirm:`) !== row.name) return;
       "Challenge link copied: send it to a friend");
     if (challenge) {
       challenge.classList.add("player-action--challenge");
-      challenge.querySelector("svg").outerHTML = COMPARE_ICON;
+      challenge.querySelector("svg").outerHTML = CHALLENGE_ICON;
       challenge.addEventListener("click", () => unlockSite("those-who-come-after"));
     }
     const compare = makeCompareAction(input, profile);
@@ -16382,6 +16384,9 @@ Type the name to confirm:`) !== row.name) return;
   // Two arrows, one each way.
   const COMPARE_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
     + 'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13"/></svg>';
+  // Crossed swords ("Challenge a friend", next to Compare's arrows).
+  const CHALLENGE_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5l8.5 8.5M13.5 2.5L5 11M8.5 13l4.5-4.5M3 8.5L7.5 13M11 11l2.5 2.5M5 11l-2.5 2.5"/></svg>';
 
   /** "Compare" on a profile: opens a small form under the links, for a friend's profile (or "With me"). */
   function makeCompareAction(input, profile) {

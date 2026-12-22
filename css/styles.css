@@ -4248,13 +4248,13 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 }
 
 /* The profile's header (showSocialProfile): their name, one line under it, their badges, and what you can do on the right. */
-.hunter-head { display: flex; align-items: flex-start; gap: 1rem 1.5rem; padding: 1.6rem 2rem; }
+.hunter-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.75rem 1.5rem; padding: 1.6rem 2rem; }
 .social-banner--colour { border-color: color-mix(in srgb, var(--number-b) 22%, #151515); }
 .hunter-about { flex: 1; min-width: 0; }
 .social-name-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; }
 .social-name { margin: 0; font-size: clamp(1.8rem, 4.4vw, 2.6rem); line-height: 1.1; letter-spacing: -0.01em; word-break: break-word;
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6); }
-.social-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.75rem; }
+.social-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; flex: 1 0 100%; }
 .social-badge .flag { width: 1rem; height: 0.7rem; }
 .social-badge--steam { color: var(--progress); border-color: color-mix(in srgb, var(--progress) 45%, transparent); }
 .social-badge--steam strong { color: var(--text); font-weight: 600; }
@@ -4276,8 +4276,9 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .hunter-menu { width: auto; min-width: 0; }
 /* Narrower: the buttons under the name. */
 @media (max-width: 760px) {
-  .hunter-head { flex-direction: column; align-items: stretch; padding: 1.3rem 1.2rem; }
-  .hunter-side { max-width: none; }
+  .hunter-head { flex-flow: column; align-items: stretch; padding: 1.3rem 1.2rem; }
+  .social-badges { flex: none; }
+  .hunter-side { order: 1; max-width: none; margin-top: 0.25rem; }   /* (the labels stay right under the name) */
   .hunter-side, .hunter-side .social-actions { justify-content: flex-start; }
 }
 
