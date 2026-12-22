@@ -376,11 +376,15 @@ async function withSteam(action, body, helpers) {
           ...(body.viewer?.self ? { perfectIds: every.map((game) => game.appid) } : {}),
           hunting: library.hunting ? named([library.hunting])[0] : null, rarity: library.rarity ?? null,
         };
+        // Their progress in the games shown by themselves on the profile. `known`: the ones Cheevio has, however long ago
+        // they were hunted (`games` has only the latest): the page links those to Cheevio, the rest to Steam.
+        const cards = [...new Set([body.profile.hunts, body.profile.favorites, body.profile.help].flatMap((list) => (list ?? []).map((game) => game.appid)))];
+        const progress = cards.length ? await Promise.resolve(helpers.steamProgress?.(steamid, cards)).catch(() => null) : null;
+        body.profile.steam.library.known = cards.filter((appid) => progress?.[appid]);
         // "Hunting right now": how far they are in each pinned game, as kept, and the achievements under it: the ones
         // they picked (each with whether they have it now), or else the next ones, the most common first (HUNT_NEXT;
         // `left`: all those still locked).
         if (body.profile.hunts?.length) {
-          const progress = await Promise.resolve(helpers.steamProgress?.(steamid, body.profile.hunts.map((game) => game.appid))).catch(() => null);
           body.profile.hunts = await Promise.all(body.profile.hunts.map(async (game) => {
             const { have, ...mine } = progress?.[game.appid] ?? {};
             const got = new Set(have ?? []);

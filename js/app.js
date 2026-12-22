@@ -5362,7 +5362,9 @@
     }
 
     // Their games: a link to Cheevio's own page for the ones loaded there, to the Steam store for the rest.
-    const tileFor = (game) => makeGameTile(game, library?.games?.some((other) => other.appid === game.appid) ? steam.steamid : "");
+    // (library.games: only the ones hunted lately; library.known: the older ones among the games shown here.)
+    const isLoaded = (game) => Boolean(library && (game.total > 0 || library.known?.includes(game.appid) || library.games?.some((other) => other.appid === game.appid)));
+    const tileFor = (game) => makeGameTile(game, isLoaded(game) ? steam.steamid : "");
     /** A small "take out" button on a game of yours. */
     const makeTakeOut = (game, action, done) => {
       const button = make("button", "social-link-button", "Remove");

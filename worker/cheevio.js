@@ -3993,7 +3993,7 @@ export class AchievementStore extends DurableObject {
   /** Their progress in these games, as kept: { <appid>: { got, total, have: [the ids they have] } } (a game not kept: left out). */
   async progressOf(appids) {
     const out = {};
-    for (const appid of appids.slice(0, 20)) {
+    for (const appid of appids.slice(0, 30)) {   // (a profile's hunts, favorites and help: 21 at most)
       const row = this.sql.exec(`SELECT json_array_length(data) AS total,
           (SELECT json_group_array(json_extract(value, '$.id')) FROM json_each(games.data) WHERE json_extract(value, '$.achieved')) AS have
         FROM games WHERE appid = ?`, appid).toArray()[0];
