@@ -3064,6 +3064,24 @@ a.challenge-name:hover { color: var(--perfect); }
 .why-table tr.why-cheevio > th { color: #ff5c86; }
 
 /* The last nudge: a line or two, and the home page's "Hunt!" button, bigger. */
+/* The Companion page (?companion): its download buttons. */
+/* The Companion page's download button, drawn as a keyboard key: pressed down when clicked. */
+.companion-download {
+  display: inline-flex; align-items: center; gap: 0.75rem; margin-top: 1.5rem; padding: 0.8rem 1.5rem;
+  border: 1px solid #333; border-radius: 14px; background: linear-gradient(#1e1e1e, #121212);
+  color: var(--text); font-size: 1rem; font-weight: 600; text-decoration: none;
+  box-shadow: 0 5px 0 #262626, 0 12px 28px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 0.08s, box-shadow 0.08s, border-color 0.15s;
+}
+.companion-download svg { width: 20px; height: 20px; color: #ff5c86; }
+.companion-download:hover, .companion-download:focus-visible {
+  border-color: #ff5c86;
+  box-shadow: 0 5px 0 #aa0030, 0 12px 28px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.companion-download:focus-visible { outline: 2px solid #ff5c86; outline-offset: 6px; }
+.companion-download:active { transform: translateY(4px); box-shadow: 0 1px 0 #aa0030, 0 4px 10px rgba(0, 0, 0, 0.5); }
+@media (prefers-reduced-motion: reduce) { .companion-download { transition: none; } }
+.why-intro .why-note { margin-top: 0.75rem; }
 .why-go {
   display: flex;
   flex-direction: column;

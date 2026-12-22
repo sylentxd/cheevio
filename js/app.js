@@ -201,6 +201,7 @@
       return route();
     }
     if (params.has("features")) return showFeatures();
+    if (params.has("companion")) return showCompanion();
     if (params.has("expedition")) return showExpeditionInfo();
     if (params.has("admin")) return showAdmin();
     if (params.has("achievements")) return showAchievementsPage();
@@ -9659,6 +9660,104 @@
     return section;
   }
 
+  // --- Companion (?companion): the Windows app ---------------------------------------------------------------
+
+  const COMPANION_DOWNLOAD = "https://github.com/sylentxd/companion/releases/latest";
+  const COMPANION_FEATURES = [
+    [whyIcon('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>'),
+      "Knows what you're playing", "Start a Steam game and the companion shows it: your progress and the achievements you have left, rarest first."],
+    [whyIcon('<path d="M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2 8 12.7 4 8.8l5.5-.8z"/>'),
+      "Unlocks, the moment they happen", "A small popup with the achievement's rarity, right as Steam notes it. Pick a sound, or none."],
+    [whyIcon('<path d="M15 3l6 6-3 1-4 4 1 5-2 2-4-5-5 5-1-1 5-5-5-4 2-2 5 1 4-4z"/>'),
+      "A goal to chase", "Star the ones you want and pin one as your current goal. Stuck? The ? opens Steam's guides for it."],
+    [whyIcon('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3"/>'),
+      "The weekly challenge", "This week's challenge, your points and your place, without leaving your game."],
+    [whyIcon('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+      "Stays out of the way", "See-through until you hover it, click-through, a one-line mini bar, and quiet hours at night."],
+    [whyIcon('<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>'),
+      "Nothing to sign in to", "It reads Steam's own files on your PC, and never changes them. No password, no account."],
+  ];
+  const COMPANION_SHOTS = [
+    ["overlay", "Right over your game", "Your progress, your goal and what's left, in a small window that stays on top of the game."],
+    ["popup", "Unlocks, as they happen", "Each one in a popup with its rarity, in the site's colors. Top, top right or bottom right."],
+    ["lists", "Your hunts and history", "Everything you've starred, by game, and every unlock it has seen. Both searchable."],
+    ["settings", "Make it yours", "Sounds and volume, size, see-through, quiet hours, and Start with Windows."],
+  ];
+  const COMPANION_FAQ = [
+    ["Windows says it's from an unknown publisher.", "The app isn't signed with a paid certificate yet, so SmartScreen asks first. Click \"More info\", then \"Run anyway\"."],
+    ["How do I open it?", "Click its icon in the tray (next to the clock), or press F8 (you can change the key in Settings). Right-click the window for its settings."],
+    ["Does it work in fullscreen?", "In windowed and borderless-windowed games, yes. In exclusive fullscreen nothing can show on top of a game, the companion included."],
+    ["Does my Steam profile need to be public?", "For your progress, the same as on the site: your game details need to be public. New unlocks it sees on your PC either way."],
+    ["How do I remove it?", "Windows Settings › Apps › Installed apps › Cheevio Companion › Uninstall."],
+  ];
+
+  /** The download button, drawn as a keyboard key (css: .companion-download). */
+  function makeCompanionDownload() {
+    const link = makeLink("companion-download", COMPANION_DOWNLOAD, "");
+    link.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5l7.5-1v7H3zM11.5 4.3L21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>';   // our own SVG
+    link.appendChild(make("span", "", "Download for Windows"));
+    return link;
+  }
+
+  function showCompanion() {
+    setTitle("Companion");
+    const page = make("article", "why why--companion");
+
+    const intro = make("header", "why-intro");
+    const download = makeCompanionDownload();
+    intro.append(
+      make("p", "why-kicker", "Cheevio Companion"),
+      make("h1", "why-title", "Your next achievement, right over your game."),
+      make("p", "why-lead", "A small, free Windows app that sits in your tray and shows what's left in the game you're playing."),
+      download,
+      make("p", "why-note", "Windows 10 and 11 · Steam · about 2.6 MB"),
+    );
+
+    const features = make("ul", "why-promises");
+    for (const [icon, title, text] of COMPANION_FEATURES) {
+      const item = make("li", "why-promise");
+      const mark = make("span", "why-promise-icon");
+      mark.innerHTML = icon;   // our own SVG
+      item.append(mark, make("h2", "why-promise-title", title), make("p", "why-promise-text", text));
+      features.appendChild(item);
+    }
+
+    const shots = make("section", "why-shots");
+    shots.appendChild(make("h2", "why-heading", "See it in action"));
+    for (const [file, title, text] of COMPANION_SHOTS) {
+      const image = make("img", "why-shot-image");
+      image.src = `assets/companion/${file}.webp`;
+      image.alt = title;
+      image.loading = "lazy";
+      [image.width, image.height] = [1920, 1200];
+      const row = make("figure", "why-shot");
+      const caption = make("figcaption", "why-shot-text");
+      caption.append(make("h3", "why-shot-title", title), make("p", "why-shot-copy", text));
+      row.append(makeZoomable(image), caption);
+      shots.appendChild(row);
+    }
+    shots.appendChild(make("p", "why-note", "Screenshots with a made-up game."));
+
+    const faq = make("section", "why-faq");
+    faq.appendChild(make("h2", "why-heading", "Good to know"));
+    for (const [question, answer] of COMPANION_FAQ) {
+      const item = make("details", "why-faq-item");
+      item.name = "companion-faq";   // one open at a time
+      item.append(make("summary", "why-faq-question", question), make("p", "why-faq-answer", answer));
+      faq.appendChild(item);
+    }
+
+    const end = make("section", "why-go");
+    end.append(
+      make("h2", "why-go-title", "Hunt without alt-tabbing."),
+      make("p", "why-go-text", "Free, no sign-in. It starts with Windows if you like, and stays out of the way until you play."),
+      makeCompanionDownload(),
+    );
+
+    page.append(intro, shots, features, faq, end);
+    app.replaceChildren(page);
+  }
+
   const WHY_SHOTS_SHOWN = 3;
   /** A part of the Features page folded under its heading: `section`'s own first heading becomes what you click. */
   function foldWhy(section) {
@@ -10796,6 +10895,7 @@
       home: '<path d="M4 11 12 4l8 7"/><path d="M6 9.5V20h12V9.5"/>',
       board: '<path d="M7 4h10v4a5 5 0 0 1-10 0Z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 13v3M8 20h8M12 16c-2 0-3 1-3 2h6c0-1-1-2-3-2Z"/>',
       hunt: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>',
+      companion: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
       features: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
       journal: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3Z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>',
       achievements: '<circle cx="12" cy="9" r="5"/><path d="m9 14-2 7 5-3 5 3-2-7"/>',
@@ -10841,6 +10941,7 @@
       ["Scoreboard", "board", { board: "" }],
       ["Hunt Score", "hunt", { "hunt-score": "" }],
       ["Features", "features", { features: "" }],
+      ["Companion app", "companion", { companion: "" }],
       ["Hunt journal", "journal", { journal: "" }],
       ["Achievements", "achievements", { achievements: "" }],
       ["Settings", "settings", { settings: "" }],
@@ -10945,6 +11046,7 @@
       { label: "Scoreboard", params: { board: "" } },
       { label: "Hunt Score", params: { "hunt-score": "" } },
       { label: "Features", params: { features: "" } },
+      { label: "Companion app", params: { companion: "" } },
       { label: "Hunt journal", params: { journal: "" } },
       { label: "Achievements", params: { achievements: "" } },
       { label: "Settings", params: { settings: "" } },
