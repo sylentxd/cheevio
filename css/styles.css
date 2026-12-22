@@ -4930,3 +4930,51 @@ body:has(.board-stick--on) .unlock-toast { bottom: calc(5rem + env(safe-area-ins
   .stats--profile > .stat--value { grid-column: span 2; }
 }
 @media (max-width: 560px) { .stats--profile { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* The owner's page: one person's comments, bans, freezing, hidden players, growth, the log (js/app.js: showAdmin) */
+.alert--watch { background: color-mix(in srgb, var(--brand) 22%, transparent); border-left: 3px solid var(--perfect); }
+.alert--watch .social-event-words { justify-content: space-between; }
+.admin-comment-find { margin-bottom: 0.75rem; }
+.admin-person { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 0.75rem; padding: 0.7rem 0.9rem; border: 1px solid var(--line-hover); border-radius: 12px; }
+.admin-comment .admin-row-tools { flex: none; max-width: 15rem; justify-content: flex-end; }
+.admin-limits { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.admin-limits .admin-flag { margin: 0; border-radius: 8px; padding: 0.25rem 0.6rem; }
+.admin-flag--frozen { background: rgba(96, 165, 250, 0.16); color: var(--rare); }
+.admin-row-tools a.button { text-decoration: none; }
+.admin-ask { width: min(27rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--line-hover); border-radius: 16px; background: var(--panel); color: var(--text); }
+.admin-ask::backdrop { background: rgba(0, 0, 0, 0.7); }
+.admin-ask-form { display: grid; gap: 0.8rem; }
+.admin-ask-form p { margin: 0; }
+.admin-ask-title { margin: 0; font-size: 1.15rem; }
+.admin-hide-form { display: grid; grid-template-columns: 1.4fr 1fr auto; gap: 0.5rem; }
+.admin-hide-form .account-input { width: 100%; min-width: 0; }
+.admin-switches { display: grid; gap: 0.5rem; }
+.admin-switch { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.7rem 0.9rem; border: 1px solid var(--line); border-radius: 12px; background: #0a0a0a; cursor: pointer; }
+.admin-switch.is-off { border-color: rgba(255, 92, 134, 0.55); }
+.growth { margin: 0 0 0.75rem; padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: #0a0a0a; }
+.growth-head { display: flex; align-items: baseline; gap: 0.45rem; }
+.growth-label { flex: 1; color: var(--text-soft); font-size: 0.88rem; font-weight: 600; }
+.growth-value { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.growth-note, .growth-max, .growth-days { color: var(--text-muted); font-size: 0.75rem; }
+.growth-plot { position: relative; margin-top: 1.4rem; border-top: 1px solid var(--line); }
+.growth-max { position: absolute; bottom: calc(100% + 0.1rem); left: 0; }
+.growth-bars { position: relative; display: flex; height: 5rem; border-bottom: 1px solid var(--line-hover); }
+.growth-slot { flex: 1; display: flex; align-items: flex-end; justify-content: center; }
+.growth-bar { width: calc(100% - 2px); max-width: 1.1rem; border-radius: 4px 4px 0 0; background: var(--progress); }
+.growth-slot:hover .growth-bar { background: #6ee0c0; }
+.growth-tip { position: absolute; bottom: calc(100% + 0.25rem); padding: 0.2rem 0.55rem; border: 1px solid var(--line-hover); border-radius: 8px; background: #111; color: var(--text-soft); font-size: 0.75rem; white-space: nowrap; transform: translateX(-50%); pointer-events: none; }
+.growth-tip strong { color: var(--text); }
+.growth-days { display: flex; justify-content: space-between; margin-top: 0.3rem; }
+.growth-table { margin-top: 0.9rem; color: var(--text-soft); font-size: 0.85rem; }
+.growth-table summary { cursor: pointer; }
+.admin-log-list { margin: 0 0 1rem; padding: 0; list-style: none; }
+.admin-log-row { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.65rem 0.2rem; border-bottom: 1px solid var(--line); color: var(--text-soft); font-size: 0.9rem; }
+.admin-log-row strong { color: var(--text); }
+.admin-log-row time { flex: none; }
+.admin-log-note { margin: 0.2rem 0 0; color: var(--text-muted); font-size: 0.82rem; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .admin-hide-form { grid-template-columns: 1fr; }
+  .admin-comment { flex-direction: column; }
+  .admin-comment .admin-row-tools { max-width: none; justify-content: flex-start; }
+  .admin-person { flex-wrap: wrap; }
+}

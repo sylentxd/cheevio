@@ -45,7 +45,7 @@ import {
   generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import { isoBase64URL } from "@simplewebauthn/server/helpers";
-import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction, giveNumbers, mutedOf, HELP_WANTS, HUNT_WANTS, OWNER_STEAMID } from "./social.js";
+import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction, giveNumbers, mutedOf, banOf, frozenOf, frozenAnswer, HELP_WANTS, HUNT_WANTS, OWNER_STEAMID } from "./social.js";
 import { hashPassword, passwordParams, attemptHash, storedHash, sameHash, weakPassword, normalPassword, PASSWORD_MAX } from "./passwords.js";
 import { FEAT_IDS } from "./feat-ids.js";
 
@@ -544,6 +544,9 @@ function todaysUsage(text) {
   } catch { return null; }
 }
 
+/** The owner's reason for a ban or a freeze, on one line. */
+const cleanReason = (text) => String(text ?? "").replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim().slice(0, 120);
+
 export class Accounts extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -685,6 +688,9 @@ export class Accounts extends DurableObject {
       if (answer?.body?.session) this.sql.exec("UPDATE sessions SET device = ? WHERE token = ?", device || null, await sha256(answer.body.session));
       return answer;
     };
+    if (["register-options", "register-verify", "register-password"].includes(action) && !this.switches().join) {   // (the owner's emergency switch)
+      return { status: 403, body: { error: "New accounts are off for a little while. Try again later." } };
+    }
     switch (action) {
       case "register-options": return this.registerOptions(body, rpID, now);
       case "register-verify": return labelled(this.badged(await this.registerVerify(body, origin, rpID, now, device), badge));
@@ -699,6 +705,8 @@ export class Accounts extends DurableObject {
     // The rest: signed in only.
     let account = await this.signedIn(token, now, device);
     if (!account) return { status: 401, body: { error: "Not signed in.", signedOut: true } };
+    const frozen = frozenAnswer(account, action);
+    if (frozen) return frozen;
     if (isSocialAction(action)) return this.social(action, body, account, now);
     switch (action) {
       case "me":
@@ -785,6 +793,7 @@ export class Accounts extends DurableObject {
     if (!KNOWN_NAME.test(wanted)) return { status: 400, body: { error: "A name of 1 to 32 letters, digits, _ . - or spaces between." } };
     if (this.nameTaken(wanted, account.id)) return { status: 409, body: { error: "That name is taken, or looks like one that is." } };
     this.sql.exec("UPDATE accounts SET name = ?, name_key = ?, name_look = ? WHERE id = ?", wanted, wanted.toLowerCase(), nameLook(wanted), account.id);
+    this.adminNote("rename", account.name, `to ${wanted}`, account.id);
     return { body: { renamed: { from: account.name, to: wanted } } };
   }
 
@@ -816,7 +825,7 @@ export class Accounts extends DurableObject {
       .map((row) => ({ device: row.device || "Unknown device", created: row.created, seen: row.seen }));
     return { body: { account: {
       name: account.name, number: account.number ?? null, created: account.created, renamed: account.renamed || null,
-      badge: account.badge || "", password: Boolean(account.password), commentBan: Boolean(account.comment_ban),
+      badge: account.badge || "", password: Boolean(account.password), commentBan: banOf(account), frozen: frozenOf(account),
       steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
       passkeys: n("SELECT COUNT(*) AS n FROM passkeys WHERE account = ?"), comments: n("SELECT COUNT(*) AS n FROM comments WHERE author = ?"),
       followers: n("SELECT COUNT(*) AS n FROM follows WHERE followee = ?"), sessions,
@@ -840,23 +849,42 @@ export class Accounts extends DurableObject {
     if (!account) return { status: 404, body: { error: "No account with that name." } };
     const n = this.sql.exec("SELECT COUNT(*) AS n FROM sessions WHERE account = ?", account.id).toArray()[0].n;
     this.sql.exec("DELETE FROM sessions WHERE account = ?", account.id);
+    this.adminNote("signout", account.name, "", account.id);
     return { body: { signedOut: n } };
   }
 
   /** The owner unlinks an account's Steam profile (impersonation): its verified mark goes, and a hide of its own ends. */
   adminUnlink(name) {
-    const account = this.sql.exec("SELECT id, steamid FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    const account = this.sql.exec("SELECT id, name, steamid FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
     if (!account) return { status: 404, body: { error: "No account with that name." } };
     this.sql.exec("UPDATE accounts SET steamid = NULL, steam_name = NULL, steam_avatar = NULL, steam_pending = NULL, steam_code = NULL, xp_last = NULL WHERE id = ?", account.id);
+    this.adminNote("unlink", account.name, "", account.id);
     return { body: { unlinked: account.steamid || null }, unhide: account.steamid || null };
   }
 
-  /** The owner stops an account writing comments (or lets it again). */
-  adminCommentBan(name, on) {
-    const account = this.sql.exec("SELECT id FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+  /** The owner stops an account writing comments for `days` (-1: for good), with a reason it sees; 0: lets it again. */
+  adminCommentBan(name, days, why = "") {
+    const account = this.sql.exec("SELECT id, name, name_key FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
     if (!account) return { status: 404, body: { error: "No account with that name." } };
-    this.sql.exec("UPDATE accounts SET comment_ban = ? WHERE id = ?", on ? 1 : 0, account.id);
-    return { body: { commentBan: Boolean(on) } };
+    const n = Math.floor(Number(days) || 0);
+    if (n && this.isOwner(account)) return { status: 400, body: { error: "That's you." } };
+    const reason = n ? cleanReason(why) : "";
+    const until = n < 0 ? 1 : n ? Math.floor(Date.now() / 1000) + Math.min(n, 3650) * 86400 : 0;
+    this.sql.exec("UPDATE accounts SET comment_ban = ?, comment_ban_why = ? WHERE id = ?", until, reason || null, account.id);
+    const long = n < 0 ? "For good" : `${n} ${n === 1 ? "day" : "days"}`;
+    this.adminNote(n ? "ban" : "unban", account.name, n ? `${long}.${reason ? ` Reason: ${reason}` : ""}` : "", account.id);
+    return { body: { commentBan: banOf({ comment_ban: until, comment_ban_why: reason }) } };
+  }
+
+  /** The owner freezes an account (it can only look around: FROZEN_CAN in social.js), with a reason it sees, or lets it go. */
+  adminFreeze(name, on, why = "") {
+    const account = this.sql.exec("SELECT id, name, name_key FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    if (on && this.isOwner(account)) return { status: 400, body: { error: "That's you." } };
+    const reason = on ? cleanReason(why) : "";
+    this.sql.exec("UPDATE accounts SET frozen = ?, frozen_why = ? WHERE id = ?", on ? 1 : 0, reason || null, account.id);
+    this.adminNote(on ? "freeze" : "unfreeze", account.name, reason ? `Reason: ${reason}` : "", account.id);
+    return { body: { frozen: frozenOf({ frozen: on, frozen_why: reason }) } };
   }
 
   /** The owner deletes an account: as its own Delete does (the hunter goes back, for the rarity counts). */
@@ -864,6 +892,7 @@ export class Accounts extends DurableObject {
     const account = this.sql.exec("SELECT * FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
     if (!account) return { status: 404, body: { error: "No account with that name." } };
     this.removeAccount(account);
+    this.adminNote("delete", account.name);
     return { body: { deleted: account.name }, hunter: account.hunter, unhide: account.steamid || null };
   }
 

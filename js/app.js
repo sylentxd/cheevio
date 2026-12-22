@@ -1965,13 +1965,14 @@
     const answer = noteEarned(await api.account("alerts"));
     alertCount = 0;
     renderAlertDot();
-    memory.set(ALERTS_KEY, { me: myHunter(), items: answer.items });
+    memory.set(ALERTS_KEY, { me: myHunter(), items: answer.items, watch: answer.watch });
     return answer;
   }
   /** The bell's list: what others did about you, the new ones (after `seen`) marked. */
   function makeAlerts(answer) {
     const me = myHunter();
     const list = make("ul", "social-events");
+    if (answer.watch) list.appendChild(makeWatchRow(answer.watch));
     for (const alert of answer.items) {
       const row = make("li", `social-event alert${alert.at > answer.seen ? " is-new" : ""}`);
       const words = make("div", "social-event-words");
@@ -2052,6 +2053,20 @@
       : make("p", "social-empty", "Nothing yet. Follows, friend requests, GGs, guestbook messages and offers to help show up here.");
   }
 
+  /** The owner's own row, first in the bell while something waits: { reports, flagged, help } (worker/social.js: watchOf). */
+  function makeWatchRow({ reports = 0, flagged = 0, help = 0 }) {
+    const row = make("li", "social-event alert alert--watch");
+    const words = make("div", "social-event-words");
+    const facts = [reports ? `${format.number(reports)} reported by people` : "", flagged ? `${format.number(flagged)} flagged by the word filter` : "",
+      help ? `${format.number(help)} help ${help === 1 ? "note" : "notes"} flagged` : ""].filter(Boolean);
+    const n = reports + flagged + help;
+    const link = makeNavLink("alert-link", { admin: "comments", show: reports || flagged ? "flagged" : "help" });
+    link.textContent = "Take a look →";
+    words.append(make("strong", "", `${counted(n, "message", "messages")} ${n === 1 ? "needs" : "need"} a look`), link, make("span", "alert-quote", facts.join(" · ")));
+    row.appendChild(words);
+    return row;
+  }
+
   // The bell: your notifications, in a panel under it. A second click closes it.
   let closeAlerts = null;
   document.addEventListener("click", async (event) => {
@@ -2065,7 +2080,7 @@
     const body = make("div", "bell-panel-list");
     const kept = memory.get(ALERTS_KEY, null);
     if (kept?.items && kept.me === myHunter()) {
-      body.appendChild(makeAlerts({ items: kept.items, seen: Infinity }));
+      body.appendChild(makeAlerts({ items: kept.items, watch: kept.watch, seen: Infinity }));
       // (Not to answer a friend request that may be answered already: in a moment, from the new list.)
       for (const button of body.querySelectorAll("button")) button.disabled = true;
     } else body.appendChild(makeLoading());
@@ -7281,10 +7296,10 @@
   // Not linked anywhere. Only the owner's address gets an answer (worker/cheevio.js: vipsAdmin); anyone
   // else sees "Page not found". Three tabs: loading a profile and its friends, the Friends of Cheevio (each
   // gets a personal link, ?vip=<code>: unlimited lookups, no expedition stretch, the flair), and Cheevio accounts.
-  // (Hiding a player and /guard stay typed into the address bar: the helper answers those only when typed.)
+  // ?admin=comments also takes &show=flagged or help, and &by=<name>: one person's comments.
 
-  const ADMIN_TABS = [["load", "Load profiles"], ["friends", "Friends of Cheevio"], ["accounts", "Accounts"], ["comments", "Comments"],
-    ["steam", "Steam & costs"], ["preload", "Preload"], ["site", "Site"]];
+  const ADMIN_TABS = [["load", "Load"], ["friends", "Friends"], ["accounts", "Accounts"], ["comments", "Comments"], ["hidden", "Hidden"],
+    ["growth", "Growth"], ["steam", "Costs"], ["preload", "Preload"], ["site", "Site"], ["log", "Log"]];
 
   const VIP_LINK = (code) => `https://cheevio.sylent.eu/?vip=${code}`;
 
@@ -7374,7 +7389,7 @@
 
     // The tabs: each pane made once, when first opened (Accounts asks for its list then), kept as it was after.
     const makers = { load: makeFriendLoader, friends: () => friendsPane, accounts: makeAccountsAdmin, comments: makeCommentsAdmin,
-      steam: makeSteamAdmin, preload: makePreloadAdmin, site: makeSiteAdmin };
+      hidden: makeHiddenAdmin, growth: makeGrowthAdmin, steam: makeSteamAdmin, preload: makePreloadAdmin, site: makeSiteAdmin, log: makeLogAdmin };
     const panes = new Map();
     const buttons = new Map();
     const open = (id, focus = false) => {
@@ -7387,6 +7402,8 @@
       const params = new URLSearchParams(location.search);
       if ((params.get("admin") || "load") !== id) {
         params.set("admin", id === "load" ? "" : id);
+        params.delete("show");
+        params.delete("by");
         history.replaceState(history.state, "", `?${params}`.replace(/=(&|$)/, "$1"));
       }
       if (focus) holder.querySelector("input")?.focus();
@@ -7692,6 +7709,74 @@
     button.disabled = false;
   }
   const adminWhen = (ms) => (ms ? format.ago(Math.floor(ms / 1000)) : "never");
+  /** What the word filter found in a message. */
+  const adminFlag = (flag) => make("span", `admin-flag admin-flag--${flag.level}`, `${flag.level === "serious" ? "Slur" : "Swearing"}: ${flag.words.join(", ")}`);
+  const adminDay = (seconds) => new Date(seconds * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+  /**
+   * A small window that asks before something is done to a person: a title, a line, how long (`lengths`: [days, label],
+   * or none), and a reason they'll see. → { days, why }, or null when closed.
+   */
+  function adminAsk({ title, text, lengths = [], reason = "", yes }) {
+    return new Promise((resolve) => {
+      const box = make("dialog", "admin-ask");
+      const form = make("form", "admin-ask-form");
+      form.method = "dialog";
+      form.append(make("h2", "admin-ask-title", title), make("p", "vip-panel-text", text));
+      box.setAttribute("aria-label", title);
+      let days = lengths[1]?.[0] ?? 0;
+      if (lengths.length) {
+        const row = make("div", "hunter-edit-choices");
+        for (const [value, label] of lengths) {
+          const chip = adminButton(label, "social-pick-chip");
+          chip.setAttribute("aria-pressed", String(value === days));
+          chip.addEventListener("click", () => {
+            days = value;
+            for (const other of row.children) other.setAttribute("aria-pressed", String(other === chip));
+          });
+          row.appendChild(chip);
+        }
+        form.appendChild(row);
+      }
+      const why = make("input", "account-input");
+      Object.assign(why, { type: "text", maxLength: 120, placeholder: "Reason (you can leave it empty)", autocomplete: "off" });
+      why.setAttribute("aria-label", "Reason");
+      form.append(why, make("p", "admin-tile-note", reason));
+      const go = make("button", "button button--primary button--small", yes);
+      go.type = "submit";
+      const cancel = adminButton("Cancel");
+      cancel.addEventListener("click", () => box.close());
+      const buttons = make("div", "admin-row-tools");
+      buttons.append(go, cancel);
+      form.appendChild(buttons);
+      let answer = null;
+      form.addEventListener("submit", () => { answer = { days, why: why.value.trim() }; });
+      box.addEventListener("click", (event) => { if (event.target === box) box.close(); });
+      box.addEventListener("close", () => { box.remove(); resolve(answer); });
+      box.appendChild(form);
+      document.body.appendChild(box);
+      box.showModal();
+    });
+  }
+
+  /** The comment ban's button for one person. `banned`: null, or { until (0: for good), why }. `changed(now)` after. */
+  function adminBanButton(name, banned, status, changed) {
+    const button = adminButton(banned ? "Let them comment" : "Ban from commenting", `button button--small${banned ? "" : " vip-remove"}`);
+    if (banned) button.title = `${banned.until ? `Banned until ${adminDay(banned.until)}` : "Banned for good"}${banned.why ? `: ${banned.why}` : ""}`;
+    button.addEventListener("click", () => adminDo(button, status, async () => {
+      let ask = { days: 0, why: "" };
+      if (!banned) {
+        ask = await adminAsk({ title: `Stop ${name} commenting?`, text: "No comments, and no notes when asking for help. They can still use everything else on Cheevio.",
+          lengths: [[1, "1 day"], [7, "1 week"], [30, "1 month"], [-1, "For good"]], reason: "They see the reason when they try to comment.", yes: "Ban" });
+        if (!ask) return;
+      }
+      const { commentBan } = await api.accountBan(name, ask.days, ask.why);
+      status.textContent = !commentBan ? `${name} can comment again.`
+        : commentBan.until ? `${name} can't comment until ${adminDay(commentBan.until)}.` : `${name} can't comment any more.`;
+      changed(commentBan);
+    }));
+    return button;
+  }
 
   // --- Comments: the newest anywhere, with delete and a ban on their writer ----------------------------------
   function makeCommentsAdmin() {
@@ -7702,17 +7787,47 @@
     more.hidden = true;
     // All of them, or only the ones the word filter flagged (worker/social.js: commentFlag) that nobody let be yet.
     const filter = make("div", "hunter-edit-choices admin-comment-filter");
-    let onlyFlagged = false;
+    const params = new URLSearchParams(location.search);
+    let by = params.get("by") ?? "";   // one person's only
+    let onlyFlagged = !by && params.get("show") === "flagged";
+    let helpNotes = !by && params.get("show") === "help";
     const allChip = adminButton("All", "social-pick-chip");
     const flaggedChip = adminButton("Flagged", "social-pick-chip");
+    const helpChip = adminButton("Help notes", "social-pick-chip");
     const drawFilter = () => {
-      allChip.setAttribute("aria-pressed", String(!onlyFlagged));
+      allChip.setAttribute("aria-pressed", String(!onlyFlagged && !helpNotes && !by));
       flaggedChip.setAttribute("aria-pressed", String(onlyFlagged));
+      helpChip.setAttribute("aria-pressed", String(helpNotes));
+      person.hidden = !by;
+      personName.textContent = by;
     };
-    filter.append(allChip, flaggedChip);
+    filter.append(allChip, flaggedChip, helpChip);
+    const find = make("form", "search vip-panel-add admin-comment-find");
+    const findName = make("input");
+    Object.assign(findName, { type: "search", placeholder: "See one person's comments: type their name", autocomplete: "off", spellcheck: false });
+    findName.setAttribute("aria-label", "See one person's comments");
+    const findGo = make("button", "button", "Show");
+    findGo.type = "submit";
+    find.append(findName, findGo);
+    find.addEventListener("submit", (event) => { event.preventDefault(); if (findName.value.trim()) show({ name: findName.value.trim() }); });
+    // One person's: who, and all of it gone at once (spam).
+    const person = make("div", "admin-person");
+    const personName = make("strong");
+    const personText = make("span", "vip-words");
+    const personCount = make("span", "vip-added");
+    personText.append(personName, personCount);
+    const clear = adminButton("Delete all their comments", "button button--small vip-remove");
+    clear.addEventListener("click", () => adminDo(clear, status, async () => {
+      if (window.prompt(`Delete every comment ${by} wrote, everywhere, with the replies under them? This can't be undone.\nType the name to confirm:`) !== by) return;
+      const name = by;
+      const { deleted } = await api.adminCommentsClear(name);
+      await show({ name });
+      status.textContent = `${counted(deleted, "comment", "comments")} by ${name} deleted.`;
+    }));
+    person.append(personText, clear);
     section.append(make("p", "vip-panel-text", "The newest comments from every guestbook. Delete one (its replies go with it), "
       + "or stop its writer commenting anywhere (their account stays). The word filter flags slurs and swearing (English only): "
-      + "flagged comments are still posted, for you to look at. Comments people reported are listed with them."), filter, status, list, more);
+      + "flagged comments are still posted, for you to look at. Comments people reported are listed with them."), find, filter, person, status, list, more);
     let last = 0;
     const counts = (answer) => {
       flaggedChip.textContent = answer.flagged ? `Flagged · ${format.number(answer.flagged)}` : "Flagged";
@@ -7721,15 +7836,50 @@
     };
 
     const banButton = (name, banned) => {
-      const button = adminButton(banned ? "Let them comment" : "Ban from commenting", `button button--small${banned ? "" : " vip-remove"}`);
-      button.addEventListener("click", () => adminDo(button, status, async () => {
-        if (!banned && !window.confirm(`Stop ${name} writing comments anywhere on Cheevio?`)) return;
-        await api.accountBan(name, !banned);
-        status.textContent = banned ? `${name} can comment again.` : `${name} can't comment any more.`;
-        for (const other of list.querySelectorAll(`[data-author="${CSS.escape(name)}"] .admin-ban`)) other.replaceWith(banButton(name, !banned));
-      }));
+      const button = adminBanButton(name, banned, status, (now) => {
+        for (const other of list.querySelectorAll(`[data-author="${CSS.escape(name)}"] .admin-ban`)) other.replaceWith(banButton(name, now));
+      });
       button.classList.add("admin-ban");
       return button;
+    };
+
+    /** The notes people wrote when asking for help with a game. */
+    const drawHelp = (rows) => {
+      for (const row of rows) {
+        const item = make("li", `vip-row admin-comment${row.flag ? ` admin-comment--${row.flag.level}` : ""}`);
+        item.dataset.author = row.name;
+        const words = make("div", "admin-comment-words");
+        const head = make("div", "admin-comment-head");
+        const who = makeNavLink("", hunterTo(row.name));
+        who.textContent = row.name;
+        head.append(who, " asked for help with ", make("strong", "", row.game), " · ", format.ago(row.created));
+        words.appendChild(head);
+        if (row.flag) words.appendChild(adminFlag(row.flag));
+        words.appendChild(make("p", "admin-comment-text", row.note));
+        const tools = make("div", "admin-row-tools");
+        const remove = adminButton("Delete", "button button--small vip-remove");
+        remove.addEventListener("click", () => adminDo(remove, status, async () => {
+          if (!window.confirm(`Take down ${row.name}'s help request for ${row.game}?`)) return;
+          await api.adminHelpDelete(row.name, row.appid);
+          item.remove();
+          status.textContent = "Taken down.";
+        }));
+        tools.append(remove);
+        if (row.flag) {
+          const ok = adminButton("Looks fine");
+          ok.addEventListener("click", () => adminDo(ok, status, async () => {
+            await api.adminHelpOk(row.name, row.appid);
+            item.querySelector(".admin-flag")?.remove();
+            item.classList.remove("admin-comment--serious", "admin-comment--language");
+            ok.remove();
+            status.textContent = "Noted: it won't be flagged again.";
+          }));
+          tools.append(ok);
+        }
+        tools.append(banButton(row.name, row.banned));
+        item.append(words, tools);
+        list.appendChild(item);
+      }
     };
 
     const draw = (comments) => {
@@ -7746,9 +7896,7 @@
         if (row.reports) head.append(" ", make("span", "admin-flag admin-flag--serious", `Reported by ${counted(row.reports, "person", "people")}`));
         words.append(head, make("p", "admin-comment-text", row.text));
         if (row.flag) {
-          const label = make("span", `admin-flag admin-flag--${row.flag.level}`,
-            `${row.flag.level === "serious" ? "Slur" : "Swearing"}: ${row.flag.words.join(", ")}`);
-          words.insertBefore(label, words.lastChild);
+          words.insertBefore(adminFlag(row.flag), words.lastChild);
           item.classList.add(`admin-comment--${row.flag.level}`);
         }
         const tools = make("div", "admin-row-tools");
@@ -7773,6 +7921,12 @@
           tools.append(ok);
         }
         if (row.author) tools.append(banButton(row.author, row.banned));
+        if (row.author && !by) {
+          const all = adminButton("All theirs");
+          all.title = `Every comment ${row.author} wrote`;
+          all.addEventListener("click", () => show({ name: row.author }));
+          tools.append(all);
+        }
         item.append(words, tools);
         list.appendChild(item);
         last = row.id;
@@ -7781,27 +7935,46 @@
     const load = async () => {
       showLoading(status);
       try {
-        const answer = await api.adminComments(last, onlyFlagged);
+        if (helpNotes) {
+          const { help = [], total = 0 } = await api.adminHelp();
+          if (!helpNotes) return;   // (another list asked for meanwhile)
+          drawHelp(help);
+          status.textContent = `${counted(total, "help request", "help requests")} with a note.`;
+          more.hidden = true;
+          if (!help.length) list.appendChild(make("li", "vip-empty", "No help notes right now."));
+          return;
+        }
+        const asked = by;
+        const answer = await api.adminComments(last, onlyFlagged, by);
+        if (asked !== by || helpNotes) return;
         draw(answer.comments ?? []);
         counts(answer);
-        status.textContent = onlyFlagged ? `${format.number(answer.flagged ?? 0)} flagged, of ${format.number(answer.total ?? 0)} comments.`
+        if (by) {
+          personCount.textContent = counted(answer.theirs ?? 0, "comment", "comments");
+          clear.hidden = !answer.theirs;
+        }
+        status.textContent = by ? "" : onlyFlagged ? `${format.number(answer.flagged ?? 0)} flagged, of ${format.number(answer.total ?? 0)} comments.`
           : `${format.number(answer.total ?? 0)} comments in all.`;
         more.hidden = (answer.comments ?? []).length < 50;
-        if (!list.children.length) list.appendChild(make("li", "vip-empty", onlyFlagged ? "Nothing flagged." : "No comments yet."));
+        if (!list.children.length) list.appendChild(make("li", "vip-empty", by ? "No comments by that name." : onlyFlagged ? "Nothing flagged." : "No comments yet."));
       } catch (error) {
         status.textContent = error.message;
       }
     };
     more.addEventListener("click", () => adminDo(more, status, load));
-    const show = (flaggedOnly) => {
-      onlyFlagged = flaggedOnly;
+    const show = ({ flagged = false, help = false, name = "" } = {}) => {
+      onlyFlagged = flagged;
+      helpNotes = help;
+      by = name;
       drawFilter();
       last = 0;
       list.replaceChildren();
-      load();
+      more.hidden = true;
+      return load();
     };
-    allChip.addEventListener("click", () => show(false));
-    flaggedChip.addEventListener("click", () => show(true));
+    allChip.addEventListener("click", () => show());
+    flaggedChip.addEventListener("click", () => show({ flagged: true }));
+    helpChip.addEventListener("click", () => show({ help: true }));
     drawFilter();
     load();
     return section;
@@ -7993,6 +8166,41 @@
       return box;
     };
 
+    // The emergency switches
+    const switchStatus = adminStatus();
+    const switches = make("div", "admin-switches");
+    const drawSwitches = (state) => {
+      switches.replaceChildren(...[
+        ["join", "New accounts", "People can make a Cheevio account", "Off: nobody can make a new account"],
+        ["comments", "Comments", "People can write comments and help notes", "Off: only you can write. Old comments stay"],
+      ].map(([id, label, on, off]) => {
+        const row = make("label", `admin-switch${state[id] ? "" : " is-off"}`);
+        const words = make("span", "vip-words");
+        words.append(make("strong", "", label), make("span", "vip-added", state[id] ? on : off));
+        const box = make("input", "settings-switch");
+        box.type = "checkbox";
+        box.setAttribute("role", "switch");
+        box.checked = state[id];
+        box.addEventListener("change", async () => {
+          const wanted = box.checked;
+          box.disabled = true;
+          try {
+            if (!wanted && !window.confirm(`Turn off ${label.toLowerCase()} for everyone, until you turn it back on?`)) return drawSwitches(state);
+            const now = await api.adminSwitches([id, wanted]);
+            drawSwitches(now);
+            switchStatus.textContent = `${label}: ${now[id] ? "on" : "off"}.`;
+          } catch (error) {
+            drawSwitches(state);
+            switchStatus.textContent = error.message;
+          }
+        });
+        row.append(words, box);
+        return row;
+      }));
+    };
+    part("Emergency switches", make("p", "vip-panel-text", "For a spam attack. They stay off until you turn them back on."), switches, switchStatus);
+    api.adminSwitches().then(drawSwitches, (error) => { switchStatus.textContent = error.message; });
+
     // The notice
     const noticeStatus = adminStatus();
     const noticeNow = make("p", "vip-panel-text");
@@ -8096,6 +8304,168 @@
     return section;
   }
 
+  // --- Hidden: players taken off the scoreboard ------------------------------------------------------------------
+  function makeHiddenAdmin() {
+    const section = make("section", "admin-hidden");
+    const status = adminStatus();
+    const list = make("ul", "vip-list");
+    const form = make("form", "admin-hide-form");
+    const profile = make("input", "account-input");
+    Object.assign(profile, { type: "text", placeholder: "Their Steam profile link, id/name or SteamID64", autocomplete: "off", spellcheck: false });
+    profile.setAttribute("aria-label", "Who to hide");
+    const why = make("input", "account-input");
+    Object.assign(why, { type: "text", maxLength: 120, placeholder: "Why (only you see this)", autocomplete: "off" });
+    why.setAttribute("aria-label", "Why");
+    const hide = make("button", "button button--primary", "Hide");
+    hide.type = "submit";
+    form.append(profile, why, hide);
+    const draw = (rows) => {
+      list.replaceChildren(...rows.map((row) => {
+        const item = make("li", "vip-row");
+        const who = makeNavLink("vip-who", { u: row.steamid });
+        if (row.avatar) who.appendChild(makeImage("vip-avatar", row.avatar));
+        const words = make("span", "vip-words");
+        words.append(make("strong", "", row.name || row.steamid),
+          make("span", "vip-added", [row.at ? `Hidden ${adminDay(row.at)}` : "Hidden a while ago", row.why].filter(Boolean).join(" · ")));
+        who.appendChild(words);
+        const back = adminButton("Put back", "button vip-copy");
+        back.addEventListener("click", () => adminDo(back, status, async () => {
+          draw((await api.adminUnhide(row.steamid)).hidden ?? []);
+          status.textContent = `${row.name || row.steamid} can be on the scoreboard again, once their profile is next opened.`;
+        }));
+        item.append(who, back);
+        return item;
+      }));
+      if (!rows.length) list.appendChild(make("li", "vip-empty", "Nobody is hidden."));
+    };
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!profile.value.trim()) { status.textContent = "Say who first."; return; }
+      if (!window.confirm("Take this player off the scoreboard? Their score history and weekly wins are deleted. If you put them back, they start counting anew.")) return;
+      adminDo(hide, status, async () => {
+        const answer = await api.adminHide(profile.value.trim(), why.value.trim());
+        draw(answer.hidden ?? []);
+        profile.value = why.value = "";
+        status.textContent = `${answer.added || "They"} won't show on the scoreboard any more.`;
+      });
+    });
+    section.append(make("p", "vip-panel-text", "Players you took off the scoreboard. People who hid themselves in their settings aren't listed."), form, status, list);
+    api.adminHidden().then((answer) => draw(answer.hidden ?? []), (error) => { status.textContent = error.message; });
+    return section;
+  }
+
+  // --- Growth: new accounts, active people and comments, a day at a time ---------------------------------------
+  /** One measure's bars, a bar a day (`rows`: [day, number, or null when it wasn't counted yet]). */
+  function makeGrowthChart(label, rows, sum) {
+    const box = make("figure", "growth");
+    const known = rows.filter(([, n]) => n !== null);
+    const most = Math.max(1, ...known.map(([, n]) => n));
+    const total = known.reduce((all, [, n]) => all + n, 0);
+    const shown = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    const head = make("figcaption", "growth-head");
+    const value = make("strong", "growth-value", format.number(sum ? total : Math.round(total / Math.max(1, known.length))));
+    const note = make("span", "growth-note", sum ? "in 30 days" : "a day, on average");
+    head.append(make("span", "growth-label", label), value, note);
+    const plot = make("div", "growth-plot");
+    const top = make("span", "growth-max", format.number(most));
+    const bars = make("div", "growth-bars");
+    bars.setAttribute("role", "img");
+    bars.setAttribute("aria-label", `${label}, a bar for each of the last ${rows.length} days. The most: ${format.number(most)}.`);
+    const tip = make("div", "growth-tip");
+    tip.hidden = true;
+    for (const [day, n] of rows) {
+      const slot = make("div", "growth-slot");
+      const bar = make("span", "growth-bar");
+      bar.style.height = n ? `${Math.max(3, (n / most) * 100)}%` : "0";
+      slot.appendChild(bar);
+      const tell = () => {
+        tip.replaceChildren(make("strong", "", n === null ? "Not counted yet" : format.number(n)), ` on ${shown(day)}`);
+        tip.hidden = false;
+        const at = slot.offsetLeft + slot.offsetWidth / 2;
+        tip.style.left = `${Math.max(tip.offsetWidth / 2, Math.min(bars.offsetWidth - tip.offsetWidth / 2, at))}px`;
+      };
+      slot.addEventListener("pointerenter", tell);
+      slot.addEventListener("click", tell);
+      bars.appendChild(slot);
+    }
+    bars.addEventListener("pointerleave", () => { tip.hidden = true; });
+    const days = make("div", "growth-days");
+    days.append(make("span", "", shown(rows[0][0])), make("span", "", "Today"));
+    bars.appendChild(tip);
+    plot.append(top, bars);
+    box.append(head, plot, days);
+    return box;
+  }
+  function makeGrowthAdmin() {
+    const section = make("section", "admin-growth");
+    const status = adminStatus();
+    const body = make("div");
+    section.append(make("p", "vip-panel-text", "The last 30 days. Point at a bar to see its day."), status, body);
+    showLoading(status);
+    api.adminGrowth().then(({ days = [], accounts = 0, activeSince = "" }) => {
+      status.textContent = "";
+      status.hidden = true;
+      if (!days.length) { body.appendChild(make("p", "vip-empty", "Nothing yet.")); return; }
+      const table = make("details", "growth-table");
+      table.append(make("summary", "", "See the numbers as a list"), adminTable(["Day", "New accounts", "Active people", "Comments"],
+        [...days].reverse().map((row) => [row.day, row.joined, row.active ?? "–", row.comments])));
+      body.append(
+        makeGrowthChart("New accounts", days.map((row) => [row.day, row.joined]), true),
+        makeGrowthChart("Active people", days.map((row) => [row.day, row.active]), false),
+        makeGrowthChart("Comments", days.map((row) => [row.day, row.comments]), true),
+        make("p", "admin-tile-note", `${format.number(accounts)} accounts in all. Active people: signed-in people who had Cheevio open that day${activeSince ? `, counted since ${adminDay(Date.parse(activeSince) / 1000)}` : ""}. Deleted accounts and comments aren't in the numbers.`),
+        table);
+    }, (error) => { status.textContent = error.message; });
+    return section;
+  }
+
+  // --- Log: what the owner did, newest first --------------------------------------------------------------------
+  const ADMIN_DID = {
+    rename: "Renamed", delete: "Deleted the account", ban: "Stopped commenting for", unban: "Let comment again", freeze: "Froze", unfreeze: "Unfroze",
+    signout: "Signed out everywhere", unlink: "Unlinked the Steam profile of", "comment-delete": "Deleted a comment by", "comments-clear": "Deleted all comments by",
+    "comment-ok": "Let a flagged comment be, by", "help-delete": "Took down a help request by", "help-ok": "Let a flagged help note be, by", hide: "Hid from the scoreboard", unhide: "Put back on the scoreboard",
+    notice: "Put up a notice", "notice-off": "Took the notice down", "join-off": "Turned new accounts off", "join-on": "Turned new accounts on",
+    "comments-off": "Turned comments off", "comments-on": "Turned comments on", "vip-add": "Made a Friend of Cheevio", "vip-remove": "Took back Friend of Cheevio from",
+    lift: "Lifted a spam block",
+  };
+  function makeLogAdmin() {
+    const section = make("section", "admin-log");
+    const status = adminStatus();
+    const list = make("ul", "admin-log-list");
+    const more = adminButton("Older");
+    more.hidden = true;
+    section.append(make("p", "vip-panel-text", "What you did here, newest first. Kept for a year. A deleted comment's words are kept for 90 days, in case someone asks."), status, list, more);
+    let last = 0;
+    const load = async () => {
+      showLoading(status);
+      try {
+        const { log = [] } = await api.adminLog(last);
+        for (const row of log) {
+          const item = make("li", "admin-log-row");
+          const words = make("div", "admin-log-words");
+          words.append(make("span", "", ADMIN_DID[row.what] ?? row.what));
+          if (row.who) words.append(" ", make("strong", "", row.who));
+          if (row.note) words.appendChild(make("p", "admin-log-note", row.note));
+          const when = make("time", "vip-added", format.ago(row.at));
+          when.title = new Date(row.at * 1000).toLocaleString();
+          item.append(words, when);
+          list.appendChild(item);
+          last = row.id;
+        }
+        status.textContent = "";
+        status.hidden = true;
+        more.hidden = log.length < 50;
+        if (!list.children.length) list.appendChild(make("li", "vip-empty", "Nothing yet. What you do here from now on is listed."));
+      } catch (error) {
+        status.hidden = false;
+        status.textContent = error.message;
+      }
+    };
+    more.addEventListener("click", () => adminDo(more, status, load));
+    load();
+    return section;
+  }
+
   /** The owner's panel: Cheevio accounts (worker/accounts.js), found by name, renamed or deleted. */
   function makeAccountsAdmin() {
     const section = make("section", "admin-accounts");
@@ -8192,7 +8562,18 @@ Type the name to confirm:`) !== row.name) return;
       const facts = [`Joined ${format.date(account.created)}`, account.renamed ? `renamed ${format.ago(account.renamed)}` : "",
         account.password ? "has a password" : "no password", `${account.passkeys} passkey${account.passkeys === 1 ? "" : "s"}`,
         `${account.comments} comment${account.comments === 1 ? "" : "s"}`, account.badge ? `badge: ${account.badge}` : "",
-        account.commentBan ? "can't comment" : ""].filter(Boolean);
+        ""].filter(Boolean);
+      const limits = make("div", "admin-limits");
+      const drawLimits = () => {
+        const why = (it) => (it.why ? ` Reason: ${it.why}` : "");
+        limits.replaceChildren(...[
+          account.frozen ? make("span", "admin-flag admin-flag--frozen", `Frozen.${why(account.frozen)}`) : null,
+          account.commentBan ? make("span", "admin-flag admin-flag--serious",
+            `${account.commentBan.until ? `Can't comment until ${adminDay(account.commentBan.until)}.` : "Can't comment."}${why(account.commentBan)}`) : null,
+        ].filter(Boolean));
+        limits.hidden = !limits.children.length;
+      };
+      drawLimits();
       // Today's use of the limits by the network they're on (noted every minute while they have Cheevio open, signed in).
       const usage = account.usage;
       const usageLine = make("p", "vip-added admin-details-usage", usage
@@ -8216,15 +8597,29 @@ Type the name to confirm:`) !== row.name) return;
         sessions.replaceChildren(make("li", "", "Not signed in anywhere."));
         line.textContent = `Signed out of ${signedOut} ${signedOut === 1 ? "device" : "devices"}.`;
       }));
-      const ban = adminButton(account.commentBan ? "Let them comment" : "Ban from commenting", `button button--small${account.commentBan ? "" : " vip-remove"}`);
-      ban.addEventListener("click", () => adminDo(ban, line, async () => {
-        const { commentBan } = await api.accountBan(name, !account.commentBan);
-        account.commentBan = commentBan;
-        ban.textContent = commentBan ? "Let them comment" : "Ban from commenting";
-        ban.classList.toggle("vip-remove", !commentBan);
-        line.textContent = commentBan ? `${name} can't comment any more.` : `${name} can comment again.`;
+      const makeBan = () => {
+        const button = adminBanButton(name, account.commentBan, line, (now) => { account.commentBan = now; drawLimits(); button.replaceWith(makeBan()); });
+        return button;
+      };
+      const freeze = adminButton("", "button button--small");
+      const drawFreeze = () => {
+        freeze.textContent = account.frozen ? "Unfreeze" : "Freeze";
+        freeze.classList.toggle("vip-remove", !account.frozen);
+      };
+      drawFreeze();
+      freeze.addEventListener("click", () => adminDo(freeze, line, async () => {
+        const ask = account.frozen ? { why: "" } : await adminAsk({ title: `Freeze ${name}?`,
+          text: "They can look around, but not comment, follow, add friends, react, ask for help, or change their profile, name or password. They can't delete the account either. Nothing is lost, and you can undo it.",
+          reason: "They see the reason when they try something.", yes: "Freeze" });
+        if (!ask) return;
+        ({ frozen: account.frozen } = await api.accountFreeze(name, !account.frozen, ask.why));
+        drawFreeze();
+        drawLimits();
+        line.textContent = account.frozen ? `${name} is frozen.` : `${name} is free again.`;
       }));
-      tools.append(signOut, ban);
+      const theirs = makeNavLink("button button--small", { admin: "comments", by: name });
+      theirs.textContent = "Their comments";
+      tools.append(signOut, makeBan(), freeze, theirs);
       const steamLine = make("p", "admin-details-steam");
       if (account.steam) {
         const link = makeNavLink("", { u: account.steam.steamid });
@@ -8239,7 +8634,7 @@ Type the name to confirm:`) !== row.name) return;
         }));
         tools.append(unlink);
       } else steamLine.textContent = "Steam: not linked.";
-      box.replaceChildren(make("p", "vip-added", facts.join(" · ")), usageLine, steamLine, make("p", "admin-details-head", "Signed in on"), sessions, tools, line);
+      box.replaceChildren(make("p", "vip-added", facts.join(" · ")), limits, usageLine, steamLine, make("p", "admin-details-head", "Signed in on"), sessions, tools, line);
     };
     search.addEventListener("submit", (event) => { event.preventDefault(); load(); });
     load();
@@ -8752,13 +9147,15 @@ Type the name to confirm:`) !== row.name) return;
       "Your connection's IP address (on IPv6, its /64 network), to count requests and new profiles for the daily limits. Forgotten at midnight UTC.",
       "Wrong passwords or recovery codes tried for an account, counted by that same address, so a guesser elsewhere can't lock you out. Forgotten after a day.",
       "Which cheevos you have, for how rare each one is: under a random id your browser makes (or your account's, signed in), with no Steam ID. Dropped after 120 days without a visit.",
-      "How many people have Cheevio open right now: counted in memory only, never stored.");
+      "How many people have Cheevio open right now: counted in memory only, never stored. How many signed-in people opened it each day: one number a day, no names.",
+      "Players taken off the scoreboard: their Steam ID, when, and a short note why, so they stay off.");
     section("With an account",
       "Its name, which is public: it's your hunter page's address (?p=name). A name you give up stays held for 30 days, so old links still lead to you.",
       "A hash of your password (salted, 100,000 rounds of PBKDF2), never the password itself; your passkeys' public keys; a hash of your recovery code.",
       "The devices you're signed in on: the browser and system (\"Chrome on Windows\") and when each was last used.",
       `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, so they follow you to every device.`,
       "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase and banner, which notifications you turned off, and the Steam profile you linked, if you did.",
+      "What Cheevio's owner did about an account or its comments (a ban, a deleted comment) and the reason: for a year. The words of a deleted or checked comment: for 90 days. They go when the account is deleted, but for the name of an account the owner deleted.",
       "Your hunter page is public. Who sees your Steam stats on it is your choice: everyone, friends, or nobody. The same people see \"Has it\" by your comment on an achievement you have.");
     section("Others involved",
       "GitHub Pages hosts the site and Cloudflare runs the helper: like any host, they see the requests that reach them.",

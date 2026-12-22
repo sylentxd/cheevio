@@ -88,6 +88,17 @@ const KNOWN_NAME = /^(?=.{1,32}$)[\p{L}\p{N}_.-]+(?: [\p{L}\p{N}_.-]+)*$/u;   //
 // The owner's Steam profile (cheevio.js and js/app.js use it too): the account linked to it is the owner's,
 // badge or not (their mark as its picture, everywhere).
 export const OWNER_STEAMID = "76561198236452270";
+// The owner's Cheevio account (its name, lower case: name_key in accounts.js; the OWNER_ACCOUNT variable overrides it).
+export const OWNER_ACCOUNT = "sylent";
+// The owner's log (adminLog): how long a line is kept, and the words of a comment or note in it.
+const LOG_DAYS = 365;
+const LOG_WORDS_DAYS = 90;
+const LOG_WORDS = "('comment-delete', 'comment-ok', 'help-delete', 'help-ok')";
+const GROWTH_DAYS = 30;
+// What a frozen account (adminFreeze) can still do, past the public looks: look around, take its own things back, and
+// choose who sees it. Not its sign-ins, its name or its deletion: it may be frozen because someone else has it.
+const FROZEN_CAN = ["me", "save", "passkeys", "devices", "export", "logout", "friends", "here", "feed", "buddies", "my-games", "alerts", "alerts-mute",
+  "online", "steam-show", "board-hide", "unfollow", "friend-remove", "block", "unblock", "comment-delete", "ach-comment-delete", "help-remove"];
 export const SHOWCASE = 6;
 // The banner colours an account can pick (js/app.js: BANNERS has the colours themselves).
 const BANNERS = ["crimson", "ember", "gold", "forest", "teal", "ocean", "violet", "plum", "slate", "midnight", "aurora", "dusk",
@@ -220,7 +231,7 @@ export function socialTables(sql) {
     ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"], ["banner", "TEXT"],
     ["last_seen", "INTEGER"], ["hide_online", "INTEGER DEFAULT 0"], ["here_at", "INTEGER"],
     ["bio", "TEXT"], ["title", "TEXT"], ["favorites", "TEXT"], ["alerts_seen", "INTEGER"], ["pinned", "INTEGER"], ["layout", "TEXT"], ["number", "INTEGER"], ["steam_show", "TEXT"], ["hunts", "TEXT"], ["perfects_show", "TEXT"],
-    ["comment_ban", "INTEGER DEFAULT 0"], ["alerts_muted", "TEXT"],
+    ["comment_ban", "INTEGER DEFAULT 0"], ["comment_ban_why", "TEXT"], ["frozen", "INTEGER DEFAULT 0"], ["frozen_why", "TEXT"], ["alerts_muted", "TEXT"],
     // The Cheevio level's own parts (cheevio.js works out the Steam-side ones): playtime since the level
     // existed (xp_last: the library's minutes at the last look, the baseline), the visit streak, GGs given.
     ["xp_play", "INTEGER"], ["xp_last", "INTEGER"], ["xp_visit", "INTEGER"], ["xp_visit_day", "INTEGER"],
@@ -267,6 +278,15 @@ export function socialTables(sql) {
   sql.exec("CREATE INDEX IF NOT EXISTS blocks_blocked ON blocks (blocked)");
   sql.exec("CREATE TABLE IF NOT EXISTS help (account TEXT, appid INTEGER, name TEXT, header TEXT, note TEXT, created INTEGER, PRIMARY KEY (account, appid))");
   if (!sql.exec("SELECT 1 FROM pragma_table_info('help') WHERE name = 'wants'").toArray().length) sql.exec("ALTER TABLE help ADD COLUMN wants TEXT");
+  // The word filter on its note, as on comments (flag, flag_ok), and when the note was last changed.
+  for (const [column, type] of [["flag", "TEXT"], ["flag_ok", "INTEGER DEFAULT 0"], ["noted", "INTEGER"]]) {
+    if (!sql.exec("SELECT 1 FROM pragma_table_info('help') WHERE name = ?", column).toArray().length) sql.exec(`ALTER TABLE help ADD COLUMN ${column} ${type}`);
+  }
+  // The owner's page: what the owner did (account: whose, so it can be forgotten with them), the emergency switches
+  // turned off, and how many accounts had Cheevio open each UTC day (a number only, no names).
+  sql.exec("CREATE TABLE IF NOT EXISTS admin_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, what TEXT, who TEXT, note TEXT, account TEXT)");
+  sql.exec("CREATE TABLE IF NOT EXISTS switched_off (which TEXT PRIMARY KEY)");
+  sql.exec("CREATE TABLE IF NOT EXISTS active_days (day TEXT PRIMARY KEY, n INTEGER)");
   sql.exec("CREATE TABLE IF NOT EXISTS help_offers (account TEXT, appid INTEGER, author TEXT, created INTEGER, PRIMARY KEY (account, appid, author))");
   sql.exec("CREATE INDEX IF NOT EXISTS help_offers_author ON help_offers (author)");
   if (!sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'helped'").toArray().length) {
@@ -293,8 +313,24 @@ function dropOrphans(sql) {
   sql.exec("DELETE FROM reports WHERE comment NOT IN (SELECT id FROM comments)");
 }
 
+const dayOf = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 10);
+const flagOf = (flag) => { try { return flag ? JSON.parse(flag) : null; } catch { return null; } };
+/** An account's comment ban: null, or { until (0: for good), why }. comment_ban: 0 none, 1 for good, else when it ends. */
+export function banOf(row, now = Math.floor(Date.now() / 1000)) {
+  const until = Number(row?.comment_ban) || 0;
+  return !until || (until > 1 && until <= now) ? null : { until: until === 1 ? 0 : until, why: row.comment_ban_why || "" };
+}
+export const frozenOf = (row) => (row?.frozen ? { why: row.frozen_why || "" } : null);
+const withReason = (text, why) => (why ? `${text} Reason: ${why}` : text);
+/** The answer to a frozen account trying `action`, or null when it may. */
+export function frozenAnswer(me, action) {
+  if (!me?.frozen || FROZEN_CAN.includes(action)) return null;
+  return { status: 403, body: { error: withReason("Your account is frozen: you can look around, but not change anything.", me.frozen_why) } };
+}
+
 /** Everything social about an account, gone (its deletion). */
 export function dropSocial(sql, id) {
+  sql.exec("UPDATE admin_log SET who = 'a deleted account', note = '', account = NULL WHERE account = ?", id);
   sql.exec("DELETE FROM follows WHERE follower = ? OR followee = ?", id, id);
   sql.exec("DELETE FROM friends WHERE a = ? OR b = ?", id, id);
   sql.exec("DELETE FROM comment_reactions WHERE author = ? OR comment IN (SELECT id FROM comments WHERE profile = ? OR author = ?)", id, id, id);
@@ -708,9 +744,16 @@ export const socialMethods = {
     if (this.count("SELECT COUNT(*) AS n FROM help WHERE account = ? AND appid != ?", me.id, game.appid) >= HELP_MAX) {
       return { status: 400, body: { error: `You're asking for help with ${HELP_MAX} games already. Take one out first.` } };
     }
+    const before = this.sql.exec("SELECT note FROM help WHERE account = ? AND appid = ?", me.id, game.appid).toArray()[0]?.note ?? "";
+    if (note && note !== before) {   // (a note is read by others, as a comment is; asking without one, always)
+      const stopped = this.mayNotWrite(me, now);
+      if (stopped) return stopped;
+    }
     const wants = JSON.stringify((Array.isArray(body.wants) ? body.wants : []).slice(0, HELP_WANTS));   // (looked up by accounts.js)
-    this.sql.exec(`INSERT INTO help (account, appid, name, header, note, created, wants) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (account, appid) DO UPDATE SET note = excluded.note, wants = excluded.wants`, me.id, game.appid, game.name, game.header, note, now, wants);
+    this.sql.exec(`INSERT INTO help (account, appid, name, header, note, created, wants, flag, noted) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?6)
+      ON CONFLICT (account, appid) DO UPDATE SET flag_ok = CASE WHEN note IS excluded.note THEN flag_ok ELSE 0 END,
+        noted = CASE WHEN note IS excluded.note THEN noted ELSE excluded.noted END, flag = excluded.flag, note = excluded.note, wants = excluded.wants`,
+      me.id, game.appid, game.name, game.header, note, now, wants, commentFlag(note));
     return { body: { help: this.helpOf(me, me) } };
   },
 
@@ -752,7 +795,8 @@ export const socialMethods = {
     const counts = this.alertCounts ??= new Map();
     if (!counts.has(me.id)) {
       const since = Math.max(me.alerts_seen ?? 0, now - ALERT_DAYS * 86400);
-      counts.set(me.id, this.alertRows(me, since, me.alerts_seen ?? 0, "COUNT(*) AS n").reduce((sum, { n }) => sum + n, 0));
+      counts.set(me.id, this.alertRows(me, since, me.alerts_seen ?? 0, "COUNT(*) AS n").reduce((sum, { n }) => sum + n, 0)
+        + (this.isOwner(me) ? this.watchOf(me.alerts_seen ?? 0).total : 0));
     }
     return counts.get(me.id);
   },
@@ -762,7 +806,8 @@ export const socialMethods = {
       .sort((a, b) => b.at - a.at).slice(0, ALERTS_SHOWN)
       .map((row) => ({ kind: row.kind, who: this.card(row, me), at: row.at, item: row.item, text: row.text, place: row.place }));
     this.sql.exec("UPDATE accounts SET alerts_seen = ? WHERE id = ?", now, me.id);
-    return { body: { items, seen: me.alerts_seen ?? 0, earned: this.earnedBy(me) } };
+    const { total, ...watch } = this.isOwner(me) ? this.watchOf(0) : { total: 0 };
+    return { body: { items, seen: me.alerts_seen ?? 0, ...(total ? { watch } : {}), earned: this.earnedBy(me) } };
   },
 
   /** How the viewer stands with an account. */
@@ -791,6 +836,8 @@ export const socialMethods = {
     const body = {};
     // (Never in the way of being online: a count that fails is only left out.)
     try { body.alerts = this.alertCount(me, now); } catch (error) { console.error("alerts:", error); }
+    // (Their first minute here today: one more for the owner's Growth.)
+    if (dayOf(me.here_at ?? 0) !== dayOf(now)) this.sql.exec("INSERT INTO active_days (day, n) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET n = n + 1", dayOf(now));
     this.sql.exec("UPDATE accounts SET here_at = ? WHERE id = ?", now, me.id);
     if (me.hide_online) return { body, account: me.id };
     (this.hereAt ??= new Map()).set(me.id, now);
@@ -973,7 +1020,8 @@ export const socialMethods = {
   },
 
   addComment(me, body, now) {
-    if (me.comment_ban) return { status: 403, body: { error: "You can't write comments on Cheevio." } };   // (the owner's: adminCommentBan)
+    const stopped = this.mayNotWrite(me, now);
+    if (stopped) return stopped;
     const other = this.findAccount(body.name);
     if (!other) return { status: 404, body: { error: "No such hunter." } };
     if (this.blocks(other.id, me.id)) return { status: 403, body: { error: "You can't write here." } };
@@ -1007,7 +1055,8 @@ export const socialMethods = {
    * where the word filter's flag and how many people reported it; `flagged`: only the flagged or reported ones not let be yet. Comments from before the
    * filter are checked first (a few thousand at a time).
    */
-  adminComments(before = 0, flagged = false) {
+  adminComments(before = 0, flagged = false, by = "") {
+    const writer = by ? this.findAccount(by)?.id ?? "nobody" : "";   // (`by`: only what this one wrote)
     for (const row of this.sql.exec("SELECT id, text FROM comments WHERE flag IS NULL LIMIT 3000").toArray()) {
       this.sql.exec("UPDATE comments SET flag = ? WHERE id = ?", commentFlag(row.text), row.id);
     }
@@ -1015,13 +1064,14 @@ export const socialMethods = {
     const REPORTED = "c.id IN (SELECT comment FROM reports WHERE COALESCE(seen, 0) = 0)";
     const WAITING = `((c.flag <> '' AND COALESCE(c.flag_ok, 0) = 0) OR ${REPORTED})`;
     const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, c.flag, c.profile AS thread,
-      (SELECT COUNT(*) FROM reports r WHERE r.comment = c.id AND COALESCE(r.seen, 0) = 0) AS reports, w.name AS author, w.comment_ban AS banned, p.name AS profile
+      (SELECT COUNT(*) FROM reports r WHERE r.comment = c.id AND COALESCE(r.seen, 0) = 0) AS reports, w.name AS author, w.comment_ban, w.comment_ban_why, p.name AS profile
       FROM comments c LEFT JOIN accounts w ON w.id = c.author LEFT JOIN accounts p ON p.id = c.profile
-      WHERE (? = 0 OR c.id < ?) AND (? = 0 OR ${WAITING})
-      ORDER BY c.id DESC LIMIT 50`, from, from, flagged ? 1 : 0).toArray();
-    const parse = (flag) => { try { return flag ? JSON.parse(flag) : null; } catch { return null; } };
+      WHERE (? = 0 OR c.id < ?) AND (? = 0 OR ${WAITING}) AND (? = '' OR c.author = ?)
+      ORDER BY c.id DESC LIMIT 50`, from, from, flagged ? 1 : 0, writer, writer).toArray();
     return {
-      comments: rows.map(({ flag, thread, ...row }) => ({ ...row, appid: Number(/^ach:(\d+):/.exec(thread)?.[1]) || null, banned: Boolean(row.banned), flag: parse(flag) })),
+      comments: rows.map(({ flag, thread, comment_ban, comment_ban_why, ...row }) => ({ ...row, appid: Number(/^ach:(\d+):/.exec(thread)?.[1]) || null,
+        banned: banOf({ comment_ban, comment_ban_why }), flag: flagOf(flag) })),
+      ...(by ? { theirs: this.count("SELECT COUNT(*) AS n FROM comments WHERE author = ?", writer) } : {}),
       total: this.count("SELECT COUNT(*) AS n FROM comments"),
       flagged: this.count(`SELECT COUNT(*) AS n FROM comments c WHERE ${WAITING}`),
       serious: this.count(`SELECT COUNT(*) AS n FROM comments c WHERE (c.flag LIKE '%"serious"%' AND COALESCE(c.flag_ok, 0) = 0) OR ${REPORTED}`),
@@ -1030,6 +1080,8 @@ export const socialMethods = {
 
   /** The owner looked at a flagged or reported comment and lets it be (off the flagged list). */
   adminCommentOk(id) {
+    this.logComment("comment-ok", id);
+    this.alertCounts?.clear();
     this.sql.exec("UPDATE comments SET flag_ok = 1 WHERE id = ?", Number(id) || 0);
     this.sql.exec("UPDATE reports SET seen = 1 WHERE comment = ?", Number(id) || 0);
     return { body: { ok: true } };
@@ -1039,6 +1091,8 @@ export const socialMethods = {
   adminDeleteComment(id) {
     const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(id) || 0).toArray()[0];
     if (!row) return { status: 404, body: { error: "No such comment." } };
+    this.logComment("comment-delete", row.id);
+    this.alertCounts?.clear();
     this.sql.exec("DELETE FROM mentions WHERE comment = ? OR comment IN (SELECT id FROM comments WHERE parent = ?)", row.id, row.id);
     this.sql.exec("DELETE FROM reports WHERE comment = ? OR comment IN (SELECT id FROM comments WHERE parent = ?)", row.id, row.id);
     this.sql.exec("DELETE FROM comment_reactions WHERE comment = ?", row.id);
@@ -1046,6 +1100,119 @@ export const socialMethods = {
     this.sql.exec("DELETE FROM comments WHERE id = ? OR parent = ?", row.id, row.id);
     this.sql.exec("UPDATE accounts SET pinned = NULL WHERE id = ? AND pinned = ?", row.profile, row.id);
     return { body: { deleted: row.id } };
+  },
+
+  /** The owner deletes everything an account wrote in comments, with the replies under them (spam). */
+  adminCommentsClear(name) {
+    const account = this.sql.exec("SELECT id, name FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    const deleted = this.count("SELECT COUNT(*) AS n FROM comments WHERE author = ?", account.id);
+    this.sql.exec("DELETE FROM comments WHERE author = ?", account.id);
+    dropOrphans(this.sql);
+    this.sql.exec("UPDATE accounts SET pinned = NULL WHERE pinned IS NOT NULL AND pinned NOT IN (SELECT id FROM comments)");
+    this.alertCounts?.clear();
+    this.adminNote("comments-clear", account.name, `${deleted} ${deleted === 1 ? "comment" : "comments"}`, account.id);
+    return { body: { deleted } };
+  },
+
+  /** The owner's page: the help requests with a note, the flagged ones first, then the newest. */
+  adminHelp() {
+    for (const row of this.sql.exec("SELECT account, appid, note FROM help WHERE flag IS NULL LIMIT 3000").toArray()) {   // (from before the filter)
+      this.sql.exec("UPDATE help SET flag = ? WHERE account = ? AND appid = ?", commentFlag(row.note), row.account, row.appid);
+    }
+    const rows = this.sql.exec(`SELECT h.appid, h.name AS game, h.note, COALESCE(h.noted, h.created) AS created, a.name, a.comment_ban, a.comment_ban_why,
+        CASE WHEN COALESCE(h.flag_ok, 0) = 0 THEN h.flag ELSE '' END AS flag
+      FROM help h JOIN accounts a ON a.id = h.account WHERE COALESCE(h.note, '') <> '' ORDER BY flag <> '' DESC, created DESC LIMIT 200`).toArray();
+    return { body: { total: this.count("SELECT COUNT(*) AS n FROM help WHERE COALESCE(note, '') <> ''"),
+      help: rows.map(({ comment_ban, comment_ban_why, flag, ...row }) => ({ ...row, flag: flagOf(flag), banned: banOf({ comment_ban, comment_ban_why }) })) } };
+  },
+
+  /** A help request's flagged note let be (`remove` false), or the request taken down, with its offers. */
+  adminHelpDone(name, appid, remove) {
+    const row = this.sql.exec("SELECT h.*, a.name AS who FROM help h JOIN accounts a ON a.id = h.account WHERE a.name_key = ? AND h.appid = ?",
+      String(name ?? "").toLowerCase(), Number(appid) || 0).toArray()[0];
+    if (!row) return { status: 404, body: { error: "That help request is gone." } };
+    if (remove) {
+      this.sql.exec("DELETE FROM help WHERE account = ? AND appid = ?", row.account, row.appid);
+      this.sql.exec("DELETE FROM help_offers WHERE account = ? AND appid = ?", row.account, row.appid);
+    } else this.sql.exec("UPDATE help SET flag_ok = 1 WHERE account = ? AND appid = ?", row.account, row.appid);
+    this.alertCounts?.clear();
+    this.adminNote(remove ? "help-delete" : "help-ok", row.who, `${row.name}: "${row.note}"`, row.account);
+    return { body: { ok: true } };
+  },
+
+  /** Whether this is the owner's own account. */
+  isOwner(account) {
+    return Boolean(account?.name_key) && account.name_key === String(this.env?.OWNER_ACCOUNT || OWNER_ACCOUNT).toLowerCase();
+  },
+
+  /** What waits for the owner's look, from after `since`: { reports (comments), flagged (not reported too), help, total }. */
+  watchOf(since) {
+    const reports = this.count("SELECT COUNT(DISTINCT comment) AS n FROM reports WHERE COALESCE(seen, 0) = 0 AND created > ?", since);
+    const flagged = this.count(`SELECT COUNT(*) AS n FROM comments WHERE flag <> '' AND COALESCE(flag_ok, 0) = 0 AND COALESCE(edited, created) > ?
+      AND id NOT IN (SELECT comment FROM reports WHERE COALESCE(seen, 0) = 0)`, since);
+    const help = this.count("SELECT COUNT(*) AS n FROM help WHERE flag <> '' AND COALESCE(flag_ok, 0) = 0 AND COALESCE(noted, created) > ?", since);
+    return { reports, flagged, help, total: reports + flagged + help };
+  },
+
+  /** Why `me` can't write anything others read just now (a ban, or comments switched off for all but the owner), or null. */
+  mayNotWrite(me, now) {
+    const ban = banOf(me, now);
+    if (ban) {
+      const until = ban.until ? ` until ${new Date(ban.until * 1000).toUTCString().slice(5, 16)}` : " on Cheevio";
+      return { status: 403, body: { error: withReason(`You can't write comments${until}.`, ban.why) } };
+    }
+    if (!this.switches().comments && !this.isOwner(me)) return { status: 403, body: { error: "Comments are off for a little while. Try again later." } };
+    return null;
+  },
+
+  /** The emergency switches: { join, comments }, true as usual. */
+  switches() {
+    const off = this.sql.exec("SELECT which FROM switched_off").toArray().map((row) => row.which);
+    return { join: !off.includes("join"), comments: !off.includes("comments") };
+  },
+  adminSwitch(which, on) {
+    if (!["join", "comments"].includes(which)) return { status: 400, body: { error: "No such switch." } };
+    if (this.switches()[which] !== on) {
+      this.sql.exec(on ? "DELETE FROM switched_off WHERE which = ?" : "INSERT INTO switched_off (which) VALUES (?)", which);
+      this.adminNote(`${which}-${on ? "on" : "off"}`);
+    }
+    return { body: this.switches() };
+  },
+
+  /** New accounts, accounts that had Cheevio open, and comments, for each of the last GROWTH_DAYS (UTC). */
+  adminGrowth(now = Math.floor(Date.now() / 1000)) {
+    const from = (Math.floor(now / 86400) - GROWTH_DAYS + 1) * 86400;
+    const perDay = (table) => new Map(this.sql.exec(`SELECT created / 86400 AS day, COUNT(*) AS n FROM ${table} WHERE created >= ? GROUP BY created / 86400`, from)
+      .toArray().map((row) => [dayOf(row.day * 86400), row.n]));
+    const [joined, comments] = [perDay("accounts"), perDay("comments")];
+    const active = new Map(this.sql.exec("SELECT day, n FROM active_days").toArray().map((row) => [row.day, row.n]));
+    const since = [...active.keys()].sort()[0] ?? "";
+    return { body: { accounts: this.count("SELECT COUNT(*) AS n FROM accounts"), activeSince: since,
+      days: Array.from({ length: GROWTH_DAYS }, (_, i) => dayOf(from + i * 86400)).map((day) => ({ day, joined: joined.get(day) ?? 0,
+        active: since && day >= since ? active.get(day) ?? 0 : null, comments: comments.get(day) ?? 0 })) } };
+  },
+
+  /** A line in the owner's log. `account`: whose id it's about (its name and words go from the log with the account). */
+  adminNote(what, who = "", note = "", account = null) {
+    this.trimLog();
+    this.sql.exec("INSERT INTO admin_log (at, what, who, note, account) VALUES (?, ?, ?, ?, ?)", Math.floor(Date.now() / 1000), what,
+      String(who ?? "").slice(0, 64), String(note ?? "").slice(0, 300), account);
+  },
+  logComment(what, id) {
+    const row = this.sql.exec("SELECT c.text, c.author, a.name FROM comments c LEFT JOIN accounts a ON a.id = c.author WHERE c.id = ?", Number(id) || 0).toArray()[0];
+    if (row) this.adminNote(what, row.name ?? "a deleted account", `"${row.text.slice(0, 250)}${row.text.length > 250 ? "…" : ""}"`, row.author);
+  },
+  trimLog() {
+    const now = Math.floor(Date.now() / 1000);
+    this.sql.exec("DELETE FROM admin_log WHERE at < ?", now - LOG_DAYS * 86400);
+    this.sql.exec(`UPDATE admin_log SET note = '' WHERE at < ? AND note <> '' AND what IN ${LOG_WORDS}`, now - LOG_WORDS_DAYS * 86400);
+  },
+  /** The owner's log, newest first (before line `before`). */
+  adminLog(before = 0) {
+    this.trimLog();
+    const from = Number(before) || 0;
+    return { body: { log: this.sql.exec("SELECT id, at, what, who, note FROM admin_log WHERE (? = 0 OR id < ?) ORDER BY id DESC LIMIT 50", from, from).toArray() } };
   },
 
   deleteComment(me, body) {
@@ -1069,6 +1236,7 @@ export const socialMethods = {
       return { status: 429, body: { error: "That's enough reports for today." } };
     }
     this.sql.exec("INSERT OR IGNORE INTO reports (comment, account, created) VALUES (?, ?, ?)", row.id, me.id, now);
+    this.alertCounts?.clear();   // (the owner's bell: watchOf)
     return { body: {} };
   },
 
@@ -1193,7 +1361,8 @@ export const socialMethods = {
 
   /** A comment on an achievement's thread. Signed in. Same limits as the guestbook, but longer (ACH_COMMENT_MAX). */
   addAchComment(me, body, now) {
-    if (me.comment_ban) return { status: 403, body: { error: "You can't write comments on Cheevio." } };
+    const stopped = this.mayNotWrite(me, now);
+    if (stopped) return stopped;
     const appid = Number(body.appid) || 0;
     const achId = String(body.ach_id ?? "").slice(0, 100);
     if (!appid || !achId) return { status: 400, body: { error: "No achievement given." } };
@@ -1228,7 +1397,8 @@ export const socialMethods = {
 
   /** Edit a comment, a guestbook's or an achievement's (`ach`): the author's own. New @names in the text are told (old ones keep their first time). */
   editComment(me, body, now, ach = false) {
-    if (me.comment_ban) return { status: 403, body: { error: "You can't write comments on Cheevio." } };
+    const stopped = this.mayNotWrite(me, now);
+    if (stopped) return stopped;
     const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(body.id) || 0).toArray()[0];
     if (!row || String(row.profile).startsWith("ach:") !== ach || row.author !== me.id) {
       return { status: 404, body: { error: "No such comment." } };

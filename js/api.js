@@ -214,8 +214,28 @@
   const accountDetails = (name) => owned("/vips/accounts/details", { name });
   const accountSignOut = (name) => owned("/vips/accounts/signout", { name });
   const accountUnlink = (name) => owned("/vips/accounts/unlink", { name });
-  const accountBan = (name, on) => owned("/vips/accounts/ban", { name, on: on ? "1" : "0" });
-  const adminComments = (before = 0, flagged = false) => owned("/vips/accounts/comments", { before: String(before || 0), flagged: flagged ? "1" : "0" });
+  /** Stop an account commenting for `days` (-1: for good, 0: let it again), with a reason it sees: { commentBan: { until, why } or null }. */
+  const accountBan = (name, days, why = "") => owned("/vips/accounts/ban", { name, days: String(days), why });
+  /** Freeze an account (it can only look around), or let it go: { frozen: { why } or null }. */
+  const accountFreeze = (name, on, why = "") => owned("/vips/accounts/freeze", { name, on: on ? "1" : "0", why });
+  /** The newest comments anywhere (`by`: only that account's). */
+  const adminComments = (before = 0, flagged = false, by = "") => owned("/vips/accounts/comments", { before: String(before || 0), flagged: flagged ? "1" : "0", by });
+  /** Delete every comment an account wrote: { deleted: n }. */
+  const adminCommentsClear = (name) => owned("/vips/accounts/comments/clear", { name });
+  /** The help requests with a note: { help: [{ name, appid, game, note, created, flag }], total }. */
+  const adminHelp = () => owned("/vips/accounts/help", {});
+  const adminHelpOk = (name, appid) => owned("/vips/accounts/help/ok", { name, appid: String(appid) });
+  const adminHelpDelete = (name, appid) => owned("/vips/accounts/help/delete", { name, appid: String(appid) });
+  /** New accounts, active people and comments a day: { days: [{ day, joined, active, comments }], accounts, activeSince }. */
+  const adminGrowth = () => owned("/vips/accounts/growth", {});
+  /** What the owner did, newest first: { log: [{ id, at, what, who, note }] }. */
+  const adminLog = (before = 0) => owned("/vips/accounts/log", { before: String(before || 0) });
+  /** The emergency switches: { join, comments } (true: on, as usual); `set`: [which, on]. */
+  const adminSwitches = (set = null) => owned("/vips/accounts/switches", set ? { which: set[0], on: set[1] ? "1" : "0" } : {});
+  /** The players taken off the scoreboard: { hidden: [{ steamid, name, avatar, at, why }] }. */
+  const adminHidden = () => owned("/vips/hidden", {});
+  const adminHide = (profile, why) => owned("/vips/hidden/add", { profile, why });
+  const adminUnhide = (steamid) => owned("/vips/hidden/remove", { steamid });
   const adminCommentOk = (id) => owned("/vips/accounts/comments/ok", { id: String(id) });
   const adminCommentDelete = (id) => owned("/vips/accounts/comments/delete", { id: String(id) });
   const adminGuard = () => owned("/vips/guard", {});
@@ -391,7 +411,7 @@
 
   window.cheevio.api = {
     enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, art, store, quota, pulse, member, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
-    accountDetails, accountSignOut, accountUnlink, accountBan, adminComments, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
+    accountDetails, accountSignOut, accountUnlink, accountBan, accountFreeze, adminComments, adminCommentsClear, adminHelp, adminHelpOk, adminHelpDelete, adminGrowth, adminLog, adminSwitches, adminHidden, adminHide, adminUnhide, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
     adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, fastest, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
   };

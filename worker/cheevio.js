@@ -260,7 +260,7 @@
 import { DurableObject } from "cloudflare:workers";
 // Cheevio accounts (passkeys, and what each account syncs): accounts.js.
 import { accountRequest, ACCOUNT_STRICT } from "./accounts.js";
-import { OWNER_STEAMID } from "./social.js";
+import { OWNER_STEAMID, OWNER_ACCOUNT } from "./social.js";
 import { FEAT_IDS } from "./feat-ids.js";
 export { Accounts } from "./accounts.js";
 
@@ -1958,6 +1958,9 @@ export class Scoreboard extends DurableObject {
       this.sql.exec("ALTER TABLE players ADD COLUMN added INTEGER");
     }
     this.sql.exec("CREATE TABLE IF NOT EXISTS hidden (steamid TEXT PRIMARY KEY)");
+    for (const [column, type] of [["at", "INTEGER"], ["why", "TEXT"]]) {   // (when, and the owner's note: the owner's page)
+      if (!this.sql.exec("SELECT 1 FROM pragma_table_info('hidden') WHERE name = ?", column).toArray().length) this.sql.exec(`ALTER TABLE hidden ADD COLUMN ${column} ${type}`);
+    }
     // Players who hid themselves (a verified Cheevio account: selfHide). Unlike hidden, everything about them is
     // kept and still counted (score, history, challenge weeks, rosettes): only the boards others see leave them out (SHOWN).
     this.sql.exec("CREATE TABLE IF NOT EXISTS veiled (steamid TEXT PRIMARY KEY)");
@@ -2644,9 +2647,10 @@ export class Scoreboard extends DurableObject {
   }
 
   /** Off the scoreboard for good, with everything kept about them deleted (or back on, when `hide` is false). */
-  hide(steamid, hide) {
+  hide(steamid, hide, why = "") {
     if (!hide) return void this.sql.exec("DELETE FROM hidden WHERE steamid = ?", steamid);
-    this.sql.exec("INSERT OR IGNORE INTO hidden (steamid) VALUES (?)", steamid);
+    this.sql.exec("INSERT OR IGNORE INTO hidden (steamid, at) VALUES (?, ?)", steamid, Math.floor(Date.now() / 1000));
+    if (why) this.sql.exec("UPDATE hidden SET why = ? WHERE steamid = ?", why, steamid);
     this.sql.exec("DELETE FROM veiled WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM players WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM counting WHERE steamid = ?", steamid);
@@ -2658,6 +2662,11 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("DELETE FROM expeditions WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM preload WHERE steamid = ?", steamid);
     this.before = null;   // (last week's places, kept for the day: worked out again without them)
+  }
+
+  /** Everyone the owner took off (hide), the newest first: [{ steamid, at, why }]. Their names aren't kept: the owner's page asks Steam. */
+  hiddenList() {
+    return this.sql.exec("SELECT steamid, at, why FROM hidden ORDER BY at IS NULL, at DESC, steamid LIMIT 500").toArray();
   }
 
   /**
@@ -4811,14 +4820,15 @@ async function vipIds(env, ctx, cors) {
 /**
  * The owner's panel: /vips/list, /vips/add?profile=<link, name or ID>, /vips/remove?steamid=, /vips/friends?profile=
  * (a profile and its Steam friends, with where each is: see Scoreboard.ownerStatus), /vips/sizes?ids= (their game counts); and Cheevio
- * accounts: /vips/accounts?q=, /vips/accounts/rename?name=&to=, /vips/accounts/delete?name=.
+ * accounts: /vips/accounts?q=, /vips/accounts/rename?name=&to=, /vips/accounts/delete?name=, .../ban?name=&days=&why=,
+ * .../freeze?name=&on=&why=, .../comments?by=, .../comments/clear?name=, .../help, .../growth, .../log and .../switches.
+ * Off the scoreboard: /vips/hidden, /vips/hidden/add?profile=&why=, /vips/hidden/remove?steamid=.
  */
 const OWNER_FRIENDS_MAX = 500;   // /vips/friends: the most friends listed (5 summary calls)
 const NOTICE_MAX = 240;          // the site notice's most characters
 const OWNER_SIZES_AT_ONCE = 10;  // /vips/sizes: profiles counted per request
-// The owner's Cheevio account (its name, lower case: name_key in accounts.js; the OWNER_ACCOUNT variable overrides it):
-// signed in to it, the owner's page answers from any address too. (Hiding a player and /guard stay the owner's address only.)
-const OWNER_ACCOUNT = "sylent";
+// Signed in to the owner's Cheevio account (OWNER_ACCOUNT in social.js; the OWNER_ACCOUNT variable overrides it), the owner's
+// page answers from any address too. (/scoreboard/hide and /guard, typed in the address bar, stay the owner's address only.)
 
 /** Whether this request is signed in (X-Cheevio-Session) to the owner's Cheevio account. */
 async function ownerSignedIn(request, env) {
@@ -4834,6 +4844,41 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
   const done = (body) => reply(body, 200, { ...cors, "Cache-Control": "no-store" });
   const all = async () => (await board(env, (it) => it.vipList())) ?? [];
+  // What the owner did, in the log (kept with the accounts: social.js, adminNote). Never in the way of doing it.
+  const log = async (what, who = "", note = "") => {
+    try { await env.ACCOUNTS?.get(env.ACCOUNTS.idFromName("accounts")).adminNote(what, who, note); } catch (error) { console.error("admin log:", error); }
+  };
+  const nameOf = async (steamid) => (await playerSummary(steamid, env, ctx).catch(() => null))?.name || steamid;
+  if (url.pathname.startsWith("/vips/hidden")) {
+    // (Asked with the owner's header, as the accounts' tools: see accountsAdmin.)
+    if (request.headers.get("X-Cheevio-Owner") !== "1") return reply({ error: "Not found." }, 404, cors);
+    let added = "";
+    // (Straight from the scoreboard, not through board(), which keeps a failure quiet: the owner must hear of one.)
+    const hide = async (...asked) => {
+      try { await env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).hide(...asked); return true; } catch (error) { console.error("hide:", error); return false; }
+    };
+    const failed = () => reply({ error: "That didn't work. Try again in a moment." }, 502, cors);
+    if (url.pathname === "/vips/hidden/add") {
+      const steamid = await resolveSteamId(url.searchParams.get("profile") ?? "", env, ctx);
+      if (!steamid) return reply({ error: "No Steam profile found for that." }, 400, cors);
+      const why = String(url.searchParams.get("why") ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+      if (!await hide(steamid, true, why)) return failed();
+      added = await nameOf(steamid);
+      await log("hide", added, why);
+    } else if (url.pathname === "/vips/hidden/remove") {
+      const steamid = url.searchParams.get("steamid") ?? "";
+      if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "Give ?steamid= (the 17-digit id)." }, 400, cors);
+      if (!await hide(steamid, false)) return failed();
+      await log("unhide", await nameOf(steamid));
+    } else if (url.pathname !== "/vips/hidden") return reply({ error: "Not found." }, 404, cors);
+    const rows = (await board(env, (it) => it.hiddenList())) ?? [];
+    const people = {};
+    for (let i = 0; i < rows.length; i += 100) {   // (Steam: up to 100 a call; without an answer, only the ids)
+      const data = await steam("ISteamUser/GetPlayerSummaries/v2", { key: env.STEAM_API_KEY, steamids: rows.slice(i, i + 100).map((row) => row.steamid).join(",") }).catch(() => null);
+      for (const item of data?.response?.players ?? []) people[item.steamid] = { name: String(item.personaname ?? ""), avatar: String(item.avatarmedium ?? item.avatarfull ?? "") };
+    }
+    return done({ ...(added ? { added } : {}), hidden: rows.map((row) => ({ name: "", avatar: "", ...people[row.steamid], ...row, why: row.why ?? "" })) });
+  }
   if (url.pathname === "/vips/list") return done({ vips: await all() });
   if (url.pathname === "/vips/add") {
     const steamid = await resolveSteamId(url.searchParams.get("profile") ?? "", env, ctx);
@@ -4841,6 +4886,7 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
     const summary = await playerSummary(steamid, env, ctx).catch(() => null);
     const added = await board(env, (it) => it.vipAdd(steamid, summary?.name ?? "", summary?.avatar ?? "", newVipCode(),
       Math.floor(Date.now() / 1000)));
+    await log("vip-add", summary?.name || steamid);
     return done({ added, vips: await all() });
   }
   if (url.pathname === "/vips/friends") {
@@ -4899,6 +4945,7 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
     const hours = Math.min(Math.max(Number(url.searchParams.get("hours")) || 0, 0), 24 * 30);
     const tone = url.searchParams.get("tone") === "warn" ? "warn" : "info";
     await board(env, (it) => it.setNotice(text && hours ? { text, tone, until: Date.now() + hours * 3600 * 1000 } : null));
+    await (text && hours ? log("notice", "", `"${text}" for ${hours} ${hours === 1 ? "hour" : "hours"}`) : log("notice-off"));
     return done({ notice: (await board(env, (it) => it.notice(Date.now()))) ?? null });
   }
   if (url.pathname === "/vips/blocks") return done({ blocks: (await board(env, (it) => it.blockList(utcToday()))) ?? [], strikes: SPAM_STRIKES });
@@ -4908,6 +4955,7 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
     await dailyCounter(env.DAILY_LIMIT, visitor).unblock();
     blocked.delete(visitor);   // this copy at once; the others within BLOCK_RECHECK_MS
     await board(env, (it) => it.unblock(visitor));
+    await log("lift");   // (not whose: a visitor's address is forgotten at midnight)
     return done({ blocks: (await board(env, (it) => it.blockList(utcToday()))) ?? [] });
   }
   if (url.pathname === "/vips/sizes") {
@@ -4920,7 +4968,9 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
   if (url.pathname === "/vips/remove") {
     const steamid = url.searchParams.get("steamid") ?? "";
     if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "Give ?steamid= (the 17-digit id)." }, 400, cors);
+    const was = (await all()).find((row) => row.steamid === steamid);
     await board(env, (it) => it.vipRemove(steamid));
+    await log("vip-remove", was?.name || steamid);
     vipCodeCache.clear();   // this copy forgets at once; others within VIP_CODE_SECONDS
     return done({ vips: await all() });
   }
@@ -4942,14 +4992,30 @@ async function accountsAdmin(url, env, cors, request) {
   if (url.pathname === "/vips/accounts/rename") return done(await accounts.adminRename(name, url.searchParams.get("to") ?? ""));
   if (url.pathname === "/vips/accounts/details") return done(await accounts.adminDetails(name));
   if (url.pathname === "/vips/accounts/signout") return done(await accounts.adminSignOut(name));
-  if (url.pathname === "/vips/accounts/ban") return done(await accounts.adminCommentBan(name, url.searchParams.get("on") === "1"));
+  if (url.pathname === "/vips/accounts/ban") {
+    // (`on`, without `days`: a page from before bans that end.)
+    const days = url.searchParams.get("days") ?? (url.searchParams.get("on") === "1" ? -1 : 0);
+    return done(await accounts.adminCommentBan(name, days, url.searchParams.get("why") ?? ""));
+  }
+  if (url.pathname === "/vips/accounts/freeze") return done(await accounts.adminFreeze(name, url.searchParams.get("on") === "1", url.searchParams.get("why") ?? ""));
+  if (url.pathname === "/vips/accounts/comments/clear") return done(await accounts.adminCommentsClear(name));
+  if (url.pathname === "/vips/accounts/help") return done(await accounts.adminHelp());
+  if (url.pathname === "/vips/accounts/help/ok") return done(await accounts.adminHelpDone(name, url.searchParams.get("appid"), false));
+  if (url.pathname === "/vips/accounts/help/delete") return done(await accounts.adminHelpDone(name, url.searchParams.get("appid"), true));
+  if (url.pathname === "/vips/accounts/growth") return done(await accounts.adminGrowth());
+  if (url.pathname === "/vips/accounts/log") return done(await accounts.adminLog(url.searchParams.get("before") ?? 0));
+  if (url.pathname === "/vips/accounts/switches") {
+    const which = url.searchParams.get("which");
+    return done(which ? await accounts.adminSwitch(which, url.searchParams.get("on") === "1") : await accounts.switches());
+  }
   if (url.pathname === "/vips/accounts/unlink") {
     const answer = await accounts.adminUnlink(name);
     if (answer.unhide) await board(env, (it) => it.selfHide(answer.unhide, false));   // (not verified now: a hide of its own ends)
     delete answer.unhide;
     return done(answer);
   }
-  if (url.pathname === "/vips/accounts/comments") return done(await accounts.adminComments(url.searchParams.get("before") ?? 0, url.searchParams.get("flagged") === "1"));
+  if (url.pathname === "/vips/accounts/comments") return done(await accounts.adminComments(url.searchParams.get("before") ?? 0, url.searchParams.get("flagged") === "1",
+    url.searchParams.get("by") ?? ""));
   if (url.pathname === "/vips/accounts/comments/ok") return done(await accounts.adminCommentOk(url.searchParams.get("id")));
   if (url.pathname === "/vips/accounts/comments/delete") return done(await accounts.adminDeleteComment(url.searchParams.get("id")));
   if (url.pathname === "/vips/accounts/delete") {
