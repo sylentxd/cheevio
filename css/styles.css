@@ -5228,3 +5228,24 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 @media (max-width: 720px) { .admin-columns { grid-template-columns: minmax(0, 1fr); } }
 .alert--warning { border-left: 3px solid var(--legendary); background: rgba(245, 197, 66, 0.07); }
 @media (max-width: 560px) { .admin-finder { flex: 1 0 100%; } .admin-spark { width: 3.7rem; } .admin-page { position: relative; } .admin-help { position: absolute; top: 0.3rem; right: 0; } .admin-tab-row .admin-tab { padding-inline: 0.3rem; font-size: 0.84rem; } .admin-tab-row .admin-tab-count { margin-left: 0.2rem; padding: 0 0.32rem; } .admin-tab-row .admin-tabs { justify-content: space-between; } .admin-today-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .admin-planned .vip-row { flex-wrap: wrap; } }
+
+/* "Just unlocked" (Live on Cheevio): the Companion app's unlocks, told the moment they happen. */
+.live-col--unlocked .live-col-title { color: var(--perfect); }
+.live-now { color: #7dd3a8; font-weight: 600; }
+
+/* Your own note on an achievement (the Cheevio Companion app's notes): "Add a note" only on hover. */
+.ach-note { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.4rem; margin-top: 0.3rem; font-size: 0.8rem; color: #f5c542; }
+.ach-note-icon svg { width: 0.8rem; height: 0.8rem; margin-top: 0.15rem; }
+.ach-note-text { overflow-wrap: anywhere; }
+.ach-note-edit { padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; text-decoration: underline; cursor: pointer; }
+.ach-note--empty .ach-note-edit { text-decoration: none; opacity: 0; transition: opacity 0.15s; }
+.achievement:hover .ach-note--empty .ach-note-edit, .ach-note--empty .ach-note-edit:focus-visible { opacity: 1; }
+.ach-note-field { width: 100%; resize: vertical; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 8px;
+  background: #0d0d0d; color: var(--text); font: inherit; }
+.ach-note-field:focus { outline: none; border-color: #f5c54299; }
+.ach-note-buttons { display: flex; align-items: center; gap: 0.8rem; }
+.ach-note-save { padding: 0.3rem 0.9rem; font-size: 0.8rem; }
+.ach-note-status { color: var(--danger, #ff6b6b); }
+@media (hover: none) { .ach-note--empty .ach-note-edit { opacity: 1; } }
+/* (Four lists when there's a "Just unlocked": narrower, so they still fit in one row.) */
+.live-cols:has(.live-col--unlocked) { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }

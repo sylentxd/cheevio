@@ -3271,6 +3271,7 @@ async function libraries(env, ctx, cors) {
 // most HOME_IDS) their Hunt Scores now, with `me` (their ♡ profile) its place too. Only what the scoreboard
 // shows anyway: a profile that isn't on it is left out.
 const HOME_SECONDS = 300;
+const LIVE_UNLOCKS_SECONDS = 20;   // "Just unlocked" (the Companion app's unlocks): kept only this long, so it stays live
 const HOME_IDS = 24;
 
 async function home(url, env, ctx, cors) {
@@ -3296,9 +3297,11 @@ async function home(url, env, ctx, cors) {
  */
 async function liveExtras(shared, env, ctx) {
   const { newest, climber, rarest, hunted, winner, group, feat } = shared ?? {};
-  const accounts = env.ACCOUNTS
-    ? await cached(ctx, "home/accounts", () => env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts")).homeFacts(), HOME_SECONDS).catch(() => null)
-    : null;
+  const store = env.ACCOUNTS ? env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts")) : null;
+  const [accounts, unlocks] = store ? await Promise.all([
+    cached(ctx, "home/accounts", () => store.homeFacts(), HOME_SECONDS).catch(() => null),
+    cached(ctx, "home/app-unlocks", () => store.liveUnlocks(), LIVE_UNLOCKS_SECONDS).catch(() => null),
+  ]) : [null, null];
   let member = group ?? null;
   if (member && !member.name) {
     // Not on the scoreboard: their Steam name and picture (kept by playerSummary, so asked of Steam about once a day).
@@ -3308,6 +3311,7 @@ async function liveExtras(shared, env, ctx) {
   const won = winner ? challengeWeek(Date.parse(winner.week) / 1000 + DAY).challenge : null;
   return {
     account: accounts?.newest ?? null,
+    unlocks: unlocks ?? [],
     og: accounts ? { left: accounts.ogLeft, total: accounts.ogTotal } : null,
     newest: newest ?? null, climber: climber ?? null, rarest: rarest ?? null, hunted: hunted ?? null, feat: feat ?? null, group: member,
     winner: winner ? { ...winner, challenge: { name: won.name, emblem: won.emblem, unit: won.unit, plus: Boolean(won.plus) } } : null,

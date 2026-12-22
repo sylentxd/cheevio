@@ -2352,6 +2352,8 @@
   }, true);
   let syncTimer = 0;
   let syncing = null;
+  // The Cheevio Companion app's notes on achievements ("appid:id" → text), as the account last had them: shown on game pages.
+  let companionNotes = {};
   let lastSyncAt = 0;   // when this page last synced (ms): the cheevos page doesn't again right after
   // This device's own: never synced (the rarity's told list goes with the hunter id; the last search and
   // the screen's pixel ratio are this device's).
@@ -2570,6 +2572,11 @@
       let done = false;   // saved, or nothing to save: only then is this device in sync
       for (let tries = 0; tries < 3; tries++) {
         const kept = await api.account("me");
+        // (The app's part is the app's: kept apart, never merged or saved from here.)
+        const { companion, ...theirs } = kept.data ?? {};
+        kept.data = kept.data ? theirs : null;
+        companionNotes = companion?.notes ?? {};
+        document.dispatchEvent(new Event("companion-notes"));   // (game pages drawn before it came: their notes now)
         noteAccount(kept.account);
         useAccountHunter(kept.account?.hunter);
         // New Phone, Who Dis?: the account brought cheevos this device didn't have (earned on another one).
@@ -7174,7 +7181,9 @@
     const text = make("span", "live-text");
     const mainLine = make("span", "live-main");
     mainLine.append(...[].concat(main));
-    text.append(make("span", "live-label", label), mainLine);
+    const labelLine = make("span", "live-label");
+    labelLine.append(label);   // (text, or a node)
+    text.append(labelLine, mainLine);
     if (meta) text.appendChild(make("span", "live-meta", meta));
     if (extra) text.appendChild(extra);
     row.append(box, text);
@@ -7214,7 +7223,16 @@
   // (A row with nothing in it yet isn't shown, so the lists never say "nobody".)
   function fillLive(live, answer) {
     const facts = answer.live ?? {};
-    const people = [], hunts = [], around = [];
+    const people = [], hunts = [], around = [], unlocked = [];
+
+    // Just unlocked: what the Cheevio Companion app told, the moment it happened (points still come from Steam, as ever).
+    for (const item of facts.unlocks ?? []) {
+      const icon = item.icon ? makeImage("live-art", item.icon) : liveEmoji("🏆");
+      const label = document.createDocumentFragment();
+      label.append(`${item.name} · `, make("b", "live-now", "● live"), ` · ${format.ago(item.at)}`);
+      const meta = [item.game, item.percent != null ? `${item.percent < 10 ? item.percent.toFixed(1) : Math.round(item.percent)}% of players` : "", "from Cheevio Companion"];
+      unlocked.push(liveRow({ to: hunterTo(item.name), icon, label, main: item.achName, meta: meta.filter(Boolean).join(" · ") }));
+    }
 
     // People
     if (facts.account?.name) {
@@ -7300,7 +7318,7 @@
       return box;
     };
     const cols = make("div", "live-cols");
-    for (const [title, kind, rows] of [["People", "people", people], ["Hunts", "hunts", hunts], ["Around Cheevio", "around", around]]) {
+    for (const [title, kind, rows] of [["Just unlocked", "unlocked", unlocked], ["People", "people", people], ["Hunts", "hunts", hunts], ["Around Cheevio", "around", around]]) {
       if (rows.length) cols.appendChild(column(title, kind, rows));
     }
     const head = make("div", "live-head");
@@ -16437,6 +16455,69 @@
    * One achievement: an <li>. A secret one is blurred, with a "click to reveal" button over it, and what it is
    * (name, description, guide) isn't in the page at all until then: screen readers and "find in page" would spoil it.
    */
+  /**
+   * Your own note on an achievement (only you see it): the same notes as in the Cheevio Companion app, written in
+   * either (worker/accounts.js: companion-note). "Add a note" shows on hover.
+   */
+  function makeCompanionNote(appid, id) {
+    const box = make("div", "ach-note");
+    const draw = () => {
+      const note = companionNotes[`${appid}:${id}`];
+      box.classList.toggle("ach-note--empty", !note);
+      box.replaceChildren();
+      if (note) {
+        const icon = make("span", "ach-note-icon");
+        icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M5 3h14v12l-6 6H5z"/></svg>';
+        box.append(icon, make("span", "ach-note-text", note));
+      }
+      const edit = make("button", "ach-note-edit", note ? "Edit" : "+ Add a note");
+      edit.type = "button";
+      edit.addEventListener("click", (event) => { event.stopPropagation(); write(note ?? ""); });
+      box.appendChild(edit);
+    };
+    const write = (now) => {
+      const field = make("textarea", "ach-note-field");
+      field.maxLength = 300;
+      field.rows = 2;
+      field.value = now;
+      field.placeholder = "Your note, like where or how. Only you see it.";
+      const save = make("button", "button ach-note-save", "Save");
+      const cancel = make("button", "ach-note-edit", "Cancel");
+      save.type = cancel.type = "button";
+      const status = make("span", "ach-note-status");
+      const keep = async () => {
+        save.disabled = true;
+        try {
+          const answer = await api.account("companion-note", { appid, id, text: field.value });
+          companionNotes = answer.companion?.notes ?? companionNotes;
+          draw();
+        } catch (error) {
+          status.textContent = error.message || "Couldn't save. Try again.";
+          save.disabled = false;
+        }
+      };
+      save.addEventListener("click", (event) => { event.stopPropagation(); keep(); });
+      cancel.addEventListener("click", (event) => { event.stopPropagation(); draw(); });
+      field.addEventListener("click", (event) => event.stopPropagation());
+      field.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); keep(); }
+        if (event.key === "Escape") draw();
+      });
+      box.classList.remove("ach-note--empty");
+      const buttons = make("div", "ach-note-buttons");
+      buttons.append(save, cancel, status);
+      box.replaceChildren(field, buttons);
+      field.focus();
+    };
+    draw();
+    const redraw = () => {
+      if (!box.isConnected) document.removeEventListener("companion-notes", redraw);
+      else if (!box.querySelector("textarea")) draw();
+    };
+    document.addEventListener("companion-notes", redraw);
+    return box;
+  }
+
   function makeAchievementRow(item) {
     const secret = isSecret(item);
     const row = make("li", `achievement${item.achieved ? " achievement--unlocked" : ""}${secret ? " achievement--secret" : ""}`);
@@ -16450,6 +16531,8 @@
     text.append(make("span", "achievement-name", secret ? "Hidden achievement" : item.name),
       make("span", "achievement-description", secret ? "Click to see what it is"
         : item.description || (item.hidden ? "Steam doesn't share a description for this one." : "")));
+    const noteApp = Number(new URLSearchParams(location.search).get("app")) || 0;
+    if (noteApp && !secret && api.enabled && api.signedIn()) text.appendChild(makeCompanionNote(noteApp, item.id));
     row.appendChild(text);
 
     // Said in words, not only in tooltips (a phone has no hover): the points, how many players have it, when you got it.

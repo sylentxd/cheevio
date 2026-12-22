@@ -43,7 +43,17 @@
                                                               or recovery hash, no tokens, no passkeys' keys)
      app-allow        { code }               → {}            the Cheevio Companion app on a PC may sign in (the code it shows)
      app-sync         { companion }          → { companion, name }   the app's own stars, goals and notes: the newer of the
-                                                              two (by its "at") is kept and comes back. Only the app writes them.
+                                                              two (by its "at") is kept and comes back. Only the app writes them
+                                                              (and companion-note, one note from the site).
+     app-unlock       { appid, id, time }    → { kept }      an unlock the app just saw (Unix seconds): the home page's "Just
+                                                              unlocked" for APP_UNLOCK_DAYS. Its name and picture come from Steam;
+                                                              only fresh ones (APP_UNLOCK_FRESH) are kept. No points: Steam's own
+                                                              answer still counts them, as ever.
+     app-friends      { appid, have }        → { unlocks: [{ name, ach, achName, icon, at }], have: { <ach id>: [names] } }
+                                                              what the people it follows and its friends unlocked in that game
+                                                              lately, through the app; have (asked for): who has which, as
+                                                              Cheevio last loaded their games. Only those whose Steam side it sees.
+     companion-note   { appid, id, text }    → { companion } one of the app's notes, written on the site (empty: gone)
      logout           {}                     → {}
      delete           {}                     → { hunter }                      everything about the account, gone */
 
@@ -72,11 +82,17 @@ const BODY_MAX = 96 * 1024;
 // Signing in and making accounts: the actions that get the stricter limit per minute (see cheevio.js).
 export const ACCOUNT_STRICT = ["register-options", "register-verify", "login-options", "login-verify", "recover",
   "passkey-options", "passkey-verify", "passkey-remove", "recovery-new", "steam-code", "steam-verify", "register-password", "login-password", "password-set", "rename", "export", "app-start"];
-const FRESH_SECONDS = 15 * 60;
+const FRESH_SECONDS = 15 * 60;   // a first password, added to a passkey account: only this soon after signing in
 const APP_LINK_SECONDS = 10 * 60;   // an app's sign-in code: allowed within this, or asked for again
 const APP_LINKS_MAX = 1000;         // codes waiting at once, at most (each is a row till it runs out)
-const APP_ACTIONS = ["app-sync", "logout"];   // all the app's sign-in may do
-const COMPANION_MAX = 48 * 1024;    // the app's stars, goals and notes, at most (JSON text)   // a first password, added to a passkey account: only this soon after signing in
+const APP_ACTIONS = ["app-sync", "app-unlock", "app-friends", "logout"];   // all the app's sign-in may do
+const COMPANION_MAX = 48 * 1024;    // the app's stars, goals and notes, at most (JSON text)
+const NOTE_MAX = 300;               // one of the app's notes on an achievement, at most (characters; the app's NOTE_MAX)
+const APP_UNLOCK_FRESH = 60 * 60;   // an unlock older than this when the app tells it isn't news
+const APP_UNLOCK_DAYS = 7;          // the app's unlocks are kept this long
+const APP_UNLOCKS_AN_HOUR = 60;     // one account's, at most (a game that hands out dozens at once still fits)
+const APP_FRIENDS = 40;             // people looked at for app-friends, at most
+const LIVE_UNLOCKS = 5;             // the home page's "Just unlocked", at most
 const HUNT_NEXT = 4;            // locked achievements shown under a pinned game when none are picked ("Hunting right now")
 const PERFECT_WALL_SHOWN = 8;   // perfect games on an Overview's wall (cheevio.js: PERFECT_WALL; the last place: "+N more")
 const OLD_NAME_SECONDS = 30 * 86400;   // a name given up (renamed, or the account deleted) stays held this long: old ?p= links don't open a stranger
@@ -167,6 +183,18 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
           icon: /^https:\/\//.test(item.icon) ? item.icon : "", percent: item.percent ?? null }));
       }
     }
+    // An unlock the app tells: its name, picture and game from Steam (never the app's word for them).
+    delete body.found;
+    if (action === "app-unlock") {
+      const appid = Number(body.appid);
+      const fits = Number.isInteger(appid) && appid > 0 && appid < 1e10;
+      const [all, games] = fits ? await Promise.all([Promise.resolve(helpers.achievements?.(appid)).catch(() => null),
+        Promise.resolve(helpers.games?.([appid])).catch(() => null)]) : [null, null];
+      const item = all?.find((it) => it.id === String(body.id ?? ""));
+      if (!item) return json({ error: "That game doesn't have this achievement." }, 404, headers);
+      body.found = { name: String(item.name).slice(0, 120), icon: /^https:\/\//.test(item.icon) ? item.icon : "",
+        percent: Number.isFinite(item.percent) ? item.percent : null, game: String(games?.[appid]?.name ?? "").slice(0, 200) };
+    }
     // Passwords: hashed here, so the store only ever gets (and keeps) the hash. See passwords.js.
     if (["register-password", "login-password", "password-set"].includes(action)) {
       const ready = await withPasswordHashes(action, body, store, token, env);
@@ -223,6 +251,16 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     if (action === "delete" && answer.body?.hunter) await helpers.dropHunter?.(answer.body.hunter);
     if (action === "profile" && answer.body?.profile && (!answer.status || answer.status === 200)) await freshenProfile(store, answer.body.profile, helpers);
     if (answer.unlocked) await markUnlocked(answer.body, answer.unlocked, helpers);
+    // Who has which of the game's achievements, among the app's friends (as Cheevio last loaded their games).
+    if (answer.friendSteam) {
+      const appid = Number(body.appid);
+      const have = {};
+      await Promise.all(answer.friendSteam.map(async ({ name, steamid }) => {
+        const kept = await Promise.resolve(helpers.steamProgress?.(steamid, [appid])).catch(() => null);
+        for (const id of kept?.[appid]?.have ?? []) (have[id] ??= []).push(name);
+      }));
+      if (body.have) answer.body.have = have;
+    }
     if (!answer.status || answer.status === 200) await withSteam(action, answer.body, helpers);
     return json(action === "delete" ? {} : answer.body, answer.status ?? 200, headers);
   } catch (error) {
@@ -608,6 +646,10 @@ export class Accounts extends DurableObject {
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'scope'").toArray().length) this.sql.exec("ALTER TABLE sessions ADD COLUMN scope TEXT");
     // An app's sign-in code: the SHA-256 of its secret, and the account once allowed.
     this.sql.exec("CREATE TABLE IF NOT EXISTS app_links (code TEXT PRIMARY KEY, secret TEXT, created INTEGER, account TEXT)");
+    // Unlocks the app told (app-unlock), with their name, picture and game as Steam has them; at: when (Unix seconds).
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS app_unlocks (account TEXT, appid INTEGER, ach TEXT, name TEXT, icon TEXT, percent REAL,
+      game TEXT, at INTEGER, PRIMARY KEY (account, appid, ach))`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS app_unlocks_at ON app_unlocks (at)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS challenges (
       id TEXT PRIMARY KEY, challenge TEXT, kind TEXT, account TEXT, name TEXT, user_id TEXT, expires INTEGER)`);
     socialTables(this.sql);
@@ -770,6 +812,9 @@ export class Accounts extends DurableObject {
       case "save": return this.save(account, body, now);
       case "app-allow": return this.appAllow(account, body, now);
       case "app-sync": return this.appSync(account, body, now);
+      case "app-unlock": return this.appUnlock(account, body, now);
+      case "app-friends": return this.appFriends(account, body, now);
+      case "companion-note": return this.companionNote(account, body, now);
       case "passkey-options": return this.passkeyOptions(account, rpID, now);
       case "passkey-verify": return this.passkeyVerify(account, body, origin, rpID, now, device);
       case "passkeys": return { body: { passkeys: await this.passkeysOf(account) } };
@@ -1187,6 +1232,67 @@ export class Accounts extends DurableObject {
       this.sql.exec("UPDATE accounts SET data = ?, version = version + 1, synced = ? WHERE id = ?", text, now, account.id);
     }
     return { body: { companion: data.companion ?? null, name: account.name } };
+  }
+
+  /** One unlock the app just saw (body.found: its name, picture and game, looked up by accountRequest). */
+  appUnlock(account, body, now) {
+    const { found } = body;
+    const appid = Number(body.appid);
+    const time = Number(body.time) || now;
+    if (!found || !Number.isInteger(appid)) return { status: 400, body: { error: "No such achievement." } };
+    if (time < now - APP_UNLOCK_FRESH || time > now + 60) return { body: { kept: false } };
+    this.sql.exec("DELETE FROM app_unlocks WHERE at < ?", now - APP_UNLOCK_DAYS * 86400);
+    if (this.sql.exec("SELECT COUNT(*) AS n FROM app_unlocks WHERE account = ? AND at > ?", account.id, now - 3600).toArray()[0].n >= APP_UNLOCKS_AN_HOUR) {
+      return { status: 429, body: { error: "That's a lot of unlocks: wait a while." } };
+    }
+    this.sql.exec("INSERT OR IGNORE INTO app_unlocks (account, appid, ach, name, icon, percent, game, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      account.id, appid, String(body.id), found.name, found.icon, found.percent, found.game, Math.min(time, now));
+    return { body: { kept: true } };
+  }
+
+  /**
+   * What the people this account follows, and its friends, did in one game: their unlocks through the app in the last hour,
+   * and (body.have) their Steam profiles, for accountRequest to look up who has which. Only those whose Steam side it sees.
+   */
+  appFriends(account, body, now) {
+    const appid = Number(body.appid);
+    if (!Number.isInteger(appid) || appid <= 0) return { status: 400, body: { error: "No such game." } };
+    const people = this.sql.exec(`SELECT * FROM accounts WHERE id IN (SELECT followee FROM follows WHERE follower = ?1
+      UNION SELECT CASE WHEN a = ?1 THEN b ELSE a END FROM friends WHERE (a = ?1 OR b = ?1) AND status = 'friends') LIMIT ?2`, account.id, APP_FRIENDS)
+      .toArray().filter((row) => this.seesSteam(row, account));
+    const names = new Map(people.map((row) => [row.id, row.name]));
+    const unlocks = names.size ? this.sql.exec(`SELECT account, ach, name, icon, at FROM app_unlocks WHERE appid = ? AND at > ?
+      AND account IN (SELECT value FROM json_each(?)) ORDER BY at DESC LIMIT 10`, appid, now - 3600, JSON.stringify([...names.keys()])).toArray()
+      .map((row) => ({ name: names.get(row.account), ach: row.ach, achName: row.name, icon: row.icon, at: row.at * 1000 })) : [];
+    const steam = body.have ? people.filter((row) => /^7656\d{13}$/.test(row.steamid ?? "")).map((row) => ({ name: row.name, steamid: row.steamid })) : [];
+    return { body: { unlocks }, friendSteam: steam };
+  }
+
+  /** One of the app's notes, written on the site: the app takes it at its next sync (newer "at"). */
+  companionNote(account, body, now) {
+    const appid = Number(body.appid);
+    const id = String(body.id ?? "");
+    if (!Number.isInteger(appid) || appid <= 0 || !/^[\w.-]{1,100}$/.test(id)) return { status: 400, body: { error: "No such achievement." } };
+    let data = {};
+    try { data = JSON.parse(account.data || "{}") ?? {}; } catch { /* nothing kept yet */ }
+    const companion = data.companion ?? { hunts: {}, goals: {}, notes: {}, at: 0 };
+    const text = String(body.text ?? "").trim().slice(0, NOTE_MAX);
+    companion.notes = { ...(companion.notes ?? {}) };
+    if (text) companion.notes[`${appid}:${id}`] = text; else delete companion.notes[`${appid}:${id}`];
+    companion.at = Math.max(now * 1000, (companion.at ?? 0) + 1);
+    const clean = cleanCompanion(companion, now);
+    if (!clean) return { status: 413, body: { error: "That's too much to keep." } };
+    data.companion = clean;
+    const textAll = JSON.stringify(data);
+    if (textAll.length > DATA_MAX) return { status: 413, body: { error: "That's too much to keep." } };
+    this.sql.exec("UPDATE accounts SET data = ?, version = version + 1 WHERE id = ?", textAll, account.id);
+    return { body: { companion: clean } };
+  }
+
+  /** The home page's "Just unlocked": the latest unlocks the app told, of accounts that show their Steam side to everyone. */
+  liveUnlocks() {
+    return this.sql.exec(`SELECT a.name, u.appid, u.name AS achName, u.icon, u.percent, u.game, u.at FROM app_unlocks u JOIN accounts a ON a.id = u.account
+      WHERE a.steam_show = 'everyone' ORDER BY u.at DESC LIMIT ?`, LIVE_UNLOCKS).toArray();
   }
 
   async newSession(accountId, now) {
