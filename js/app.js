@@ -10925,8 +10925,6 @@ Type the name to confirm:`) !== row.name) return;
       header.querySelector(".player-text").appendChild(form);
       compare.setAttribute("aria-expanded", "true");
     }
-    const scoreBadge = make("span", "score-badge");
-    header.querySelector(".player-title").appendChild(scoreBadge);   // last: after the level and the flairs
     const stats = make("section", "stats");
     const status = make("div", "status");
     const since = make("section", "since");
@@ -10966,7 +10964,6 @@ Type the name to confirm:`) !== row.name) return;
       hunt.render(summaries);
       games.render(summaries);
       updateShareButton(shareButton, profile);
-      updateScoreBadge(scoreBadge, profile);
       refresh.update();
     };
     render();
@@ -11165,16 +11162,63 @@ Type the name to confirm:`) !== row.name) return;
 
   // --- Hunt Score (js/score.js) -------------------------------------------------------------------------
 
-  /** The "Hunt Score" stat tile; the tooltip says how it's counted. */
+  /** The Hunt Score, first and biggest of the stats: the points, then (scorePlace) the place on the scoreboard and
+   *  how far the next one is. The tooltip says how it's counted. */
   function makeScoreTile(summaries) {
     const total = summaries.reduce((sum, game) => {
       const list = player.progress.get(game.appid);
       return list ? sum + score.game(list).total : sum;
     }, 0);
     const item = make("div", "stat stat--score");
-    item.append(make("span", "stat-value", format.number(total)), make("span", "stat-label", "Hunt Score"));
+    const top = make("span", "score-top");
+    const points = make("span", "score-points");
+    points.append(make("span", "stat-value", format.number(total)), make("span", "stat-label", "Hunt Score"));
+    top.appendChild(points);
+    item.appendChild(top);
     item.title = SCORE_RULES;
+    const profile = player.profile;
+    if (!api.enabled || !profile?.steamid) return item;
+    const done = player.checked >= profile.games.length;
+    const answer = scorePlace(profile.steamid, done);
+    // (Known already: drawn at once, so the tile doesn't blink each time more games come in.)
+    if (answer.known) drawScorePlace(item, top, answer.known, done ? total : 0);
+    else answer.then((known) => { if (item.isConnected && known) drawScorePlace(item, top, known, done ? total : 0); });
     return item;
+  }
+
+  // A player's place on the scoreboard: asked once per page load, and again once all their games are in (someone new
+  // is only on it then). `known` on the promise: its answer, once here. Nothing for one who's hidden or not on it.
+  const scorePlaces = new Map();   // "steamid|done" → the promise of { me, total } or null
+  function scorePlace(steamid, done) {
+    const key = `${steamid}|${done}`;
+    if (!scorePlaces.has(key)) {
+      const asked = api.scoreboard(1, steamid).then(({ me, total }) => (Number.isInteger(me?.rank) ? { me, total } : null))
+        .catch(() => { scorePlaces.delete(key); return null; });
+      asked.then((known) => { asked.known = known; });
+      scorePlaces.set(key, asked);
+    }
+    return scorePlaces.get(key);
+  }
+
+  /** The place, and the points to the next one. `total`: their score as counted here (0: still counting, the board's then). */
+  function drawScorePlace(item, top, { me, total: hunters }, total) {
+    const place = makeNavLink("score-place", { board: "" });
+    place.title = "See the scoreboard";
+    place.append(make("strong", "", `#${format.number(me.rank)}`),
+      make("span", "stat-label", hunters >= me.rank ? `of ${format.number(hunters)} hunters` : "on the scoreboard"));
+    top.appendChild(place);
+    const next = (me.above ?? []).find((entry) => entry.rank === me.rank - 1);
+    const line = make("span", "score-next");
+    if (me.rank === 1) line.append("Top of the scoreboard");
+    else if (next?.score > 0) {
+      const mine = Math.max(total, me.score ?? 0);
+      const left = next.score - mine + 1;
+      const bar = makeProgressBar(Math.max(2, Math.min(100, (mine / next.score) * 100)), "score-bar");
+      item.appendChild(bar);
+      if (left > 0) line.append(make("strong", "", format.number(left)), ` to pass ${next.name || "the next hunter"}`);
+      else line.append(`Enough to pass ${next.name || "the next hunter"}`);
+    } else return;
+    item.appendChild(line);
   }
 
   /** The player's Hunt Score from the games loaded so far. */
@@ -11192,14 +11236,6 @@ Type the name to confirm:`) !== row.name) return;
 
   const SCORE_RULES = "Each achievement is worth 10 points if everyone has it, up to 70 if 0.1% of players "
     + "or fewer do (20 more for every ten times rarer). A perfect game earns 25% on top, and so does each finished extra set (DLC).";
-
-  /** The points, then "Hunt Score" ("214,530 HUNT SCORE"); the tooltip says how it's counted. */
-  function updateScoreBadge(badge, profile) {
-    const total = playerScore(profile);
-    const done = player.checked >= profile.games.length;
-    badge.replaceChildren(make("span", "score-value", format.number(total)), make("span", "score-label", "Hunt Score"));
-    badge.title = `Hunt Score: ${format.number(total)}${done ? "" : ", still counting"}.\n\n${SCORE_RULES}`;
-  }
 
   // Flairs shown after a player's name (Developer, Friend of Cheevio), by SteamID64 (so they follow the account, not its custom URL).
   const FLAIRS = {
@@ -11384,7 +11420,7 @@ Type the name to confirm:`) !== row.name) return;
     const title = make("div", "player-title");
     title.append(make("h1", "player-name", profile.name || "Steam player"));
     if (profile.steamid) title.appendChild(makeMineHeart(profile));
-    // The country first, then the Steam level, then flairs (Developer, VIP); the Hunt Score pill goes last.
+    // The country first, then the Steam level, then flairs (Developer, VIP).
     const country = makeCountryBadge(profile.country);
     if (country) title.appendChild(country);
     if (Number.isInteger(profile.level)) title.appendChild(makeLevelBadge(profile.level));
@@ -11401,11 +11437,7 @@ Type the name to confirm:`) !== row.name) return;
     text.appendChild(links);
     header.appendChild(text);
     // The weekly challenge's honours (the crown, rosettes) come with the player's history (/history).
-    // (before the Hunt Score pill, which stays last)
-    const place = (element) => {
-      const score = title.querySelector(".score-badge");
-      score ? title.insertBefore(element, score) : title.appendChild(element);
-    };
+    const place = (element) => title.appendChild(element);   // (the rosettes stay at the line's far right: CSS)
     const honour = (data) => {
       checkOwnHonours(profile, data);
       if (data?.now?.games >= EXPEDITION_LIBRARY && !boardCollectors.has(profile.steamid)) {
@@ -11797,12 +11829,13 @@ Type the name to confirm:`) !== row.name) return;
     perfectButton.title = perfectTile.title;
     perfectButton.append(...perfectTile.childNodes);
     perfectButton.addEventListener("click", onPerfect);
+    box.classList.add("stats--profile");   // (its first tile, the Hunt Score, is a wide one)
     box.replaceChildren(
+      makeScoreTile(summaries),
       perfectButton,
       tile(format.number(unlocked), unlocked === 1 ? "Achievement" : "Achievements"),
       tile(format.completion(average), "Avg. completion", "Average completion of the games you've started"),
       tile(format.number(started.length), started.length === 1 ? "Game started" : "Games started", "Games with at least one achievement"),
-      makeScoreTile(summaries),
       makeValueTile(value, summaries, perfect),
       makePlaytimeBar(summaries, perfect),
     );
@@ -12324,7 +12357,7 @@ Type the name to confirm:`) !== row.name) return;
     const done = expeditionDone(player, profile) || boardCollectors.has(profile.steamid);   // (the board's: not lost while it loads)
     if (done && !has) {
       const flair = makeHoardFlair();
-      const score = title.querySelector(".score-badge, .hunt-score");
+      const score = title.querySelector(".medals");
       score ? title.insertBefore(flair, score) : title.appendChild(flair);
     } else if (!done && has) {
       has.remove();
@@ -14076,8 +14109,8 @@ Type the name to confirm:`) !== row.name) return;
   // --- One game ---------------------------------------------------------------------------------------
 
   const GAME_SORTS = [
+    ["missing", "Missing first"],   // the default: what's left, the easiest first (the most players have it), then what you have
     ["unlocked", "Unlocked first"],
-    ["missing", "Missing first"],   // what's left, the easiest first (the most players have it), then what you have
     ["rarest", "Rarest first"],
     ["common", "Most common first"],
   ];
@@ -14342,8 +14375,8 @@ Type the name to confirm:`) !== row.name) return;
     }
     const section = make("section", "achievements");
     if (!achievements.length) return section;
-    let sortBy = memory.get(GAME_SORT_KEY, "unlocked");
-    if (!GAME_SORTS.some(([id]) => id === sortBy)) sortBy = "unlocked";
+    let sortBy = memory.get(GAME_SORT_KEY, "missing");
+    if (!GAME_SORTS.some(([id]) => id === sortBy)) sortBy = "missing";
 
     // Show (all, unlocked, locked, hidden), a search over names and descriptions, and the sort, as on
     // the games list. A filter with nothing in it isn't offered (a game not owned has nothing unlocked).

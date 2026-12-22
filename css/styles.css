@@ -816,7 +816,7 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .player-mine.is-on { color: #ff5c86; }
 .player-mine.is-on .again-pin-fill { fill: currentColor; }
 @media (prefers-reduced-motion: reduce) { .player-mine:hover, .player-mine:focus-visible { transform: none; } }
-.player-title .medals, .board-line .medals { order: 1; margin-left: auto; }   /* (after the Hunt Score pill, added later) */
+.player-title .medals, .board-line .medals { order: 1; margin-left: auto; }   /* (after flairs added later) */
 .player-text { flex: 1; min-width: 0; }   /* the whole width, so the line has a far right */
 .medal--empty { color: var(--text-muted); opacity: 0.55; }
 .medal--empty .medal-icon { filter: none; }
@@ -954,29 +954,12 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
   cursor: default;
 }
 .country-badge .flag { cursor: inherit; }
-/* Hunt Score (js/score.js) next to the level: the points, then "Hunt Score". */
-.score-badge {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.15rem 0.65rem;
-  border: 1px solid var(--line-hover);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
-  cursor: help;
-}
-.score-badge:empty { display: none; }
-.score-value { color: var(--text); font-weight: 600; }
 .score-label { color: var(--text-muted); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.68rem; }
 /* Three flairs or more: a tighter line with the board's smaller flairs, so the rosettes stay on it. */
 .player-title:has(.flair ~ .flair ~ .flair) { column-gap: 0.4rem; }
 .player-title:has(.flair ~ .flair ~ .flair) .flair { padding-inline: 0.5rem; font-size: 0.65rem; }
 .player-title:has(.flair ~ .flair ~ .flair) .medals { gap: 0.4rem; padding-inline: 0.55rem; }
-.player-title:has(.flair ~ .flair ~ .flair) :is(.country-badge, .level-badge, .score-badge) { padding-inline: 0.45rem; font-size: 0.7rem; }
-.player-title:has(.flair ~ .flair ~ .flair) .score-label { font-size: 0.62rem; }
+.player-title:has(.flair ~ .flair ~ .flair) :is(.country-badge, .level-badge) { padding-inline: 0.45rem; font-size: 0.7rem; }
 .player-links { margin: 0.25rem 0 0; font-size: 0.8125rem; }
 .player-links a { color: var(--text-muted); text-decoration: none; }
 .player-links a:hover { color: var(--text-soft); }
@@ -3532,8 +3515,11 @@ a.challenge-name:hover { color: var(--perfect); }
 @media (max-width: 640px) { .feats-grid { grid-template-columns: minmax(0, 1fr); } }
 .feat {
   position: relative; display: flex; align-items: center; gap: 0.85rem; padding: 0.9rem 1rem;
-  border: 1px solid var(--line); border-radius: 12px; background: #0a0a0a; opacity: 0.6;
+  border: 1px solid var(--line); border-radius: 12px; background: #0a0a0a;
 }
+/* Still locked: only the picture is dim. The words say how to get it, so they stay easy to read. */
+.feat:not(.feat--on) .feat-name { color: #d0d0d0; }
+.feat:not(.feat--on) .feat-text { color: #a8a8a8; }
 .feat-icon { flex: none; display: grid; place-items: center; width: 2.8rem; height: 2.8rem; border-radius: 10px; color: #3a3a3a; background: #141414; }
 .feat-icon svg { width: 1.7rem; height: 1.7rem; }
 /* The drawn achievement pictures (js/feat-icons.js): a touch bigger, with a soft fill (.a) and a solid one (.s). */
@@ -3548,7 +3534,7 @@ a.challenge-name:hover { color: var(--perfect); }
 .feat-bar { margin-top: 0.4rem; }
 .feat-count { position: absolute; top: 0.8rem; right: 1rem; color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
 .feat--secret .feat-name { letter-spacing: 0.15em; color: var(--text-muted); }
-.feat--on { opacity: 1; border-color: color-mix(in srgb, var(--brand) 40%, transparent); background: linear-gradient(135deg, #160910, #0a0a0a 70%); }
+.feat--on { border-color: color-mix(in srgb, var(--brand) 40%, transparent); background: linear-gradient(135deg, #160910, #0a0a0a 70%); }
 .feat--on .feat-icon { color: #ff5c86; background: color-mix(in srgb, var(--brand) 18%, transparent); }
 .feat--rare { border-color: rgba(255, 207, 92, 0.5); background: linear-gradient(135deg, #1d1608, #0a0a0a 70%); }
 .feat--rare .feat-icon { color: #ffcf5c; background: rgba(255, 207, 92, 0.14); }
@@ -4440,7 +4426,6 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 
 /* A Cheevio account's picture: its first three letters on its name's gradient (drawInitials in app.js). */
 
-.feat--secret:has(.feat-clue) { opacity: 1; }
 .feat--secret:has(.feat-clue) .feat-text { color: var(--text-soft); }
 .feat-clue { margin-right: 0.45rem; padding: 0.05rem 0.4rem; border: 1px solid color-mix(in srgb, var(--legendary) 45%, transparent); border-radius: 999px; color: var(--legendary); font-size: 0.66rem; font-weight: 600; }
 /* Card titles with a picture (makeCardTitle), and the two highlighted cards (--accent). */
@@ -4836,21 +4821,23 @@ span.helped { padding-left: 0; border-color: transparent; color: var(--text-mute
 
 /* A long comment in the bell: its first lines (the whole of it is a click away). */
 .bell-panel-list .alert-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-/* Phones: flairs stay clear of the score, and an unlock's date of the achievement's words. */
+/* Phones: scoreboard and achievement rows take the page's whole width, with their numbers on a line under the words
+   instead of in a column beside them. (Nothing important ends up at the right edge, where the back-to-top button floats.) */
 @media (max-width: 560px) {
-  .board-score { min-width: 0; padding-right: 0; }
-  .board-row { padding-right: 0.6rem; }
+  main :is(.achievement-list, .board-list) { padding-right: 0; }
+  .board-row, .board-row--1, .board-row--2 { grid-template-columns: 2rem 2.75rem minmax(0, 1fr); gap: 0.2rem 0.7rem; padding: 0.7rem 0.75rem; }
+  .board-row .board-avatar { width: 2.75rem; height: 2.75rem; }
+  .board-who { display: contents; }
+  .board-place, .board-row > :nth-child(2) { grid-row: 1 / span 3; }
+  .board-line { grid-area: 1 / 3; }
   .board-line > * { max-width: 100%; box-sizing: border-box; }
-  .board-line .flair { overflow: hidden; padding-left: 0.4rem; padding-right: 0.4rem; font-size: 0.58rem; letter-spacing: 0; }
-  .achievement-when { max-width: 5.6rem; white-space: normal; text-align: right; }
-  .achievement { gap: 0.5rem; }
-  .achievement-text { overflow-wrap: break-word; }
-}
-@media (max-width: 374px) {
-  .achievement { grid-template-columns: 2.4rem minmax(0, 1fr) auto auto; gap: 0.4rem; }
-  .achievement-icon { width: 2.4rem; height: 2.4rem; }
-  .achievement-when { max-width: 4rem; }
-  .achievement-text { overflow-wrap: anywhere; }
+  .board-score { grid-area: 2 / 3; display: flex; align-items: baseline; justify-self: start; gap: 0.4rem; min-width: 0; padding: 0; text-align: left; }
+  .board-meta { grid-area: 3 / 3; }
+  .achievement { grid-template-columns: 3rem minmax(0, 1fr) auto; gap: 0.35rem 0.7rem; padding: 0.7rem; }
+  .achievement-icon { grid-row: 1 / span 2; align-self: start; }
+  .achievement-text { grid-column: 2 / -1; overflow-wrap: break-word; }
+  .achievement-side { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 0 0.7rem; }
+  .achievement-tools { grid-column: 3; align-self: end; }
 }
 
 /* The menu in the bar that stays: never taller than the window. */
@@ -4919,3 +4906,27 @@ body:has(.board-stick--on) .unlock-toast { bottom: calc(5rem + env(safe-area-ins
 .why-folds { width: min(100%, 52rem); margin: 3rem auto 0; }
 .why-fold-title { margin: 0; font-size: 1.05rem; font-weight: 600; }
 .why-fold > section { width: auto; margin: 0; padding: 0.3rem 1.1rem 1.2rem; }
+
+/* The Hunt Score, first and biggest of a profile's stats (js/app.js: makeScoreTile): the points, the place on the
+   scoreboard, and a bar to the next place. */
+.stats--profile { grid-template-columns: 2fr repeat(5, minmax(0, 1fr)); }
+/* ("3 with extra sets left": on two lines when the tile is narrow) */
+.stats--profile > .stat--link:not(.stat--value) .stat-extra { white-space: normal; }
+.stat--score { min-width: 0; border-color: rgba(255, 92, 134, 0.5); background: linear-gradient(135deg, rgba(170, 0, 48, 0.28), rgba(170, 0, 48, 0.04) 70%), var(--panel); }
+.stat--score .stat-value { color: #ff8aa8; font-size: 2rem; line-height: 1.15; }
+.score-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.score-points { display: grid; gap: 0.25rem; }
+.score-place { display: grid; gap: 0.25rem; color: inherit; text-align: right; text-decoration: none; }
+.score-place strong { font-size: 1.6rem; font-weight: 700; line-height: 1.44; font-variant-numeric: tabular-nums; }
+.score-place:hover strong, .score-place:focus-visible strong { color: #ff8aa8; }
+.score-bar { margin-top: 0.2rem; }
+.score-bar > * { background: linear-gradient(90deg, var(--brand), #ff5c86); }
+.score-next { overflow: hidden; color: var(--text-soft); font-size: 0.8rem; text-overflow: ellipsis; white-space: nowrap; }
+.score-next strong { color: var(--text); }
+/* Three or two in a row: the score has a row of its own, and the library value fills what's left of the last. */
+@media (max-width: 900px) {
+  .stats--profile { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stats--profile > .stat--score { grid-column: 1 / -1; }
+  .stats--profile > .stat--value { grid-column: span 2; }
+}
+@media (max-width: 560px) { .stats--profile { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
