@@ -9737,7 +9737,7 @@
       row.append(makeZoomable(image), caption);
       shots.appendChild(row);
     }
-    shots.appendChild(make("p", "why-note", "Screenshots with a made-up game."));
+    shots.appendChild(make("p", "why-note", "Shown over Phantom Blade Zero."));
 
     const faq = make("section", "why-faq");
     faq.appendChild(make("h2", "why-heading", "Good to know"));
