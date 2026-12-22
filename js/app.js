@@ -9662,7 +9662,7 @@
 
   // --- Companion (?companion): the Windows app ---------------------------------------------------------------
 
-  const COMPANION_DOWNLOAD = "https://github.com/sylentxd/companion/releases/latest";
+  const COMPANION_DOWNLOAD = "https://github.com/sylentxd/companion/releases/latest/download/Cheevio-Companion-setup.exe";   // the newest installer itself
   const COMPANION_FEATURES = [
     [whyIcon('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>'),
       "Knows what you're playing", "Start a Steam game and the companion shows it: your progress and the achievements you have left, rarest first."],
@@ -9694,6 +9694,7 @@
   /** The download button, drawn as a keyboard key (css: .companion-download). */
   function makeCompanionDownload() {
     const link = makeLink("companion-download", COMPANION_DOWNLOAD, "");
+    link.removeAttribute("target");   // a download: no empty new tab
     link.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5l7.5-1v7H3zM11.5 4.3L21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>';   // our own SVG
     link.appendChild(make("span", "", "Download for Windows"));
     return link;
