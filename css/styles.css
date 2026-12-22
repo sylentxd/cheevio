@@ -166,7 +166,7 @@ html:not(.in-app) { scroll-padding-top: 6rem; }   /* (what a link jumps to stops
 .topbar-slider--on { opacity: 1; transform: scaleX(1); }
 @media (prefers-reduced-motion: reduce) { .topbar-slider { transition: none; } }
 
-/* The logo: "cheevio" with its ring "o" (assets/logo/cheevio-lowercase-for-dark-bg.svg), sized by the .logo's font size. */
+/* The logo: "cheevio" with its flame "o" (assets/logo/cheevio-lowercase-for-dark-bg.svg), sized by the .logo's font size. */
 .wordmark { display: block; height: 0.95em; width: auto; }
 
 /* Footer bar, as on Dealium: "Made by Sylent with ♥" exactly in the middle, "Report an issue" under it. */
@@ -3442,15 +3442,17 @@ a.challenge-name:hover { color: var(--perfect); }
 .hero-logo .hero-lockup { transition: transform 0.25s ease, filter 0.25s ease; }
 .hero-logo:hover .hero-lockup { transform: scale(1.015); filter: drop-shadow(0 0 18px color-mix(in srgb, var(--brand) 35%, transparent)); }
 .hero-logo--pop .hero-lockup { animation: logo-dip 0.2s ease-out; }
-/* You Spin Me Round (js/app.js: loadLogoRing): the "o" empties, fills all the way round, flashes, and goes back to the logo's arc. */
+/* You Spin Me Round (js/app.js: loadLogoRing): the "o" (the flame) spins once round its hole, flares, and settles.
+   Its hole's centre in the flame's box: 50% across, (700 - 243) / 722.6 down (assets/logo/: path.o). */
 .hero-o { cursor: pointer; pointer-events: all; }
-.hero-lockup--loading .hero-o-dash { animation: logo-ring-load 2.4s ease-in-out; }
+.hero-o-spin { transform-box: fill-box; transform-origin: 50% 63.24%; }
+.hero-lockup--loading .hero-o-spin { animation: logo-ring-load 2.4s ease-in-out; }
 @keyframes logo-ring-load {
-  0% { stroke-dasharray: var(--o-drawn); }
-  15% { stroke-dasharray: var(--o-empty); }
-  70% { stroke-dasharray: var(--o-full); filter: none; }
-  80% { stroke-dasharray: var(--o-full); filter: drop-shadow(0 0 60px #ff5c86); }
-  100% { stroke-dasharray: var(--o-drawn); filter: none; }
+  0% { transform: rotate(0); }
+  15% { transform: rotate(-25deg) scale(0.92); }
+  70% { transform: rotate(360deg) scale(1.08); filter: none; }
+  80% { transform: rotate(360deg) scale(1.08); filter: drop-shadow(0 0 60px #ff5c86); }
+  100% { transform: rotate(360deg); filter: none; }
 }
 @keyframes logo-dip { 0% { transform: scale(1); } 50% { transform: scale(0.98); } 100% { transform: scale(1); } }
 .logo-ring {

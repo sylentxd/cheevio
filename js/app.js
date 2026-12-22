@@ -1026,7 +1026,7 @@
 
   // --- Home -------------------------------------------------------------------------------------------
 
-  /** The big logo on the home page: the wordmark (assets/logo/cheevio-lowercase-for-dark-bg.svg). */
+  /** The big logo on the home page: the wordmark, its "o" a flame (assets/logo/cheevio-lowercase-for-dark-bg.svg). */
   function makeHeroTitle() {
     const title = make("h1", "hero-title");
     const lockup = make("img", "hero-lockup");
@@ -1048,8 +1048,8 @@
 
   /**
    * The home page logo drawn inline once its file is in (the picture until then, looking the same), so its "o"
-   * can be clicked on its own (logoClicked: You Spin Me Round). The arc gets an outer group to animate (a CSS
-   * transform would replace its own tilt), and a see-through disc over the whole "o" catches clicks in its hole.
+   * (the flame, path.o) can be clicked on its own (logoClicked: You Spin Me Round). The flame gets an outer group
+   * to spin, and a see-through copy filled through its hole (nonzero: both outlines run the same way) catches clicks.
    */
   async function inlineHeroLogo(picture) {
     try {
@@ -1058,25 +1058,14 @@
       const svg = new DOMParser().parseFromString(await response.text(), "image/svg+xml").documentElement;
       if (svg.nodeName !== "svg") return;
       svg.querySelector("title")?.remove();
-      const [track, arc] = svg.querySelectorAll("circle");
-      if (!track || !arc) return;
+      const flame = svg.querySelector("path.o");
+      if (!flame) return;
       const spin = document.createElementNS(svg.namespaceURI, "g");
-      spin.setAttribute("class", "hero-o-arc");
-      const tilt = document.createElementNS(svg.namespaceURI, "g");
-      tilt.setAttribute("transform", arc.getAttribute("transform") ?? "");
-      arc.removeAttribute("transform");
-      arc.setAttribute("class", "hero-o-dash");
-      // Its lengths, for the animation, from the file (whatever the logo's size): the arc as drawn, and the whole way round.
-      const full = 2 * Math.PI * Number(arc.getAttribute("r"));
-      const drawn = parseFloat(arc.getAttribute("stroke-dasharray")) || full * 0.66;
-      svg.style.setProperty("--o-drawn", `${drawn} ${full}`);
-      svg.style.setProperty("--o-empty", `0 ${drawn + full}`);
-      svg.style.setProperty("--o-full", `${full} 0`);
-      arc.replaceWith(spin);
-      tilt.appendChild(arc);
-      spin.appendChild(tilt);
-      const hit = track.cloneNode();
-      Object.entries({ class: "hero-o", fill: "transparent", stroke: "transparent" }).forEach(([key, value]) => hit.setAttribute(key, value));
+      spin.setAttribute("class", "hero-o-spin");
+      flame.replaceWith(spin);
+      spin.appendChild(flame);
+      const hit = flame.cloneNode();
+      Object.entries({ class: "hero-o", fill: "transparent", "fill-rule": "nonzero" }).forEach(([key, value]) => hit.setAttribute(key, value));
       svg.appendChild(hit);
       svg.setAttribute("class", "hero-lockup");
       svg.setAttribute("role", "img");
@@ -1087,13 +1076,13 @@
     }
   }
 
-  // You Spin Me Round: a click on the logo's "o" (the ring) loads it, empty to 100%, then back (css/styles.css,
-  // .hero-lockup--loading). Not a click for the counted ones (LOGO_UNLOCKS); one load at a time.
+  // You Spin Me Round: a click on the logo's "o" (the flame) spins it once round its hole, flaring as it goes
+  // (css/styles.css, .hero-lockup--loading). Not a click for the counted ones (LOGO_UNLOCKS); one spin at a time.
   function loadLogoRing(svg) {
     if (svg.classList.contains("hero-lockup--loading")) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return unlockSite("you-spin-me-round");
     svg.classList.add("hero-lockup--loading");
-    svg.querySelector(".hero-o-dash").addEventListener("animationend", () => {
+    svg.querySelector(".hero-o-spin").addEventListener("animationend", () => {
       svg.classList.remove("hero-lockup--loading");
       unlockSite("you-spin-me-round");
     }, { once: true });
@@ -12987,8 +12976,8 @@
   }
 
   /** Avatar, name, level, country and flairs; under them the Steam link and any `actions` (links, buttons). */
-  // Cheevio's ring (the logo's "o", assets/mark/) in the link's colour: a faint track, the arc in full.
-  const CHEEVIO_ICON = '<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="7.5"><circle cx="16" cy="16" r="11.25" opacity="0.3"/><circle cx="16" cy="16" r="11.25" stroke-linecap="round" stroke-dasharray="45.514 70.686" transform="rotate(-70.901 16 16)"/></svg>';
+  // Cheevio's flame (the logo's "o", assets/mark/) in the link's colour.
+  const CHEEVIO_ICON = '<svg viewBox="2698.6 -724.1 770.8 770.8" aria-hidden="true" fill="currentColor" fill-rule="evenodd"><path d="M3084 22.6A265.6 265.6 0 0 0 3349.6 -243C3349.6 -390 3250 -450 3200 -560C3180 -610 3190 -660 3215 -700C3110 -680 3020 -600 3000 -500C2970 -540 2960 -580 2975 -620C2880 -560 2818.4 -440 2818.4 -243A265.6 265.6 0 0 0 3084 22.6Z M3084 -375.8A132.8 132.8 0 1 0 3084.1 -375.8Z"/></svg>';
   // "On this day": a clock turning back (the day's unlocks in past years).
   const ON_THIS_DAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/><path d="M12 7v5l3 2"/></svg>';
   // Steam's mark (its "steam" logo glyph), drawn in the link's colour.

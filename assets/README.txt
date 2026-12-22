@@ -1,4 +1,4 @@
-cheevio logo kit · Outfit, sharp v, 75% ring · accent #AA0030
+cheevio logo kit · Outfit, sharp v, flame o · accent #AA0030
 
 logo/      full wordmark, lowercase (main) and capital C (alternate)
            for-dark-bg   light letters, for your black site
@@ -7,7 +7,7 @@ logo/      full wordmark, lowercase (main) and capital C (alternate)
            SVG = any size, letters are shapes (no font needed)
            PNG = 2000px wide, transparent
 
-mark/      the ring on its own (avatars, profile pictures, stickers)
+mark/      the flame on its own (avatars, profile pictures, stickers)
            SVG + 1024px PNG, same three colour versions
 
 favicon/   copy everything in here to your site's root folder
@@ -26,7 +26,6 @@ Paste into your site's <head>:
 
 Colours
   accent red      #AA0030
-  ring track      #2A2A2F on dark, #DADAD6 on light
   text            #EDEDED on dark, #111113 on light
   background      #070708
 
