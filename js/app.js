@@ -200,6 +200,7 @@
       else homeLink.setAttribute("aria-current", "page");
     }
     drawAppRecents();   // (the app's sidebar; no-op in a browser)
+    document.body.classList.toggle("is-home", ![...params.keys()].length);   // (it has its own big search: css)
     placeSlider();
     if (params.has("board")) return showBoard();
     if (params.has("why")) {   // the old address of the features page
@@ -2387,6 +2388,7 @@
   let syncing = null;
   // The Cheevio Companion app's notes on achievements ("appid:id" → text), as the account last had them: shown on game pages.
   let companionNotes = {};
+  let companionHunts = {};   // the achievements starred in the Companion app: { <appid>: [achievement ids] }
   let companionStars = null;   // how many achievements the app has starred (null: not known yet)
   let lastSyncAt = 0;   // when this page last synced (ms): the cheevos page doesn't again right after
   // This device's own: never synced (the rarity's told list goes with the hunter id; the last search and
@@ -2612,6 +2614,8 @@
         companionNotes = companion?.notes ?? {};
         document.dispatchEvent(new Event("companion-notes"));   // (game pages drawn before it came: their notes now)
         // The Companion app's cheevos: its stars, and what it saw itself (worker/accounts.js: cleanCompanion).
+        companionHunts = companion?.hunts ?? {};
+        document.dispatchEvent(new Event("companion-hunts"));   // (as the notes: pages drawn before it came)
         companionStars = companion ? Object.values(companion.hunts ?? {}).flat().length : null;
         if (Object.keys(companionNotes).length >= 10) unlockSite("dear-diary");
         if (companionStars >= 10) unlockSite("target-acquired");
@@ -6649,6 +6653,17 @@
    * signInUnder), so it can be linked to and Back closes it.
    */
   let signInUnder = null;
+  function showOgLeft(hero) {
+    if (!api.enabled) return;
+    (homeAnswer ? Promise.resolve(homeAnswer) : api.home([], "")).then((answer) => {
+      const { left = 0, total = 0 } = answer?.live?.og ?? {};
+      if (!(left > 0) || !hero.isConnected) return;
+      const line = make("p", "account-hero-og");
+      line.append(make("b", "live-og", "OG"), make("strong", "", format.number(left)), ` of ${format.number(total)} OG spots left`);
+      line.title = `The first ${format.number(total)} hunters get the OG tag on their profile`;
+      hero.appendChild(line);
+    }).catch(() => {});
+  }
   function openSignIn() {
     if (api.signedIn() || document.querySelector(".account-dialog")) return;
     const dialog = make("dialog", "account-dialog");
@@ -6677,6 +6692,7 @@
     shut.setAttribute("aria-label", "Close");
     shut.addEventListener("click", close);
     const hero = makeAccountHero();
+    showOgLeft(hero.element);
     dialog.append(shut, hero.element, makeAccountBox(close, toProfile, { popup: true, onName: hero.setName }));
     // A click on the dimmed page around it closes it too (not one that started inside, e.g. selecting text).
     let downOutside = false;
@@ -6720,6 +6736,7 @@
 
   // The cheevos page's open groups, while Cheevio stays open in this tab.
   const openFeatGroups = new Set(["Getting around"]);
+  const openSecrets = new Set();   // the lists whose "9 hidden" row is open
 
   // Good first ones: [id, what to do, where].
   const FIRST_FEATS = [["first-hunt", "Open any profile", {}], ["lurker", "Open the scoreboard", { board: "" }],
@@ -6845,6 +6862,31 @@
     const body = make("div", "feats-body");
     const empty = make("p", "games-empty feats-empty", "Nothing here yet.");
     let filterNow = "all";
+    // The ones still "???": one row at the end of their list, until it's opened (or "Hidden" asks for them).
+    const foldSecrets = () => {
+      for (const row of body.querySelectorAll(".feats-secrets")) row.remove();
+      if (filterNow === "hidden") return;
+      for (const list of body.querySelectorAll(".feats-grid")) {
+        const key = list.closest(".feats-group")?.dataset.group ?? "";
+        const secrets = [...list.querySelectorAll(".feat--secret")].filter((li) => !li.hidden);
+        if (secrets.length < 2) continue;
+        const open = openSecrets.has(key);
+        for (const li of secrets) li.hidden = !open;
+        const row = make("li", "feats-secrets");
+        const button = make("button", "feats-secrets-button");
+        button.type = "button";
+        button.setAttribute("aria-expanded", String(open));
+        button.append(make("span", "feats-secrets-mark", "?"), make("strong", "", `${secrets.length} hidden`),
+          make("span", "feats-secrets-more", open ? "Hide the clues" : "Show the clues"));
+        button.addEventListener("click", () => {
+          if (open) openSecrets.delete(key); else openSecrets.add(key);
+          applyFilter(filterNow);
+          (body.querySelector(`.feats-group[data-group="${CSS.escape(key)}"]`) ?? body).querySelector(".feats-secrets-button")?.focus({ preventScroll: true });
+        });
+        row.appendChild(button);
+        list.appendChild(row);
+      }
+    };
     // Groups fold away under their heading. With a filter on they're all open: what it found is what you asked for.
     const foldAll = make("button", "feats-sort-button feats-fold-all");
     foldAll.type = "button";
@@ -6874,6 +6916,7 @@
       // A group with nothing left to show goes too.
       for (const section of body.querySelectorAll(".feats-group")) section.hidden = ![...section.querySelectorAll(".feat")].some((li) => !li.hidden);
       empty.hidden = items.some((li) => !li.hidden);
+      foldSecrets();
       foldGroups();
     };
     for (const [kind, label] of FEAT_FILTERS) {
@@ -7211,6 +7254,8 @@
     homeAnswer = answer;
     if (shelf()) decorateShelf(shelf(), answer);
     fillLive(live, answer);
+    clearInterval(viewTimer);
+    viewTimer = setInterval(() => refreshLive(live), LIVE_SECONDS * 1000);
     if (Number.isFinite(answer.players) && answer.players > 0) {
       const board = makeNavLink("", { board: "" });
       board.textContent = `${format.number(answer.players)} ${answer.players === 1 ? "hunter" : "hunters"}`;
@@ -7218,6 +7263,15 @@
       if (answer.games > 0) totals.append(` · ${format.number(answer.games)} games counted`);
       totals.title = "Steam profiles on Cheevio's scoreboard, and the games in their libraries";
     }
+  }
+
+  const LIVE_SECONDS = 180;   // "Updates every few minutes", while you're looking
+  async function refreshLive(live) {
+    if (!live.isConnected) return clearInterval(viewTimer);
+    if (document.hidden || live.matches(":hover, :focus-within")) return;   // (never under your finger: the next time)
+    let answer;
+    try { answer = await api.home([], ""); } catch { return; }   // (what's there stays)
+    if (live.isConnected && !live.matches(":hover, :focus-within")) fillLive(live, answer);
   }
 
   // --- Live on Cheevio: the home page's three lists (People, Hunts, Around Cheevio), from /home and the pulse ---------
@@ -7479,6 +7533,9 @@
   const WHY_SHOTS = [
     ["profile", "Your whole hunt at a glance", "Perfect games, completion, playtime, what your library is worth and your Hunt Score, with the games you perfected last up front."],
     ["closest", "Know what to hunt next", "The games you're closest to perfecting, with the achievements still missing and a guide for each one."],
+    ["wheel", "Can't decide? Spin the wheel", "Pick what goes on it: games you never played, ones you're close to perfecting, wishlist deals. It picks, you hunt."],
+    ["companion", "Cheevio over your game", "The Companion app for Windows shows what's left while you play, and pops up every unlock. Free, no sign-in.",
+      ["Get the app →", { companion: "" }]],
     ["hidden", "No spoilers", "Hidden achievements stay blurred until you click them, so you only see the surprise when you want to."],
     ["wrapped", "Your year, wrapped", "Every year in achievements: your rarest unlock, game of the year, longest streak and more, ready to share."],
     ["hunt-score", "Hunt Score", "Every achievement is worth more the rarer it is, with a bonus for every perfect game. One number for your whole hunt."],
@@ -7497,6 +7554,7 @@
   ];
   // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
   const WHY_SHOT_SIZES = {
+    wheel: [950, 1072], companion: [870, 1122],
     profile: [2112, 1432], closest: [1422, 546], hidden: [2112, 1412], wrapped: [2112, 1318],
     "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1034, 156], country: [1984, 1422],
     challenge: [1984, 1580], social: [1984, 1774], feed: [1984, 1210], cheevos: [1984, 1290], account: [1184, 1214],
@@ -9749,10 +9807,10 @@
       "Nothing to sign in to", "It reads Steam's own files on your PC, and never changes them. No password, no account."],
   ];
   const COMPANION_SHOTS = [
-    ["overlay", "Right over your game", "Your progress, your goal and what's left, in a small window that stays on top of the game."],
-    ["popup", "Unlocks, as they happen", "Each one in a popup with its rarity, in the site's colors. Top, top right or bottom right."],
-    ["lists", "Your hunts and history", "Everything you've starred, by game, and every unlock it has seen. Both searchable."],
-    ["settings", "Make it yours", "Sounds and volume, size, see-through, quiet hours, and Start with Windows."],
+    ["overlay-close", 870, 1122, "Right over your game", "Your progress, your goal and what's left, in a small window that stays on top of the game."],
+    ["popup-close", 1320, 825, "Unlocks, as they happen", "Each one in a popup with its rarity, in the site's colors. Top, top right or bottom right."],
+    ["lists-close", 1520, 910, "Your hunts and history", "Everything you've starred, by game, and every unlock it has seen. Both searchable."],
+    ["settings-close", 640, 510, "Make it yours", "Sounds and volume, size, see-through, quiet hours, and Start with Windows."],
   ];
   const COMPANION_FAQ = [
     ["Windows says it's from an unknown publisher.", "The app isn't signed with a paid certificate yet, so SmartScreen asks first. Click \"More info\", then \"Run anyway\"."],
@@ -9796,12 +9854,12 @@
 
     const shots = make("section", "why-shots");
     shots.appendChild(make("h2", "why-heading", "See it in action"));
-    for (const [file, title, text] of COMPANION_SHOTS) {
+    for (const [file, width, height, title, text] of COMPANION_SHOTS) {
       const image = make("img", "why-shot-image");
       image.src = `assets/companion/${file}.webp`;
       image.alt = title;
       image.loading = "lazy";
-      [image.width, image.height] = [1920, 1200];
+      [image.width, image.height] = [width, height];
       const row = make("figure", "why-shot");
       const caption = make("figcaption", "why-shot-text");
       caption.append(make("h3", "why-shot-title", title), make("p", "why-shot-copy", text));
@@ -9886,7 +9944,7 @@
     app.replaceChildren(page);
   }
 
-  const WHY_SHOTS_SHOWN = 3;
+  const WHY_SHOTS_SHOWN = 4;
   /** A part of the Features page folded under its heading: `section`'s own first heading becomes what you click. */
   function foldWhy(section) {
     const box = make("details", "why-faq-item why-fold");
@@ -9936,10 +9994,15 @@
 
     const shots = make("section", "why-shots");
     shots.appendChild(make("h2", "why-heading", "See it in action"));
-    for (const [file, title, text] of WHY_SHOTS) {
+    for (const [file, title, text, to] of WHY_SHOTS) {
       const row = make("figure", "why-shot");
       const caption = make("figcaption", "why-shot-text");
       caption.append(make("h3", "why-shot-title", title), make("p", "why-shot-copy", text));
+      if (to) {
+        const link = makeNavLink("why-promise-more", to[1]);
+        link.textContent = to[0];
+        caption.appendChild(link);
+      }
       row.append(picture(file, title, "why-shot-image"), caption);
       shots.appendChild(row);
     }
@@ -12237,6 +12300,7 @@
 
   // --- Player ------------------------------------------------------------------------------------------
 
+  let checkedAgain = "";   // the profile "Check again" was just pressed on
   async function showProfile(input) {
     const turn = routeTurn;
     clearInterval(viewTimer);   // Refresh shows the profile again without going through route()
@@ -12274,13 +12338,29 @@
       return;
     }
     if (!profile.public || !profile.games.length) {
+      const again = make("button", "button", "Check again");
+      again.type = "button";
+      const checked = checkedAgain === input;
+      checkedAgain = "";
+      again.addEventListener("click", () => {
+        checkedAgain = input;
+        loadPlayer(input, { fresh: true });
+        showProfile(input);
+      });
       const message = subMessage(
         !profile.public ? "This profile is private" : "No games to show",
         !profile.public
           ? "Cheevio can only see public Steam profiles. If it's yours, set your profile to Public in Steam's privacy settings."
           : "Either the profile's game details are private, or it owns no games with achievements. Set \"Game details\" to Public in Steam's privacy settings.",
-        makeButtonLink("Steam privacy settings ↗", STEAM_PRIVACY_URL, true),
+        makeButtonLink("Steam privacy settings ↗", STEAM_PRIVACY_URL, true), again,
       );
+      message.classList.add("message--again");
+      if (checked) {
+        // (worker/cheevio.js: PRIVATE_SECONDS)
+        const still = make("p", "message-note", "Nothing new yet. After a change on Steam it can take up to 10 minutes to show here.");
+        still.setAttribute("role", "status");
+        message.appendChild(still);
+      }
       if (!profile.public) message.classList.add("message--private");   // Press F to Pay Respects
       app.replaceChildren(makePlayerHeader(profile), message);
       return;
@@ -12552,7 +12632,9 @@
       if (myProfile()?.steamid === profile.steamid && siteState().friendsTop) unlockSite("aura-farming");
     });
     const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
-    wrapped.textContent = `${wrappedYear()} Wrapped`;
+    const wrappedLabel = make("span", "action-label");
+    wrappedLabel.append(make("span", "wrapped-year", `${wrappedYear()} `), "Wrapped");
+    wrapped.append(wrappedLabel);
     const onThisDay = makeNavLink("player-action player-action--on-this-day", { u: player.input, "on-this-day": "" });
     onThisDay.innerHTML = ON_THIS_DAY_ICON;   // our own constant SVG
     onThisDay.append("On this day");
@@ -12588,10 +12670,11 @@
     const highlights = make("div", "highlights");
     const calendar = make("section", "calendar");
     const nearly = make("section", "nearly");
+    const starred = make("section", "nearly");
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
     const isMine = makeMineQuestion(profile, header);
-    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, status, since, plans, playing, spotlight, highlights, calendar, nearly, hunt.section, games.section);
+    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, status, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, games.section);
     fadeIn(app);
 
     const render = () => {
@@ -12616,6 +12699,7 @@
       renderSpotlight(spotlight, summaries);
       renderHighlights(highlights, profile);
       renderCalendar(calendar, profile);
+      renderStarred(starred, profile, summaries);
       renderNearlyPerfect(nearly, summaries);
       hunt.render(summaries);
       games.render(summaries);
@@ -12624,6 +12708,11 @@
     };
     render();
     onProgress = throttled(render);
+    const starsCame = () => {
+      if (!starred.isConnected) document.removeEventListener("companion-hunts", starsCame);
+      else renderStarred(starred, profile, profile.games.map(summarize));
+    };
+    document.addEventListener("companion-hunts", starsCame);
     viewTimer = setInterval(refresh.update, 1000);   // the countdown and "Updated … ago"
     wishlistDeal(profile).then((deal) => { if (deal && onPlayerPage()) hunt.setWish({ ...deal, steamid: profile.steamid, name: profile.name }); });
   }
@@ -13090,6 +13179,19 @@
     steamLink.title = "Steam profile";
     links.append(steamLink, ...actions);
     [...links.children].forEach(iconizeAction);
+    // Phones: Wrapped, Share, Compare and Refresh stay, the rest is under "More" (css).
+    if (actions.length > 1) {
+      const more = make("button", "player-action player-more", "⋯");
+      more.type = "button";
+      more.setAttribute("aria-label", "More links");
+      more.setAttribute("aria-expanded", "false");
+      more.addEventListener("click", () => {
+        const open = links.classList.toggle("player-links--open");
+        more.setAttribute("aria-expanded", String(open));
+      });
+      const refresh = links.querySelector(".refresh");
+      if (refresh) refresh.before(more); else links.appendChild(more);
+    }
     text.appendChild(links);
     header.appendChild(text);
     // The weekly challenge's honours (the crown, rosettes) come with the player's history (/history).
@@ -14485,7 +14587,7 @@
    * A card: the top (icon, name, progress) opens the game in Cheevio; each missing achievement
    * below has a link to its guides on Steam (new tab).
    */
-  function makeNearlyCard(game) {
+  function makeNearlyCard(game, missing = missingOf(game)) {
     const item = make("li", "nearly-card");
     const top = makeNavLink("nearly-top", { u: player.input, app: game.appid });
     const head = make("span", "nearly-head");
@@ -14496,7 +14598,7 @@
       make("span", "nearly-left", `${left} left · ${format.completion(game.completion)}`));
     head.appendChild(text);
     top.append(head, makeProgressBar(game.completion));
-    item.append(top, makeMissingRows(game));
+    item.append(top, makeMissingRows(game, missing));
     return item;
   }
 
@@ -14506,8 +14608,7 @@
     .sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
 
   /** The first MISSING_SHOWN missing achievements, each with a Steam guides link, then "+N more". */
-  function makeMissingRows(game) {
-    const missing = missingOf(game);
+  function makeMissingRows(game, missing = missingOf(game)) {
     const rows = make("ul", "nearly-missing");
     for (const achievement of missing.slice(0, MISSING_SHOWN)) {
       const row = make("li", "nearly-missing-row");
@@ -16021,7 +16122,9 @@
     return header;
   }
 
+  const ACHIEVEMENTS_SHOWN = 100;   // rows of a game's list before "Show more"
   function makeAchievementsSection(achievements) {
+    const linked = new URLSearchParams(location.search).get("ach");
     // How many comments each achievement has, on its button from the start (worker/social.js: ach-counts).
     const commentsApp = Number(new URLSearchParams(location.search).get("app")) || 0;
     achCounts = { appid: commentsApp, counts: {} };
@@ -16048,7 +16151,8 @@
       hidden: achievements.filter((item) => item.hidden).length,
     };
     const canMiss = (item) => Boolean(missable.marks[item.id]?.count);
-    const shows = { missable: canMiss, all: () => true, unlocked: (item) => item.achieved, locked: (item) => !item.achieved, hidden: (item) => item.hidden };
+    const isStarred = (item) => Boolean(companionHunts[commentsApp]?.includes(item.id));
+    const shows = { missable: canMiss, starred: isStarred, all: () => true, unlocked: (item) => item.achieved, locked: (item) => !item.achieved, hidden: (item) => item.hidden };
 
     const head = make("div", "games-head");
     const title = make("h2", "section-title");
@@ -16076,10 +16180,30 @@
       missButton.innerHTML = WARN_ICON.replace("<svg", '<svg class="segmented-button-icon"');
       missButton.append(`Can be missed ${format.number(count)}`);
       if (count && !missButton.isConnected) { group.appendChild(missButton); if (!group.isConnected) controls.prepend(group); }
-      if (!count) { missButton.remove(); if (show === "missable") show = "all"; }
-      if (show === "missable" || !count) render();
+      const showing = show === "missable";
+      if (!count) { missButton.remove(); if (showing) show = "all"; }
+      if (showing) render();
       else for (const row of list.children) { const item = achievements.find((one) => one.id === row.dataset.id); if (item) drawMissable(row, item); }
     };
+
+    // "Starred": the ones starred in the Companion app, once the account's data is in.
+    const starButton = make("button", "segmented-button");
+    starButton.type = "button";
+    starButton.addEventListener("click", () => { show = "starred"; render(); });
+    const drawStars = () => {
+      const count = achievements.filter(isStarred).length;
+      starButton.innerHTML = STAR_ICON.replace("<svg", '<svg class="segmented-button-icon"');
+      starButton.append(`Starred ${format.number(count)}`);
+      if (count && !starButton.isConnected) { group.appendChild(starButton); if (!group.isConnected) controls.prepend(group); }
+      if (!count) { starButton.remove(); if (show === "starred") show = "all"; }
+    };
+    const starsCame = () => {
+      if (!section.isConnected) return document.removeEventListener("companion-hunts", starsCame);
+      const before = starButton.textContent;
+      drawStars();
+      if (starButton.textContent !== before || show === "starred") render();
+    };
+    document.addEventListener("companion-hunts", starsCame);
 
     const search = make("input", "games-search");
     search.type = "search";
@@ -16110,9 +16234,17 @@
     const empty = make("p", "games-empty");
     section.append(head, legend, list, empty);
 
+    // A long list comes ACHIEVEMENTS_SHOWN at a time (PAYDAY 2 has 1,326); a new filter, sort or search starts over.
+    const more = make("div", "achievements-more");
+    section.appendChild(more);
+    drawStars();
+    let shownFor = "";
+    let limit = ACHIEVEMENTS_SHOWN;
     const byPercent = (a, b) => (b.percent ?? -1) - (a.percent ?? -1);
     function render() {
-      for (const [id, button] of [...showButtons, ["missable", missButton]]) button.setAttribute("aria-pressed", String(id === show));
+      if (shownFor !== `${show} ${sortBy} ${query}`) limit = ACHIEVEMENTS_SHOWN;
+      shownFor = `${show} ${sortBy} ${query}`;
+      for (const [id, button] of [...showButtons, ["missable", missButton], ["starred", starButton]]) button.setAttribute("aria-pressed", String(id === show));
       const sorted = achievements.filter((item) => shows[show](item)
         && (!query || `${item.name} ${isSecret(item) ? "" : item.description ?? ""}`.toLowerCase().includes(query)));
       title.textContent = sorted.length === achievements.length
@@ -16126,7 +16258,30 @@
         sorted.sort((a, b) => (b.achieved - a.achieved)
           || (a.achieved ? b.time - a.time : byPercent(a, b)));
       }
-      list.replaceChildren(...sorted.map((item) => makeAchievementRow(item)));
+      // (Opened from a link to one of them: far enough to have it.)
+      limit = Math.max(limit, sorted.findIndex((item) => item.id === linked) + 1);
+      list.replaceChildren(...sorted.slice(0, limit).map((item) => makeAchievementRow(item)));
+      const drawMore = () => {
+        const left = sorted.length - limit;
+        more.replaceChildren();
+        if (left <= 0) return;
+        const add = (label, count) => {
+          const button = make("button", "button", label);
+          button.type = "button";
+          button.addEventListener("click", () => {
+            const next = sorted.slice(limit, limit + count).map((item) => makeAchievementRow(item));
+            limit += count;
+            list.append(...next);
+            drawMore();
+            next[0].tabIndex = -1;
+            next[0].focus({ preventScroll: true });   // (the button may be gone: Tab goes on from the new ones)
+          });
+          more.appendChild(button);
+        };
+        if (left > ACHIEVEMENTS_SHOWN) add(`Show ${ACHIEVEMENTS_SHOWN} more`, ACHIEVEMENTS_SHOWN);
+        add(`Show all ${format.number(sorted.length)}`, left);
+      };
+      drawMore();
     }
     render();
     return section;
@@ -16409,6 +16564,19 @@
     box.replaceChildren(make("h2", "section-title", "Your hunt plans"), list);
   }
 
+  /** "Starred in the app" on your own profile: what you starred in the Companion and still miss, a card a game (as "Closest to perfect"). */
+  function renderStarred(box, profile, summaries) {
+    if (myProfile()?.steamid !== profile.steamid) return box.replaceChildren();
+    const byId = new Map(summaries.map((game) => [game.appid, game]));
+    const list = make("ol", "nearly-list");
+    for (const [appid, ids] of Object.entries(companionHunts)) {
+      const game = byId.get(Number(appid));
+      const left = game?.loaded ? missingOf(game).filter((item) => ids.includes(item.id)) : [];
+      if (left.length) list.appendChild(makeNearlyCard(game, left));
+    }
+    box.replaceChildren(...(list.children.length ? [make("h2", "section-title", "Starred in the app"), list] : []));
+  }
+
   /** "Can be missed" on an achievement's row, and the button that marks it (for those who have it). */
   function drawMissable(row, item) {
     row.querySelector(".achievement-missable")?.remove();
@@ -16502,6 +16670,7 @@
   }
 
   /** A hidden achievement not unlocked, and not revealed on this page yet. */
+  const STAR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/></svg>';
   const isSecret = (item) => item.hidden && !item.achieved && !item.revealed;
 
   /**
@@ -16586,6 +16755,13 @@
         : item.description || (item.hidden ? "Steam doesn't share a description for this one." : "")));
     const noteApp = Number(new URLSearchParams(location.search).get("app")) || 0;
     if (noteApp && !secret && api.enabled && api.signedIn()) text.appendChild(makeCompanionNote(noteApp, item.id));
+    if (companionHunts[noteApp]?.includes(item.id)) {
+      const star = make("span", "achievement-star");
+      star.innerHTML = STAR_ICON;   // our own SVG
+      star.title = "Starred in the Cheevio Companion app";
+      star.append(make("span", "sr-only", "Starred"));
+      text.querySelector(".achievement-name").append(" ", star);
+    }
     row.appendChild(text);
 
     // Said in words, not only in tooltips (a phone has no hover): the points, how many players have it, when you got it.
