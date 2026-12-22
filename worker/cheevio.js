@@ -262,6 +262,7 @@ import { DurableObject } from "cloudflare:workers";
 import { accountRequest, ACCOUNT_STRICT } from "./accounts.js";
 import { OWNER_STEAMID, OWNER_ACCOUNT } from "./social.js";
 import { FEAT_IDS } from "./feat-ids.js";
+import { trouble, flushTroubles } from "./problems.js";
 export { Accounts } from "./accounts.js";
 
 const STEAM_API = "https://api.steampowered.com";
@@ -397,25 +398,31 @@ export default {
   /** The spending guard, every 15 minutes (see "Spending guard" above). */
   async scheduled(controller, env, ctx) {
     gameStores = env.GAMES ?? null;
+    const work = [];
+    const wait = (promise) => { work.push(promise); ctx.waitUntil(promise); };
+    // (What goes wrong in it, for the owner's page, once it's all done.)
+    const after = () => ctx.waitUntil(Promise.allSettled(work).then(() => flushTroubles(env, true)));
     // The end-of-day preload's own trigger (every minute of PRELOAD_HOUR): nothing else.
     if (controller.cron === PRELOAD_CRON) {
-      ctx.waitUntil(preloadHour(env, ctx).catch((error) => console.error("preload:", error)));
+      wait(preloadHour(env, ctx).catch((error) => trouble("preload:", error)));
+      after();
       return;
     }
-    ctx.waitUntil(guardSpending(env).catch((error) => console.error("spending guard:", error)));
+    wait(guardSpending(env).catch((error) => trouble("spending guard:", error)));
     // The Hunt Score history: everyone's score and place, once a UTC day (the first run of the day).
-    ctx.waitUntil(board(env, (it) => it.snapshot(utcToday())));
+    wait(board(env, (it) => it.snapshot(utcToday())));
     // Active expeditions go on overnight (see NIGHT_ACTIVE_DAYS); then the loading queue, in the slots
     // they left (see queueCap).
-    ctx.waitUntil((async () => {
-      const ran = await nightExpeditions(env, ctx).catch((error) => (console.error("night expeditions:", error), NIGHT_PLAYERS));
-      await loadingQueue(env, ctx, NIGHT_PLAYERS - ran).catch((error) => console.error("loading queue:", error));
+    wait((async () => {
+      const ran = await nightExpeditions(env, ctx).catch((error) => (trouble("night expeditions:", error), NIGHT_PLAYERS));
+      await loadingQueue(env, ctx, NIGHT_PLAYERS - ran).catch((error) => trouble("loading queue:", error));
     })());
     // The weekly challenge's honours: last week's top 3, once it's closed (see HONOURS_GRACE).
-    ctx.waitUntil(closeLastWeek(env, ctx).catch((error) => console.error("honours:", error)));
-    ctx.waitUntil(catchUpGains(env, ctx).catch((error) => console.error("gains catch-up:", error)));
+    wait(closeLastWeek(env, ctx).catch((error) => trouble("honours:", error)));
+    wait(catchUpGains(env, ctx).catch((error) => trouble("gains catch-up:", error)));
     // The one-time XP backfill: every account's kept games get their level XP (see xpBackfill below).
-    ctx.waitUntil(xpBackfill(env, ctx).catch((error) => console.error("xp backfill:", error)));
+    wait(xpBackfill(env, ctx).catch((error) => trouble("xp backfill:", error)));
+    after();
   },
 
   async fetch(request, env, ctx) {
@@ -533,7 +540,7 @@ export default {
         // Their progress in some games ("Hunting right now"): { <appid>: { got, total } }.
         steamProgress: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).progressOf(appids) : null),
         // Rate their kept games that aren't yet (see rateKept), after the answer.
-        rate: (steamid) => ctx.waitUntil(rateKept(steamid, env, ctx).catch((error) => console.error("rating:", error))),
+        rate: (steamid) => ctx.waitUntil(rateKept(steamid, env, ctx).catch((error) => trouble("rating:", error))),
         // Their weekly challenge honours: { champion, championFor, medals } (whichever they have).
         honours: async (steamid) => {
           const { champion, championFor, medals } = withHonours({ steamid }, await honoursMap(env, ctx));
@@ -579,12 +586,13 @@ export default {
       // Steam paused on purpose (an outage, or it refuses the key): say how long, without alarm.
       const paused = error.outage || error.keyDown ? error : steamPaused();
       if (paused) return steamPausedReply(paused, cors);
-      console.error(error);
+      trouble(error);
       return reply({ error: "Steam did not answer. Try again in a minute." }, 502, cors);
     } finally {
       flushSteamCalls(env, ctx);   // the site-wide count of Steam calls, now and then
+      ctx.waitUntil(flushTroubles(env));   // what went wrong, for the owner's page
       if (!exempt && usage.keys > 0 && env.DAILY_LIMIT) {
-        ctx.waitUntil(dailyCounter(env.DAILY_LIMIT, visitor).addKeys(usage.keys).catch((error) => console.error("daily keys:", error)));
+        ctx.waitUntil(dailyCounter(env.DAILY_LIMIT, visitor).addKeys(usage.keys).catch((error) => trouble("daily keys:", error)));
       }
     }
     // Strikes: a request Cheevio's page never makes (400: malformed; an address the helper doesn't have).
@@ -668,7 +676,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
     // answer goes out: the page asks /progress right after.
     if (env.ACHIEVEMENTS) {
       await noteOwned(env, ctx, steamid, games)
-        .catch((error) => console.error("achievement store (owned):", error));
+        .catch((error) => trouble("achievement store (owned):", error));
     }
     return {
       text: JSON.stringify(fromSteam), note: String(games.length),
@@ -682,7 +690,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
     try {
       mineLookups = { ...lookups, ...(await dailyCounter(env.DAILY_LIMIT, visitor).giveBack(steamid, lookups.before, lookups.at)) };
     } catch (error) {
-      console.error("daily give back:", error);
+      trouble("daily give back:", error);
     }
   }
   const gameCount = Number(answer.note) || 0;
@@ -692,7 +700,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
     try {
       await dailyCounter(env.DAILY_LIMIT, visitor).noteSize(steamid, gameCount);
     } catch (error) {
-      console.error("daily big library:", error);
+      trouble("daily big library:", error);
     }
   }
   if (fromSteam?.public && fromSteam.games.length) {
@@ -804,7 +812,7 @@ async function quota(env, ctx, cors, visitor, role) {
     try {
       answer = lookupFields(await dailyCounter(env.DAILY_LIMIT, visitor).quota());
     } catch (error) {
-      console.error("quota:", error);
+      trouble("quota:", error);
       answer = lookupFields({ used: 0, next: 0, after: lookupWait(0) });
     }
   }
@@ -1042,7 +1050,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
         rated = kept.rated ?? {};
       } catch (error) {
         if (error.outage || error.keyDown || error.busy) throw error;   // Steam paused: the page is told to wait
-        console.error("achievement store:", error);
+        trouble("achievement store:", error);
         store = null;
         fromPage();
       }
@@ -1197,7 +1205,7 @@ async function progress(url, env, ctx, cors, { keysUsed = null, grace = "", vip 
     }));
     if (store && (toStore.length || failedNow.length || callsNow || toRate.length)) {
       // (The slower check's calls aren't one of an expedition's stretches.)
-      ctx.waitUntil(store.put(toStore, failedNow, callsNow, toRate, { stretch: !checkUnplayed }).catch((error) => console.error("achievement store:", error)));
+      ctx.waitUntil(store.put(toStore, failedNow, callsNow, toRate, { stretch: !checkUnplayed }).catch((error) => trouble("achievement store:", error)));
     }
     const games = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
     const failed = appids.filter((_, i) => settled[i].status === "rejected");
@@ -1623,7 +1631,7 @@ async function friendGames(url, env, ctx, cors) {
     }, FRIEND_GAMES_SECONDS);
   } catch (error) {
     if (error.outage || error.keyDown) throw error;
-    console.error("friend games:", error);
+    trouble("friend games:", error);
     return reply({ error: "Steam didn't answer. Try again in a minute." }, 502, cors);
   }
   return reply(found, 200, { ...cors, "Cache-Control": "no-store" });
@@ -1743,7 +1751,7 @@ async function board(env, work) {
   try {
     return await work(env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")));
   } catch (error) {
-    console.error("scoreboard:", error);
+    trouble("scoreboard:", error);
     return null;
   }
 }
@@ -1792,7 +1800,7 @@ async function scoreboard(url, env, ctx, cors) {
     return reply({ players: withHonours(players, honours), me: withHonours(standing?.player ?? null, honours), meHidden: Boolean(standing?.veiled), countries,
       total: total?.players ?? null, latest: total?.latest ?? null, since: total?.since ?? "" }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
-    console.error("scoreboard:", error);
+    trouble("scoreboard:", error);
     return reply({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, cors);
   }
 }
@@ -1809,7 +1817,7 @@ async function fastest(url, env, ctx, cors) {
     const players = await cached(ctx, `fastest/${SCORE_RULES}/${appid}`, () => it().fastest(appid), 60);
     return reply({ players }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
-    console.error("fastest:", error);
+    trouble("fastest:", error);
     return reply({ error: "The scoreboard didn't answer. Try again in a minute." }, 502, cors);
   }
 }
@@ -1831,7 +1839,7 @@ async function circleBoard(url, among, env, ctx, cors) {
     circle = among === "friends" ? await friendIds(of, env, ctx) : await groupIds(env, ctx);
   } catch (error) {
     if (error.outage || error.keyDown) throw error;
-    console.error("scoreboard circle:", error);
+    trouble("scoreboard circle:", error);
     return reply({ error: "Steam didn't answer. Try again in a minute." }, 502, cors);
   }
   const ids = among === "friends" ? [of, ...circle.ids] : circle.ids;
@@ -1883,12 +1891,12 @@ async function groupIds(env, ctx) {
       if (page >= pages) break;
     }
     ctx.waitUntil(cachePut(key, { ids }, CIRCLE_SECONDS));
-    if (ids.length) ctx.waitUntil(board().saveGroup(ids).catch((error) => console.error("save group:", error)));
+    if (ids.length) ctx.waitUntil(board().saveGroup(ids).catch((error) => trouble("save group:", error)));
     return { ids };
   } catch (error) {
     const saved = await board().savedGroup().catch(() => null);
     if (!saved?.length) throw error;
-    console.error(`${error.message}: the saved list instead`);
+    trouble(`${error.message}: the saved list instead`);
     ctx.waitUntil(cachePut(key, { ids: saved }, GROUP_RETRY_SECONDS));
     return { ids: saved };
   }
@@ -3468,7 +3476,7 @@ async function noteOwned(env, ctx, steamid, games) {
   const total = games.reduce((sum, item) => sum + (Number(item.playtime) || 0), 0);
   const member = await groupIds(env, ctx).then((group) => group.ids.includes(steamid)).catch(() => false);
   await env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts")).xpPlaytime(steamid, total, member)
-    .catch((error) => console.error("xp playtime:", error));
+    .catch((error) => trouble("xp playtime:", error));
 }
 
 // The Cheevio profile's extras, from the store (see summary): an unlock had by fewer than RARE_UNDER % of
@@ -3635,12 +3643,12 @@ async function xpBackfill(env, ctx) {
   const stopAt = Date.now() + XP_BACKFILL_MS;
   for (;;) {
     const batch = await accounts.xpBackfillBatch(XP_BACKFILL_EACH)
-      .catch((error) => { console.error("xp backfill batch:", error); return null; });
+      .catch((error) => { trouble("xp backfill batch:", error); return null; });
     if (!batch || batch.done || !batch.accounts.length) return;
     for (const { rowid, steamid } of batch.accounts) {
       if (Date.now() > stopAt) return;   // (the cursor stays at the last finished one: the rest wait for the next run)
-      await fillXp(steamid, env, ctx).catch((error) => console.error("xp backfill:", steamid, error));
-      await accounts.xpBackfillCursor(rowid).catch((error) => console.error("xp backfill cursor:", error));
+      await fillXp(steamid, env, ctx).catch((error) => trouble("xp backfill:", steamid, error));
+      await accounts.xpBackfillCursor(rowid).catch((error) => trouble("xp backfill cursor:", error));
     }
   }
 }
@@ -3655,9 +3663,9 @@ async function xpFacts(steamid, env, ctx) {
   if (!env.ACHIEVEMENTS) return null;
   const store = achievementStore(env, steamid);
   let base;
-  try { base = await store.xpBase(); } catch (error) { console.error("xp base:", error); return null; }
+  try { base = await store.xpBase(); } catch (error) { trouble("xp base:", error); return null; }
   if (base.games.some((game) => base.done[game.appid]?.main == null)) {
-    ctx.waitUntil(fillXp(steamid, env, ctx).catch((error) => console.error("xp fill:", error)));
+    ctx.waitUntil(fillXp(steamid, env, ctx).catch((error) => trouble("xp fill:", error)));
   }
   let perfect = 0, perfectN = 0, sets = 0, setsN = 0;
   for (const game of base.games) {
@@ -4081,7 +4089,7 @@ async function strikeToday(namespace, visitor, odd = false) {
   try {
     return await dailyCounter(namespace, visitor).strike(SPAM_STRIKES, odd);
   } catch (error) {
-    console.error("daily strikes:", error);
+    trouble("daily strikes:", error);
     return false;
   }
 }
@@ -4096,7 +4104,7 @@ async function allowedToday(namespace, visitor, player = "", loading = "", vip =
     const counter = dailyCounter(namespace, visitor);
     return await counter.take(DAILY_LIMITS.all, player, loading, vip);
   } catch (error) {
-    console.error("daily cap:", error);
+    trouble("daily cap:", error);
     return true;
   }
 }
@@ -4110,7 +4118,7 @@ async function lookupToday(namespace, visitor, steamid, check = {}) {
   try {
     return await dailyCounter(namespace, visitor).lookup(steamid, check);
   } catch (error) {
-    console.error("daily lookups:", error);
+    trouble("daily lookups:", error);
     return null;
   }
 }
@@ -4418,7 +4426,7 @@ async function humanCheck(url, env, cors, visitor, address) {
     passed = result.success === true;
     if (!passed) console.log("human check failed:", (result["error-codes"] ?? []).join(","));
   } catch (error) {
-    console.error("human check (let through):", error);   // Cloudflare's check is down: don't lock people out
+    trouble("human check (let through):", error);   // Cloudflare's check is down: don't lock people out
     passed = true;
   }
   if (!passed) {
@@ -4458,7 +4466,7 @@ async function sharedGameData(ctx, kind, appid) {
     try {
       answer = await gameStores.get(gameStores.idFromName(String(appid))).get(kind, appid);
     } catch (error) {
-      console.error("game store:", error);   // the store itself failed (not Steam): ask Steam here
+      trouble("game store:", error);   // the store itself failed (not Steam): ask Steam here
     }
   }
   if (answer?.failed) throw new Error(answer.failed);
@@ -4661,7 +4669,7 @@ function noteSteam(status, keyRefusal = false) {
       steamHealth.keyDownUntil = now + KEY_PAUSE_MS;
       steamHealth.report.pauses.push({ at: now, kind: "key", colo: steamHealth.colo ?? "" });
       steamHealth.keyErrors = [];
-      console.error("Steam refuses the key: pausing Steam calls for", KEY_PAUSE_MS / 60000, "minutes");
+      trouble("Steam refuses the key: pausing Steam calls for", KEY_PAUSE_MS / 60000, "minutes");
     }
   } else if (status === 0 || status >= 500) {
     steamHealth.errors = [...recent(steamHealth.errors, OUTAGE_WINDOW_MS), now];
@@ -4669,7 +4677,7 @@ function noteSteam(status, keyRefusal = false) {
       steamHealth.outageUntil = now + OUTAGE_PAUSE_MS;
       steamHealth.report.pauses.push({ at: now, kind: "outage", colo: steamHealth.colo ?? "" });
       steamHealth.errors = [];
-      console.error("Steam keeps failing: pausing Steam calls for", OUTAGE_PAUSE_MS / 1000, "seconds");
+      trouble("Steam keeps failing: pausing Steam calls for", OUTAGE_PAUSE_MS / 1000, "seconds");
     }
   }
 }
@@ -4821,7 +4829,7 @@ async function vipIds(env, ctx, cors) {
  * The owner's panel: /vips/list, /vips/add?profile=<link, name or ID>, /vips/remove?steamid=, /vips/friends?profile=
  * (a profile and its Steam friends, with where each is: see Scoreboard.ownerStatus), /vips/sizes?ids= (their game counts); and Cheevio
  * accounts: /vips/accounts?q=, /vips/accounts/rename?name=&to=, /vips/accounts/delete?name=, .../ban?name=&days=&why=,
- * .../freeze?name=&on=&why=, .../comments?by=, .../comments/clear?name=, .../help, .../growth, .../log and .../switches.
+ * .../freeze?name=&on=&why=, .../comments?by=, .../comments/clear?name=, .../words, .../message?name=&text=, .../problems, .../backup?from=, .../help, .../growth, .../log and .../switches.
  * Off the scoreboard: /vips/hidden, /vips/hidden/add?profile=&why=, /vips/hidden/remove?steamid=.
  */
 const OWNER_FRIENDS_MAX = 500;   // /vips/friends: the most friends listed (5 summary calls)
@@ -4846,7 +4854,7 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
   const all = async () => (await board(env, (it) => it.vipList())) ?? [];
   // What the owner did, in the log (kept with the accounts: social.js, adminNote). Never in the way of doing it.
   const log = async (what, who = "", note = "") => {
-    try { await env.ACCOUNTS?.get(env.ACCOUNTS.idFromName("accounts")).adminNote(what, who, note); } catch (error) { console.error("admin log:", error); }
+    try { await env.ACCOUNTS?.get(env.ACCOUNTS.idFromName("accounts")).adminNote(what, who, note); } catch (error) { trouble("admin log:", error); }
   };
   const nameOf = async (steamid) => (await playerSummary(steamid, env, ctx).catch(() => null))?.name || steamid;
   if (url.pathname.startsWith("/vips/hidden")) {
@@ -4855,7 +4863,7 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
     let added = "";
     // (Straight from the scoreboard, not through board(), which keeps a failure quiet: the owner must hear of one.)
     const hide = async (...asked) => {
-      try { await env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).hide(...asked); return true; } catch (error) { console.error("hide:", error); return false; }
+      try { await env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).hide(...asked); return true; } catch (error) { trouble("hide:", error); return false; }
     };
     const failed = () => reply({ error: "That didn't work. Try again in a moment." }, 502, cors);
     if (url.pathname === "/vips/hidden/add") {
@@ -5015,7 +5023,15 @@ async function accountsAdmin(url, env, cors, request) {
     return done(answer);
   }
   if (url.pathname === "/vips/accounts/comments") return done(await accounts.adminComments(url.searchParams.get("before") ?? 0, url.searchParams.get("flagged") === "1",
-    url.searchParams.get("by") ?? ""));
+    url.searchParams.get("by") ?? "", url.searchParams.get("has") ?? ""));
+  if (url.pathname === "/vips/accounts/comments/clear-text") return done(await accounts.adminCommentsClearText(url.searchParams.get("has") ?? ""));
+  if (url.pathname === "/vips/accounts/words") return done(await accounts.adminWords());
+  if (url.pathname === "/vips/accounts/words/set") return done(await accounts.adminWordSet(url.searchParams.get("word") ?? "", url.searchParams.get("stop") === "1"));
+  if (url.pathname === "/vips/accounts/words/remove") return done(await accounts.adminWordRemove(url.searchParams.get("word") ?? ""));
+  if (url.pathname === "/vips/accounts/message") return done(await accounts.adminMessage(name, url.searchParams.get("text") ?? ""));
+  if (url.pathname === "/vips/accounts/problems") return done(await accounts.adminProblems());
+  if (url.pathname === "/vips/accounts/problems/clear") return done(await accounts.adminProblemClear(url.searchParams.get("id")));
+  if (url.pathname === "/vips/accounts/backup") return done(await accounts.adminBackup(url.searchParams.get("from")));
   if (url.pathname === "/vips/accounts/comments/ok") return done(await accounts.adminCommentOk(url.searchParams.get("id")));
   if (url.pathname === "/vips/accounts/comments/delete") return done(await accounts.adminDeleteComment(url.searchParams.get("id")));
   if (url.pathname === "/vips/accounts/delete") {
@@ -5058,7 +5074,7 @@ async function guardSpending(env) {
   if (over.length && !off) {
     await setReachable(env, false);
     await board(env, (it) => it.setGuardOff(cycle.toISOString()));
-    console.error("spending guard: switched off, near the included", over.join(", "), JSON.stringify(usage));
+    trouble("spending guard: switched off, near the included", over.join(", "), JSON.stringify(usage));
   } else if (!over.length && off) {
     // Only what the guard itself switched off, and (usage only grows within a cycle) in a new cycle.
     await setReachable(env, true);

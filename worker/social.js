@@ -93,8 +93,21 @@ export const OWNER_ACCOUNT = "sylent";
 // The owner's log (adminLog): how long a line is kept, and the words of a comment or note in it.
 const LOG_DAYS = 365;
 const LOG_WORDS_DAYS = 90;
-const LOG_WORDS = "('comment-delete', 'comment-ok', 'help-delete', 'help-ok')";
+const LOG_WORDS = "('comment-delete', 'comment-ok', 'help-delete', 'help-ok', 'message')";
 const GROWTH_DAYS = 30;
+const PROBLEM_DAYS = 14;      // the owner's list of what went wrong (problems.js): how long one stays after it last came
+const PROBLEMS_MAX = 200;
+const PROBLEM_BAD = 20;       // this many times within a day: "bad" (red, and in the owner's bell)
+const WORDS_MAX = 300;        // the owner's own words for the filter
+const MESSAGE_MAX = 300;      // a message to one account
+// The owner's backup: these tables, without the columns that could open an account (and never the sessions, passkeys or
+// wrong tries). A part is at most BACKUP_ROWS rows, or about BACKUP_BYTES.
+const BACKUP_TABLES = ["accounts", "old_names", "hunter_numbers", "follows", "friends", "comments", "mentions", "reports", "reactions",
+  "comment_reactions", "blocks", "help", "help_offers", "helped", "owner_notes", "my_words", "admin_log", "active_days", "switched_off"];
+const BACKUP_SECRET = /pass|recover|token|secret|^(?:failed|locked_until|usage|steam_code|steam_pending)$/i;
+const BACKUP_ROWS = 1000;
+const BACKUP_BYTES = 2_000_000;
+const BACKUP_STEP = 1e12;     // a part's number: its table × this, plus the last row's id before it
 // What a frozen account (adminFreeze) can still do, past the public looks: look around, take its own things back, and
 // choose who sees it. Not its sign-ins, its name or its deletion: it may be frozen because someone else has it.
 const FROZEN_CAN = ["me", "save", "passkeys", "devices", "export", "logout", "friends", "here", "feed", "buddies", "my-games", "alerts", "alerts-mute",
@@ -225,6 +238,15 @@ export function commentFlag(text) {
   return JSON.stringify({ level: words.some((word) => SLURS.has(word)) ? "serious" : "language", words });
 }
 
+/** Text as the owner's words are compared: small letters, no accents, single spaces. */
+const fold = (text) => String(text ?? "").normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+/** Finds one of the owner's words in folded text: as a word of its own, or with a * at its end, however it goes on. */
+function wordFinder(word) {
+  const open = word.endsWith("*");
+  const plain = fold(word.replace(/\*+$/, "")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${plain}${open ? "" : "(?![\\p{L}\\p{N}])"}`, "u");
+}
+
 /** The social tables (called from the Accounts constructor). */
 export function socialTables(sql) {
   for (const [column, type] of [["steamid", "TEXT"], ["steam_name", "TEXT"], ["steam_avatar", "TEXT"],
@@ -285,6 +307,12 @@ export function socialTables(sql) {
   // The owner's page: what the owner did (account: whose, so it can be forgotten with them), the emergency switches
   // turned off, and how many accounts had Cheevio open each UTC day (a number only, no names).
   sql.exec("CREATE TABLE IF NOT EXISTS admin_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, what TEXT, who TEXT, note TEXT, account TEXT)");
+  sql.exec("CREATE TABLE IF NOT EXISTS my_words (word_key TEXT PRIMARY KEY, word TEXT, stop INTEGER, added INTEGER)");
+  sql.exec("CREATE TABLE IF NOT EXISTS owner_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT, text TEXT, created INTEGER)");
+  sql.exec("CREATE INDEX IF NOT EXISTS owner_notes_account ON owner_notes (account, created)");
+  // (day_from, day_count: how often within a day; bad_at: when that last became PROBLEM_BAD.)
+  sql.exec(`CREATE TABLE IF NOT EXISTS problems (id INTEGER PRIMARY KEY AUTOINCREMENT, problem_key TEXT UNIQUE, what TEXT, text TEXT, first INTEGER, last INTEGER,
+    count INTEGER, day_from INTEGER, day_count INTEGER, bad_at INTEGER)`);
   sql.exec("CREATE TABLE IF NOT EXISTS switched_off (which TEXT PRIMARY KEY)");
   sql.exec("CREATE TABLE IF NOT EXISTS active_days (day TEXT PRIMARY KEY, n INTEGER)");
   sql.exec("CREATE TABLE IF NOT EXISTS help_offers (account TEXT, appid INTEGER, author TEXT, created INTEGER, PRIMARY KEY (account, appid, author))");
@@ -330,6 +358,7 @@ export function frozenAnswer(me, action) {
 
 /** Everything social about an account, gone (its deletion). */
 export function dropSocial(sql, id) {
+  sql.exec("DELETE FROM owner_notes WHERE account = ?", id);
   sql.exec("UPDATE admin_log SET who = 'a deleted account', note = '', account = NULL WHERE account = ?", id);
   sql.exec("DELETE FROM follows WHERE follower = ? OR followee = ?", id, id);
   sql.exec("DELETE FROM friends WHERE a = ? OR b = ?", id, id);
@@ -746,14 +775,14 @@ export const socialMethods = {
     }
     const before = this.sql.exec("SELECT note FROM help WHERE account = ? AND appid = ?", me.id, game.appid).toArray()[0]?.note ?? "";
     if (note && note !== before) {   // (a note is read by others, as a comment is; asking without one, always)
-      const stopped = this.mayNotWrite(me, now);
+      const stopped = this.mayNotWrite(me, now) ?? this.stoppedWord(note);
       if (stopped) return stopped;
     }
     const wants = JSON.stringify((Array.isArray(body.wants) ? body.wants : []).slice(0, HELP_WANTS));   // (looked up by accounts.js)
     this.sql.exec(`INSERT INTO help (account, appid, name, header, note, created, wants, flag, noted) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?6)
       ON CONFLICT (account, appid) DO UPDATE SET flag_ok = CASE WHEN note IS excluded.note THEN flag_ok ELSE 0 END,
         noted = CASE WHEN note IS excluded.note THEN noted ELSE excluded.noted END, flag = excluded.flag, note = excluded.note, wants = excluded.wants`,
-      me.id, game.appid, game.name, game.header, note, now, wants, commentFlag(note));
+      me.id, game.appid, game.name, game.header, note, now, wants, this.flagFor(note));
     return { body: { help: this.helpOf(me, me) } };
   },
 
@@ -796,15 +825,18 @@ export const socialMethods = {
     if (!counts.has(me.id)) {
       const since = Math.max(me.alerts_seen ?? 0, now - ALERT_DAYS * 86400);
       counts.set(me.id, this.alertRows(me, since, me.alerts_seen ?? 0, "COUNT(*) AS n").reduce((sum, { n }) => sum + n, 0)
+        + this.count("SELECT COUNT(*) AS n FROM owner_notes WHERE account = ? AND created > ?", me.id, since)
         + (this.isOwner(me) ? this.watchOf(me.alerts_seen ?? 0).total : 0));
     }
     return counts.get(me.id);
   },
 
   alertsOf(me, now) {
-    const items = this.alertRows(me, now - ALERT_DAYS * 86400, 0, "x.*, p.id, p.name, p.number", `ORDER BY x.at DESC LIMIT ${ALERTS_SHOWN}`)
+    const notes = this.sql.exec("SELECT text, created AS at FROM owner_notes WHERE account = ? AND created > ? ORDER BY created DESC LIMIT 20", me.id, now - ALERT_DAYS * 86400)
+      .toArray().map((row) => ({ ...row, kind: "owner", item: "", place: "" }));   // (from Cheevio: nobody's card)
+    const items = [...this.alertRows(me, now - ALERT_DAYS * 86400, 0, "x.*, p.id, p.name, p.number", `ORDER BY x.at DESC LIMIT ${ALERTS_SHOWN}`), ...notes]
       .sort((a, b) => b.at - a.at).slice(0, ALERTS_SHOWN)
-      .map((row) => ({ kind: row.kind, who: this.card(row, me), at: row.at, item: row.item, text: row.text, place: row.place }));
+      .map((row) => ({ kind: row.kind, who: row.kind === "owner" ? { name: "" } : this.card(row, me), at: row.at, item: row.item, text: row.text, place: row.place }));
     this.sql.exec("UPDATE accounts SET alerts_seen = ? WHERE id = ?", now, me.id);
     const { total, ...watch } = this.isOwner(me) ? this.watchOf(0) : { total: 0 };
     return { body: { items, seen: me.alerts_seen ?? 0, ...(total ? { watch } : {}), earned: this.earnedBy(me) } };
@@ -1027,6 +1059,8 @@ export const socialMethods = {
     if (this.blocks(other.id, me.id)) return { status: 403, body: { error: "You can't write here." } };
     const text = cleanText(body.text, COMMENT_MAX);
     if (!text) return { status: 400, body: { error: "Write something first." } };
+    const refused = this.stoppedWord(text);
+    if (refused) return refused;
     // A reply: under an entry of this same guestbook (a reply to a reply goes under the entry too).
     let parent = null;
     if (body.reply) {
@@ -1044,7 +1078,7 @@ export const socialMethods = {
     if (this.count("SELECT COUNT(*) AS n FROM comments WHERE author = ? AND created > ?", me.id, now - 86400) >= COMMENTS_A_DAY) {
       return { status: 429, body: { error: "That's enough comments for today." } };
     }
-    this.sql.exec("INSERT INTO comments (profile, author, text, created, parent, flag) VALUES (?, ?, ?, ?, ?, ?)", other.id, me.id, text, now, parent, commentFlag(text));
+    this.sql.exec("INSERT INTO comments (profile, author, text, created, parent, flag) VALUES (?, ?, ?, ?, ?, ?)", other.id, me.id, text, now, parent, this.flagFor(text));
     const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
     this.noteMentions(id, text, me, now);
     return { body: { comment: { id, text, created: now, author: this.face(me, me), canDelete: true }, earned: this.earnedBy(me) } };
@@ -1055,10 +1089,11 @@ export const socialMethods = {
    * where the word filter's flag and how many people reported it; `flagged`: only the flagged or reported ones not let be yet. Comments from before the
    * filter are checked first (a few thousand at a time).
    */
-  adminComments(before = 0, flagged = false, by = "") {
+  adminComments(before = 0, flagged = false, by = "", has = "") {
+    const text = String(has).trim().slice(0, 100);   // (only those with this in them)
     const writer = by ? this.findAccount(by)?.id ?? "nobody" : "";   // (`by`: only what this one wrote)
     for (const row of this.sql.exec("SELECT id, text FROM comments WHERE flag IS NULL LIMIT 3000").toArray()) {
-      this.sql.exec("UPDATE comments SET flag = ? WHERE id = ?", commentFlag(row.text), row.id);
+      this.sql.exec("UPDATE comments SET flag = ? WHERE id = ?", this.flagFor(row.text), row.id);
     }
     const from = Number(before) || 0;
     const REPORTED = "c.id IN (SELECT comment FROM reports WHERE COALESCE(seen, 0) = 0)";
@@ -1067,11 +1102,13 @@ export const socialMethods = {
       (SELECT COUNT(*) FROM reports r WHERE r.comment = c.id AND COALESCE(r.seen, 0) = 0) AS reports, w.name AS author, w.comment_ban, w.comment_ban_why, p.name AS profile
       FROM comments c LEFT JOIN accounts w ON w.id = c.author LEFT JOIN accounts p ON p.id = c.profile
       WHERE (? = 0 OR c.id < ?) AND (? = 0 OR ${WAITING}) AND (? = '' OR c.author = ?)
-      ORDER BY c.id DESC LIMIT 50`, from, from, flagged ? 1 : 0, writer, writer).toArray();
+        AND (? = '' OR instr(lower(c.text), lower(?)) > 0)
+      ORDER BY c.id DESC LIMIT 50`, from, from, flagged ? 1 : 0, writer, writer, text, text).toArray();
     return {
       comments: rows.map(({ flag, thread, comment_ban, comment_ban_why, ...row }) => ({ ...row, appid: Number(/^ach:(\d+):/.exec(thread)?.[1]) || null,
         banned: banOf({ comment_ban, comment_ban_why }), flag: flagOf(flag) })),
       ...(by ? { theirs: this.count("SELECT COUNT(*) AS n FROM comments WHERE author = ?", writer) } : {}),
+      ...(text ? { found: this.count("SELECT COUNT(*) AS n FROM comments WHERE instr(lower(text), lower(?)) > 0", text) } : {}),
       total: this.count("SELECT COUNT(*) AS n FROM comments"),
       flagged: this.count(`SELECT COUNT(*) AS n FROM comments c WHERE ${WAITING}`),
       serious: this.count(`SELECT COUNT(*) AS n FROM comments c WHERE (c.flag LIKE '%"serious"%' AND COALESCE(c.flag_ok, 0) = 0) OR ${REPORTED}`),
@@ -1118,7 +1155,7 @@ export const socialMethods = {
   /** The owner's page: the help requests with a note, the flagged ones first, then the newest. */
   adminHelp() {
     for (const row of this.sql.exec("SELECT account, appid, note FROM help WHERE flag IS NULL LIMIT 3000").toArray()) {   // (from before the filter)
-      this.sql.exec("UPDATE help SET flag = ? WHERE account = ? AND appid = ?", commentFlag(row.note), row.account, row.appid);
+      this.sql.exec("UPDATE help SET flag = ? WHERE account = ? AND appid = ?", this.flagFor(row.note), row.account, row.appid);
     }
     const rows = this.sql.exec(`SELECT h.appid, h.name AS game, h.note, COALESCE(h.noted, h.created) AS created, a.name, a.comment_ban, a.comment_ban_why,
         CASE WHEN COALESCE(h.flag_ok, 0) = 0 THEN h.flag ELSE '' END AS flag
@@ -1141,18 +1178,144 @@ export const socialMethods = {
     return { body: { ok: true } };
   },
 
+  /** The owner's words, with what finds each (kept in memory until one changes). */
+  ownWords() {
+    return this.wordsKept ??= this.sql.exec("SELECT word, stop FROM my_words ORDER BY added DESC, word").toArray()
+      .map((row) => ({ word: row.word, stop: Boolean(row.stop), find: wordFinder(row.word) }));
+  },
+  /** The word filter's verdict (commentFlag), with the owner's own words found in it (`mine`). */
+  flagFor(text) {
+    const flag = commentFlag(text);
+    const folded = fold(text);
+    const mine = this.ownWords().filter((row) => row.find.test(folded)).map((row) => row.word);
+    return mine.length ? JSON.stringify({ level: "language", words: [], ...flagOf(flag), mine }) : flag;
+  },
+  /** The answer when a text has a word the owner doesn't let be posted, or null. */
+  stoppedWord(text) {
+    const folded = fold(text);
+    return this.ownWords().some((row) => row.stop && row.find.test(folded))
+      ? { status: 400, body: { error: "That can't be posted: it has a word or link that isn't allowed here." } } : null;
+  },
+  adminWords() {
+    return { body: { words: this.ownWords().map(({ word, stop }) => ({ word, stop })) } };
+  },
+  /** A word added, or an added one's `stop` changed. For what's written from now on. */
+  adminWordSet(asked, stop) {
+    const word = cleanText(asked, 40).replace(/\s+/g, " ").replace(/\*{2,}$/, "*");
+    const key = fold(word);
+    if (key.replace(/[^\p{L}\p{N}]/gu, "").length < 2) return { status: 400, body: { error: "A word of at least 2 letters." } };
+    if (/\*/.test(word.slice(0, -1))) return { status: 400, body: { error: "The * only works at the end." } };
+    const known = this.count("SELECT COUNT(*) AS n FROM my_words WHERE word_key = ?", key);
+    if (!known && this.count("SELECT COUNT(*) AS n FROM my_words") >= WORDS_MAX) return { status: 400, body: { error: `${WORDS_MAX} words already. Remove one first.` } };
+    this.sql.exec("INSERT INTO my_words (word_key, word, stop, added) VALUES (?, ?, ?, ?) ON CONFLICT (word_key) DO UPDATE SET stop = excluded.stop",
+      key, word, stop ? 1 : 0, Math.floor(Date.now() / 1000));
+    this.wordsKept = null;
+    this.adminNote("word-add", word, stop ? "Can't be posted" : "Flagged");
+    return this.adminWords();
+  },
+  adminWordRemove(word) {
+    if (this.count("SELECT COUNT(*) AS n FROM my_words WHERE word_key = ?", fold(word))) {
+      this.sql.exec("DELETE FROM my_words WHERE word_key = ?", fold(word));
+      this.wordsKept = null;
+      this.adminNote("word-remove", word);
+    }
+    return this.adminWords();
+  },
+
+  /** The owner deletes every comment with `has` in it, with the replies under them. */
+  adminCommentsClearText(has) {
+    const text = String(has ?? "").trim().slice(0, 100);
+    if (text.length < 3) return { status: 400, body: { error: "Type at least 3 letters." } };
+    const deleted = this.count("SELECT COUNT(*) AS n FROM comments WHERE instr(lower(text), lower(?)) > 0", text);
+    this.sql.exec("DELETE FROM comments WHERE instr(lower(text), lower(?)) > 0", text);
+    dropOrphans(this.sql);
+    this.sql.exec("UPDATE accounts SET pinned = NULL WHERE pinned IS NOT NULL AND pinned NOT IN (SELECT id FROM comments)");
+    this.alertCounts?.clear();
+    this.adminNote("text-clear", `"${text.slice(0, 60)}"`, `${deleted} ${deleted === 1 ? "comment" : "comments"}`);
+    return { body: { deleted } };
+  },
+
+  /** A note from the owner in one account's bell (ALERT_DAYS, as the rest of it). */
+  adminMessage(name, asked) {
+    const account = this.sql.exec("SELECT id, name FROM accounts WHERE name_key = ?", String(name ?? "").toLowerCase()).toArray()[0];
+    if (!account) return { status: 404, body: { error: "No account with that name." } };
+    const text = cleanText(asked, MESSAGE_MAX);
+    if (!text) return { status: 400, body: { error: "Write something first." } };
+    const now = Math.floor(Date.now() / 1000);
+    this.sql.exec("DELETE FROM owner_notes WHERE created < ?", now - ALERT_DAYS * 86400);
+    this.sql.exec("INSERT INTO owner_notes (account, text, created) VALUES (?, ?, ?)", account.id, text, now);
+    this.alertCounts?.clear();
+    this.adminNote("message", account.name, `"${text}"`, account.id);
+    return { body: { sent: true } };
+  },
+
+  /** Problems from the Worker (problems.js): [{ key, what, text, first, last, count }], each added to the one it is already. */
+  noteProblems(list) {
+    const now = Math.floor(Date.now() / 1000);
+    for (const item of (Array.isArray(list) ? list : []).slice(0, 100)) {
+      const row = this.sql.exec("SELECT * FROM problems WHERE problem_key = ?", item.key).toArray()[0];
+      const sameDay = row && item.last - row.day_from < 86400;
+      const today = (sameDay ? row.day_count : 0) + item.count;
+      // (The spending guard switching the server off is bad the first time.)
+      const bad = today >= PROBLEM_BAD || (item.what === "Spending guard" && /switched off/.test(item.text));
+      const badAt = !bad ? row?.bad_at ?? 0 : sameDay && row.bad_at >= row.day_from ? row.bad_at : item.last;
+      this.sql.exec(`INSERT INTO problems (problem_key, what, text, first, last, count, day_from, day_count, bad_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        ON CONFLICT (problem_key) DO UPDATE SET text = ?3, last = ?5, count = count + ?6, day_from = ?7, day_count = ?8, bad_at = ?9`,
+        item.key, item.what, item.text, item.first, item.last, item.count, sameDay ? row.day_from : item.first, today, badAt);
+      if (bad && badAt === item.last) this.alertCounts?.clear();
+    }
+    this.sql.exec("DELETE FROM problems WHERE last < ?", now - PROBLEM_DAYS * 86400);
+    this.sql.exec("DELETE FROM problems WHERE id NOT IN (SELECT id FROM problems ORDER BY last DESC LIMIT ?)", PROBLEMS_MAX);
+  },
+  adminProblems() {
+    const day = Math.floor(Date.now() / 1000) - 86400;
+    return { body: { problems: this.sql.exec("SELECT id, what, text, first, last, count, bad_at FROM problems ORDER BY last DESC").toArray()
+      .map(({ bad_at, ...row }) => ({ ...row, bad: bad_at > day })) } };
+  },
+  adminProblemClear(id) {
+    if (Number(id)) this.sql.exec("DELETE FROM problems WHERE id = ?", Number(id));
+    else this.sql.exec("DELETE FROM problems");
+    this.alertCounts?.clear();
+    return this.adminProblems();
+  },
+
+  /** One part of the owner's backup, after `from` (0: the start): { part: { table, rows }, next (null: that was the last) }. */
+  adminBackup(from) {
+    const at = Math.max(0, Math.floor(Number(from) || 0));
+    if (!at) this.adminNote("backup");
+    const index = Math.floor(at / BACKUP_STEP);
+    const table = BACKUP_TABLES[index];
+    if (!table) return { status: 400, body: { error: "No such part." } };
+    const columns = this.sql.exec(`SELECT name FROM pragma_table_info('${table}')`).toArray().map((row) => row.name).filter((name) => !BACKUP_SECRET.test(name));
+    const rows = [];
+    let bytes = 0;
+    let last = 0;
+    let more = false;
+    for (const { backup_row: row, ...rest } of this.sql.exec(`SELECT rowid AS backup_row, ${columns.map((name) => `"${name}"`).join(", ")} FROM ${table}
+      WHERE rowid > ? ORDER BY rowid LIMIT ${BACKUP_ROWS + 1}`, at % BACKUP_STEP)) {
+      if (rows.length === BACKUP_ROWS || bytes > BACKUP_BYTES) { more = true; break; }
+      rows.push(rest);
+      bytes += JSON.stringify(rest).length;
+      last = row;
+    }
+    const next = more ? index * BACKUP_STEP + last : index + 1 < BACKUP_TABLES.length ? (index + 1) * BACKUP_STEP : null;
+    return { body: { part: { table, rows }, next } };
+  },
+
   /** Whether this is the owner's own account. */
   isOwner(account) {
     return Boolean(account?.name_key) && account.name_key === String(this.env?.OWNER_ACCOUNT || OWNER_ACCOUNT).toLowerCase();
   },
 
-  /** What waits for the owner's look, from after `since`: { reports (comments), flagged (not reported too), help, total }. */
+  /** What waits for the owner's look, from after `since`: { reports (comments), flagged (not reported too), help, problems (server), total }. */
   watchOf(since) {
     const reports = this.count("SELECT COUNT(DISTINCT comment) AS n FROM reports WHERE COALESCE(seen, 0) = 0 AND created > ?", since);
     const flagged = this.count(`SELECT COUNT(*) AS n FROM comments WHERE flag <> '' AND COALESCE(flag_ok, 0) = 0 AND COALESCE(edited, created) > ?
       AND id NOT IN (SELECT comment FROM reports WHERE COALESCE(seen, 0) = 0)`, since);
     const help = this.count("SELECT COUNT(*) AS n FROM help WHERE flag <> '' AND COALESCE(flag_ok, 0) = 0 AND COALESCE(noted, created) > ?", since);
-    return { reports, flagged, help, total: reports + flagged + help };
+    // (In the list: bad within a day. In the count of new ones: since then.)
+    const problems = this.count("SELECT COUNT(*) AS n FROM problems WHERE bad_at > ?", Math.max(since, Math.floor(Date.now() / 1000) - 86400));
+    return { reports, flagged, help, problems, total: reports + flagged + help + problems };
   },
 
   /** Why `me` can't write anything others read just now (a ban, or comments switched off for all but the owner), or null. */
@@ -1369,6 +1532,8 @@ export const socialMethods = {
     const thread = `ach:${appid}:${achId}`;
     const text = cleanText(body.text, ACH_COMMENT_MAX);
     if (!text) return { status: 400, body: { error: "Write something first." } };
+    const refused = this.stoppedWord(text);
+    if (refused) return refused;
     // A reply: under an entry of this same thread (one level deep, as the guestbook).
     let parent = null;
     if (body.reply) {
@@ -1388,7 +1553,7 @@ export const socialMethods = {
       return { status: 429, body: { error: "That's enough comments for today." } };
     }
     this.sql.exec("INSERT INTO comments (profile, author, text, created, parent, flag) VALUES (?, ?, ?, ?, ?, ?)",
-      thread, me.id, text, now, parent, commentFlag(text));
+      thread, me.id, text, now, parent, this.flagFor(text));
     const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
     this.noteMentions(id, text, me, now);
     return { body: { comment: { id, text, created: now, author: this.face(me, me), canDelete: true, replies: [], reactions: {},
@@ -1405,8 +1570,10 @@ export const socialMethods = {
     }
     const text = cleanText(body.text, ach ? ACH_COMMENT_MAX : COMMENT_MAX);
     if (!text) return { status: 400, body: { error: "Write something first." } };
+    const refused = this.stoppedWord(text);
+    if (refused) return refused;
     if (text === row.text) return { body: { comment: { id: row.id, text, edited: Boolean(row.edited) } } };   // (nothing changed)
-    this.sql.exec("UPDATE comments SET text = ?, flag = ?, flag_ok = 0, edited = ? WHERE id = ?", text, commentFlag(text), now, row.id);
+    this.sql.exec("UPDATE comments SET text = ?, flag = ?, flag_ok = 0, edited = ? WHERE id = ?", text, this.flagFor(text), now, row.id);
     this.sql.exec("DELETE FROM reports WHERE comment = ? AND seen = 1", row.id);   // (other words now: can be reported again)
     this.noteMentions(row.id, text, me, now);
     return { body: { comment: { id: row.id, text, edited: true } } };

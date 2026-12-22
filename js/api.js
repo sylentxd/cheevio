@@ -219,7 +219,21 @@
   /** Freeze an account (it can only look around), or let it go: { frozen: { why } or null }. */
   const accountFreeze = (name, on, why = "") => owned("/vips/accounts/freeze", { name, on: on ? "1" : "0", why });
   /** The newest comments anywhere (`by`: only that account's). */
-  const adminComments = (before = 0, flagged = false, by = "") => owned("/vips/accounts/comments", { before: String(before || 0), flagged: flagged ? "1" : "0", by });
+  const adminComments = (before = 0, flagged = false, by = "", has = "") => owned("/vips/accounts/comments", { before: String(before || 0), flagged: flagged ? "1" : "0", by, has });
+  /** Delete every comment with `has` in it: { deleted: n }. */
+  const adminCommentsClearText = (has) => owned("/vips/accounts/comments/clear-text", { has });
+  /** The owner's own words for the word filter: { words: [{ word, stop }] }. `stop`: not posted at all (else only flagged). */
+  const adminWords = () => owned("/vips/accounts/words", {});
+  const adminWordSet = (word, stop) => owned("/vips/accounts/words/set", { word, stop: stop ? "1" : "0" });
+  const adminWordRemove = (word) => owned("/vips/accounts/words/remove", { word });
+  /** A note in one account's bell, from Cheevio: { sent }. */
+  const accountMessage = (name, text) => owned("/vips/accounts/message", { name, text });
+  /** What went wrong on the server lately: { problems: [{ id, what, text, first, last, count, bad }] }. */
+  const adminProblems = () => owned("/vips/accounts/problems", {});
+  /** Take one off the list (`id`), or all of them (0). */
+  const adminProblemClear = (id = 0) => owned("/vips/accounts/problems/clear", { id: String(id) });
+  /** The accounts' data, a part at a time: { part, next } (next: the next part's number, or null at the end). */
+  const adminBackup = (from) => owned("/vips/accounts/backup", { from: String(from) });
   /** Delete every comment an account wrote: { deleted: n }. */
   const adminCommentsClear = (name) => owned("/vips/accounts/comments/clear", { name });
   /** The help requests with a note: { help: [{ name, appid, game, note, created, flag }], total }. */
@@ -411,7 +425,7 @@
 
   window.cheevio.api = {
     enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, art, store, quota, pulse, member, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
-    accountDetails, accountSignOut, accountUnlink, accountBan, accountFreeze, adminComments, adminCommentsClear, adminHelp, adminHelpOk, adminHelpDelete, adminGrowth, adminLog, adminSwitches, adminHidden, adminHide, adminUnhide, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
+    accountDetails, accountSignOut, accountUnlink, accountBan, accountFreeze, adminComments, adminCommentsClear, adminCommentsClearText, adminWords, adminWordSet, adminWordRemove, accountMessage, adminProblems, adminProblemClear, adminBackup, adminHelp, adminHelpOk, adminHelpDelete, adminGrowth, adminLog, adminSwitches, adminHidden, adminHide, adminUnhide, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
     adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, fastest, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
   };

@@ -1978,6 +1978,13 @@
       const words = make("div", "social-event-words");
       const what = make("span", "social-event-text");
       const toBook = (name, label) => { const link = makeNavLink("alert-link", hunterTo(name, { tab: "guestbook" })); link.textContent = label; return link; };
+      if (alert.kind === "owner") {   // a note from Cheevio's owner: no one to open, only its words
+        row.classList.add("alert--owner");
+        words.append(make("strong", "", "Message from Cheevio"), make("span", "social-event-when", format.ago(alert.at)), make("p", "alert-message", alert.text));
+        row.appendChild(words);
+        list.appendChild(row);
+        continue;
+      }
       if (alert.kind === "follow") what.append("followed you");
       else if (alert.kind === "request") what.append("wants to be friends");
       else if (alert.kind === "friend") what.append("accepted your friend request");
@@ -2054,15 +2061,18 @@
   }
 
   /** The owner's own row, first in the bell while something waits: { reports, flagged, help } (worker/social.js: watchOf). */
-  function makeWatchRow({ reports = 0, flagged = 0, help = 0 }) {
+  function makeWatchRow({ reports = 0, flagged = 0, help = 0, problems = 0 }) {
     const row = make("li", "social-event alert alert--watch");
     const words = make("div", "social-event-words");
     const facts = [reports ? `${format.number(reports)} reported by people` : "", flagged ? `${format.number(flagged)} flagged by the word filter` : "",
       help ? `${format.number(help)} help ${help === 1 ? "note" : "notes"} flagged` : ""].filter(Boolean);
     const n = reports + flagged + help;
-    const link = makeNavLink("alert-link", { admin: "comments", show: reports || flagged ? "flagged" : "help" });
-    link.textContent = "Take a look →";
-    words.append(make("strong", "", `${counted(n, "message", "messages")} ${n === 1 ? "needs" : "need"} a look`), link, make("span", "alert-quote", facts.join(" · ")));
+    const link = (params) => { const go = makeNavLink("alert-link", params); go.textContent = "Take a look →"; return go; };
+    if (n) {
+      words.append(make("strong", "", `${counted(n, "message", "messages")} ${n === 1 ? "needs" : "need"} a look`),
+        link({ admin: "comments", show: reports || flagged ? "flagged" : "help" }), make("span", "alert-quote", facts.join(" · ")));
+    }
+    if (problems) words.append(make("strong", "", `${counted(problems, "server problem", "server problems")}`), link({ admin: "problems" }));
     row.appendChild(words);
     return row;
   }
@@ -7299,7 +7309,7 @@
   // ?admin=comments also takes &show=flagged or help, and &by=<name>: one person's comments.
 
   const ADMIN_TABS = [["load", "Load"], ["friends", "Friends"], ["accounts", "Accounts"], ["comments", "Comments"], ["hidden", "Hidden"],
-    ["growth", "Growth"], ["steam", "Costs"], ["preload", "Preload"], ["site", "Site"], ["log", "Log"]];
+    ["growth", "Growth"], ["steam", "Costs"], ["preload", "Preload"], ["site", "Site"], ["problems", "Problems"], ["log", "Log"]];
 
   const VIP_LINK = (code) => `https://cheevio.sylent.eu/?vip=${code}`;
 
@@ -7389,7 +7399,7 @@
 
     // The tabs: each pane made once, when first opened (Accounts asks for its list then), kept as it was after.
     const makers = { load: makeFriendLoader, friends: () => friendsPane, accounts: makeAccountsAdmin, comments: makeCommentsAdmin,
-      hidden: makeHiddenAdmin, growth: makeGrowthAdmin, steam: makeSteamAdmin, preload: makePreloadAdmin, site: makeSiteAdmin, log: makeLogAdmin };
+      hidden: makeHiddenAdmin, growth: makeGrowthAdmin, steam: makeSteamAdmin, preload: makePreloadAdmin, site: makeSiteAdmin, problems: makeProblemsAdmin, log: makeLogAdmin };
     const panes = new Map();
     const buttons = new Map();
     const open = (id, focus = false) => {
@@ -7431,6 +7441,10 @@
     // Flagged comments waiting: their count on the Comments tab, whichever tab is open.
     if (!panes.has("comments")) {
       api.adminComments(0, true).then((answer) => adminTabCount("comments", answer.flagged ?? 0, answer.serious > 0), () => {});
+    }
+
+    if (!panes.has("problems")) {
+      api.adminProblems().then(({ problems = [] }) => { const bad = problems.filter((row) => row.bad).length; adminTabCount("problems", bad, true); }, () => {});
     }
 
     // Friends of Cheevio from before the panel (hand-written in FLAIRS, their links in the VIP_CODES
@@ -7710,7 +7724,8 @@
   }
   const adminWhen = (ms) => (ms ? format.ago(Math.floor(ms / 1000)) : "never");
   /** What the word filter found in a message. */
-  const adminFlag = (flag) => make("span", `admin-flag admin-flag--${flag.level}`, `${flag.level === "serious" ? "Slur" : "Swearing"}: ${flag.words.join(", ")}`);
+  const adminFlag = (flag) => make("span", `admin-flag admin-flag--${flag.level}`, [flag.words.length ? `${flag.level === "serious" ? "Slur" : "Swearing"}: ${flag.words.join(", ")}` : "",
+    flag.mine?.length ? `My words: ${flag.mine.join(", ")}` : ""].filter(Boolean).join(" · "));
   const adminDay = (seconds) => new Date(seconds * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
   /**
@@ -7759,6 +7774,36 @@
     });
   }
 
+  /** A small window to write one person a note, which goes to their bell. → the text, or null when closed. */
+  function adminWrite(name) {
+    return new Promise((resolve) => {
+      const box = make("dialog", "admin-ask");
+      const form = make("form", "admin-ask-form");
+      form.method = "dialog";
+      const title = `Message ${name}`;
+      box.setAttribute("aria-label", title);
+      const text = make("textarea", "account-input admin-notice-text");
+      Object.assign(text, { rows: 4, maxLength: 300, required: true, placeholder: "Please pick another name: yours looks like Steam's own support." });
+      text.setAttribute("aria-label", "Your message");
+      const left = make("span", "admin-tile-note", "300 letters left");
+      text.addEventListener("input", () => { left.textContent = `${300 - text.value.length} letters left`; });
+      const go = make("button", "button button--primary button--small", "Send");
+      go.type = "submit";
+      const cancel = adminButton("Cancel");
+      cancel.addEventListener("click", () => box.close());
+      const buttons = make("div", "admin-row-tools");
+      buttons.append(go, cancel, left);
+      form.append(make("h2", "admin-ask-title", title), make("p", "vip-panel-text", "It shows in their bell as \"Message from Cheevio\". They can't answer it."), text, buttons);
+      let answer = null;
+      form.addEventListener("submit", () => { answer = text.value.trim() || null; });
+      box.addEventListener("click", (event) => { if (event.target === box) box.close(); });
+      box.addEventListener("close", () => { box.remove(); resolve(answer); });
+      box.appendChild(form);
+      document.body.appendChild(box);
+      box.showModal();
+    });
+  }
+
   /** The comment ban's button for one person. `banned`: null, or { until (0: for good), why }. `changed(now)` after. */
   function adminBanButton(name, banned, status, changed) {
     const button = adminButton(banned ? "Let them comment" : "Ban from commenting", `button button--small${banned ? "" : " vip-remove"}`);
@@ -7794,22 +7839,43 @@
     const allChip = adminButton("All", "social-pick-chip");
     const flaggedChip = adminButton("Flagged", "social-pick-chip");
     const helpChip = adminButton("Help notes", "social-pick-chip");
+    const wordsChip = adminButton("My words", "social-pick-chip");
+    let has = "";          // only the comments with this in them
+    let myWords = false;   // the owner's own words for the filter, in place of the comments
     const drawFilter = () => {
-      allChip.setAttribute("aria-pressed", String(!onlyFlagged && !helpNotes && !by));
+      allChip.setAttribute("aria-pressed", String(!onlyFlagged && !helpNotes && !by && !has && !myWords));
       flaggedChip.setAttribute("aria-pressed", String(onlyFlagged));
       helpChip.setAttribute("aria-pressed", String(helpNotes));
-      person.hidden = !by;
-      personName.textContent = by;
+      wordsChip.setAttribute("aria-pressed", String(myWords));
+      person.hidden = !by && !has;
+      personName.textContent = by || `"${has}"`;
+      clear.textContent = by ? "Delete all their comments" : "Delete all of these";
+      personCount.textContent = "";
+      wordsPane.hidden = !myWords;
     };
-    filter.append(allChip, flaggedChip, helpChip);
+    const wordsPane = makeWordsAdmin();
+    filter.append(allChip, flaggedChip, helpChip, wordsChip);
     const find = make("form", "search vip-panel-add admin-comment-find");
     const findName = make("input");
-    Object.assign(findName, { type: "search", placeholder: "See one person's comments: type their name", autocomplete: "off", spellcheck: false });
-    findName.setAttribute("aria-label", "See one person's comments");
-    const findGo = make("button", "button", "Show");
+    Object.assign(findName, { type: "search", autocomplete: "off", spellcheck: false, maxLength: 100 });
+    findName.setAttribute("aria-label", "Find comments");
+    const findBy = make("select", "account-input admin-find-by");
+    findBy.setAttribute("aria-label", "Look for");
+    for (const [value, label] of [["has", "Words"], ["by", "Person"]]) findBy.appendChild(Object.assign(make("option", "", label), { value }));
+    const hint = () => { findName.placeholder = findBy.value === "by" ? "The person's name" : "A word or a link in any comment"; };
+    findBy.addEventListener("change", hint);
+    if (by) findBy.value = "by";
+    hint();
+    const findGo = make("button", "button", "Find");
     findGo.type = "submit";
-    find.append(findName, findGo);
-    find.addEventListener("submit", (event) => { event.preventDefault(); if (findName.value.trim()) show({ name: findName.value.trim() }); });
+    find.append(findBy, findName, findGo);
+    find.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const asked = findName.value.trim();
+      if (!asked) return;
+      if (findBy.value === "has" && asked.length < 3) { status.textContent = "Type at least 3 letters."; return; }
+      show(findBy.value === "by" ? { name: asked } : { words: asked });
+    });
     // One person's: who, and all of it gone at once (spam).
     const person = make("div", "admin-person");
     const personName = make("strong");
@@ -7818,6 +7884,14 @@
     personText.append(personName, personCount);
     const clear = adminButton("Delete all their comments", "button button--small vip-remove");
     clear.addEventListener("click", () => adminDo(clear, status, async () => {
+      if (has) {
+        const text = has;
+        if (window.prompt(`Delete every comment with "${text}" in it (${personCount.textContent}), with the replies under them? This can't be undone.\nType DELETE to confirm:`) !== "DELETE") return;
+        const { deleted } = await api.adminCommentsClearText(text);
+        await show({ words: text });
+        status.textContent = `${counted(deleted, "comment", "comments")} deleted.`;
+        return;
+      }
       if (window.prompt(`Delete every comment ${by} wrote, everywhere, with the replies under them? This can't be undone.\nType the name to confirm:`) !== by) return;
       const name = by;
       const { deleted } = await api.adminCommentsClear(name);
@@ -7826,8 +7900,8 @@
     }));
     person.append(personText, clear);
     section.append(make("p", "vip-panel-text", "The newest comments from every guestbook. Delete one (its replies go with it), "
-      + "or stop its writer commenting anywhere (their account stays). The word filter flags slurs and swearing (English only): "
-      + "flagged comments are still posted, for you to look at. Comments people reported are listed with them."), find, filter, person, status, list, more);
+      + "or stop its writer commenting anywhere (their account stays). The word filter flags slurs and swearing (in English, and My words): "
+      + "flagged comments are still posted, for you to look at. Comments people reported are listed with them."), find, filter, person, wordsPane, status, list, more);
     let last = 0;
     const counts = (answer) => {
       flaggedChip.textContent = answer.flagged ? `Flagged · ${format.number(answer.flagged)}` : "Flagged";
@@ -7894,7 +7968,9 @@
         if (row.profile) where.textContent = row.profile;
         head.append(who, row.parent ? " replied on " : " on ", where, row.appid ? ` (Steam app ${row.appid}) · ` : "'s guestbook · ", format.ago(row.created));
         if (row.reports) head.append(" ", make("span", "admin-flag admin-flag--serious", `Reported by ${counted(row.reports, "person", "people")}`));
-        words.append(head, make("p", "admin-comment-text", row.text));
+        const said = make("p", "admin-comment-text", row.text);
+        if (has) markText(said, row.text, has);
+        words.append(head, said);
         if (row.flag) {
           words.insertBefore(adminFlag(row.flag), words.lastChild);
           item.classList.add(`admin-comment--${row.flag.level}`);
@@ -7921,7 +7997,7 @@
           tools.append(ok);
         }
         if (row.author) tools.append(banButton(row.author, row.banned));
-        if (row.author && !by) {
+        if (row.author && !by && !has) {
           const all = adminButton("All theirs");
           all.title = `Every comment ${row.author} wrote`;
           all.addEventListener("click", () => show({ name: row.author }));
@@ -7944,25 +8020,29 @@
           if (!help.length) list.appendChild(make("li", "vip-empty", "No help notes right now."));
           return;
         }
-        const asked = by;
-        const answer = await api.adminComments(last, onlyFlagged, by);
-        if (asked !== by || helpNotes) return;
+        if (myWords) { status.textContent = ""; return; }
+        const asked = by + "|" + has;
+        const answer = await api.adminComments(last, onlyFlagged, by, has);
+        if (asked !== by + "|" + has || helpNotes || myWords) return;
         draw(answer.comments ?? []);
         counts(answer);
-        if (by) {
-          personCount.textContent = counted(answer.theirs ?? 0, "comment", "comments");
-          clear.hidden = !answer.theirs;
+        if (by || has) {
+          const found = (by ? answer.theirs : answer.found) ?? 0;
+          personCount.textContent = counted(found, "comment", "comments");
+          clear.hidden = !found;
         }
-        status.textContent = by ? "" : onlyFlagged ? `${format.number(answer.flagged ?? 0)} flagged, of ${format.number(answer.total ?? 0)} comments.`
+        status.textContent = by || has ? "" : onlyFlagged ? `${format.number(answer.flagged ?? 0)} flagged, of ${format.number(answer.total ?? 0)} comments.`
           : `${format.number(answer.total ?? 0)} comments in all.`;
         more.hidden = (answer.comments ?? []).length < 50;
-        if (!list.children.length) list.appendChild(make("li", "vip-empty", by ? "No comments by that name." : onlyFlagged ? "Nothing flagged." : "No comments yet."));
+        if (!list.children.length) list.appendChild(make("li", "vip-empty", has ? "No comments with that in them." : by ? "No comments by that name." : onlyFlagged ? "Nothing flagged." : "No comments yet."));
       } catch (error) {
         status.textContent = error.message;
       }
     };
     more.addEventListener("click", () => adminDo(more, status, load));
-    const show = ({ flagged = false, help = false, name = "" } = {}) => {
+    const show = ({ flagged = false, help = false, name = "", words = "", mine = false } = {}) => {
+      has = words;
+      myWords = mine;
       onlyFlagged = flagged;
       helpNotes = help;
       by = name;
@@ -7975,9 +8055,66 @@
     allChip.addEventListener("click", () => show());
     flaggedChip.addEventListener("click", () => show({ flagged: true }));
     helpChip.addEventListener("click", () => show({ help: true }));
+    wordsChip.addEventListener("click", () => show({ mine: true }));
     drawFilter();
     load();
     return section;
+  }
+
+  /** `text` in `element`, every `find` in it marked (upper or lower case). */
+  function markText(element, text, find) {
+    const parts = [];
+    const [low, wanted] = [text.toLowerCase(), find.toLowerCase()];
+    let at = 0;
+    for (let hit = low.indexOf(wanted); hit >= 0 && low.length === text.length; hit = low.indexOf(wanted, at)) {
+      parts.push(text.slice(at, hit), make("mark", "admin-mark", text.slice(hit, hit + wanted.length)));
+      at = hit + wanted.length;
+    }
+    element.replaceChildren(...parts, text.slice(at));
+  }
+
+  /** The owner's own words for the word filter: each only flagged, or its comment not posted at all. */
+  function makeWordsAdmin() {
+    const pane = make("div", "admin-words");
+    const status = adminStatus();
+    const form = make("form", "admin-word-form");
+    const word = make("input", "account-input");
+    Object.assign(word, { type: "text", maxLength: 40, placeholder: "A word, or part of a link", autocomplete: "off", spellcheck: false });
+    word.setAttribute("aria-label", "A word for the filter");
+    const how = make("select", "account-input");
+    how.setAttribute("aria-label", "What happens");
+    for (const [value, label] of [["0", "Flag it for me"], ["1", "Don't let it be posted"]]) how.appendChild(Object.assign(make("option", "", label), { value }));
+    const add = make("button", "button button--primary button--small", "Add");
+    add.type = "submit";
+    form.append(word, how, add);
+    const list = make("ul", "vip-list");
+    const draw = (rows) => {
+      list.replaceChildren(...rows.map((row) => {
+        const item = make("li", "vip-row");
+        const words = make("span", "vip-words admin-word");
+        words.append(make("strong", "", row.word), make("span", `admin-word-how${row.stop ? " is-stop" : ""}`, row.stop ? "Can't be posted" : "Flagged for you"));
+        const turn = adminButton(row.stop ? "Only flag it" : "Don't let it be posted");
+        turn.addEventListener("click", () => adminDo(turn, status, async () => { draw((await api.adminWordSet(row.word, !row.stop)).words ?? []); }));
+        const remove = adminButton("Remove", "button button--small vip-remove");
+        remove.addEventListener("click", () => adminDo(remove, status, async () => { draw((await api.adminWordRemove(row.word)).words ?? []); }));
+        item.append(words, turn, remove);
+        return item;
+      }));
+      if (!rows.length) list.appendChild(make("li", "vip-empty", "No words of your own yet."));
+    };
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!word.value.trim()) { status.textContent = "Type a word first."; return; }
+      adminDo(add, status, async () => {
+        draw((await api.adminWordSet(word.value.trim(), how.value === "1")).words ?? []);
+        status.textContent = `Added "${word.value.trim()}". It works for new comments and help notes.`;
+        word.value = "";
+      });
+    });
+    pane.append(make("p", "vip-panel-text", "Your own words, on top of the English list. Big or small letters and accents don't matter. "
+      + "Put a * at the end to catch every ending: spam* also finds spammer and spamming."), form, status, list);
+    api.adminWords().then((answer) => draw(answer.words ?? []), (error) => { status.textContent = error.message; });
+    return pane;
   }
 
   /** A count on an admin tab's label (the flagged comments, on Comments), red when `alert`. */
@@ -8291,6 +8428,31 @@
       drawBlocks(answer.blocks ?? []);
     }, (error) => { blockStatus.textContent = error.message; });
 
+    // A backup: asked for a part at a time, put together here, and saved as one file.
+    const backupStatus = adminStatus();
+    const backup = adminButton("Download a backup");
+    backup.addEventListener("click", () => adminDo(backup, backupStatus, async () => {
+      const parts = [];
+      let rows = 0;
+      for (let from = 0; from !== null;) {
+        const { part, next } = await api.adminBackup(from);
+        parts.push(part);
+        rows += part.rows.length;
+        backupStatus.textContent = `Collecting: ${format.number(rows)} rows so far…`;
+        from = next;
+      }
+      const tables = {};
+      for (const { table, rows: some } of parts) (tables[table] ??= []).push(...some);
+      const link = make("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify({ cheevio: "backup", made: new Date().toISOString(), tables })], { type: "application/json" }));
+      link.download = `cheevio-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      backupStatus.textContent = `Saved ${link.download}: ${format.number(rows)} rows. Keep it somewhere safe.`;
+    }));
+    part("Backup", make("p", "vip-panel-text", "One file with every account, comment, follow, friendship and help request. It holds private things, so don't share it. "
+      + "Passwords, passkeys, recovery codes and sign-ins are left out, for safety."), backup, backupStatus);
+
     // The last deploy
     const deploy = make("p", "vip-panel-text", "Asking GitHub…");
     part("Last deploy", deploy);
@@ -8419,6 +8581,42 @@
     return section;
   }
 
+  // --- Problems: what went wrong on the server, the latest first ------------------------------------------------
+  function makeProblemsAdmin() {
+    const section = make("section", "admin-problems");
+    const status = adminStatus();
+    const list = make("ul", "vip-list");
+    const refresh = adminButton("Refresh");
+    const clearAll = adminButton("Clear all");
+    const top = make("div", "admin-pane-top");
+    const tools = make("div", "admin-row-tools admin-problem-tools");
+    tools.append(refresh, clearAll);
+    top.append(make("p", "vip-panel-text", "What failed on the server in the last 14 days. The same problem is listed once, with how often it came. Red: it came back many times in the last day."), tools);
+    const draw = (rows) => {
+      list.replaceChildren(...rows.map((row) => {
+        const item = make("li", `vip-row admin-comment${row.bad ? " admin-comment--serious" : ""}`);
+        const words = make("div", "admin-comment-words");
+        const head = make("div", "admin-problem-head");
+        head.append(make("strong", "", row.what), make("span", `admin-flag admin-flag--${row.bad ? "serious" : "language"}`, counted(row.count, "time", "times")));
+        words.append(head, make("p", "admin-problem-text", row.text),
+          make("p", "vip-added", row.count > 1 ? `Last ${format.ago(row.last)} · first ${format.ago(row.first)}` : format.ago(row.last)));
+        const done = adminButton("Clear");
+        done.addEventListener("click", () => adminDo(done, status, async () => { draw((await api.adminProblemClear(row.id)).problems ?? []); }));
+        item.append(words, done);
+        return item;
+      }));
+      clearAll.hidden = !rows.length;
+      if (!rows.length) list.appendChild(make("li", "vip-empty", "Nothing went wrong. 🎉"));
+      adminTabCount("problems", rows.filter((row) => row.bad).length, true);
+    };
+    const load = async () => { draw((await api.adminProblems()).problems ?? []); status.textContent = ""; };
+    refresh.addEventListener("click", () => adminDo(refresh, status, load));
+    clearAll.addEventListener("click", () => adminDo(clearAll, status, async () => { draw((await api.adminProblemClear()).problems ?? []); }));
+    section.append(top, status, list);
+    adminDo(refresh, status, load);
+    return section;
+  }
+
   // --- Log: what the owner did, newest first --------------------------------------------------------------------
   const ADMIN_DID = {
     rename: "Renamed", delete: "Deleted the account", ban: "Stopped commenting for", unban: "Let comment again", freeze: "Froze", unfreeze: "Unfroze",
@@ -8426,7 +8624,8 @@
     "comment-ok": "Let a flagged comment be, by", "help-delete": "Took down a help request by", "help-ok": "Let a flagged help note be, by", hide: "Hid from the scoreboard", unhide: "Put back on the scoreboard",
     notice: "Put up a notice", "notice-off": "Took the notice down", "join-off": "Turned new accounts off", "join-on": "Turned new accounts on",
     "comments-off": "Turned comments off", "comments-on": "Turned comments on", "vip-add": "Made a Friend of Cheevio", "vip-remove": "Took back Friend of Cheevio from",
-    lift: "Lifted a spam block",
+    lift: "Lifted a spam block", message: "Sent a message to", "word-add": "Added to my words:", "word-remove": "Removed from my words:",
+    "text-clear": "Deleted all comments with", backup: "Downloaded a backup",
   };
   function makeLogAdmin() {
     const section = make("section", "admin-log");
@@ -8619,7 +8818,14 @@ Type the name to confirm:`) !== row.name) return;
       }));
       const theirs = makeNavLink("button button--small", { admin: "comments", by: name });
       theirs.textContent = "Their comments";
-      tools.append(signOut, makeBan(), freeze, theirs);
+      const message = adminButton("Send a message");
+      message.addEventListener("click", () => adminDo(message, line, async () => {
+        const text = await adminWrite(name);
+        if (!text) return;
+        await api.accountMessage(name, text);
+        line.textContent = `Sent: it's in ${name}'s bell.`;
+      }));
+      tools.append(message, theirs, makeBan(), freeze, signOut);
       const steamLine = make("p", "admin-details-steam");
       if (account.steam) {
         const link = makeNavLink("", { u: account.steam.steamid });
@@ -9148,6 +9354,7 @@ Type the name to confirm:`) !== row.name) return;
       "Wrong passwords or recovery codes tried for an account, counted by that same address, so a guesser elsewhere can't lock you out. Forgotten after a day.",
       "Which cheevos you have, for how rare each one is: under a random id your browser makes (or your account's, signed in), with no Steam ID. Dropped after 120 days without a visit.",
       "How many people have Cheevio open right now: counted in memory only, never stored. How many signed-in people opened it each day: one number a day, no names.",
+      "What went wrong on the server, so it can be fixed: for 14 days, without Steam IDs or addresses.",
       "Players taken off the scoreboard: their Steam ID, when, and a short note why, so they stay off.");
     section("With an account",
       "Its name, which is public: it's your hunter page's address (?p=name). A name you give up stays held for 30 days, so old links still lead to you.",
@@ -9156,6 +9363,8 @@ Type the name to confirm:`) !== row.name) return;
       `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, so they follow you to every device.`,
       "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase and banner, which notifications you turned off, and the Steam profile you linked, if you did.",
       "What Cheevio's owner did about an account or its comments (a ban, a deleted comment) and the reason: for a year. The words of a deleted or checked comment: for 90 days. They go when the account is deleted, but for the name of an account the owner deleted.",
+      "A message Cheevio's owner sent you: 30 days in your bell, and its words for 90 days in the owner's log.",
+      "Copies for safety (backups), kept by Cheevio's owner only, without passwords, passkeys or sign-ins. An account you delete can stay in an older copy until that copy is deleted.",
       "Your hunter page is public. Who sees your Steam stats on it is your choice: everyone, friends, or nobody. The same people see \"Has it\" by your comment on an achievement you have.");
     section("Others involved",
       "GitHub Pages hosts the site and Cloudflare runs the helper: like any host, they see the requests that reach them.",

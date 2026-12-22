@@ -48,6 +48,7 @@ import { isoBase64URL } from "@simplewebauthn/server/helpers";
 import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction, giveNumbers, mutedOf, banOf, frozenOf, frozenAnswer, HELP_WANTS, HUNT_WANTS, OWNER_STEAMID } from "./social.js";
 import { hashPassword, passwordParams, attemptHash, storedHash, sameHash, weakPassword, normalPassword, PASSWORD_MAX } from "./passwords.js";
 import { FEAT_IDS } from "./feat-ids.js";
+import { trouble } from "./problems.js";
 
 // The pages accounts are made and used on, and the passkeys' site (rp ID) for each. Only Cheevio's own:
 // a passkey made here works on cheevio.sylent.eu and nowhere else. (localhost: testing on your computer.)
@@ -201,7 +202,7 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     if (!answer.status || answer.status === 200) await withSteam(action, answer.body, helpers);
     return json(action === "delete" ? {} : answer.body, answer.status ?? 200, headers);
   } catch (error) {
-    console.error("account:", error);
+    trouble("accounts:", error);
     return json({ error: "Something went wrong. Try again in a minute." }, 500, headers);
   }
 }
@@ -1022,6 +1023,7 @@ export class Accounts extends DurableObject {
       commentsReported: all("SELECT c.text, r.created FROM reports r JOIN comments c ON c.id = r.comment WHERE r.account = ? ORDER BY r.created", id).map((row) => ({ text: row.text, at: row.created })),
       ggsGiven: all("SELECT target, item, created FROM reactions WHERE author = ? ORDER BY created", id).map((row) => ({ on: name(row.target), item: row.item, at: row.created })),
       helpWanted: all("SELECT appid, name, note, created FROM help WHERE account = ? ORDER BY created", id),
+      messagesFromCheevio: all("SELECT text, created AS at FROM owner_notes WHERE account = ? ORDER BY created", id),
       helpOffered: all("SELECT account, appid, created FROM help_offers WHERE author = ? ORDER BY created", id).map((row) => ({ to: name(row.account), appid: row.appid, at: row.created })),
     };
   }

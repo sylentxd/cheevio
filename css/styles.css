@@ -4978,3 +4978,24 @@ body:has(.board-stick--on) .unlock-toast { bottom: calc(5rem + env(safe-area-ins
   .admin-comment .admin-row-tools { max-width: none; justify-content: flex-start; }
   .admin-person { flex-wrap: wrap; }
 }
+
+/* The owner's page: finding comments by words, my words, problems, a message (js/app.js) */
+/* (Wide enough for all its tabs on one line.) */
+.vip-panel.admin-page { width: min(100%, 54rem); }
+.admin-ask .admin-row-tools { align-items: center; }
+.admin-find-by { flex: none; width: auto; border-radius: 999px; }
+.admin-mark { padding: 0 0.15rem; border-radius: 4px; background: rgba(245, 197, 66, 0.28); color: inherit; }
+.admin-words { margin-top: 1rem; }
+.admin-word-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.admin-word-form input { flex: 1 1 12rem; min-width: 0; width: auto; }
+.admin-word-form select { flex: 0 1 auto; width: auto; }
+.admin-word { flex: 1; }
+.admin-word-how { color: var(--text-muted); font-size: 0.75rem; }
+.admin-word-how.is-stop { color: var(--perfect); }
+.admin-problem-tools { flex: none; flex-wrap: nowrap; }
+.admin-problem-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; }
+.admin-problem-head .admin-flag { margin: 0; }
+.admin-problem-text { margin: 0.3rem 0; color: var(--text-soft); font-size: 0.85rem; overflow-wrap: anywhere; }
+.alert--owner .social-event-words { justify-content: space-between; }
+.alert-message { flex-basis: 100%; margin: 0.15rem 0 0; color: var(--text); font-size: 0.88rem; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+@media (max-width: 560px) { .admin-words .vip-row { flex-wrap: wrap; } .admin-word { flex-basis: 100%; } }
