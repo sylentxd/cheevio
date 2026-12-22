@@ -45,7 +45,7 @@ import {
   generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import { isoBase64URL } from "@simplewebauthn/server/helpers";
-import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction, giveNumbers, HELP_WANTS, HUNT_WANTS, OWNER_STEAMID } from "./social.js";
+import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction, giveNumbers, mutedOf, HELP_WANTS, HUNT_WANTS, OWNER_STEAMID } from "./social.js";
 import { hashPassword, passwordParams, attemptHash, storedHash, sameHash, weakPassword, normalPassword, PASSWORD_MAX } from "./passwords.js";
 import { FEAT_IDS } from "./feat-ids.js";
 
@@ -197,12 +197,29 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     }
     if (action === "delete" && answer.body?.hunter) await helpers.dropHunter?.(answer.body.hunter);
     if (action === "profile" && answer.body?.profile && (!answer.status || answer.status === 200)) await freshenProfile(store, answer.body.profile, helpers);
+    if (answer.unlocked) await markUnlocked(answer.body, answer.unlocked, helpers);
     if (!answer.status || answer.status === 200) await withSteam(action, answer.body, helpers);
     return json(action === "delete" ? {} : answer.body, answer.status ?? 200, headers);
   } catch (error) {
     console.error("account:", error);
     return json({ error: "Something went wrong. Try again in a minute." }, 500, headers);
   }
+}
+
+const HAS_IT_WRITERS = 40;   // writers looked up for one achievement's comments
+/**
+ * "Has it" on an achievement's comments: `has` on those whose writer unlocked that achievement, as Cheevio last loaded
+ * their games. `steamids`: { <comment id>: steamid }, only of writers whose Steam side the viewer may see (social.js).
+ */
+async function markUnlocked(body, { appid, id, steamids }, helpers) {
+  const writers = [...new Set(Object.values(steamids))].slice(0, HAS_IT_WRITERS);
+  if (!writers.length || !helpers.steamProgress) return;
+  const have = new Set((await Promise.all(writers.map(async (steamid) => {
+    const progress = await Promise.resolve(helpers.steamProgress(steamid, [appid])).catch(() => null);
+    return progress?.[appid]?.have?.includes(id) ? steamid : null;
+  }))).filter(Boolean));
+  const mark = (entry) => { if (have.has(steamids[entry.id])) entry.has = true; };
+  for (const entry of body.comments ?? [body.comment]) { mark(entry); entry.replies?.forEach(mark); }
 }
 
 /**
@@ -866,7 +883,8 @@ export class Accounts extends DurableObject {
       password: Boolean(account.password), renameAfter: account.renamed ? account.renamed + RENAME_SECONDS : 0,
       steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
       steamPending: account.steam_pending ? { steamid: account.steam_pending, code: account.steam_code } : null,
-      showcase: JSON.parse(account.showcase || "[]"), badge: account.badge || "" };
+      showcase: JSON.parse(account.showcase || "[]"), badge: account.badge || "",
+      muted: mutedOf(account) };
   }
 
   /** The account a sign-in token belongs to (and the sign-in kept fresh), or null. `device`: this request's (for one from before devices were kept). */
@@ -946,7 +964,7 @@ export class Accounts extends DurableObject {
       exported: now,
       account: { name: account.name, number: account.number ?? null, created: account.created, password: Boolean(account.password),
         renamed: account.renamed || null, badge: account.badge || "", banner: account.banner || "", steamShow: account.steam_show || "friends",
-        showOnline: !account.hide_online, steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "" } : null,
+        showOnline: !account.hide_online, notificationsOff: mutedOf(account), steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "" } : null,
         showcase: parse(account.showcase, []), favorites: parse(account.favorites, []), hunts: parse(account.hunts, []),
         perfectsShow: parse(account.perfects_show, null), layout: parse(account.layout, null) },
       synced: { data: parse(account.data, null), version: account.version ?? 0, at: account.synced ?? null },

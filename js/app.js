@@ -1985,7 +1985,7 @@
         what.append("gave you a GG for ", make("strong", "", name));
       } else continue;
       words.append(makePersonLink(alert.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(alert.at)));
-      if (["comment", "reply", "emoji", "ach-reply", "mention"].includes(alert.kind)) words.appendChild(makeEmojiText("p", "alert-quote", alert.text));
+      if (["comment", "reply", "emoji", "ach-reply", "mention"].includes(alert.kind)) words.appendChild(makeCommentText(alert.text, "alert-quote"));
       row.appendChild(words);
       if (alert.kind === "request") {
         const buttons = make("div", "account-actions");
@@ -2030,7 +2030,12 @@
       // (Not to answer a friend request that may be answered already: in a moment, from the new list.)
       for (const button of body.querySelectorAll("button")) button.disabled = true;
     } else body.appendChild(makeLoading());
-    box.append(make("h2", "social-card-title", "Notifications"), body);
+    const choose = makeNavLink("bell-settings", { settings: "" });
+    choose.textContent = "Choose";
+    choose.title = "Choose which notifications you get";
+    const top = make("div", "bell-panel-top");
+    top.append(make("h2", "social-card-title", "Notifications"), choose);
+    box.append(top, body);
     closeAlerts = dropUnder(bell, box, () => { closeAlerts = null; });
     box.focus({ preventScroll: true });
     try { body.replaceChildren(makeAlerts(await loadAlerts())); } catch (error) { body.replaceChildren(make("p", "social-empty", error.message)); }
@@ -4105,7 +4110,7 @@
   }
 
   /** A guestbook entry's emojis: one chip per emoji it has (yours lit), and "+" for the rest (signed in). */
-  function makeCommentReactions(comment, canReact) {
+  function makeCommentReactions(comment, canReact, action = "comment-react") {
     const row = make("div", "comment-reactions");
     const draw = () => {
       const chips = COMMENT_EMOJIS.filter(([id]) => comment.reactions?.[id]?.count).map(([id, glyph]) => {
@@ -4159,7 +4164,7 @@
       comment.reactions = { ...before, [id]: { count: Math.max(0, now.count + (on ? 1 : -1) * (now.mine === on ? 0 : 1)), mine: on } };
       draw();
       try {
-        comment.reactions = noteEarned(await api.account("comment-react", { id: comment.id, emoji: id, on })).reactions ?? {};
+        comment.reactions = noteEarned(await api.account(action, { id: comment.id, emoji: id, on })).reactions ?? {};
       } catch {
         comment.reactions = before;
       }
@@ -4193,6 +4198,47 @@
     wrap.addEventListener("mouseleave", () => wrap.classList.remove("is-open"));
     wrap.append(open, pop);
     return wrap;
+  }
+
+  /** Someone in a People list, as a card in their banner's colours. */
+  function makePersonTile(person) {
+    const item = make("li", "person-tile");
+    const strip = make("div", "person-tile-strip");
+    paintBanner(strip, person.banner);
+    item.appendChild(strip);
+    const face = make("span", "person-face");
+    face.appendChild(makeAvatar(person, "person-photo"));
+    if (person.online?.now) face.appendChild(make("span", "person-dot"));
+    const words = make("div", "person-words");
+    const name = makePersonLink(person, "person-name");
+    name.append(make("span", "comment-number", `#${format.number(person.number)}`));
+    const facts = make("p", "person-facts");
+    const seen = person.online?.now ? make("span", "is-online", "Online") : person.online?.last ? make("span", "", format.ago(person.online.last)) : null;
+    facts.append(make("span", "", counted(person.cheevos ?? 0, "cheevo")), ...(seen ? [seen] : []));
+    words.append(name, facts);
+    item.append(face, words);
+    if (person.followsYou) item.appendChild(make("span", "person-chip", "Follows you"));
+    if (!person.self && api.signedIn()) {
+      const button = make("button", "button button--small person-follow");
+      button.type = "button";
+      const draw = () => {
+        button.textContent = person.following ? "Following" : person.followsYou ? "Follow back" : "Follow";
+        button.classList.toggle("button--primary", !person.following);
+        button.setAttribute("aria-pressed", String(Boolean(person.following)));
+      };
+      draw();
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          noteEarned(await api.account(person.following ? "unfollow" : "follow", { name: person.name }));
+          person.following = !person.following;
+          draw();
+        } catch (error) { button.textContent = error.message; }
+        button.disabled = false;
+      });
+      item.appendChild(button);
+    } else if (person.self) item.appendChild(make("span", "person-chip person-you", "You"));
+    return item;
   }
 
   /** A link to someone's Cheevio profile. */
@@ -4476,7 +4522,7 @@
     const words = make("div", "social-event-words");
     words.append(makePersonLink(entry.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(entry.at)));
     words.lastChild.title = format.dateTime(entry.at);
-    if (entry.text) words.appendChild(makeEmojiText("p", "alert-quote", entry.text));
+    if (entry.text) words.appendChild(makeCommentText(entry.text, "alert-quote"));
     row.append(icon, words);
     return row;
   }
@@ -5843,22 +5889,13 @@
         mark.append("Pinned");
         item.appendChild(mark);
       }
-      const makeTop = (entry) => {
-        const top = make("div", "social-comment-top");
-        const person = makePersonLink(entry.author);
-        // Their Steam photo, round, when the worker sends it (their Steam side shows to you).
-        if (entry.author?.avatar) person.prepend(makeImage("comment-avatar", entry.author.avatar));
-        // Their hunter number, quiet, after the name (before its online dot).
-        if (entry.author?.number) person.querySelector(".hunter")?.append(make("span", "comment-number", `#${format.number(entry.author.number)}`));
-        top.append(person, make("span", "social-event-when", format.ago(entry.created)));
-        return top;
-      };
-      // An entry of emojis only shows them big.
-      const makeText = (entry) => makeEmojiText("p", `social-comment-text${onlyEmojis(entry.text) ? " is-emoji-only" : ""}`, entry.text);
+      const makeTop = makeCommentTop;
+      const makeText = (entry) => makeCommentText(entry.text);
       // One row under the entry: its emojis on the left, what can be done with it (icons) on the right.
       const foot = make("div", "comment-foot");
       foot.appendChild(makeCommentReactions(comment, Boolean(viewer && !viewer.blockedBy)));
-      item.append(makeTop(comment), makeText(comment), foot);
+      const words = makeText(comment);
+      item.append(makeTop(comment), words, foot);
       if (!redraw) {
         if (replies.length) {
           const more = makeMore(`${format.number(replies.length)} ${replies.length === 1 ? "reply" : "replies"}`, "guestbook");
@@ -5904,7 +5941,9 @@
             drawReplies();
           });
         }
-        row.append(top, makeText(reply));
+        const said = makeText(reply);
+        if (viewer && isMine(reply)) top.querySelector(".comment-tool").before(makeEdit(reply, "comment-edit", said, drawReplies));
+        row.append(top, said);
         if (viewer && !isMine(reply)) top.appendChild(makeReport(reply, row));
         return row;
       }));
@@ -5913,33 +5952,19 @@
       if (viewer && !viewer.blockedBy && !viewer.blocked) {
         act(actions, "Reply", () => {
           if (form) { form.remove(); form = null; return; }
-          form = make("form", "comment-reply-form");
-          const box = make("input", "account-input");
-          Object.assign(box, { type: "text", maxLength: 280, autocomplete: "off", placeholder: `Reply to ${comment.author.name}…` });
-          box.setAttribute("aria-label", `Reply to ${comment.author.name}`);
-          const send = make("button", "button button--small button--primary", "Reply");
-          send.type = "submit";
-          const problem = make("span", "social-error");
-          form.append(box, makeEmojiInsert(box), send, problem);
-          form.addEventListener("submit", async (event) => {
-            event.preventDefault();
-            send.disabled = true;
-            problem.textContent = "";
-            try {
-              const { comment: reply } = noteEarned(await api.account("comment", { name: profile.name, text: box.value, reply: comment.id }));
+          form = makeComposer({ label: `Reply to ${comment.author.name}`, placeholder: `Reply to ${comment.author.name}…`, send: "Reply",
+            onCancel: () => { form.remove(); form = null; },
+            onSend: async (text) => {
+              const { comment: reply } = noteEarned(await api.account("comment", { name: profile.name, text, reply: comment.id }));
               if (onlyEmojis(reply.text)) unlockSite("emoji-movie");
               if (new Date().getHours() === 3) unlockSite("three-am-thoughts");
               replies.push(reply);
               form?.remove();
               form = null;
               drawReplies();
-            } catch (failed) {
-              problem.textContent = failed.message;
-              send.disabled = false;
-            }
-          });
+            } });
           item.appendChild(form);
-          box.focus();
+          form.querySelector("textarea").focus();
         });
       }
       if (self) {
@@ -5949,6 +5974,7 @@
           redraw();
         });
       }
+      if (viewer && isMine(comment)) actions.appendChild(makeEdit(comment, "comment-edit", words, redraw));
       if (comment.canDelete) {
         act(actions, "Delete", async () => {
           await remove(comment.id);
@@ -5966,32 +5992,15 @@
     function drawGuestbook() {
       const parts = [];
       if (viewer && !viewer.blockedBy && !viewer.blocked) {
-        const form = make("form", "social-write");
-        const box = make("textarea", "account-input social-textarea");
-        Object.assign(box, { maxLength: 280, rows: 2, placeholder: self ? "Write on your own guestbook…" : `Write something to ${profile.name}…` });
-        const post = make("button", "button button--small button--primary", "Post");
-        post.type = "submit";
-        const note = make("span", "social-error");
-        const tools = make("div", "social-write-tools");
-        tools.append(makeEmojiInsert(box), post);
-        form.append(box, tools, note);
-        form.addEventListener("submit", async (event) => {
-          event.preventDefault();
-          post.disabled = true;
-          note.textContent = "";
-          try {
-            const { comment } = noteEarned(await api.account("comment", { name: profile.name, text: box.value }));
-            if (onlyEmojis(comment.text)) unlockSite("emoji-movie");
-            if (new Date().getHours() === 3) unlockSite("three-am-thoughts");
-            profile.comments.unshift(comment);
-            if (profile.commentsTotal) profile.commentsTotal += 1;
-            drawGuestbook();
-          } catch (error) {
-            note.textContent = error.message;
-            post.disabled = false;
-          }
-        });
-        parts.push(form);
+        const placeholder = self ? "Write on your own guestbook…" : `Write something to ${profile.name}…`;
+        parts.push(makeComposer({ label: placeholder, placeholder, onSend: async (text) => {
+          const { comment } = noteEarned(await api.account("comment", { name: profile.name, text }));
+          if (onlyEmojis(comment.text)) unlockSite("emoji-movie");
+          if (new Date().getHours() === 3) unlockSite("three-am-thoughts");
+          profile.comments.unshift(comment);
+          if (profile.commentsTotal) profile.commentsTotal += 1;
+          drawGuestbook();
+        } }));
       } else if (!viewer) {
         const note = make("p", "social-empty", "");
         const link = makeNavLink("", { account: "" });
@@ -6040,11 +6049,11 @@
     }
 
     async function drawPeople(kind = "followers") {
-      const switcher = make("div", "feats-sort");
+      const switcher = make("div", "people-tabs");
       // (How many of each: here, not on the banner.)
       for (const [key, label] of [["followers", "Followers"], ["following", "Following"], ["friends", "Friends"]]) {
-        const button = make("button", "feats-sort-button", label);
-        button.appendChild(make("span", "social-tab-count", format.number(profile.counts[key] ?? 0)));
+        const button = make("button", "people-tab", label);
+        button.appendChild(make("span", "people-tab-count", format.number(profile.counts[key] ?? 0)));
         button.type = "button";
         button.setAttribute("aria-pressed", String(key === kind));
         button.addEventListener("click", () => drawPeople(key));
@@ -6094,11 +6103,19 @@
           if (parts.length) parts.push(make("h3", "social-sub", "Friends"));
         }
         const { people: list } = await api.account("people", { name: profile.name, kind });
-        const grid = make("ul", "social-people social-people--grid");
+        const grid = make("ul", "people-cards");
         for (const person of list) {
-          const row = make("li", "social-people-row");
-          row.appendChild(makePersonLink(person));
-          grid.appendChild(row);
+          grid.appendChild(makePersonTile(person));
+        }
+        if (list.length > 5) {
+          const find = make("input", "account-input people-find");
+          Object.assign(find, { type: "search", placeholder: "Find someone…", autocomplete: "off", spellcheck: false });
+          find.setAttribute("aria-label", "Find someone in this list");
+          find.addEventListener("input", () => {
+            const typed = find.value.trim().toLowerCase();
+            list.forEach((person, i) => { grid.children[i].hidden = !person.name.toLowerCase().includes(typed); });
+          });
+          parts.push(find);
         }
         parts.push(list.length ? grid : make("p", "social-empty", { followers: "No followers yet.", following: "Not following anyone yet.", friends: "No friends yet." }[kind]));
         body.replaceChildren(...parts);
@@ -8307,6 +8324,15 @@ Type the name to confirm:`) !== row.name) return;
    * ?settings: everything this browser keeps for Cheevio, in one place, each with a way to change or clear it
    * (the pop-ups, the lists' orders, the ♡, the pins, Recent, the saved stats). Each change redraws the page.
    */
+  const ALERT_GROUPS = [
+    ["follows", "New followers", "Someone follows you."],
+    ["requests", "Friend requests", "Someone asks to be friends, or says yes to you."],
+    ["guestbook", "Guestbook messages", "Someone writes in your guestbook."],
+    ["replies", "Replies", "Someone answers you, in a guestbook or under an achievement."],
+    ["mentions", "Mentions", "Someone writes @ and your name."],
+    ["reactions", "GGs and emojis", "Someone reacts to an unlock or a message of yours."],
+    ["help", "Offers to help", "A friend can help with a game you asked about."],
+  ];
   function showSettings() {
     setTitle("Settings");
     const page = make("article", "privacy settings-page");
@@ -8355,6 +8381,30 @@ Type the name to confirm:`) !== row.name) return;
       row("Filters and orders", changed ? "How you sorted and filtered the games list, a game's achievements and the cheevos page."
         : "All as they come: nothing changed yet.",
       button("Reset", () => { for (const key of orders) setSetting(key, null); redraw(); }, { disabled: !changed })));
+
+    // Which notifications the bell tells about: kept with the account (worker/social.js: alerts-mute).
+    if (api.signedIn()) {
+      const muted = new Set(accountInfo?.muted ?? []);
+      section("Notifications", ...ALERT_GROUPS.map(([id, name, note]) => {
+        const box = make("input", "settings-switch");
+        box.type = "checkbox";
+        box.checked = !muted.has(id);
+        box.setAttribute("aria-label", name);
+        const line = row(name, note, box);
+        box.addEventListener("change", async () => {
+          if (box.checked) muted.delete(id); else muted.add(id);
+          try {
+            await api.account("alerts-mute", { muted: [...muted] });
+            if (accountInfo) accountInfo.muted = [...muted];
+          } catch (error) {
+            box.checked = !box.checked;
+            if (box.checked) muted.delete(id); else muted.add(id);
+            line.querySelector(".settings-note").textContent = error.message;
+          }
+        });
+        return line;
+      }));
+    }
 
     // The desktop app's own settings (only in the app: buildAppShell).
     if (appBridge) {
@@ -8561,8 +8611,8 @@ Type the name to confirm:`) !== row.name) return;
       "A hash of your password (salted, 100,000 rounds of PBKDF2), never the password itself; your passkeys' public keys; a hash of your recovery code.",
       "The devices you're signed in on: the browser and system (\"Chrome on Windows\") and when each was last used.",
       `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, so they follow you to every device.`,
-      "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, your showcase and banner, and the Steam profile you linked, if you did.",
-      "Your hunter page is public. Who sees your Steam stats on it is your choice: everyone, friends, or nobody.");
+      "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase and banner, which notifications you turned off, and the Steam profile you linked, if you did.",
+      "Your hunter page is public. Who sees your Steam stats on it is your choice: everyone, friends, or nobody. The same people see \"Has it\" by your comment on an achievement you have.");
     section("Others involved",
       "GitHub Pages hosts the site and Cloudflare runs the helper: like any host, they see the requests that reach them.",
       "Cloudflare Turnstile, a quick human check, only for connections that look like a bot.",
@@ -8574,7 +8624,7 @@ Type the name to confirm:`) !== row.name) return;
       "Rather not be on the scoreboard? With a Cheevio account and your Steam profile linked, hide yourself from your profile's Edit panel "
       + "(and put yourself back the same way). Or send a message, and your profile is taken off.");
     const contact = make("p", "privacy-contact");
-    contact.append("Questions about your data: ", makeLink("", "https://www.sylent.eu/?site=Cheevio#contact", "send a message"), ". Last updated December 16, 2026.");
+    contact.append("Questions about your data: ", makeLink("", "https://www.sylent.eu/?site=Cheevio#contact", "send a message"), ". Last updated December 22, 2026.");
     page.appendChild(contact);
     app.replaceChildren(page);
   }
@@ -14328,9 +14378,27 @@ Type the name to confirm:`) !== row.name) return;
     const title = make("div", "ach-thread-title");
     parts.push(title);
 
+    // The best first (the ones that helped most, then the newest), or the newest first.
+    let order = "best";
+    const helpful = (comment) => comment.helped?.count ?? 0;
     const list = make("ul", "social-comments ach-comment-list");
+    const sorter = make("div", "comment-order");
+    for (const [id, name] of [["best", "Best"], ["new", "Newest"]]) {
+      const button = make("button", "comment-order-button", name);
+      button.type = "button";
+      button.dataset.order = id;
+      button.addEventListener("click", () => { order = id; drawList(); });
+      sorter.appendChild(button);
+    }
+    const head = make("div", "ach-thread-head");
+    title.replaceWith(head);
+    head.append(title, sorter);
+    parts[0] = head;
     const drawList = () => {
-      list.replaceChildren(...comments.map((comment) => makeAchComment(comment, appid, achId, comments, drawList)));
+      const sorted = [...comments].sort((x, y) => (order === "best" ? helpful(y) - helpful(x) : 0) || y.created - x.created || y.id - x.id);
+      list.replaceChildren(...sorted.map((comment) => makeAchComment(comment, appid, achId, comments, drawList)));
+      sorter.hidden = comments.length < 2;
+      for (const button of sorter.children) button.setAttribute("aria-pressed", String(button.dataset.order === order));
       // How many, replies included: above them, and on the achievement's button.
       const count = comments.reduce((sum, comment) => sum + 1 + (comment.replies?.length ?? 0), 0);
       title.textContent = count ? counted(count, "comment") : "No comments yet";
@@ -14341,29 +14409,11 @@ Type the name to confirm:`) !== row.name) return;
     parts.push(list);
 
     if (signedIn) {
-      const form = make("form", "ach-comment-form");
-      const input = make("input", "account-input");
-      Object.assign(input, { type: "text", maxLength: 280, autocomplete: "off", placeholder: "Write a comment…" });
-      input.setAttribute("aria-label", "Write a comment");
-      const send = make("button", "button button--small button--primary", "Post");
-      send.type = "submit";
-      const error = make("span", "social-error");
-      form.append(input, send, error);
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        send.disabled = true;
-        error.textContent = "";
-        try {
-          const { comment } = await api.account("ach-comment", { appid, ach_id: achId, text: input.value });
-          comments.push(comment);
-          input.value = "";
-          drawList();
-        } catch (failed) {
-          error.textContent = failed.message;
-        }
-        send.disabled = false;
-      });
-      parts.push(form);
+      parts.push(makeComposer({ label: "Write a comment", placeholder: "Share a tip…", max: ACH_COMMENT_MAX, onSend: async (text) => {
+        const { comment } = await api.account("ach-comment", { appid, ach_id: achId, text });
+        comments.push(comment);
+        drawList();
+      } }));
     } else {
       const note = make("p", "social-empty");
       const link = makeNavLink("", { account: "" });
@@ -14375,187 +14425,476 @@ Type the name to confirm:`) !== row.name) return;
     box.replaceChildren(...parts);
   }
 
-  /** A comment's text, with @name mentions as links to that hunter's profile. */
-  function makeCommentText(text) {
-    const element = make("p", "social-comment-text");
+  /**
+   * A comment's text as it reads: **bold**, *italic*, ~~struck~~, \`code\`, ||a spoiler|| (hidden until clicked), "> " a
+   * quote, our own emojis, and @names as links. Made of elements, never HTML from the text.
+   */
+  function makeCommentText(text, className = "social-comment-text") {
     const source = String(text ?? "");
-    let last = 0;
-    for (const match of source.matchAll(/(^|\s)@([A-Za-z0-9_.-]{3,20})/g)) {
-      const start = match.index + match[1].length;   // the @, just after the space before it
-      element.append(source.slice(last, start));
-      const link = makeNavLink("comment-mention", { p: match[2] });
-      link.textContent = `@${match[2]}`;
-      element.append(link);
-      last = start + match[2].length + 1;
+    const element = make("div", `${className}${onlyEmojis(source) ? " is-emoji-only" : ""}`);
+    let quote = null;
+    let lines = [];
+    const flush = () => {
+      if (!lines.length) return;
+      const part = make(quote ? "blockquote" : "p", quote ? "comment-quote" : "comment-line");
+      addFormatted(part, lines.join("\n"));
+      element.appendChild(part);
+      lines = [];
+    };
+    for (const line of source.split("\n")) {
+      const quoted = /^>\s?/.test(line);
+      if (quoted !== quote) { flush(); quote = quoted; }
+      lines.push(quoted ? line.replace(/^>\s?/, "") : line);
     }
-    element.append(source.slice(last));
+    flush();
     return element;
+  }
+  // (A link comes first: a * or ~ inside an address isn't formatting.)
+  const FORMAT = /((?:https?:\/\/|www\.)[^\s<>|`"]+)|\*\*([^]+?)\*\*|~~([^]+?)~~|\|\|([^]+?)\|\||`([^`\n]+)`|\*([^*\n]+)\*/;
+  const isFormatted = (text) => FORMAT.test(text) || /^>/m.test(text);
+  function addFormatted(parent, text) {
+    let rest = text;
+    let before = "";
+    for (let found = FORMAT.exec(rest); found; found = FORMAT.exec(rest)) {
+      let [whole, address, bold, strike, spoiler, code, italic] = found;
+      if (address) whole = address = trimAddress(address);
+      const url = address ? readAddress(address) : null;
+      const inner = address ?? bold ?? strike ?? spoiler ?? code ?? italic;
+      const last = found.index ? rest[found.index - 1] : before;
+      // (Not a mark: 5*3*2, or a space just inside, as in "a * b * c".)
+      if (!inner.trim() || (address && (!url || /\w/.test(last))) || (italic && (/\w/.test(last) || /^\s|\s$/.test(italic)))) {
+        addPlain(parent, rest.slice(0, found.index + 1));
+        before = rest[found.index];
+        rest = rest.slice(found.index + 1);
+        continue;
+      }
+      addPlain(parent, rest.slice(0, found.index));
+      if (url) parent.appendChild(makeCommentLink(url));
+      else if (code) parent.appendChild(make("code", "comment-code", code));
+      else if (spoiler) parent.appendChild(makeSpoiler(spoiler));
+      else {
+        const part = make(bold ? "strong" : strike ? "s" : "em");
+        addFormatted(part, inner);
+        parent.appendChild(part);
+      }
+      before = whole.at(-1);
+      rest = rest.slice(found.index + whole.length);
+    }
+    addPlain(parent, rest);
+  }
+  /** An address in a sentence, without the full stop or bracket after it. */
+  function trimAddress(text) {
+    let address = text.replace(/[.,;:!?'*~\]]+$/, "");
+    while (address.endsWith(")") && address.split(")").length > address.split("(").length) address = address.slice(0, -1).replace(/[.,;:!?]+$/, "");
+    return address;
+  }
+  /** A web address as a URL, or null. */
+  function readAddress(text) {
+    try {
+      const url = new URL(/^www\./i.test(text) ? `https://${text}` : text);
+      if (url.protocol === "http:" && KNOWN_SITES.includes(url.host)) url.protocol = "https:";   // (they all have it)
+      return /^https?:$/.test(url.protocol) && url.hostname.includes(".") ? url : null;
+    } catch { return null; }
+  }
+  // Sites whose links open right away. (Not their pages that send you on to any other site.)
+  const KNOWN_SITES = ["steamcommunity.com", "www.steamcommunity.com", "store.steampowered.com", "help.steampowered.com",
+    "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "cheevio.sylent.eu", "sylent.eu", "www.sylent.eu"];
+  const isKnownSite = (url) => url.protocol === "https:" && !url.username && !url.password && KNOWN_SITES.includes(url.host)
+    && !/^\/+(linkfilter|redirect|attribution_link)\b/i.test(url.pathname);
+  /** A link in a comment. It shows where it really goes, never other words. A site we don't know: a warning first. */
+  function makeCommentLink(url) {
+    const known = isKnownSite(url);
+    const path = `${url.pathname}${url.search}`;
+    const shown = `${url.host.replace(/^www\./, "")}${path === "/" ? "" : path}`;
+    const text = shown.length > 48 ? `${shown.slice(0, 47)}…` : shown;
+    if (known) {
+      const link = makeLink("comment-link", url.href, text);
+      link.rel = "noopener noreferrer nofollow ugc";
+      link.title = url.href;
+      return link;
+    }
+    // (A button, not a link: a middle click or "open in new tab" can't go around the warning.)
+    const button = make("button", "comment-link comment-link--unknown", text);
+    button.type = "button";
+    button.title = `${url.host}: a site Cheevio doesn't know`;
+    button.addEventListener("click", () => openLeaving(url));
+    return button;
+  }
+  /** "You're leaving Cheevio": where the link goes, before it opens. */
+  function openLeaving(url) {
+    const dialog = make("dialog", "account-dialog leaving");
+    dialog.setAttribute("aria-labelledby", "leaving-title");
+    const box = make("div", "leaving-box");
+    const title = make("h2", "leaving-title", "You're leaving Cheevio");
+    title.id = "leaving-title";
+    const where = make("div", "leaving-where");
+    where.append(make("strong", "leaving-host", url.host), make("span", "leaving-address", url.href));
+    const buttons = make("div", "leaving-buttons");
+    const stay = make("button", "button button--primary", "Stay here");
+    stay.type = "button";
+    stay.addEventListener("click", () => dialog.close());
+    const leave = makeLink("button", url.href, "Open the link");
+    leave.rel = "noopener noreferrer nofollow ugc";
+    leave.addEventListener("click", () => dialog.close());
+    buttons.append(leave, stay);
+    box.append(title, make("p", "leaving-text", "This link goes to a site we don't know:"), where,
+      make("p", "leaving-text", "Only open it if you trust it. Never type your Steam password on a site a comment sends you to."), buttons);
+    dialog.appendChild(box);
+    dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    stay.focus();
+  }
+  /** Words with nothing special but our own emojis and @names. */
+  function addPlain(parent, text) {
+    let last = 0;
+    for (const match of text.matchAll(/(^|\s)@([A-Za-z0-9_.-]{3,20})/g)) {
+      const start = match.index + match[1].length;   // the @, just after the space before it
+      parent.append(...makeEmojiText("span", "", text.slice(last, start)).childNodes);
+      const name = match[2].replace(/\.+$/, "");   // ("@name." at the end of a sentence)
+      const link = makeNavLink("comment-mention", { p: name });
+      link.textContent = `@${name}`;
+      parent.append(link);
+      last = start + name.length + 1;
+    }
+    parent.append(...makeEmojiText("span", "", text.slice(last)).childNodes);
+  }
+  /** Hidden words: blurred until clicked, and not read out before that either. */
+  function makeSpoiler(text) {
+    const button = make("button", "spoiler");
+    button.type = "button";
+    const words = make("span", "spoiler-words");
+    addFormatted(words, text);
+    const draw = (open) => {
+      button.classList.toggle("is-open", open);
+      button.setAttribute("aria-expanded", String(open));
+      if (open) button.removeAttribute("aria-label"); else button.setAttribute("aria-label", "Spoiler: click to show");
+      button.title = open ? "Hide it again" : "Spoiler: click to show";
+      words.inert = !open;
+    };
+    draw(false);
+    button.addEventListener("click", (event) => { if (!event.target.closest("a, .comment-link")) draw(!button.classList.contains("is-open")); });
+    button.appendChild(words);
+    return button;
+  }
+
+  /** Above a comment: its writer (picture, name, hunter number) and when. */
+  function makeCommentTop(entry) {
+    const top = make("div", "social-comment-top");
+    const author = entry.author?.name ? entry.author : { ...entry.author, name: "" };
+    const person = author.name ? makePersonLink(author) : make("span", "social-person", "Hunter");
+    person.prepend(makeAvatar(author));
+    if (author.number) person.querySelector(".hunter")?.append(make("span", "comment-number", `#${format.number(author.number)}`));
+    if (entry.has) {
+      const has = make("span", "comment-has", "Has it");
+      has.title = "Has unlocked this achievement";
+      has.insertAdjacentHTML("afterbegin", '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>');   // our own SVG
+      top.append(person, has);
+    } else top.append(person);
+    top.append(make("span", "social-event-when", `${format.ago(entry.created)}${entry.edited ? " · edited" : ""}`));
+    return top;
+  }
+
+  /** Someone's round picture: their Steam photo when it shows to you, else their first letter in a colour of their own. */
+  function makeAvatar(person, className = "comment-avatar") {
+    if (person?.avatar) return makeImage(className, person.avatar);
+    const name = person?.name || "?";
+    const letter = make("span", `${className} is-letter`, [...name][0].toUpperCase());
+    letter.setAttribute("aria-hidden", "true");
+    let hue = 0;
+    for (const char of name.toLowerCase()) hue = (hue * 31 + char.codePointAt(0)) % 360;
+    letter.style.setProperty("--hue", String(hue));
+    return letter;
+  }
+
+  const TOOL_ICONS = {
+    Edit: '<path d="M17 3l4 4L8 20l-5 1 1-5Z"/>',
+    Reply: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/>',
+    Delete: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  };
+  /** An icon button under a comment, its name for screen readers and on hover. (our own SVGs) */
+  function makeCommentTool(label, run) {
+    const button = make("button", `comment-tool${label === "Delete" ? " comment-tool--danger" : ""}`);
+    button.type = "button";
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${TOOL_ICONS[label]}</svg>`;
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try { await run(button); } finally { button.disabled = false; }
+    });
+    return button;
+  }
+  /** "Edit" on your own comment: its words become the writing box, with what it says now in it. */
+  function makeEdit(comment, action, words, redraw) {
+    let form = null;
+    const close = () => { form?.remove(); form = null; words.hidden = false; };
+    return makeCommentTool("Edit", () => {
+      if (form) return close();
+      form = makeComposer({ label: "Edit your comment", value: comment.text, send: "Save", max: action === "ach-comment-edit" ? ACH_COMMENT_MAX : COMMENT_MAX, onCancel: close, onSend: async (text) => {
+        const { comment: updated } = await api.account(action, { id: comment.id, text });
+        Object.assign(comment, { text: updated.text, edited: updated.edited });
+        redraw();
+      } });
+      words.hidden = true;
+      words.after(form);
+      form.querySelector("textarea").focus();
+    });
+  }
+
+  let friendNames = null;   // { of: whose, list: the promise of their friends }, asked at the first @
+  /**
+   * Type @ in a writing box and your friends come up: the arrows and Enter (or Tab), or a click, put the name in.
+   * The answer takes the box's keys first: true when a key was for the list.
+   */
+  function addNameList(form, box, changed) {
+    const list = make("ul", "name-list");
+    list.setAttribute("role", "listbox");
+    list.setAttribute("aria-label", "Your friends");
+    list.id = `names-${Math.random().toString(36).slice(2)}`;
+    list.hidden = true;
+    form.appendChild(list);
+    box.setAttribute("aria-autocomplete", "list");
+    box.setAttribute("aria-controls", list.id);
+    let found = [];
+    let at = 0;
+    const typed = () => (box.selectionStart === box.selectionEnd ? /(^|[\s*~|])@([A-Za-z0-9_.-]{0,20})$/.exec(box.value.slice(0, box.selectionStart)) : null);
+    const close = () => { list.hidden = true; found = []; box.removeAttribute("aria-activedescendant"); };
+    const mark = () => {
+      [...list.children].forEach((row, i) => row.setAttribute("aria-selected", String(i === at)));
+      box.setAttribute("aria-activedescendant", `${list.id}-${at}`);
+      list.children[at]?.scrollIntoView({ block: "nearest" });
+    };
+    const pick = (person) => {
+      const start = box.selectionStart - (typed()?.[2].length ?? 0);
+      const after = /^\s/.test(box.value.slice(box.selectionStart)) ? "" : " ";
+      if (box.value.length - (box.selectionStart - start) + person.name.length + after.length <= box.maxLength) {
+        box.setRangeText(person.name + after, start, box.selectionStart, "end");
+      }
+      close();
+      box.focus();
+      changed();
+    };
+    const look = async () => {
+      if (!typed()) return close();
+      const me = memory.get(ACCOUNT_NAME_KEY);
+      if (friendNames?.of !== me) friendNames = { of: me, list: api.account("friends").then(({ friends }) => friends) };
+      let friends = [];
+      try { friends = await friendNames.list; } catch { friendNames = null; }
+      const word = typed()?.[2].toLowerCase();   // (what it is by now)
+      if (word === undefined || document.activeElement !== box) return close();
+      const starts = (person) => person.name.toLowerCase().startsWith(word);
+      found = friends.filter((person) => /^[A-Za-z0-9_.-]{3,20}$/.test(person.name) && person.name.toLowerCase().includes(word))
+        .sort((x, y) => Number(starts(y)) - Number(starts(x)) || x.name.localeCompare(y.name)).slice(0, 6);
+      if (!found.length || (found.length === 1 && found[0].name.toLowerCase() === word)) return close();
+      list.replaceChildren(...found.map((person, i) => {
+        const row = make("li", "name-option");
+        row.id = `${list.id}-${i}`;
+        row.setAttribute("role", "option");
+        row.append(makeAvatar(person), make("span", "", person.name));
+        row.addEventListener("pointerdown", (event) => event.preventDefault());   // (the box keeps the cursor)
+        row.addEventListener("click", () => pick(person));
+        return row;
+      }));
+      at = 0;
+      list.style.top = `${box.offsetTop + box.offsetHeight}px`;
+      list.hidden = false;
+      mark();
+    };
+    box.addEventListener("input", look);
+    box.addEventListener("click", look);
+    box.addEventListener("blur", close);
+    return (event) => {
+      if (list.hidden || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return false;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { at = (at + (event.key === "ArrowDown" ? 1 : found.length - 1)) % found.length; mark(); }
+      else if ((event.key === "Enter" && !event.shiftKey) || (event.key === "Tab" && !event.shiftKey)) pick(found[at]);
+      else if (event.key === "Escape") { close(); event.stopPropagation(); }
+      else return false;
+      event.preventDefault();
+      return true;
+    };
+  }
+
+  // The writing box's buttons: [name, what goes around the words, the icon, its shortcut].
+  const FORMAT_TOOLS = [
+    ["Bold", "**", '<path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/>', "b"],
+    ["Italic", "*", '<path d="M10 5h8M6 19h8M14 5l-4 14"/>', "i"],
+    ["Strikethrough", "~~", '<path d="M4 12h16M16.5 7.5C16 6 14.300 5 12 5c-2.600 0-4.500 1.300-4.500 3.300M7.500 16.200C8 18 9.700 19 12 19c2.700 0 4.500-1.300 4.500-3.400"/>'],
+    ["Code", "`", '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>'],
+    ["Quote", ">", '<path d="M5 5v14M10 8h9M10 12h9M10 16h5"/>'],
+    ["Spoiler", "||", '<path d="M3 3l18 18M10.600 6.200A9.500 9.500 0 0 1 12 6c5 0 8.500 4 9.500 6-.4.900-1.300 2.200-2.600 3.400M6.500 7.600C4.400 9 3 11 2.500 12c1 2 4.500 6 9.500 6 1.600 0 3-.4 4.200-1"/>'],
+  ];
+  const COMMENT_MAX = 280;       // in a guestbook (worker/social.js has both)
+  const ACH_COMMENT_MAX = 600;   // under an achievement
+  /**
+   * The box to write in, the same for a message, a reply, an achievement's comment and an edit: it grows with the
+   * words; under them the formatting, emojis and Send. Ctrl+Enter sends. `onSend(text)`: an Error it throws is shown.
+   */
+  function makeComposer({ label, placeholder = "", value = "", send = "Post", max = COMMENT_MAX, onSend, onCancel = null }) {
+    const form = make("form", "composer");
+    const box = make("textarea", "composer-box");
+    Object.assign(box, { maxLength: max, rows: 1, placeholder, value });
+    box.setAttribute("aria-label", label);
+    const preview = make("div", "composer-preview");
+    const bar = make("div", "composer-bar");
+    const left = make("span", "composer-count");
+    const post = make("button", "button button--small button--primary composer-send", send);
+    post.type = "submit";
+    post.title = `${send} (Ctrl+Enter)`;
+    const error = make("p", "social-error composer-error");
+    error.setAttribute("role", "status");
+    const draw = () => {
+      const text = box.value;
+      post.disabled = !text.trim();
+      left.textContent = text.length > max - 80 ? String(max - text.length) : "";
+      // How it will look, once there's something in it that looks different.
+      const shows = isFormatted(text);
+      preview.hidden = !shows;
+      preview.replaceChildren(...(shows ? [make("span", "composer-preview-title", "Preview"), makeCommentText(text)] : []));
+      box.style.height = "auto";
+      if (box.scrollHeight) box.style.height = `${box.scrollHeight}px`;
+    };
+    const wrap = (mark) => {
+      const { selectionStart: from, selectionEnd: to } = box;
+      const picked = box.value.slice(from, to);
+      if (mark === ">") {
+        const start = box.value.lastIndexOf("\n", from - 1) + 1;
+        if (box.value.length + 2 <= max) box.setRangeText("> ", start, start, from === start && from === to ? "end" : "preserve");
+      } else if (box.value.length + mark.length * 2 <= max) {
+        box.setRangeText(mark + picked + mark, from, to, "end");
+        box.setSelectionRange(from + mark.length, from + mark.length + picked.length);
+      }
+      box.focus();
+      draw();
+    };
+    for (const [name, mark, icon, key] of FORMAT_TOOLS) {
+      const button = make("button", "composer-tool");
+      button.type = "button";
+      button.title = key ? `${name} (Ctrl+${key.toUpperCase()})` : name;
+      button.setAttribute("aria-label", name);
+      button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>`;
+      button.addEventListener("click", () => wrap(mark));
+      bar.appendChild(button);
+    }
+    const emoji = makeEmojiInsert(box);
+    emoji.addEventListener("click", draw);
+    bar.append(emoji, left);
+    if (onCancel) {
+      const cancel = make("button", "button button--small", "Cancel");
+      cancel.type = "button";
+      cancel.addEventListener("click", onCancel);
+      bar.appendChild(cancel);
+    }
+    bar.appendChild(post);
+    box.addEventListener("input", draw);
+    const names = addNameList(form, box, draw);
+    box.addEventListener("keydown", (event) => {
+      if (names(event)) return;
+      if (event.key === "Escape" && onCancel) { event.stopPropagation(); return onCancel(); }
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const tool = FORMAT_TOOLS.find(([, , , key]) => key && key === event.key.toLowerCase());
+      if (tool) { event.preventDefault(); wrap(tool[1]); }
+      else if (event.key === "Enter") { event.preventDefault(); form.requestSubmit(post); }
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!box.value.trim()) return;
+      post.disabled = true;
+      error.textContent = "";
+      try {
+        await onSend(box.value);
+        box.value = "";
+      } catch (failed) { error.textContent = failed.message; }
+      draw();
+    });
+    form.append(box, preview, bar, error);
+    draw();
+    requestAnimationFrame(draw);   // (its height, once it's on the page)
+    return form;
   }
 
   /** One comment in an achievement thread, with its reactions and replies. */
+  /** "This helped me" under a tip: a button, or (your own, or signed out) only how many it helped. */
+  function makeHelped(comment, canPress, error) {
+    const button = make(canPress ? "button" : "span", "helped");
+    const draw = () => {
+      const { count = 0, mine = false } = comment.helped ?? {};
+      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M8.500 14.500A6 6 0 1 1 15.500 14.500c-.6.500-.9 1.100-.9 1.800V18H9.400v-1.700c0-.7-.3-1.300-.9-1.800Z"/></svg>';   // our own SVG
+      button.append(canPress ? "This helped me" : `Helped ${counted(count, "hunter")}`);
+      if (canPress && count) button.append(make("span", "helped-count", format.number(count)));
+      button.hidden = !canPress && !count;
+      if (canPress) button.setAttribute("aria-pressed", String(mine));
+    };
+    draw();
+    if (!canPress) return button;
+    button.type = "button";
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      error.textContent = "";
+      try {
+        comment.helped = (await api.account("ach-comment-helped", { id: comment.id, on: !comment.helped?.mine })).helped;
+        draw();   // (It keeps its place until the list is drawn again: nothing jumps away under the pointer.)
+      } catch (problem) { error.textContent = problem.message; }
+      button.disabled = false;
+    });
+    return button;
+  }
+
   function makeAchComment(comment, appid, achId, comments, redraw) {
-    const item = make("li", "social-comment");
-    const top = make("div", "social-comment-top");
-    // Their Steam photo, round, when the worker sends it (their Steam side shows to you).
-    if (comment.author?.avatar) top.appendChild(makeImage("comment-avatar", comment.author.avatar));
-    const person = make("span", "ach-comment-author", comment.author?.name || "Hunter");
-    if (comment.author?.number) person.appendChild(make("span", "comment-number", `#${format.number(comment.author.number)}`));
-    top.append(person, make("span", "social-event-when", format.ago(comment.created)));
-    item.appendChild(top);
-    const textEl = makeCommentText(comment.text);
-    item.appendChild(textEl);
-
-    // Reactions.
-    const foot = make("div", "comment-foot");
-    const reactions = make("div", "comment-reactions");
     const signedIn = api.signedIn();
-    const EMOJIS = [["gg", "GG"], ["heart", "♥"], ["fire", "🔥"], ["laugh", "😂"], ["party", "🎉"], ["wow", "😮"], ["trophy", "🏆"], ["clap", "👏"]];
-    for (const [id, glyph] of EMOJIS) {
-      const r = comment.reactions?.[id];
-      if (!r?.count && !signedIn) continue;
-      const chip = make(signedIn ? "button" : "span", `comment-reaction${r?.mine ? " is-mine" : ""}`);
-      if (signedIn) {
-        chip.type = "button";
-        chip.addEventListener("click", async () => {
-          chip.disabled = true;
-          try {
-            const { reactions: updated } = await api.account("ach-comment-react", { id: comment.id, emoji: id, on: !r?.mine });
-            comment.reactions = updated;
-            redraw();
-          } catch { /* ignore */ }
-          chip.disabled = false;
-        });
-      }
-      chip.append(make("span", "comment-reaction-glyph", glyph));
-      if (r?.count) chip.appendChild(make("span", "comment-reaction-count", format.number(r.count)));
-      reactions.appendChild(chip);
-    }
-    foot.appendChild(reactions);
+    const item = make("li", "social-comment");
+    const error = make("p", "social-error comment-error");
+    const words = makeCommentText(comment.text);
+    const foot = make("div", "comment-foot");
+    foot.append(makeHelped(comment, signedIn && !comment.canDelete, error), makeCommentReactions(comment, signedIn, "ach-comment-react"));
+    const actions = make("div", "comment-actions");
+    foot.appendChild(actions);
+    item.append(makeCommentTop(comment), words, foot, error);
+    if (!signedIn && !comment.replies?.length) return item;
 
-    // Delete (the author's own).
-    if (comment.canDelete) {
-      const actions = make("div", "comment-actions");
-      // Edit: the text becomes a field with Save and Cancel.
-      const edit = make("button", "comment-tool");
-      edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4L8 20l-5 1 1-5Z"/></svg>';
-      edit.title = "Edit";
-      edit.setAttribute("aria-label", "Edit");
-      edit.type = "button";
-      let form = null;
-      edit.addEventListener("click", () => {
-        if (form) { form.remove(); form = null; textEl.hidden = false; return; }
-        form = make("form", "comment-edit-form");
-        const input = make("input", "account-input");
-        Object.assign(input, { type: "text", maxLength: 280, value: comment.text });
-        input.setAttribute("aria-label", "Edit your comment");
-        const save = make("button", "button button--small button--primary", "Save");
-        save.type = "submit";
-        const cancel = make("button", "button button--small", "Cancel");
-        cancel.type = "button";
-        const err = make("span", "social-error");
-        form.append(input, save, cancel, err);
-        cancel.addEventListener("click", () => { form.remove(); form = null; textEl.hidden = false; });
-        form.addEventListener("submit", async (event) => {
-          event.preventDefault();
-          save.disabled = true;
-          err.textContent = "";
-          try {
-            const { comment: updated } = await api.account("ach-comment-edit", { id: comment.id, text: input.value });
-            comment.text = updated.text;
+    let form = null;
+    if (signedIn) {
+      actions.appendChild(makeCommentTool("Reply", () => {
+        if (form) { form.remove(); form = null; return; }
+        form = makeComposer({ label: `Reply to ${comment.author?.name || "hunter"}`, placeholder: `Reply to ${comment.author?.name || "hunter"}…`, send: "Reply", max: ACH_COMMENT_MAX,
+          onCancel: () => { form.remove(); form = null; },
+          onSend: async (text) => {
+            const { comment: reply } = await api.account("ach-comment", { appid, ach_id: achId, text, reply: comment.id });
+            (comment.replies ??= []).push(reply);
             redraw();
-          } catch (failed) {
-            err.textContent = failed.message;
-            save.disabled = false;
-          }
-        });
-        textEl.hidden = true;
-        textEl.after(form);
-        input.focus();
-        input.setSelectionRange(input.value.length, input.value.length);
-      });
-      actions.appendChild(edit);
-      const del = make("button", "comment-tool comment-tool--danger");
-      del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
-      del.title = "Delete";
-      del.setAttribute("aria-label", "Delete");
-      del.type = "button";
-      del.addEventListener("click", async () => {
-        del.disabled = true;
-        try {
-          await api.account("ach-comment-delete", { id: comment.id });
-          const i = comments.indexOf(comment);
-          if (i >= 0) comments.splice(i, 1);
+          } });
+        item.appendChild(form);
+        form.querySelector("textarea").focus();
+      }));
+      if (comment.canDelete) {
+        actions.append(makeEdit(comment, "ach-comment-edit", words, redraw), makeCommentTool("Delete", async () => {
+          error.textContent = "";
+          try { await api.account("ach-comment-delete", { id: comment.id }); } catch (problem) { error.textContent = problem.message; return; }
+          comments.splice(comments.indexOf(comment), 1);
           redraw();
-        } catch { del.disabled = false; }
-      });
-      actions.appendChild(del);
-      foot.appendChild(actions);
+        }));
+      } else actions.appendChild(makeReport(comment, item));
     }
-
-    // Replies.
     if (comment.replies?.length) {
       const replies = make("ul", "comment-replies");
       for (const reply of comment.replies) {
         const row = make("li", "comment-reply");
-        const rTop = make("div", "social-comment-top");
-        if (reply.author?.avatar) rTop.appendChild(makeImage("comment-avatar", reply.author.avatar));
-        rTop.append(make("span", "ach-comment-author", reply.author?.name || "Hunter"),
-          make("span", "social-event-when", format.ago(reply.created)));
-        row.append(rTop, makeCommentText(reply.text));
-        if (signedIn && !reply.canDelete) rTop.appendChild(makeReport(reply, row));
+        const top = makeCommentTop(reply);
+        const said = makeCommentText(reply.text);
+        if (signedIn && reply.canDelete) {
+          top.append(makeEdit(reply, "ach-comment-edit", said, redraw), makeCommentTool("Delete", async () => {
+            error.textContent = "";
+            try { await api.account("ach-comment-delete", { id: reply.id }); } catch (problem) { error.textContent = problem.message; return; }
+            comment.replies.splice(comment.replies.indexOf(reply), 1);
+            redraw();
+          }));
+        } else if (signedIn) top.appendChild(makeReport(reply, row));
+        row.append(top, said);
         replies.appendChild(row);
       }
       item.appendChild(replies);
     }
-
-    // Report: someone else's.
-    if (signedIn && !comment.canDelete) {
-      const actions = make("div", "comment-actions");
-      actions.appendChild(makeReport(comment, item));
-      foot.appendChild(actions);
-    }
-
-    // Reply button.
-    if (signedIn) {
-      const actions = make("div", "comment-actions");
-      const reply = make("button", "comment-tool");
-      reply.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg>';
-      reply.title = "Reply";
-      reply.setAttribute("aria-label", "Reply");
-      reply.type = "button";
-      let form = null;
-      reply.addEventListener("click", () => {
-        if (form) { form.remove(); form = null; return; }
-        form = make("form", "comment-reply-form");
-        const box2 = make("input", "account-input");
-        Object.assign(box2, { type: "text", maxLength: 280, autocomplete: "off", placeholder: `Reply to ${comment.author?.name || "hunter"}…` });
-        const send = make("button", "button button--small button--primary", "Reply");
-        send.type = "submit";
-        const err = make("span", "social-error");
-        form.append(box2, send, err);
-        form.addEventListener("submit", async (event) => {
-          event.preventDefault();
-          send.disabled = true;
-          err.textContent = "";
-          try {
-            const { comment: replyComment } = await api.account("ach-comment", { appid, ach_id: achId, text: box2.value, reply: comment.id });
-            (comment.replies ??= []).push(replyComment);
-            form.remove();
-            form = null;
-            redraw();
-          } catch (failed) {
-            err.textContent = failed.message;
-            send.disabled = false;
-          }
-        });
-        item.appendChild(form);
-        box2.focus();
-      });
-      actions.appendChild(reply);
-      foot.appendChild(actions);
-    }
-
-    item.appendChild(foot);
     return item;
   }
 

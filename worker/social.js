@@ -23,7 +23,8 @@
    POST /account/<action> (see accounts.js); without signing in (a sign-in, when there is one, adds how the
    viewer stands with the profile):
      profile  { name }              → { profile, viewer }
-     people   { name, kind }        → { people: [{ name, number }] }   kind: followers, following, friends
+     people   { name, kind }        → { people: [{ name, number, avatar, banner, online, cheevos, following, followsYou, self }] }
+                                       kind: followers, following, friends (avatar: only when their Steam side shows to you)
      gg-list  { name, item }        → { people: [{ name, number, at }] }   who gave a GG on one of their unlocks, the latest first
      by-steam { steamid }           → { account: { name, number, cheevos, followers, friends } or null, viewer }
                                        the account a Steam profile is proven to (the site's ?u= page shows it); null when its owner hides that
@@ -31,6 +32,7 @@
      follow / unfollow / friend-add / friend-remove / block / unblock   { name } → { viewer }
      friends  {}                    → { friends, incoming, outgoing }  (names)
      comment  { name, text, reply } → { comment }   reply: the id of the guestbook entry it answers (one level deep)
+     comment-edit { id, text }      → { comment }   the author's own entry or reply, edited (its @names re-read)
      comment-delete { id }          → {}   (the author's, or anything on your own profile; its replies go with it)
      comment-pin { id, on }         → { pinned }   one entry kept on top of your own guestbook (its id, or 0)
      layout   { main, side, off }   → { layout }   your Overview: its cards' order in each column, and the hidden ones (LAYOUT)
@@ -52,6 +54,7 @@
      buddies  {}                    → { items, linked, listed }   friends' games that need help, and that you own (accounts.js)
      my-games {}                    → { linked, games }   every game on your Steam account: [{ appid, name }] (accounts.js; null: couldn't be read)
      alerts   {}                    → { items, seen }  your notifications (ALERT_DAYS back), and all seen from now on
+     alerts-mute { muted }          → { muted }   the kinds of notification you don't want (ALERT_GROUPS): not listed, not counted
      here     {}                    → { alerts }   how many new notifications; they have Cheevio open, on any page (asked once a minute): their online status
      online   { show }              → { online }   show their online status on their profile, or not (nothing is kept then)
      banner   { id }                → { banner }   the profile banner's colours (one of BANNERS; "": black)
@@ -63,6 +66,7 @@
      feed     {}                    → { items, people, social }   the latest from the accounts you follow and your friends: their unlocks
                                        (items), and whom they followed, befriended or wrote to (social: FEED_SOCIAL)
      ach-comments { appid, ach_id } → { comments, count }   (public) one achievement's global thread, with replies and reactions
+                                       (helped: { count, mine }; has: true when its writer has the achievement, and you may see that)
      ach-counts { appid }           → { counts }   (public) how many comments each of a game's achievements has: { <ach_id>: n }
      comments-older { name, before } → { comments, left, before }   (public) a guestbook's entries before that one (COMMENTS_SHOWN
                                        at a time), how many are left after them, and where to go on from
@@ -71,6 +75,7 @@
      ach-comment-edit { id, text }  → { comment }   the author's own, edited (its @names re-read)
      ach-comment-delete { id }      → {}   (the author's; its replies go with it)
      ach-comment-react { id, emoji, on } → { reactions }   an emoji on one of its entries
+     ach-comment-helped { id, on }  → { helped }   "This helped me", on someone else's: the most helpful come first
    @name in a comment's text tells that account (a notification): at most MENTIONS_MAX names, read when the comment is written or edited.
    The profile (your own), follow, friend-add, friend-remove, comment, comment-react, react, help-offer and alerts answers may carry `earned`: the ids of the cheevos
    about two accounts that you have earned (js/app.js unlocks them: noteEarned).
@@ -87,8 +92,10 @@ export const SHOWCASE = 6;
 // The banner colours an account can pick (js/app.js: BANNERS has the colours themselves).
 const BANNERS = ["crimson", "ember", "gold", "forest", "teal", "ocean", "violet", "plum", "slate", "midnight", "aurora", "dusk",
   "rose", "copper", "lime", "ice", "blood-moon", "toxic", "sunset", "steel", "sakura", "deep-sea", "mint", "mono"];
-const COMMENT_MAX = 280;              // characters
+const COMMENT_MAX = 280;              // characters, in a guestbook (js/app.js has both)
+const ACH_COMMENT_MAX = 600;          // characters, under an achievement (tips take more words)
 const MENTIONS_MAX = 5;               // @names told in one comment
+const HELPED = "helped";              // "This helped me": kept with the emojis on a comment, but not one of them
 const COMMENTS_SHOWN = 50;
 const COMMENT_GAP = 15;               // seconds between one account's comments
 const REPORTS_A_DAY = 20;             // comments one account reports in a day
@@ -135,7 +142,12 @@ const ALERTS_SHOWN = 60;
 // Actions that can't change anyone's notifications: the counts kept in memory stay (alertCount).
 const ALERT_READS = ["profile", "people", "by-steam", "who-online", "friends", "feed", "here", "online", "banner", "showcase",
   "favorite-add", "favorite-remove", "buddies", "my-games", "gg-list", "comment-pin", "layout", "steam-show", "steam-code", "steam-verify", "steam-unlink", "board-hide",
-  "hunt-add", "hunt-remove", "hunt-wants", "perfects-show", "ach-comment-edit", "ach-comments", "ach-counts", "comments-older", "comment-report"];
+  "hunt-add", "hunt-remove", "hunt-wants", "perfects-show", "ach-comments", "ach-counts", "comments-older", "comment-report", "ach-comment-helped"];
+// What an account can turn off (js/app.js: ALERT_GROUPS names them), and the notifications (ALERTS) in each.
+const ALERT_GROUPS = { follows: ["follow"], requests: ["request", "friend"], guestbook: ["comment"], replies: ["reply", "ach-reply"],
+  mentions: ["mention"], reactions: ["gg", "emoji"], help: ["offer"] };
+/** The groups an account turned off. */
+export const mutedOf = (row) => { try { return JSON.parse(row?.alerts_muted || "[]"); } catch { return []; } };
 // The notifications, a query each (one UNION of them all is too much for Cloudflare's SQLite: at most 5 parts).
 // ?1: the account, ?2: only after this.
 const ALERTS = {
@@ -208,7 +220,7 @@ export function socialTables(sql) {
     ["steam_pending", "TEXT"], ["steam_code", "TEXT"], ["showcase", "TEXT"], ["badge", "TEXT"], ["banner", "TEXT"],
     ["last_seen", "INTEGER"], ["hide_online", "INTEGER DEFAULT 0"], ["here_at", "INTEGER"],
     ["bio", "TEXT"], ["title", "TEXT"], ["favorites", "TEXT"], ["alerts_seen", "INTEGER"], ["pinned", "INTEGER"], ["layout", "TEXT"], ["number", "INTEGER"], ["steam_show", "TEXT"], ["hunts", "TEXT"], ["perfects_show", "TEXT"],
-    ["comment_ban", "INTEGER DEFAULT 0"],
+    ["comment_ban", "INTEGER DEFAULT 0"], ["alerts_muted", "TEXT"],
     // The Cheevio level's own parts (cheevio.js works out the Steam-side ones): playtime since the level
     // existed (xp_last: the library's minutes at the last look, the baseline), the visit streak, GGs given.
     ["xp_play", "INTEGER"], ["xp_last", "INTEGER"], ["xp_visit", "INTEGER"], ["xp_visit_day", "INTEGER"],
@@ -239,6 +251,7 @@ export function socialTables(sql) {
   // flag_ok: the owner looked and let it be.
   if (!sql.exec("SELECT 1 FROM pragma_table_info('comments') WHERE name = 'flag'").toArray().length) sql.exec("ALTER TABLE comments ADD COLUMN flag TEXT");
   if (!sql.exec("SELECT 1 FROM pragma_table_info('comments') WHERE name = 'flag_ok'").toArray().length) sql.exec("ALTER TABLE comments ADD COLUMN flag_ok INTEGER DEFAULT 0");
+  if (!sql.exec("SELECT 1 FROM pragma_table_info('comments') WHERE name = 'edited'").toArray().length) sql.exec("ALTER TABLE comments ADD COLUMN edited INTEGER");   // (when)
   sql.exec("CREATE TABLE IF NOT EXISTS reports (comment INTEGER, account TEXT, created INTEGER, seen INTEGER DEFAULT 0, PRIMARY KEY (comment, account))");
   sql.exec("CREATE INDEX IF NOT EXISTS reports_account ON reports (account, created)");
   sql.exec("CREATE TABLE IF NOT EXISTS reactions (target TEXT, item TEXT, author TEXT, created INTEGER, PRIMARY KEY (target, item, author))");
@@ -301,7 +314,8 @@ const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", 
   "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online",
   "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show",
   "board-hide", "hunt-add", "hunt-remove", "hunt-wants", "perfects-show",
-  "ach-comment", "ach-comment-edit", "ach-comment-delete", "ach-comment-react", "comment-report"];
+  "ach-comment", "ach-comment-edit", "ach-comment-delete", "ach-comment-react", "comment-report",
+  "comment-edit", "ach-comment-helped", "alerts-mute"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -343,7 +357,7 @@ export const socialMethods = {
     if (!ALERT_READS.includes(action)) this.alertCounts?.clear();
     switch (action) {
       case "profile": return this.profileOf(body, me, now);
-      case "people": return this.peopleOf(body, me);
+      case "people": return this.peopleOf(body, me, now);
       case "by-steam": return this.bySteam(body, me);
       case "gg-list": return this.ggList(body, me);
       case "who-online": return this.whoOnline(me, now);
@@ -353,11 +367,18 @@ export const socialMethods = {
       case "comment-report": return this.reportComment(me, body, now);
       case "friends": return this.friendLists(me);
       case "comment": return this.addComment(me, body, now);
+      case "comment-edit": return this.editComment(me, body, now);
       case "comment-delete": return this.deleteComment(me, body);
       case "ach-comment": return this.addAchComment(me, body, now);
-      case "ach-comment-edit": return this.editAchComment(me, body, now);
+      case "ach-comment-edit": return this.editComment(me, body, now, true);
       case "ach-comment-delete": return this.deleteAchComment(me, body);
       case "ach-comment-react": return this.reactAchComment(me, body, now);
+      case "ach-comment-helped": return this.helpedByComment(me, body, now);
+      case "alerts-mute": {
+        const muted = Object.keys(ALERT_GROUPS).filter((id) => Array.isArray(body.muted) && body.muted.includes(id));
+        this.sql.exec("UPDATE accounts SET alerts_muted = ? WHERE id = ?", muted.length ? JSON.stringify(muted) : null, me.id);
+        return { body: { muted } };
+      }
       case "comment-pin": {
         const id = Number(body.id) || 0;
         if (body.on && !this.count("SELECT COUNT(*) AS n FROM comments WHERE id = ? AND profile = ? AND parent IS NULL", id, me.id)) {
@@ -717,10 +738,11 @@ export const socialMethods = {
 
   /**
    * What others did about `me` after `since` (friend requests waiting: after `pendingSince`), nobody they blocked:
-   * one answer per kind of notification (ALERTS), each `what` of its rows.
+   * one answer per kind of notification (ALERTS), each `what` of its rows. Not the kinds they turned off.
    */
   alertRows(me, since, pendingSince, what, tail = "") {
-    return Object.entries(ALERTS).flatMap(([kind, query]) => this.sql.exec(`SELECT ${what} FROM (${query}) x JOIN accounts p ON p.id = x.who
+    const off = new Set(mutedOf(me).flatMap((id) => ALERT_GROUPS[id] ?? []));
+    return Object.entries(ALERTS).filter(([kind]) => !off.has(kind)).flatMap(([kind, query]) => this.sql.exec(`SELECT ${what} FROM (${query}) x JOIN accounts p ON p.id = x.who
       WHERE x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1) ${tail}`, me.id, kind === "request" ? pendingSince : since)
       .toArray().map((row) => ({ ...row, kind })));
   },
@@ -862,10 +884,10 @@ export const socialMethods = {
    * `total`: all its entries, or with `before` all from there on.
    */
   guestbookOf(row, me, before = 0) {
-    const asComment = (c) => ({ id: c.id, text: c.text, created: c.created,
+    const asComment = (c) => ({ id: c.id, text: c.text, created: c.created, ...(c.edited ? { edited: true } : {}),
       author: this.face({ id: c.author, name: c.name, number: c.number, steam_avatar: c.author_avatar, steam_show: c.author_steam_show }, me),
       canDelete: Boolean(me && (me.id === c.author || me.id === row.id)) });
-    const COLUMNS = "c.id, c.parent, c.text, c.created, c.author, a.name, a.number,"
+    const COLUMNS = "c.id, c.parent, c.text, c.created, c.edited, c.author, a.name, a.number,"
       + " a.steam_avatar AS author_avatar, a.steam_show AS author_steam_show";
     const FROM = "FROM comments c JOIN accounts a ON a.id = c.author";
     const pinned = row.pinned || 0;
@@ -907,18 +929,26 @@ export const socialMethods = {
     } };
   },
 
-  peopleOf(body, me) {
+  peopleOf(body, me, now) {
     const row = this.findAccount(body.name);
     if (!row) return { status: 404, body: { error: "No such hunter." } };
+    // (Their cheevos counted here: up to 500 accounts' whole data isn't read out for it.)
+    const COLUMNS = `a.id, a.name, a.number, a.banner, a.steam_avatar, a.steam_show, a.hide_online, a.last_seen, a.here_at,
+      CASE WHEN json_valid(a.data) THEN (SELECT COUNT(*) FROM json_each(a.data, '$.feats.unlocked')) ELSE 0 END AS cheevos`;
     const queries = {
-      followers: "SELECT a.* FROM follows f JOIN accounts a ON a.id = f.follower WHERE f.followee = ? ORDER BY f.created DESC LIMIT 500",
-      following: "SELECT a.* FROM follows f JOIN accounts a ON a.id = f.followee WHERE f.follower = ? ORDER BY f.created DESC LIMIT 500",
-      friends: `SELECT a.* FROM friends f JOIN accounts a ON a.id = (CASE WHEN f.a = ?1 THEN f.b ELSE f.a END)
+      followers: `SELECT ${COLUMNS} FROM follows f JOIN accounts a ON a.id = f.follower WHERE f.followee = ? ORDER BY f.created DESC LIMIT 500`,
+      following: `SELECT ${COLUMNS} FROM follows f JOIN accounts a ON a.id = f.followee WHERE f.follower = ? ORDER BY f.created DESC LIMIT 500`,
+      friends: `SELECT ${COLUMNS} FROM friends f JOIN accounts a ON a.id = (CASE WHEN f.a = ?1 THEN f.b ELSE f.a END)
         WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 'friends' ORDER BY f.created DESC LIMIT 500`,
     };
     const query = queries[body.kind];
     if (!query) return { status: 400, body: { error: "Followers, following or friends." } };
-    return { body: { people: this.sql.exec(query, row.id).toArray().map((item) => this.card(item, me)) } };
+    const ids = (sql) => new Set(me ? this.sql.exec(sql, me.id).toArray().map((item) => item.id) : []);
+    const following = ids("SELECT followee AS id FROM follows WHERE follower = ?");
+    const followers = ids("SELECT follower AS id FROM follows WHERE followee = ?");
+    return { body: { people: this.sql.exec(query, row.id).toArray().map((item) => ({ ...this.face(item, me), banner: item.banner || "",
+      online: this.onlineOf(item, me, now), cheevos: item.cheevos,
+      following: following.has(item.id), followsYou: followers.has(item.id), self: me?.id === item.id })) } };
   },
 
   /** Who gave a GG on one of an account's unlocks. */
@@ -936,7 +966,7 @@ export const socialMethods = {
     const rows = this.sql.exec(`SELECT f.status, f.asker, a.* FROM friends f JOIN accounts a ON a.id = (CASE WHEN f.a = ?1 THEN f.b ELSE f.a END)
       WHERE f.a = ?1 OR f.b = ?1 ORDER BY f.created DESC`, me.id).toArray();
     return { body: {
-      friends: rows.filter((r) => r.status === "friends").map((r) => this.card(r, me)),
+      friends: rows.filter((r) => r.status === "friends").map((r) => this.face(r, me)),
       incoming: rows.filter((r) => r.status === "pending" && r.asker !== me.id).map((r) => this.card(r, me)),
       outgoing: rows.filter((r) => r.status === "pending" && r.asker === me.id).map((r) => this.card(r, me)),
     } };
@@ -1058,12 +1088,19 @@ export const socialMethods = {
   commentReactions(me, ids) {
     const out = {};
     if (!ids.length) return out;
-    const marks = ids.map(() => "?").join(",");
+    // (The ids as one list: Cloudflare takes at most 100 values in a query.)
     for (const r of this.sql.exec(`SELECT comment, emoji, COUNT(*) AS n, MAX(author = ?) AS mine FROM comment_reactions
-      WHERE comment IN (${marks}) GROUP BY comment, emoji`, me?.id ?? "", ...ids).toArray()) {
+      WHERE comment IN (SELECT value FROM json_each(?)) AND emoji != ? GROUP BY comment, emoji`, me?.id ?? "", JSON.stringify(ids), HELPED).toArray()) {
       (out[r.comment] ??= {})[r.emoji] = { count: r.n, mine: Boolean(r.mine) };
     }
     return out;
+  },
+
+  /** How many people each of these comments helped: { <comment id>: { count, mine } }. */
+  helpedOn(me, ids) {
+    return Object.fromEntries(this.sql.exec(`SELECT comment, COUNT(*) AS n, MAX(author = ?) AS mine FROM comment_reactions
+      WHERE comment IN (SELECT value FROM json_each(?)) AND emoji = ? GROUP BY comment`, me?.id ?? "", JSON.stringify(ids), HELPED).toArray()
+      .map((row) => [row.comment, { count: row.n, mine: Boolean(row.mine) }]));
   },
 
   // --- Achievement comments: one global thread per achievement, in the same comments table --------
@@ -1079,13 +1116,15 @@ export const socialMethods = {
     const thread = `ach:${appid}:${achId}`;
     // Not the ones by people you blocked.
     const hidden = new Set(me ? this.sql.exec("SELECT blocked FROM blocks WHERE owner = ?", me.id).toArray().map((row) => row.blocked) : []);
-    const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, c.author, a.name AS author_name, a.number AS author_number,
+    const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, c.edited, c.author, a.name AS author_name, a.number AS author_number, a.steamid,
       a.steam_avatar AS author_avatar, a.steam_show AS author_steam_show
       FROM comments c LEFT JOIN accounts a ON a.id = c.author
       WHERE c.profile = ? ORDER BY c.created`, thread).toArray()
       .filter((row) => !hidden.has(row.author));   // (and the replies under theirs: below)
     const ids = rows.map((r) => r.id);
     const reactions = this.commentReactions(me, ids);
+    const helped = this.helpedOn(me, ids);
+    const steamids = {};   // whose achievement to look up, for "has it": only those whose Steam side the viewer may see
     const byId = new Map();
     const top = [];
     for (const row of rows) {
@@ -1093,17 +1132,21 @@ export const socialMethods = {
         id: row.id,
         text: row.text,
         created: row.created,
+        ...(row.edited ? { edited: true } : {}),
         author: this.face({ id: row.author, name: row.author_name || "", number: row.author_number || 0,
           steam_avatar: row.author_avatar, steam_show: row.author_steam_show }, me),
         reactions: reactions[row.id] ?? {},
+        helped: helped[row.id] ?? { count: 0, mine: false },
         canDelete: Boolean(me && row.author === me.id),
         replies: [],
       };
+      if (row.steamid && this.seesSteam({ id: row.author, steam_show: row.author_steam_show }, me)) steamids[row.id] = row.steamid;
       byId.set(row.id, entry);
       if (row.parent && byId.has(row.parent)) byId.get(row.parent).replies.push(entry);
       else if (!row.parent) top.push(entry);
     }
-    return { body: { comments: top, count: top.reduce((sum, entry) => sum + 1 + entry.replies.length, 0) } };
+    // (`unlocked`: for accounts.js, which marks who has the achievement; never sent to the page.)
+    return { body: { comments: top, count: top.reduce((sum, entry) => sum + 1 + entry.replies.length, 0) }, unlocked: { appid, id: achId, steamids } };
   },
 
   /** How many comments each achievement of a game has, counted as achComments shows them. Public. */
@@ -1122,11 +1165,12 @@ export const socialMethods = {
 
   /** The accounts @named in a comment's text (at most MENTIONS_MAX, not the writer): their ids. */
   mentionsIn(text, me) {
-    const names = [...new Set([...String(text ?? "").matchAll(/(?:^|\s)@([A-Za-z0-9_.-]{3,20})/g)]
+    // (After a formatting mark too, as in **@name**.)
+    const names = [...new Set([...String(text ?? "").matchAll(/(?:^|[\s*~|])@([A-Za-z0-9_.-]{3,20})/g)]
       .map((match) => match[1].toLowerCase()))].slice(0, MENTIONS_MAX);
     const ids = [];
     for (const name of names) {
-      const row = this.byName(name);
+      const row = this.byName(name) ?? this.byName(name.replace(/\.+$/, ""));   // (the end of a sentence: "@name.")
       if (row && row.id !== me.id && !ids.includes(row.id)) ids.push(row.id);
     }
     return ids;
@@ -1147,14 +1191,14 @@ export const socialMethods = {
     }
   },
 
-  /** A comment on an achievement's thread. Signed in. Same limits as the guestbook. */
+  /** A comment on an achievement's thread. Signed in. Same limits as the guestbook, but longer (ACH_COMMENT_MAX). */
   addAchComment(me, body, now) {
     if (me.comment_ban) return { status: 403, body: { error: "You can't write comments on Cheevio." } };
     const appid = Number(body.appid) || 0;
     const achId = String(body.ach_id ?? "").slice(0, 100);
     if (!appid || !achId) return { status: 400, body: { error: "No achievement given." } };
     const thread = `ach:${appid}:${achId}`;
-    const text = cleanText(body.text, COMMENT_MAX);
+    const text = cleanText(body.text, ACH_COMMENT_MAX);
     if (!text) return { status: 400, body: { error: "Write something first." } };
     // A reply: under an entry of this same thread (one level deep, as the guestbook).
     let parent = null;
@@ -1178,22 +1222,24 @@ export const socialMethods = {
       thread, me.id, text, now, parent, commentFlag(text));
     const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
     this.noteMentions(id, text, me, now);
-    return { body: { comment: { id, text, created: now, author: this.face(me, me), canDelete: true, replies: [], reactions: {} } } };
+    return { body: { comment: { id, text, created: now, author: this.face(me, me), canDelete: true, replies: [], reactions: {},
+      helped: { count: 0, mine: false } } }, unlocked: { appid, id: achId, steamids: me.steamid ? { [id]: me.steamid } : {} } };
   },
 
-  /** Edit an achievement comment: the author's own. New @names in the text are told (old ones keep their first time). */
-  editAchComment(me, body, now) {
+  /** Edit a comment, a guestbook's or an achievement's (`ach`): the author's own. New @names in the text are told (old ones keep their first time). */
+  editComment(me, body, now, ach = false) {
     if (me.comment_ban) return { status: 403, body: { error: "You can't write comments on Cheevio." } };
     const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(body.id) || 0).toArray()[0];
-    if (!row || !String(row.profile).startsWith("ach:") || row.author !== me.id) {
+    if (!row || String(row.profile).startsWith("ach:") !== ach || row.author !== me.id) {
       return { status: 404, body: { error: "No such comment." } };
     }
-    const text = cleanText(body.text, COMMENT_MAX);
+    const text = cleanText(body.text, ach ? ACH_COMMENT_MAX : COMMENT_MAX);
     if (!text) return { status: 400, body: { error: "Write something first." } };
-    this.sql.exec("UPDATE comments SET text = ?, flag = ?, flag_ok = 0 WHERE id = ?", text, commentFlag(text), row.id);
+    if (text === row.text) return { body: { comment: { id: row.id, text, edited: Boolean(row.edited) } } };   // (nothing changed)
+    this.sql.exec("UPDATE comments SET text = ?, flag = ?, flag_ok = 0, edited = ? WHERE id = ?", text, commentFlag(text), now, row.id);
     this.sql.exec("DELETE FROM reports WHERE comment = ? AND seen = 1", row.id);   // (other words now: can be reported again)
     this.noteMentions(row.id, text, me, now);
-    return { body: { comment: { id: row.id, text } } };
+    return { body: { comment: { id: row.id, text, edited: true } } };
   },
 
   /** Delete an achievement comment (and its replies): the author's own. */
@@ -1220,6 +1266,17 @@ export const socialMethods = {
     if (body.on) this.sql.exec("INSERT OR IGNORE INTO comment_reactions (comment, emoji, author, created) VALUES (?, ?, ?, ?)", row.id, emoji, me.id, now);
     else this.sql.exec("DELETE FROM comment_reactions WHERE comment = ? AND emoji = ? AND author = ?", row.id, emoji, me.id);
     return { body: { reactions: this.commentReactions(me, [row.id])[row.id] ?? {} } };
+  },
+
+  /** "This helped me" on someone else's achievement comment (on, or taken back). */
+  helpedByComment(me, body, now) {
+    const row = this.sql.exec("SELECT * FROM comments WHERE id = ?", Number(body.id) || 0).toArray()[0];
+    if (!row || !String(row.profile).startsWith("ach:")) return { status: 404, body: { error: "No such comment." } };
+    if (row.author === me.id) return { status: 400, body: { error: "That one is yours." } };
+    if (this.blocks(row.author, me.id)) return { status: 403, body: { error: "You can't react here." } };
+    if (body.on) this.sql.exec("INSERT OR IGNORE INTO comment_reactions (comment, emoji, author, created) VALUES (?, ?, ?, ?)", row.id, HELPED, me.id, now);
+    else this.sql.exec("DELETE FROM comment_reactions WHERE comment = ? AND emoji = ? AND author = ?", row.id, HELPED, me.id);
+    return { body: { helped: this.helpedOn(me, [row.id])[row.id] ?? { count: 0, mine: false } } };
   },
 
   react(me, other, body, blockedBy, now) {
@@ -1332,9 +1389,8 @@ export const socialMethods = {
     const open = new Set(rows.filter((row) => this.seesSteam(row, me)).map((row) => row.id));   // (whose Steam side they may see)
     const out = {};
     if (!ids.length) return out;
-    const marks = ids.map(() => "?").join(",");
     for (const r of this.sql.exec(`SELECT a.id, a.name, r.item, COUNT(*) AS n, MAX(r.author = ?) AS mine FROM reactions r JOIN accounts a ON a.id = r.target
-      WHERE r.target IN (${marks}) GROUP BY r.target, r.item`, me.id, ...ids).toArray()) {
+      WHERE r.target IN (SELECT value FROM json_each(?)) GROUP BY r.target, r.item`, me.id, JSON.stringify(ids)).toArray()) {
       if (r.item.startsWith("perfect:") && !open.has(r.id)) continue;
       out[`${r.name}|${r.item}`] = { count: r.n, mine: Boolean(r.mine) };
     }
