@@ -4657,3 +4657,13 @@ button.comment-reaction:hover, button.comment-reaction:focus-visible { border-co
 /* A member's name while they're online (js/app.js: refreshOnlineDots): a small green dot after it. */
 [data-person].is-online::after { content: ""; display: inline-block; width: 0.4rem; height: 0.4rem; margin-left: 0.35rem; border-radius: 50%;
   background: #4ade80; box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.18); vertical-align: middle; }
+
+/* Comments: how many an achievement has (always clear to see), "Report" and the guestbook's older messages. */
+.ach-comment-btn.has-comments { opacity: 1; }
+@media (hover: none) { .ach-comment-btn { opacity: 0.8; } }
+.comment-report { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line-hover); border-radius: 10px; color: var(--text-soft, var(--text)); font-size: 0.8rem; }
+.comment-report span { flex: 1 1 16rem; }
+.comment-reply .social-comment-top > .comment-tool { margin-left: auto; }
+.comment-reply .social-comment-top > .comment-tool ~ .comment-tool { margin-left: 0; }
+.comments-older { display: block; margin: 0.9rem auto 0; }

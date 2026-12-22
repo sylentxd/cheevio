@@ -963,6 +963,7 @@ export class Accounts extends DurableObject {
         return { appid: Number(appid) || null, achievement: achievement ?? "", text: row.text, at: row.created };
       }),
       guestbookReceived: all("SELECT author, text, created FROM comments WHERE profile = ? AND author != ? ORDER BY created", id, id).map((row) => ({ from: name(row.author), text: row.text, at: row.created })),
+      commentsReported: all("SELECT c.text, r.created FROM reports r JOIN comments c ON c.id = r.comment WHERE r.account = ? ORDER BY r.created", id).map((row) => ({ text: row.text, at: row.created })),
       ggsGiven: all("SELECT target, item, created FROM reactions WHERE author = ? ORDER BY created", id).map((row) => ({ on: name(row.target), item: row.item, at: row.created })),
       helpWanted: all("SELECT appid, name, note, created FROM help WHERE account = ? ORDER BY created", id),
       helpOffered: all("SELECT account, appid, created FROM help_offers WHERE author = ? ORDER BY created", id).map((row) => ({ to: name(row.account), appid: row.appid, at: row.created })),

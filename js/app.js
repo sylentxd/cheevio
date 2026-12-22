@@ -4940,7 +4940,7 @@
     const panel = make("div", "social-panel");
     // [key, name, how many (when it says)]
     const TABS = [["overview", "Overview"], ...(self ? [["activity", "Activity"]] : []), ["cheevos", "Cheevos"],
-      ...(steam || self ? [["steam", "Steam"]] : []), ["guestbook", "Guestbook", profile.comments.length], ["people", "People", profile.counts.followers]];
+      ...(steam || self ? [["steam", "Steam"]] : []), ["guestbook", "Guestbook", profile.commentsTotal ?? profile.comments.length], ["people", "People", profile.counts.followers]];
     function openTab(key, sub) {
       for (const button of tabs.children) button.setAttribute("aria-pressed", String(button.dataset.tab === key));
       // In the address too: a link to this tab, and the same tab after a change or a reload.
@@ -5833,6 +5833,7 @@
      * A guestbook entry with its emojis and replies. With `redraw` (on the Guestbook tab: it draws the list again) also
      * what can be done with it: reply, pin (on your own guestbook) and delete.
      */
+    const isMine = (entry) => entry.author?.name === accountInfo?.name;
     function makeComment(comment, redraw = null) {
       const item = make("li", `social-comment${comment.pinned ? " is-pinned" : ""}`);
       const replies = comment.replies ??= [];
@@ -5904,6 +5905,7 @@
           });
         }
         row.append(top, makeText(reply));
+        if (viewer && !isMine(reply)) top.appendChild(makeReport(reply, row));
         return row;
       }));
       drawReplies();
@@ -5951,9 +5953,11 @@
         act(actions, "Delete", async () => {
           await remove(comment.id);
           profile.comments = profile.comments.filter((other) => other.id !== comment.id);
+          if (profile.commentsTotal) profile.commentsTotal -= 1;
           redraw(item);
         });
       }
+      if (viewer && !isMine(comment)) actions.appendChild(makeReport(comment, item));
       foot.appendChild(actions);
       item.append(error, list);
       return item;
@@ -5980,6 +5984,7 @@
             if (onlyEmojis(comment.text)) unlockSite("emoji-movie");
             if (new Date().getHours() === 3) unlockSite("three-am-thoughts");
             profile.comments.unshift(comment);
+            if (profile.commentsTotal) profile.commentsTotal += 1;
             drawGuestbook();
           } catch (error) {
             note.textContent = error.message;
@@ -6003,6 +6008,34 @@
       };
       drawList();
       parts.push(list, empty);
+      // Only the newest come with the profile: the rest a page at a time (worker/social.js: comments-older).
+      // (From the oldest one here on: the pinned one can be older, so it doesn't count.)
+      profile.commentsBefore ??= Math.min(...profile.comments.filter((comment) => !comment.pinned).map((comment) => comment.id));
+      let left = Math.max(0, (profile.commentsTotal ?? 0) - profile.comments.length);
+      if (left) {
+        const older = make("button", "button comments-older");
+        older.type = "button";
+        const label = () => { older.textContent = `Show older messages (${format.number(left)} more)`; };
+        label();
+        older.addEventListener("click", async () => {
+          older.disabled = true;
+          try {
+            const answer = await api.account("comments-older", { name: profile.name, before: profile.commentsBefore });
+            const have = new Set(profile.comments.map((comment) => comment.id));
+            for (const comment of answer.comments) {
+              if (have.has(comment.id)) continue;
+              profile.comments.push(comment);
+              list.appendChild(makeComment(comment, drawList));
+            }
+            profile.commentsBefore = answer.before;
+            left = answer.left;
+            profile.commentsTotal = profile.comments.length + left;
+            if (left) label(); else older.remove();
+          } catch (error) { older.textContent = error.message; }
+          older.disabled = false;
+        });
+        parts.push(older);
+      }
       panel.replaceChildren(card("Guestbook", ...parts));
     }
 
@@ -7553,7 +7586,7 @@
     filter.append(allChip, flaggedChip);
     section.append(make("p", "vip-panel-text", "The newest comments from every guestbook. Delete one (its replies go with it), "
       + "or stop its writer commenting anywhere (their account stays). The word filter flags slurs and swearing (English only): "
-      + "flagged comments are still posted, for you to look at."), filter, status, list, more);
+      + "flagged comments are still posted, for you to look at. Comments people reported are listed with them."), filter, status, list, more);
     let last = 0;
     const counts = (answer) => {
       flaggedChip.textContent = answer.flagged ? `Flagged · ${format.number(answer.flagged)}` : "Flagged";
@@ -7581,9 +7614,10 @@
         const head = make("div", "admin-comment-head");
         const who = row.author ? makeNavLink("", hunterTo(row.author)) : make("span", "", "(deleted account)");
         if (row.author) who.textContent = row.author;
-        const where = row.profile ? makeNavLink("", hunterTo(row.profile)) : make("span", "", "(deleted)");
+        const where = row.profile ? makeNavLink("", hunterTo(row.profile)) : make("span", "", row.appid ? "an achievement" : "(deleted)");
         if (row.profile) where.textContent = row.profile;
-        head.append(who, row.parent ? " replied on " : " on ", where, "'s guestbook · ", format.ago(row.created));
+        head.append(who, row.parent ? " replied on " : " on ", where, row.appid ? ` (Steam app ${row.appid}) · ` : "'s guestbook · ", format.ago(row.created));
+        if (row.reports) head.append(" ", make("span", "admin-flag admin-flag--serious", `Reported by ${counted(row.reports, "person", "people")}`));
         words.append(head, make("p", "admin-comment-text", row.text));
         if (row.flag) {
           const label = make("span", `admin-flag admin-flag--${row.flag.level}`,
@@ -7600,11 +7634,11 @@
           status.textContent = "Deleted.";
         }));
         tools.append(remove);
-        if (row.flag) {
+        if (row.flag || row.reports) {
           const ok = adminButton("Looks fine");
           ok.addEventListener("click", () => adminDo(ok, status, async () => {
             await api.adminCommentOk(row.id);
-            item.querySelector(".admin-flag")?.remove();
+            for (const flag of item.querySelectorAll(".admin-flag")) flag.remove();
             item.classList.remove("admin-comment--serious", "admin-comment--language");
             ok.remove();
             if (onlyFlagged) item.remove();
@@ -8527,7 +8561,7 @@ Type the name to confirm:`) !== row.name) return;
       "A hash of your password (salted, 100,000 rounds of PBKDF2), never the password itself; your passkeys' public keys; a hash of your recovery code.",
       "The devices you're signed in on: the browser and system (\"Chrome on Windows\") and when each was last used.",
       `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, so they follow you to every device.`,
-      "What you do on Cheevio's social side: follows, friends, guestbook entries, GGs, your showcase and banner, and the Steam profile you linked, if you did.",
+      "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, your showcase and banner, and the Steam profile you linked, if you did.",
       "Your hunter page is public. Who sees your Steam stats on it is your choice: everyone, friends, or nobody.");
     section("Others involved",
       "GitHub Pages hosts the site and Cloudflare runs the helper: like any host, they see the requests that reach them.",
@@ -14039,6 +14073,16 @@ Type the name to confirm:`) !== row.name) return;
   }
 
   function makeAchievementsSection(achievements) {
+    // How many comments each achievement has, on its button from the start (worker/social.js: ach-counts).
+    const commentsApp = Number(new URLSearchParams(location.search).get("app")) || 0;
+    achCounts = { appid: commentsApp, counts: {} };
+    if (commentsApp && api.enabled) {
+      const mine = achCounts;
+      api.account("ach-counts", { appid: commentsApp }).then((answer) => {
+        mine.counts = answer.counts ?? {};
+        if (mine === achCounts) for (const button of document.querySelectorAll(".ach-comment-btn")) showAchCount(button);
+      }).catch(() => {});
+    }
     const section = make("section", "achievements");
     if (!achievements.length) return section;
     let sortBy = memory.get(GAME_SORT_KEY, "unlocked");
@@ -14124,6 +14168,55 @@ Type the name to confirm:`) !== row.name) return;
     return section;
   }
 
+  /** The comments on this game's achievements ({ <achievement id>: how many }), and one put on its button. */
+  let achCounts = { appid: 0, counts: {} };
+  function showAchCount(button) {
+    const count = achCounts.counts[button.dataset.ach] ?? 0;
+    const badge = button.querySelector(".ach-comment-count");
+    badge.textContent = count ? format.number(count) : "";
+    badge.hidden = !count;
+    button.classList.toggle("has-comments", count > 0);
+    button.setAttribute("aria-label", count ? `${counted(count, "comment")} on this achievement` : "Comments on this achievement");
+  }
+
+  /**
+   * "Report" on someone else's comment: a flag that opens one line under it (`host`) to say yes or no, so a slip
+   * of the finger reports nobody. The owner sees it on their page (worker/social.js: comment-report).
+   */
+  function makeReport(comment, host) {
+    const button = make("button", "comment-tool");
+    button.type = "button";
+    button.title = "Report";
+    button.setAttribute("aria-label", "Report");
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h13l-3 4.5L18 13H5"/></svg>';
+    let ask = null;
+    button.addEventListener("click", () => {
+      if (ask) { ask.remove(); ask = null; return; }
+      ask = make("div", "comment-report");
+      ask.setAttribute("role", "status");
+      const yes = make("button", "button button--small button--primary", "Report");
+      const no = make("button", "button button--small", "Cancel");
+      yes.type = no.type = "button";
+      const text = make("span", "", "Report this comment to Cheevio? They won't know it was you.");
+      no.addEventListener("click", () => { ask.remove(); ask = null; button.focus(); });
+      yes.addEventListener("click", async () => {
+        yes.disabled = true;
+        try {
+          await api.account("comment-report", { id: comment.id });
+          ask.replaceChildren(make("span", "", "Reported. Thank you, it'll be looked at."));
+          button.disabled = true;
+        } catch (error) {
+          text.textContent = error.message;
+          yes.disabled = false;
+        }
+      });
+      ask.append(text, yes, no);
+      host.appendChild(ask);
+      yes.focus();
+    });
+    return button;
+  }
+
   /** A hidden achievement not unlocked, and not revealed on this page yet. */
   const isSecret = (item) => item.hidden && !item.achieved && !item.revealed;
 
@@ -14178,6 +14271,8 @@ Type the name to confirm:`) !== row.name) return;
       const badge = make("span", "ach-comment-count");
       badge.hidden = true;
       commentBtn.appendChild(badge);
+      commentBtn.dataset.ach = item.id;
+      showAchCount(commentBtn);
       let thread = null;
       commentBtn.addEventListener("click", async () => {
         if (thread) { thread.remove(); thread = null; return; }
@@ -14187,8 +14282,8 @@ Type the name to confirm:`) !== row.name) return;
         row.appendChild(thread);
         try {
           const { comments, count } = await api.account("ach-comments", { appid, ach_id: item.id });
-          if (count > 0) { badge.textContent = format.number(count); badge.hidden = false; }
-          else badge.hidden = true;
+          achCounts.counts[item.id] = count;
+          showAchCount(commentBtn);
           if (!thread) return;   // closed while loading
           drawAchThread(thread, appid, item.id, comments);
         } catch (error) {
@@ -14231,12 +14326,16 @@ Type the name to confirm:`) !== row.name) return;
     const parts = [];
 
     const title = make("div", "ach-thread-title");
-    title.textContent = comments.length ? `${counted(comments.length, "comment")}` : "No comments yet";
     parts.push(title);
 
     const list = make("ul", "social-comments ach-comment-list");
     const drawList = () => {
       list.replaceChildren(...comments.map((comment) => makeAchComment(comment, appid, achId, comments, drawList)));
+      // How many, replies included: above them, and on the achievement's button.
+      const count = comments.reduce((sum, comment) => sum + 1 + (comment.replies?.length ?? 0), 0);
+      title.textContent = count ? counted(count, "comment") : "No comments yet";
+      achCounts.counts[achId] = count;
+      for (const button of document.querySelectorAll(".ach-comment-btn")) if (button.dataset.ach === achId) showAchCount(button);
     };
     drawList();
     parts.push(list);
@@ -14258,7 +14357,6 @@ Type the name to confirm:`) !== row.name) return;
           const { comment } = await api.account("ach-comment", { appid, ach_id: achId, text: input.value });
           comments.push(comment);
           input.value = "";
-          title.textContent = `${counted(comments.length, "comment")}`;
           drawList();
         } catch (failed) {
           error.textContent = failed.message;
@@ -14404,9 +14502,17 @@ Type the name to confirm:`) !== row.name) return;
         rTop.append(make("span", "ach-comment-author", reply.author?.name || "Hunter"),
           make("span", "social-event-when", format.ago(reply.created)));
         row.append(rTop, makeCommentText(reply.text));
+        if (signedIn && !reply.canDelete) rTop.appendChild(makeReport(reply, row));
         replies.appendChild(row);
       }
       item.appendChild(replies);
+    }
+
+    // Report: someone else's.
+    if (signedIn && !comment.canDelete) {
+      const actions = make("div", "comment-actions");
+      actions.appendChild(makeReport(comment, item));
+      foot.appendChild(actions);
     }
 
     // Reply button.
