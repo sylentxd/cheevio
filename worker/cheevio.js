@@ -5097,6 +5097,8 @@ async function accountsAdmin(url, env, cors, request) {
   if (url.pathname === "/vips/accounts/help") return done(await accounts.adminHelp());
   if (url.pathname === "/vips/accounts/help/ok") return done(await accounts.adminHelpDone(name, url.searchParams.get("appid"), false));
   if (url.pathname === "/vips/accounts/help/delete") return done(await accounts.adminHelpDone(name, url.searchParams.get("appid"), true));
+  if (url.pathname === "/vips/accounts/chats") return done(await accounts.adminChats());
+  if (url.pathname === "/vips/accounts/chats/ok") return done(await accounts.adminChatDone(url.searchParams.get("id")));
   if (url.pathname === "/vips/accounts/growth") return done(await accounts.adminGrowth());
   if (url.pathname === "/vips/accounts/log") return done(await accounts.adminLog(url.searchParams.get("before") ?? 0));
   if (url.pathname === "/vips/accounts/switches") {

@@ -26,7 +26,7 @@
   const app = document.getElementById("app");
   const topSearch = document.getElementById("top-search");
   // What an account carries to every device: said the same way everywhere (perks, features, FAQ).
-  const ACCOUNT_SYNCS = "your cheevos, ♡ profile, pins, recent profiles and games, and settings";
+  const ACCOUNT_SYNCS = "your cheevos, ♡ profile, pins, recent profiles and games, hunt plans, and settings";
   /** "1 game", "3 games": a count and its noun, singular or plural. */
   const counted = (count, one, many = `${one}s`) => `${format.number(count)} ${Number(count) === 1 ? one : many}`;
 
@@ -1809,7 +1809,7 @@
   // The settings that follow the account: the lists' filters and orders.
   const TOASTS_KEY = "cheevio.toasts";   // "off": no pop-up when a cheevo unlocks (the switch on the cheevos page)
   const SYNC_SETTINGS = { list: LIST_KEY, gameSort: GAME_SORT_KEY, featsFilter: "cheevio.featsFilter", featsSort: "cheevio.featsSort",
-    toasts: TOASTS_KEY, wheelSources: "cheevio.wheelSources", wheelPrefs: "cheevio.wheelPrefs", wheelSkip: "cheevio.wheelSkip" };
+    toasts: TOASTS_KEY, wheelSources: "cheevio.wheelSources", wheelPrefs: "cheevio.wheelPrefs", wheelSkip: "cheevio.wheelSkip", plans: "cheevio.plans" };
   // And two "once done, done everywhere" notes: the Steam group joined, the bookmark tip seen.
   const SYNC_FLAGS = { group: ["cheevio.group", "joined"], bookmark: ["cheevio.bookmark", "shown"] };
   let accountInfo = null;   // the signed-in account ({ name, created, hunter, passkeys, synced, steam, showcase }), once known
@@ -1872,7 +1872,9 @@
       pill.title = "Your profile and stats";
       pill.setAttribute("aria-haspopup", "menu");
       pill.setAttribute("aria-expanded", "false");
-      pill.replaceChildren(makeHunter({ name: key }, "profile-pill-name"));
+      const face = make("span", "profile-pill-me", key.charAt(0).toUpperCase());   // (phones, in place of the name: CSS)
+      face.setAttribute("aria-hidden", "true");
+      pill.replaceChildren(face, makeHunter({ name: key }, "profile-pill-name"));
     } else {
       pill.href = "?account";
       pill.title = "Make a Cheevio profile, or sign in";
@@ -1974,6 +1976,197 @@
     document.addEventListener("keydown", arrows);
     closeProfileMenu = dropUnder(pill, menu, () => { document.removeEventListener("keydown", arrows); closeProfileMenu = null; });
   }
+  // --- The help chat: two friends, about one game one of them asked help with -------------------------
+  const CHAT_MAX = 500;       // characters a message (worker/social.js has it too)
+  const CHAT_EVERY = 5000;    // ms between two looks for new messages while it's open
+  const CHAT_IDLE = 20000;    // and once nothing new came for CHAT_QUIET
+  const CHAT_QUIET = 3 * 60000;
+  const CHAT_QUICK = [["I'm free tonight", "I'm free tonight."], ["This weekend?", "How about this weekend?"], ["Add me on Steam", ""], ["Thanks, got it!", "Thanks, got it! 🎉"]];
+
+  /** A button that opens the help chat with `name` about `appid`. */
+  function makeChatButton(chat, label, className = "button button--small") {
+    const button = make("button", className, label);
+    button.type = "button";
+    if (chat.unread) button.appendChild(make("span", "help-unread", format.number(chat.unread)));
+    button.addEventListener("click", () => {
+      button.querySelector(".help-unread")?.remove();
+      openHelpChat(chat);
+    });
+    return button;
+  }
+
+  function openHelpChat({ name, appid, onDone = null }) {
+    const box = make("dialog", "chat");
+    box.setAttribute("aria-label", `Chat with ${name}`);
+    const head = make("header", "chat-head");
+    const body = make("div", "chat-body");
+    const foot = make("div", "chat-foot");
+    const close = make("button", "chat-close", "×");
+    close.type = "button";
+    close.setAttribute("aria-label", "Close the chat");
+    close.addEventListener("click", () => box.close());
+    box.addEventListener("click", (event) => { if (event.target === box) box.close(); });
+    let timer = 0;
+    let newest = Date.now();   // when something new last came
+    box.addEventListener("close", () => { clearTimeout(timer); box.remove(); });
+    box.append(head, body, foot);
+    head.append(make("strong", "chat-with", name), close);
+    showLoading(body);
+    document.body.appendChild(box);
+    box.showModal();
+
+    let chat = null;
+    const drawHead = () => {
+      const who = make("div", "chat-who");
+      const names = make("div", "chat-names");
+      names.append(makePersonLink(chat.who, "social-person social-person--inline"),
+        make("span", "chat-sub", chat.done ? "Done" : chat.over ? "This request is over" : chat.asked ? `offered to help you` : `needs your help`));
+      who.append(makeAvatar(chat.who, "comment-avatar"), names);
+      const more = make("button", "chat-more", "⋯");
+      more.type = "button";
+      more.setAttribute("aria-label", "More");
+      more.setAttribute("aria-expanded", "false");
+      const menu = make("div", "chat-menu");
+      menu.hidden = true;
+      const item = (label, work) => {
+        const button = make("button", "", label);
+        button.type = "button";
+        button.addEventListener("click", work);
+        menu.appendChild(button);
+      };
+      const ask = (text, yes, work) => {
+        const line = make("div", "chat-ask");
+        const go = make("button", "button button--small button--primary", yes), no = make("button", "button button--small", "Cancel");
+        go.type = no.type = "button";
+        const words = make("p", "", text);
+        no.addEventListener("click", drawHead);
+        go.addEventListener("click", async () => {
+          go.disabled = true;
+          try { await work(line); } catch (error) { words.textContent = error.message; go.disabled = false; }
+        });
+        line.append(words, go, no);
+        menu.replaceChildren(line);
+      };
+      item("Report this chat", () => ask(`Report this chat? Cheevio's owner can then read it. ${name} won't know.`, "Report", async (line) => {
+        await api.account("chat-report", { name, appid });
+        line.replaceChildren(make("p", "", "Reported. Thank you, it'll be looked at."));
+      }));
+      item(`Block ${name}`, () => ask(`Block ${name}? The chat and your friendship end.`, "Block", async () => { await api.account("block", { name }); box.close(); }));
+      more.addEventListener("click", () => { menu.hidden = !menu.hidden; more.setAttribute("aria-expanded", String(!menu.hidden)); });
+      const game = make("div", "chat-game");
+      const about = make("div", "chat-about");
+      about.appendChild(make("strong", "chat-game-name", chat.game.name));
+      for (const want of chat.wants ?? []) {
+        const line = make("span", "chat-want");
+        if (want.icon) line.appendChild(makeImage("chat-want-icon", want.icon));
+        line.append(want.name);
+        line.title = want.text ?? "";
+        about.appendChild(line);
+      }
+      game.append(makeArt("nearly-icon", chat.game.appid), about);
+      if (chat.asked && !chat.done && !chat.over && !chat.closed) {
+        const done = make("button", "button button--small chat-done", "We did it");
+        done.type = "button";
+        done.title = `Close the request and thank ${name}`;
+        done.addEventListener("click", async () => {
+          done.disabled = true;
+          try { chat = (await api.account("chat-done", { name, appid })).chat; draw(); onDone?.(); } catch (error) { said(error.message); done.disabled = false; }
+        });
+        game.appendChild(done);
+      }
+      head.replaceChildren(who, more, close, menu, game);
+    };
+    const toEnd = () => { body.scrollTop = body.scrollHeight; };
+    const drawBody = () => {
+      // (Reading further up: new messages don't pull them down.)
+      const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 80;
+      const list = make("ol", "chat-list");
+      let day = "";
+      for (const message of chat.messages) {
+        const when = new Date(message.at * 1000);
+        const today = when.toDateString() === new Date().toDateString();
+        const label = today ? "Today" : when.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+        if (label !== day) { day = label; list.appendChild(make("li", "chat-day", label)); }
+        const row = make("li", `chat-message${message.mine ? " is-mine" : ""}`);
+        const words = makeCommentText(message.text, "chat-text");
+        const time = make("time", "chat-time", when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+        time.dateTime = when.toISOString();
+        row.append(make("span", "sr-only", message.mine ? "You: " : `${name}: `), words, time);
+        list.appendChild(row);
+      }
+      if (!chat.messages.length) list.appendChild(make("li", "chat-empty", chat.asked ? `${name} can help. Say hi and pick a time.` : `Say hi to ${name} and pick a time.`));
+      if (chat.done) {
+        const done = make("li", "chat-finished");
+        done.append(make("strong", "", "🎉 You did it together"), make("span", "", chat.asked ? `${name} got your thanks.` : `${name} thanks you for the help.`));
+        list.appendChild(done);
+      }
+      body.replaceChildren(list);
+      if (atEnd) toEnd();
+    };
+    const said = (text) => { const line = foot.querySelector(".chat-error"); if (line) line.textContent = text; };
+    const drawFoot = () => {
+      if (chat.closed) return foot.replaceChildren(make("p", "chat-note", chat.closed));
+      const kept = foot.querySelector("textarea")?.value ?? "";
+      const quick = make("div", "chat-quick");
+      const form = make("form", "chat-form");
+      const text = make("textarea", "chat-box");
+      Object.assign(text, { rows: 1, maxLength: CHAT_MAX, placeholder: `Write to ${name}`, value: kept });
+      text.setAttribute("aria-label", `Write to ${name}`);
+      const send = make("button", "button button--small button--primary", "Send");
+      send.type = "submit";
+      const fit = () => { text.style.height = "auto"; text.style.height = `${Math.min(text.scrollHeight + 2, 140)}px`; send.disabled = !text.value.trim(); };
+      text.addEventListener("input", fit);
+      text.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); form.requestSubmit(); } });
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const words = text.value.trim();
+        if (!words || send.disabled) return;
+        send.disabled = true;
+        said("");
+        try {
+          chat = (await api.account("chat-say", { name, appid, text: words })).chat;
+          text.value = "";
+          newest = Date.now();
+          drawBody();
+          toEnd();
+        } catch (error) { said(error.message); }
+        fit();
+        text.focus();
+      });
+      for (const [label, words] of CHAT_QUICK) {
+        if (label === "Add me on Steam" && !chat.mySteam) continue;
+        if (label === "Thanks, got it!" && !chat.asked) continue;
+        const chip = make("button", "social-pick-chip", label);
+        chip.type = "button";
+        chip.addEventListener("click", () => { text.value = words || `Add me on Steam: https://steamcommunity.com/profiles/${chat.mySteam}`; fit(); text.focus(); });
+        quick.appendChild(chip);
+      }
+      form.append(text, send);
+      const error = make("p", "chat-error");
+      error.setAttribute("role", "status");
+      foot.replaceChildren(...(chat.done ? [] : [quick]), form, error, make("p", "chat-note", "Only you two see this. It's deleted 30 days after the last message."));
+      fit();
+    };
+    const draw = () => { drawHead(); drawBody(); drawFoot(); toEnd(); };
+    const load = async (first = false) => {
+      try {
+        const next = (await api.account("chat", { name, appid })).chat;
+        if (!box.isConnected) return;
+        const news = !chat || next.messages.at(-1)?.id !== chat.messages.at(-1)?.id || next.done !== chat.done || next.closed !== chat.closed;
+        const closing = chat && (next.closed !== chat.closed || next.done !== chat.done || next.over !== chat.over);
+        if (news) newest = Date.now();
+        chat = next;
+        if (first || closing) draw(); else if (news) drawBody();
+        if (first && !chat.closed && !matchMedia("(hover: none)").matches) foot.querySelector("textarea")?.focus();
+      } catch (error) { if (first) body.replaceChildren(make("p", "chat-empty", error.message)); }
+    };
+    const again = () => {
+      if (!box.isConnected) return;
+      timer = setTimeout(async () => { if (!document.hidden && chat) await load(); again(); }, Date.now() - newest > CHAT_QUIET ? CHAT_IDLE : CHAT_EVERY);
+    };
+    load(true).then(again);
+  }
+
   // The bell's list as last asked for, on this device: shown at once while the new one is on its way. { me, items }
   const ALERTS_KEY = "cheevio.alerts";
   /** Your notifications, asked for anew. (That marks them all seen.) */
@@ -1990,7 +2183,7 @@
     const list = make("ul", "social-events");
     if (answer.watch) list.appendChild(makeWatchRow(answer.watch));
     for (const alert of answer.items) {
-      const row = make("li", `social-event alert${alert.at > answer.seen ? " is-new" : ""}`);
+      const row = make("li", `social-event alert${alert.at > answer.seen && !alert.read ? " is-new" : ""}`);
       const words = make("div", "social-event-words");
       const what = make("span", "social-event-text");
       const toBook = (name, label) => { const link = makeNavLink("alert-link", hunterTo(name, { tab: "guestbook" })); link.textContent = label; return link; };
@@ -2038,7 +2231,15 @@
           what.append(" ", toBook(place, "View →"));
         }
       }
-      else if (alert.kind === "offer") what.append("can help you with ", make("strong", "", alert.text));
+      else if (alert.kind === "offer") {
+        what.append("can help you with ", make("strong", "", alert.text));
+        what.append(" ", makeChatButton({ name: alert.who.name, appid: Number(alert.item), asker: me }, "Open the chat →", "alert-link alert-chat"));
+      }
+      else if (alert.kind === "chat") {   // place: the game's name; text: the last message
+        what.append("wrote to you about ", make("strong", "", alert.place), " ",
+          makeChatButton({ name: alert.who.name, appid: Number(alert.item) }, "Open the chat →", "alert-link alert-chat"));
+      }
+      else if (alert.kind === "thanks") what.append("got it done in ", make("strong", "", alert.text), " and thanks you for the help 🎉");
       else if (alert.kind === "emoji") {
         const glyph = COMMENT_EMOJIS.find(([id]) => id === alert.item)?.[1];
         if (!glyph) continue;
@@ -2049,7 +2250,7 @@
         what.append("gave you a GG for ", make("strong", "", name));
       } else continue;
       words.append(makePersonLink(alert.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(alert.at)));
-      if (["comment", "reply", "emoji", "ach-reply", "mention"].includes(alert.kind)) words.appendChild(makeCommentText(alert.text, "alert-quote"));
+      if (["comment", "reply", "emoji", "ach-reply", "mention", "chat"].includes(alert.kind)) words.appendChild(makeCommentText(alert.text, "alert-quote"));
       row.appendChild(words);
       if (alert.kind === "request") {
         const buttons = make("div", "account-actions");
@@ -2078,7 +2279,7 @@
   }
 
   /** The owner's own row, first in the bell while something waits: { reports, flagged, help } (worker/social.js: watchOf). */
-  function makeWatchRow({ reports = 0, flagged = 0, help = 0, problems = 0 }) {
+  function makeWatchRow({ reports = 0, flagged = 0, help = 0, chats = 0, problems = 0 }) {
     const row = make("li", "social-event alert alert--watch");
     const words = make("div", "social-event-words");
     const facts = [reports ? `${format.number(reports)} reported by people` : "", flagged ? `${format.number(flagged)} flagged by the word filter` : "",
@@ -2089,6 +2290,7 @@
       words.append(make("strong", "", `${counted(n, "message", "messages")} ${n === 1 ? "needs" : "need"} a look`),
         link({ admin: "comments", show: reports || flagged ? "flagged" : "help" }), make("span", "alert-quote", facts.join(" · ")));
     }
+    if (chats) words.append(make("strong", "", `${counted(chats, "chat", "chats")} reported`), link({ admin: "comments", show: "chats" }));
     if (problems) words.append(make("strong", "", `${counted(problems, "server problem", "server problems")}`), link({ admin: "problems" }));
     row.appendChild(words);
     return row;
@@ -4827,6 +5029,11 @@
       meta.append(number, make("span", "social-dot", "·"), joined, make("span", "social-dot", "·"),
         peopleLink("friends", "friend", "friends"), make("span", "social-dot", "·"),
         peopleLink("followers", "follower", "followers"), make("span", "social-dot", "·"), peopleLink("following", "following", "following"));
+      if (profile.helpedCount) {
+        const helped = make("span", "social-meta-helped");
+        helped.append("Helped ", make("strong", "", format.number(profile.helpedCount)), profile.helpedCount === 1 ? " hunter" : " hunters");
+        meta.append(make("span", "social-dot", "·"), helped);
+      }
       // (Their online status right after the name.)
       const nameRow = make("div", "social-name-row");
       nameRow.appendChild(make("h1", "social-name", profile.name));
@@ -5362,7 +5569,15 @@
       const box = card("");
       box.classList.add("social-showcase");
       const draw = () => {
-        box.replaceChildren(makeCardTitle("showcase", "Cheevo showcase"));
+        const head = make("div", "social-card-head");
+        head.appendChild(makeCardTitle("showcase", "Cheevo showcase"));
+        if (editable && self) {
+          const edit = make("button", "button button--small", picked.length ? "Edit" : "Pick cheevos");
+          edit.type = "button";
+          edit.addEventListener("click", editShowcase);
+          head.appendChild(edit);
+        }
+        box.replaceChildren(head);
         if (!picked.length) box.appendChild(make("p", "social-empty", self ? `Pick up to ${SHOWCASE_MAX} cheevos to show off.` : "Nothing picked yet."));
         else {
           const grid = make("ul", "social-showcase-grid");
@@ -5375,12 +5590,6 @@
             grid.appendChild(item);
           }
           box.appendChild(grid);
-        }
-        if (editable && self) {
-          const edit = make("button", "button button--small", "Edit showcase");
-          edit.type = "button";
-          edit.addEventListener("click", editShowcase);
-          box.appendChild(edit);
         }
       };
       function editShowcase() {
@@ -5711,7 +5920,15 @@
           if (editing) cell.appendChild(makeTakeOut(game, "favorite-remove", (answer) => { profile.favorites = answer.favorites; draw(); }));
           grid.appendChild(cell);
         }
-        box.replaceChildren(makeCardTitle("favorites", "Favorite games"), games.length ? grid : make("p", "social-empty", `Pick up to ${FAVORITES} games you love.`));
+        const head = make("div", "social-card-head");
+        head.appendChild(makeCardTitle("favorites", "Favorite games"));
+        if (self) {
+          const edit = make("button", "button button--small", editing ? "Done" : games.length ? "Edit" : "Add games");
+          edit.type = "button";
+          edit.addEventListener("click", () => { editing = !editing; draw(); });
+          head.appendChild(edit);
+        }
+        box.replaceChildren(head, games.length ? grid : make("p", "social-empty", `Pick up to ${FAVORITES} games you love.`));
         if (!self) return;
         if (editing && games.length < FAVORITES) {
           box.appendChild(makeGamePicker(library?.games ?? [], async (appid) => {
@@ -5720,10 +5937,6 @@
             draw();
           }, games));
         }
-        const edit = make("button", "button button--small", editing ? "Done" : games.length ? "Edit favorites" : "Add favorites");
-        edit.type = "button";
-        edit.addEventListener("click", () => { editing = !editing; draw(); });
-        box.appendChild(edit);
       };
       draw();
       return box;
@@ -5731,9 +5944,13 @@
 
     /** "I can help", on a friend's game: on, or taken back. */
     function makeOffer(name, game) {
+      const row = make("div", "help-tools help-tools--offer");
       const button = make("button", "button button--small");
       button.type = "button";
+      const chat = makeChatButton({ name, appid: game.appid, unread: game.unread }, "Chat", "button button--small button--primary");
+      row.append(button, chat);
       const draw = () => {
+        chat.hidden = !game.mine;
         button.textContent = game.mine ? "Offered ✓" : "I can help";
         button.setAttribute("aria-pressed", String(Boolean(game.mine)));
         button.title = game.mine ? "Take it back" : `Let ${name} know`;
@@ -5744,7 +5961,7 @@
         button.disabled = false;
       });
       draw();
-      return button;
+      return row;
     }
 
     // Hunting buddies: the games they want help with, and which achievements there. Only friends see them.
@@ -5759,13 +5976,21 @@
           item.append(tileFor(game), ...makeWants(game));
           if (game.note) item.appendChild(makeEmojiText("p", "help-note", game.note));
           if (self) {
-            const offers = make("p", "help-offers", game.offers.length ? "Can help: " : "No offers yet.");
-            game.offers.forEach((person, i) => {
-              if (i) offers.append(", ");
+            const offers = make("div", "help-offers", game.offers.length ? "" : "No offers yet.");
+            for (const person of game.offers) {
+              const line = make("div", "help-offer");
               const link = makeNavLink("", hunterTo(person.name));
               link.appendChild(makeHunter(person));
-              offers.appendChild(link);
-            });
+              const words = make("span", "help-offer-words");
+              words.append(link, " can help");
+              const chat = makeChatButton({ name: person.name, appid: game.appid, unread: person.unread, onDone: () => {
+                profile.help = profile.help.filter((other) => other !== game);
+                if (step?.appid === game.appid) step = null;
+                draw();
+              } }, "Chat");
+              line.append(words, chat);
+              offers.appendChild(line);
+            }
             const change = make("button", "social-link-button", game.wants?.length ? "Change achievements" : "Choose achievements");
             change.type = "button";
             change.addEventListener("click", () => {
@@ -7513,7 +7738,7 @@
     holder.querySelector("input")?.focus();
     // Flagged comments waiting: their count on the Comments tab, whichever tab is open.
     if (!panes.has("comments")) {
-      api.adminComments(0, true).then((answer) => adminTabCount("comments", answer.flagged ?? 0, answer.serious > 0), () => {});
+      api.adminComments(0, true).then((answer) => adminTabCount("comments", (answer.flagged ?? 0) + (answer.chats ?? 0), answer.serious + (answer.chats ?? 0) > 0), () => {});
     }
 
     if (!panes.has("problems")) {
@@ -8029,6 +8254,7 @@
         today.flagged ? `${format.number(today.flagged)} flagged by the word filter${today.serious ? ` (${format.number(today.serious)} with a slur)` : ""}` : ""].filter(Boolean).join(" · "),
       { admin: "comments", show: "flagged" }, today.reports + today.serious > 0);
       wait(today.help, "help note flagged", "help notes flagged", "", { admin: "comments", show: "help" }, false);
+      wait(today.chats, "chat reported", "chats reported", "", { admin: "comments", show: "chats" }, true);
       wait(today.problems, "server problem keeps coming back", "server problems keep coming back", "", { admin: "problems" }, true);
       for (const [id, label] of [["join", "New accounts are turned off"], ["comments", "Comments are turned off"]]) {
         if (today.switches?.[id] === false) line(waiting, label, "Your emergency switch. It stays off until you turn it back on.", { admin: "site" }, true);
@@ -8161,6 +8387,8 @@
     let by = params.get("by") ?? "";   // one person's only
     let onlyFlagged = !by && params.get("show") === "flagged";
     let helpNotes = !by && params.get("show") === "help";
+    let chats = !by && params.get("show") === "chats";   // the help chats someone reported, in place of the comments
+    const chatsChip = adminButton("Reported chats", "social-pick-chip");
     const allChip = adminButton("All", "social-pick-chip");
     const flaggedChip = adminButton("Flagged", "social-pick-chip");
     const helpChip = adminButton("Help notes", "social-pick-chip");
@@ -8170,7 +8398,8 @@
     let bin = !by && params.get("show") === "bin";   // what the owner deleted lately, in place of the comments
     const binChip = adminButton("Bin", "social-pick-chip");
     const drawFilter = () => {
-      allChip.setAttribute("aria-pressed", String(!onlyFlagged && !helpNotes && !by && !has && !myWords && !bin));
+      allChip.setAttribute("aria-pressed", String(!onlyFlagged && !helpNotes && !by && !has && !myWords && !bin && !chats));
+      chatsChip.setAttribute("aria-pressed", String(chats));
       flaggedChip.setAttribute("aria-pressed", String(onlyFlagged));
       helpChip.setAttribute("aria-pressed", String(helpNotes));
       wordsChip.setAttribute("aria-pressed", String(myWords));
@@ -8184,7 +8413,7 @@
     };
     const wordsPane = makeWordsAdmin();
     const binPane = makeBinAdmin();
-    filter.append(allChip, flaggedChip, helpChip, wordsChip, binChip);
+    filter.append(allChip, flaggedChip, chatsChip, helpChip, wordsChip, binChip);
     const find = make("form", "search vip-panel-add admin-comment-find");
     const findName = make("input");
     Object.assign(findName, { type: "search", autocomplete: "off", spellcheck: false, maxLength: 100 });
@@ -8240,7 +8469,9 @@
       kept = answer;
       flaggedChip.textContent = answer.flagged ? `Flagged · ${format.number(answer.flagged)}` : "Flagged";
       flaggedChip.classList.toggle("is-alert", answer.serious > 0);
-      adminTabCount("comments", answer.flagged ?? 0, answer.serious > 0);
+      chatsChip.textContent = answer.chats ? `Reported chats · ${format.number(answer.chats)}` : "Reported chats";
+      chatsChip.classList.toggle("is-alert", answer.chats > 0);
+      adminTabCount("comments", (answer.flagged ?? 0) + (answer.chats ?? 0), answer.serious + (answer.chats ?? 0) > 0);
     };
 
     /** A flagged comment is dealt with: one fewer in the counts. The last of them: the list again, without "Needs a look". */
@@ -8315,6 +8546,39 @@
       }
     };
 
+    /** The help chats someone reported, as they were then. */
+    const drawChats = (rows) => {
+      for (const row of rows) {
+        const item = make("li", "vip-row admin-comment");
+        const words = make("div", "admin-comment-words");
+        const head = make("div", "admin-comment-head");
+        const person = (name) => { const link = makeNavLink("", { admin: "accounts", who: name }); link.textContent = name; return link; };
+        head.append(person(row.people[0]), " and ", person(row.people[1]), " about ", make("strong", "", row.game), " · ",
+          make("span", "admin-flag admin-flag--serious", `Reported by ${row.by.join(" and ")}`), " ", format.ago(row.at));
+        const said = make("ol", "admin-chat");
+        for (const message of row.messages) {
+          const line = make("li");
+          line.append(make("strong", "", message.who), " ", make("span", "vip-added", new Date(message.at * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })),
+            make("p", "admin-comment-text", message.text));
+          said.appendChild(line);
+        }
+        words.append(head, said);
+        const tools = make("div", "admin-row-tools");
+        const ok = adminButton("Done");
+        ok.addEventListener("click", () => adminDo(ok, status, async () => {
+          await api.adminChatOk(row.id);
+          item.remove();
+          counts({ ...kept, chats: Math.max(0, (kept.chats ?? 1) - 1) });
+          if (!list.children.length) list.appendChild(make("li", "vip-empty", "No reported chats."));
+          status.textContent = "Done. You can't read that chat anymore, unless it's reported again.";
+        }));
+        tools.append(ok);
+        item.append(words, tools);
+        list.appendChild(item);
+        said.scrollTop = said.scrollHeight;
+      }
+    };
+
     const draw = (comments, first = false) => {
       for (const row of comments) {
         const item = make("li", `vip-row admin-comment${first ? " is-first" : ""}${row.flag || row.reports ? " is-flagged" : ""}`);
@@ -8371,6 +8635,17 @@
     const load = async () => {
       showLoading(status);
       try {
+        if (chats) {
+          const { chats: rows = [] } = await api.adminChats();
+          if (!chats) return;   // (another list asked for meanwhile)
+          drawChats(rows);
+          const { comments, ...now } = await api.adminComments(0, true);
+          counts(now);
+          status.textContent = rows.length ? "You see a chat only while a report on it waits, and only up to when it was reported. Open a name to warn, ban or freeze." : "";
+          more.hidden = true;
+          if (!rows.length) list.replaceChildren(make("li", "vip-empty", "No reported chats."));
+          return;
+        }
         if (helpNotes) {
           const { help = [], total = 0 } = await api.adminHelp();
           if (!helpNotes) return;   // (another list asked for meanwhile)
@@ -8384,14 +8659,14 @@
         if (bin) { status.textContent = ""; await binPane.load(); return; }
         const asked = by + "|" + has;
         const answer = await api.adminComments(last, onlyFlagged, by, has);
-        if (asked !== by + "|" + has || helpNotes || myWords || bin) return;
+        if (asked !== by + "|" + has || helpNotes || myWords || bin || chats) return;
         let rows = answer.comments ?? [];
         // All of them, from the top: the ones that need a look come first.
         if (!last && !by && !has && !onlyFlagged) {
           onTop = new Set();
           if (answer.flagged) {
             const { comments: flagged = [] } = await api.adminComments(0, true, "", "");
-            if (by || has || helpNotes || myWords || bin || onlyFlagged || last) return;
+            if (by || has || helpNotes || myWords || bin || chats || onlyFlagged || last) return;
             if (flagged.length) {
               const top = flagged.slice(0, FIRST_FLAGGED);
               onTop = new Set(top.map((row) => row.id));
@@ -8425,7 +8700,8 @@
       }
     };
     more.addEventListener("click", () => adminDo(more, status, load));
-    const show = ({ flagged = false, help = false, name = "", words = "", mine = false, deleted = false } = {}) => {
+    const show = ({ flagged = false, help = false, name = "", words = "", mine = false, deleted = false, reported = false } = {}) => {
+      chats = reported;
       bin = deleted;
       has = words;
       myWords = mine;
@@ -8440,6 +8716,7 @@
     };
     allChip.addEventListener("click", () => show());
     flaggedChip.addEventListener("click", () => show({ flagged: true }));
+    chatsChip.addEventListener("click", () => show({ reported: true }));
     helpChip.addEventListener("click", () => show({ help: true }));
     wordsChip.addEventListener("click", () => show({ mine: true }));
     binChip.addEventListener("click", () => show({ deleted: true }));
@@ -9065,7 +9342,7 @@
   const ADMIN_DID = {
     rename: "Renamed", delete: "Deleted the account", ban: "Stopped commenting for", unban: "Let comment again", freeze: "Froze", unfreeze: "Unfroze",
     signout: "Signed out everywhere", unlink: "Unlinked the Steam profile of", "comment-delete": "Deleted a comment by", "comments-clear": "Deleted all comments by",
-    "comment-ok": "Let a flagged comment be, by", "help-delete": "Took down a help request by", "help-ok": "Let a flagged help note be, by", hide: "Hid from the scoreboard", unhide: "Put back on the scoreboard",
+    "comment-ok": "Let a flagged comment be, by", "help-delete": "Took down a help request by", "help-ok": "Let a flagged help note be, by", "chat-ok": "Dealt with a reported chat", hide: "Hid from the scoreboard", unhide: "Put back on the scoreboard",
     notice: "Put up a notice", "notice-off": "Took the notice down", "join-off": "Turned new accounts off", "join-on": "Turned new accounts on",
     "comments-off": "Turned comments off", "comments-on": "Turned comments on", "vip-add": "Made a Friend of Cheevio", "vip-remove": "Took back Friend of Cheevio from",
     lift: "Lifted a spam block", message: "Sent a message to", "word-add": "Added to my words:", "word-remove": "Removed from my words:",
@@ -9600,7 +9877,7 @@
     ["replies", "Replies", "Someone answers you, in a guestbook or under an achievement."],
     ["mentions", "Mentions", "Someone writes @ and your name."],
     ["reactions", "GGs and emojis", "Someone reacts to an unlock or a message of yours."],
-    ["help", "Offers to help", "A friend can help with a game you asked about."],
+    ["help", "Help and chats", "A friend offers to help, writes to you in a help chat, or thanks you."],
   ];
   function showSettings() {
     setTitle("Settings");
@@ -9878,7 +10155,7 @@
     };
     section("In your browser",
       "The stats of the profiles you open, so they open instantly next time.",
-      "Your cheevos, ♡ profile, pins, recent profiles and games, and settings.",
+      "Your cheevos, ♡ profile, pins, recent profiles and games, hunt plans, and settings.",
       "Your sign-in, when you have an account (a session key), and a Friends of Cheevio link if you were given one.",
       "It stays on your device. Clearing this site's data in your browser removes all of it.",
       "One cookie, sylent_feats on sylent.eu: only the names of cheevos earned on sylent.eu (sending a report, for one).");
@@ -9897,6 +10174,9 @@
       "The devices you're signed in on: the browser and system (\"Chrome on Windows\") and when each was last used.",
       `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, so they follow you to every device.`,
       "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase and banner, which notifications you turned off, and the Steam profile you linked, if you did.",
+      "Your votes on how hard a game is and how long it took, and the achievements you marked as \"can be missed\", with your Steam ID so each profile votes once. Others only see the totals, never who voted. You can take them back, and they go when the account is deleted.",
+      "Help chats: what you and a friend write to each other about a game one of you asked help with. Only you two can read it, and it's deleted 30 days after the last message, or with either account. If one of you reports the chat, Cheevio's owner can read it up to then, until they've dealt with the report. It isn't in the backups.",
+      "Who thanked you for helping: your profile shows how many hunters you helped, not who.",
       "What Cheevio's owner did about an account or its comments (a ban, a deleted comment) and the reason: for a year. The words of a deleted or checked comment: for 90 days. They go when the account is deleted, but for the name of an account the owner deleted.",
       "A message Cheevio's owner sent you: 30 days in your bell, and its words for 90 days in the owner's log.",
       "Comments Cheevio's owner deleted: hidden from everyone at once, and kept for 7 more days in case it was a mistake.",
@@ -12073,6 +12353,7 @@
     const status = make("div", "status");
     const since = make("section", "since");
     const spotlight = make("section", "spotlight");
+    const plans = make("section", "plans");
     const playing = make("section", "playing");
     const highlights = make("div", "highlights");
     const calendar = make("section", "calendar");
@@ -12080,7 +12361,7 @@
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
     const isMine = makeMineQuestion(profile, header);
-    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, status, since, playing, spotlight, highlights, calendar, nearly, hunt.section, games.section);
+    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, status, since, plans, playing, spotlight, highlights, calendar, nearly, hunt.section, games.section);
     fadeIn(app);
 
     const render = () => {
@@ -12100,6 +12381,7 @@
       }
       renderStatus(status, profile);
       renderSince(since, profile, summaries);
+      renderPlans(plans, profile, summaries);
       renderPlaying(playing, profile, summaries);
       renderSpotlight(spotlight, summaries);
       renderHighlights(highlights, profile);
@@ -15311,7 +15593,8 @@
     const icons = new Map(schema.map((item) => [item.id, item]));
     const achievements = mine.map((item) => ({ ...item, ...pick(icons.get(item.id)), description: describe(item, icons.get(item.id)) }));
     const summary = summarize(game);
-    app.replaceChildren(makeBack(), makeGameHeader(profile, summary), makeAchievementsSection(achievements));
+    const list = makeAchievementsSection(achievements);
+    app.replaceChildren(makeBack(), makeGameHeader(profile, summary), makeHuntNotes(profile, summary, achievements, list), list);
     showFastest(appid);
     showLinkedAchievement();
   }
@@ -15390,7 +15673,8 @@
         ? `Not in ${profile.name || "this player"}'s Steam library · ${counted(achievements.length, "achievement")}`
         : `Not in ${profile.name || "this player"}'s Steam library · no achievements`,
     });
-    app.replaceChildren(makeBack(), header, makeAchievementsSection(achievements));
+    const list = makeAchievementsSection(achievements);
+    app.replaceChildren(makeBack(), header, makeHuntNotes(profile, { appid, name, total: 0, unlocked: 0 }, achievements, list), list);
     showFastest(appid);
     showLinkedAchievement();
   }
@@ -15532,7 +15816,8 @@
       locked: achievements.filter((item) => !item.achieved).length,
       hidden: achievements.filter((item) => item.hidden).length,
     };
-    const shows = { all: () => true, unlocked: (item) => item.achieved, locked: (item) => !item.achieved, hidden: (item) => item.hidden };
+    const canMiss = (item) => Boolean(missable.marks[item.id]?.count);
+    const shows = { missable: canMiss, all: () => true, unlocked: (item) => item.achieved, locked: (item) => !item.achieved, hidden: (item) => item.hidden };
 
     const head = make("div", "games-head");
     const title = make("h2", "section-title");
@@ -15550,6 +15835,20 @@
       return [id, button];
     });
     if (showButtons.length > 2) controls.appendChild(group);   // "All" and one other would show the same list
+    // "Can be missed": there once the marks are in, and there are some (makeHuntNotes).
+    const missButton = make("button", "segmented-button");
+    missButton.type = "button";
+    missButton.addEventListener("click", () => { show = "missable"; render(); });
+    section.showMissable = () => { show = "missable"; query = search.value = ""; render(); section.scrollIntoView({ block: "start", behavior: "smooth" }); };
+    section.drawMissable = () => {
+      const count = achievements.filter(canMiss).length;
+      missButton.innerHTML = WARN_ICON.replace("<svg", '<svg class="segmented-button-icon"');
+      missButton.append(`Can be missed ${format.number(count)}`);
+      if (count && !missButton.isConnected) { group.appendChild(missButton); if (!group.isConnected) controls.prepend(group); }
+      if (!count) { missButton.remove(); if (show === "missable") show = "all"; }
+      if (show === "missable" || !count) render();
+      else for (const row of list.children) { const item = achievements.find((one) => one.id === row.dataset.id); if (item) drawMissable(row, item); }
+    };
 
     const search = make("input", "games-search");
     search.type = "search";
@@ -15582,7 +15881,7 @@
 
     const byPercent = (a, b) => (b.percent ?? -1) - (a.percent ?? -1);
     function render() {
-      for (const [id, button] of showButtons) button.setAttribute("aria-pressed", String(id === show));
+      for (const [id, button] of [...showButtons, ["missable", missButton]]) button.setAttribute("aria-pressed", String(id === show));
       const sorted = achievements.filter((item) => shows[show](item)
         && (!query || `${item.name} ${isSecret(item) ? "" : item.description ?? ""}`.toLowerCase().includes(query)));
       title.textContent = sorted.length === achievements.length
@@ -15600,6 +15899,326 @@
     }
     render();
     return section;
+  }
+
+  // --- One game: what hunters say about it (how hard, how long, what can be missed), and your plan for it ----------
+  // Kept by the server (worker/social.js: hunt-notes): votes by those who have it perfect, marks by those who have the
+  // achievement. The plan is your own, kept here and with your account (PLANS_KEY, one of SYNC_SETTINGS).
+  let missable = { appid: 0, marks: {}, canMark: false, drawAll: null };   // this page's: { <achievement id>: { count, mine } }
+  const WARN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 20h18.4Z"/><path d="M12 10.5v4M12 17.3v.1"/></svg>';
+
+  function makeHuntNotes(profile, game, achievements, list) {
+    const box = make("section", "hunt-notes");
+    if (!achievements.length) return box;
+    const mine = game.total > 0 && myProfile()?.steamid === profile.steamid;
+    const perfect = mine && game.perfect;
+    if (mine && (!perfect || planFor(profile.steamid, game.appid))) box.appendChild(makePlanCard(profile, game));
+    missable = { appid: game.appid, marks: {}, canMark: false, drawAll: null };
+    if (!api.enabled) return box;
+    const page = missable;
+    const card = make("div", "hunt-card");
+    const warn = make("div", "hunt-warning");
+    warn.hidden = true;
+    box.prepend(card);
+    box.appendChild(warn);
+    showLoading(card);
+    /** The warning: what can still be missed in this list. */
+    page.drawAll = () => {
+      const open = achievements.filter((item) => !item.achieved && page.marks[item.id]?.count);
+      warn.hidden = !open.length;
+      const icon = make("span", "hunt-warning-icon");
+      icon.innerHTML = WARN_ICON;
+      const show = make("button", "button button--small", open.length === 1 ? "Show it" : "Show them");
+      show.type = "button";
+      show.addEventListener("click", () => list.showMissable?.());
+      const words = make("p", "hunt-warning-text");
+      words.append(make("strong", "", open.length === 1 ? "1 achievement here can be missed." : `${format.number(open.length)} achievements here can be missed.`),
+        " Check before you play too far.");
+      warn.replaceChildren(icon, words, show);
+      list.drawMissable?.();
+    };
+    api.account("hunt-notes", { appid: game.appid }).then((answer) => {
+      if (page !== missable) return;
+      page.marks = answer.missable ?? {};
+      page.canMark = mine && api.signedIn();
+      drawVotes(card, game, answer, perfect);
+      page.drawAll();
+    }).catch(() => { card.remove(); });
+    return box;
+  }
+
+  const hardWord = (hard) => (hard < 2.5 ? "Very easy" : hard < 4.5 ? "Easy" : hard < 6.5 ? "Medium" : hard < 8.5 ? "Hard" : "Very hard");
+
+  /** "How hard is it?": the votes, and your own when you have it perfect. */
+  function drawVotes(card, game, answer, perfect, voting = false) {
+    const { count = 0, hard = 0, hours = 0 } = answer.votes ?? {};
+    const mine = answer.mine ?? null;
+    card.replaceChildren(make("h2", "hunt-card-title", "How hard is it?"));
+    if (count) {
+      const facts = make("div", "hunt-facts");
+      const one = (value, small, label) => {
+        const fact = make("p", "hunt-fact");
+        const number = make("strong", "hunt-fact-value", value);
+        if (small) number.appendChild(make("small", "", small));
+        fact.append(number, make("span", "hunt-fact-label", label));
+        return fact;
+      };
+      facts.append(one(String(Math.round(hard * 10) / 10), "/10", hardWord(hard)), one(`~${format.number(Math.round(hours))}`, " h", "to perfect it"));
+      const meter = make("div", "hunt-meter");
+      meter.setAttribute("aria-hidden", "true");
+      for (let i = 1; i <= 10; i++) meter.appendChild(make("span", i <= Math.round(hard) ? "is-on" : ""));
+      card.append(facts, meter);
+    }
+    const foot = make("p", "hunt-card-foot", count ? `${counted(count, "vote")} from hunters who perfected it.`
+      : perfect ? "No votes yet. Be the first." : "No votes yet. Hunters who perfected it can vote.");
+    if (perfect && !voting) {
+      const vote = make("button", `button button--small${mine ? "" : " button--primary"}`, mine ? `Your vote: ${mine.hard}/10, ${format.number(mine.hours)} h` : "You perfected it. Vote");
+      vote.type = "button";
+      vote.addEventListener("click", () => {
+        if (!api.signedIn()) { foot.textContent = "Sign in to Cheevio to vote."; return; }
+        drawVotes(card, game, answer, perfect, true);
+        card.querySelector(".hunt-scale button")?.focus();
+      });
+      card.append(foot, vote);
+      return;
+    }
+    if (!voting) { card.append(foot); return; }
+
+    const form = make("form", "hunt-form");
+    let picked = mine?.hard ?? 0;
+    const scale = make("div", "hunt-scale");
+    scale.setAttribute("role", "group");
+    scale.setAttribute("aria-label", "How hard, from 1 to 10");
+    const status = make("p", "hunt-card-foot");
+    status.setAttribute("role", "status");
+    const said = make("span", "hunt-form-said", picked ? hardWord(picked) : "1 is very easy, 10 is very hard");
+    for (let i = 1; i <= 10; i++) {
+      const button = make("button", "hunt-scale-button", String(i));
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(i === picked));
+      button.addEventListener("click", () => {
+        picked = i;
+        said.textContent = hardWord(i);
+        status.textContent = "";
+        for (const [n, other] of [...scale.children].entries()) other.setAttribute("aria-pressed", String(n + 1 === i));
+      });
+      scale.appendChild(button);
+    }
+    const hoursLine = make("label", "hunt-form-line", "Hours to perfect it ");
+    const hoursInput = make("input", "account-input hunt-hours");
+    Object.assign(hoursInput, { type: "number", min: 1, max: 5000, step: 1, required: true, inputMode: "numeric", value: String(mine?.hours ?? (Math.min(5000, Math.round((game.playtime || 0) / 60)) || "")) });
+    hoursLine.appendChild(hoursInput);
+    const save = make("button", "button button--small button--primary", "Save my vote");
+    save.type = "submit";
+    const cancel = make("button", "button button--small", "Cancel");
+    cancel.type = "button";
+    cancel.addEventListener("click", () => drawVotes(card, game, answer, perfect));
+    const buttons = make("div", "hunt-buttons");
+    buttons.append(save, cancel);
+    const send = async (hard2, hours2, button) => {
+      button.disabled = true;
+      try { drawVotes(card, game, { ...answer, ...await api.account("hunt-vote", { appid: game.appid, hard: hard2, hours: hours2 }) }, perfect); }
+      catch (error) { status.textContent = error.message; button.disabled = false; }
+    };
+    if (mine) {
+      const off = make("button", "button button--small", "Take it back");
+      off.type = "button";
+      off.addEventListener("click", () => send(0, 0, off));
+      buttons.append(off);
+    }
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!picked) { status.textContent = "Pick a number from 1 to 10 first."; return; }
+      send(picked, Math.round(Number(hoursInput.value)), save);
+    });
+    form.append(scale, said, hoursLine, buttons, status);
+    card.appendChild(form);
+  }
+
+  // Your plans: { <appid>: { steamid, name, by: "2027-01-31", from: Unix seconds, had: unlocked then } }.
+  const PLANS_KEY = "cheevio.plans";
+  const PLANS_MAX = 20;
+  const allPlans = () => memory.get(PLANS_KEY, {}) ?? {};
+  const planFor = (steamid, appid) => { const plan = allPlans()[appid]; return plan?.steamid === steamid && plan.by ? plan : null; };
+  function setPlan(appid, plan) {
+    const plans = { ...allPlans() };
+    if (plan) plans[appid] = plan; else delete plans[appid];
+    setSetting(PLANS_KEY, Object.fromEntries(Object.entries(plans).sort((a, b) => b[1].from - a[1].from).slice(0, PLANS_MAX)));
+  }
+  const planEnd = (plan) => new Date(`${plan.by}T23:59:59`).getTime() / 1000;
+  const planDay = (day) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", ...(day.slice(0, 4) === String(new Date().getFullYear()) ? {} : { year: "numeric" }) });
+  const dayAhead = (days) => { const day = new Date(Date.now() + days * 86400e3); return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`; };
+
+  /** How many achievements a week (or a day) it takes. */
+  function planPace(left, days) {
+    if (days < 1) return `${format.number(left)} today`;
+    if (days < 7) return `${format.number(Math.ceil(left / days))} a day`;
+    const week = left / (days / 7);
+    return week > 7 ? `about ${format.number(Math.ceil(week / 7))} a day` : week >= 1 ? `about ${format.number(Math.ceil(week))} a week` : `1 every ${format.number(Math.floor(days / left))} days`;
+  }
+  /** Where a plan stands: { left, days, pace, state: "done", "over", "behind", "ahead" or "track", words, due: where you should be, % }. */
+  function planState(plan, game) {
+    const now = Date.now() / 1000, end = planEnd(plan);
+    const left = game.total - game.unlocked;
+    const days = Math.max(0, Math.floor((end - now) / 86400));
+    const share = Math.min(1, Math.max(0, (now - plan.from) / Math.max(1, end - plan.from)));
+    const should = plan.had + (game.total - plan.had) * share;
+    const due = Math.min(100, (should / game.total) * 100);
+    if (game.perfect || !left) return { left: 0, days, pace: "", state: "done", words: "Done! You perfected it.", due };
+    if (end < now) return { left, days: 0, pace: "", state: "over", words: `The day has passed, with ${format.number(left)} left. Pick a new day?`, due };
+    const gap = game.unlocked - should;
+    const state = gap <= -1 ? "behind" : gap >= 1 ? "ahead" : "track";
+    return { left, days, pace: planPace(left, days), state, due,
+      words: state === "track" ? "On track" : `${format.number(Math.floor(Math.abs(gap)))} ${state}` };
+  }
+  function makePlanBar(game, state) {
+    const bar = make("div", "plan-bar");
+    bar.appendChild(makeProgressBar(game.completion, "bar--big", game.perfect));
+    if (state.state !== "done" && state.state !== "over") {
+      const mark = make("span", "plan-mark");
+      mark.style.left = `${state.due}%`;
+      mark.title = "Where you'd be today, going by your plan";
+      bar.appendChild(mark);
+    }
+    return bar;
+  }
+
+  /** "Your plan": a day to have this game perfect by, and how you're doing. */
+  function makePlanCard(profile, game) {
+    const card = make("div", "hunt-card hunt-card--plan");
+    const draw = (editing = false) => {
+      const plan = planFor(profile.steamid, game.appid);
+      card.replaceChildren(make("h2", "hunt-card-title", "Your plan"));
+      if (plan && !editing) {
+        const state = planState(plan, game);
+        const head = make("p", "plan-head");
+        head.append(make("strong", "", `Perfect by ${planDay(plan.by)}`), make("span", `plan-state plan-state--${state.state}`, state.state === "over" ? "Late" : state.state === "done" ? "Done" : state.words));
+        card.append(head, makePlanBar(game, state), make("p", "hunt-card-foot", state.pace
+          ? `${format.number(state.left)} left${state.days ? ` in ${counted(state.days, "day")}` : ""}: ${state.pace}.` : state.words));
+        const buttons = make("div", "hunt-buttons");
+        if (state.state !== "done") {
+          const change = make("button", "button button--small", "Change the day");
+          change.type = "button";
+          change.addEventListener("click", () => draw(true));
+          buttons.append(change);
+        }
+        const stop = make("button", "button button--small", state.state === "done" ? "Clear" : "Stop the plan");
+        stop.type = "button";
+        stop.addEventListener("click", () => { setPlan(game.appid, null); if (game.perfect) card.remove(); else draw(); });
+        buttons.append(stop);
+        card.append(buttons);
+        return;
+      }
+      const left = game.total - game.unlocked;
+      const form = make("form", "hunt-form");
+      const chips = make("div", "hunt-chips");
+      const day = make("input", "account-input plan-day");
+      Object.assign(day, { type: "date", required: true, min: dayAhead(1), max: dayAhead(730), value: plan && planEnd(plan) > Date.now() / 1000 ? plan.by : dayAhead(30) });
+      day.setAttribute("aria-label", "Perfect it by");
+      const pace = make("p", "hunt-card-foot");
+      pace.setAttribute("role", "status");
+      const quick = [[14, "2 weeks"], [30, "1 month"], [90, "3 months"]].map(([days, label]) => {
+        const chip = make("button", "social-pick-chip", label);
+        chip.type = "button";
+        chip.addEventListener("click", () => { day.value = dayAhead(days); say(); });
+        chips.appendChild(chip);
+        return [days, chip];
+      });
+      const say = () => {
+        for (const [days, chip] of quick) chip.setAttribute("aria-pressed", String(day.value === dayAhead(days)));
+        const days = day.value ? Math.floor((planEnd({ by: day.value }) - Date.now() / 1000) / 86400) : 0;
+        pace.textContent = days > 0 ? `${counted(left, "achievement")} left: that's ${planPace(left, days)}.` : "Pick a day.";
+      };
+      day.addEventListener("input", say);
+      chips.appendChild(day);
+      const start = make("button", "button button--small button--primary", plan ? "Save" : "Start the plan");
+      start.type = "submit";
+      const buttons = make("div", "hunt-buttons");
+      buttons.append(start);
+      if (plan) {
+        const cancel = make("button", "button button--small", "Cancel");
+        cancel.type = "button";
+        cancel.addEventListener("click", () => draw());
+        buttons.append(cancel);
+      }
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        setPlan(game.appid, { steamid: profile.steamid, name: game.name, by: day.value, from: Math.floor(Date.now() / 1000), had: game.unlocked });
+        draw();
+      });
+      form.append(make("p", "hunt-form-said", "When do you want it perfect?"), chips, pace, buttons);
+      card.append(form);
+      say();
+    };
+    draw();
+    return card;
+  }
+
+  /** "Your hunt plans" on your own page: each game with a plan, the nearest day first. */
+  function renderPlans(box, profile, summaries) {
+    if (myProfile()?.steamid !== profile.steamid) return box.replaceChildren();
+    const byId = new Map(summaries.map((game) => [game.appid, game]));
+    const rows = Object.entries(allPlans()).filter(([, plan]) => plan?.steamid === profile.steamid && plan.by)
+      .map(([appid, plan]) => [plan, byId.get(Number(appid))]).filter(([, game]) => game?.loaded && game.total > 0)
+      .sort((a, b) => a[0].by.localeCompare(b[0].by));
+    if (!rows.length) return box.replaceChildren();
+    const list = make("ol", "plan-list");
+    for (const [plan, game] of rows) {
+      const state = planState(plan, game);
+      const item = make("li");
+      const link = makeNavLink("plan-row", { u: player.input, app: game.appid });
+      const words = make("span", "plan-words");
+      const head = make("span", "plan-row-head");
+      head.append(make("span", "plan-name", game.name), make("span", `plan-state plan-state--${state.state}`, state.state === "over" ? "Late" : state.state === "done" ? "Done" : state.words));
+      words.append(head, makePlanBar(game, state), make("span", "plan-facts", [`by ${planDay(plan.by)}`, state.left ? `${format.number(state.left)} left` : "", state.pace].filter(Boolean).join(" · ")));
+      link.append(makeArt("nearly-icon", game.appid), words);
+      item.appendChild(link);
+      list.appendChild(item);
+    }
+    box.replaceChildren(make("h2", "section-title", "Your hunt plans"), list);
+  }
+
+  /** "Can be missed" on an achievement's row, and the button that marks it (for those who have it). */
+  function drawMissable(row, item) {
+    row.querySelector(".achievement-missable")?.remove();
+    const mark = missable.marks[item.id];
+    if (mark?.count && !isSecret(item)) {
+      const label = make("span", "achievement-missable");
+      label.innerHTML = WARN_ICON;
+      label.append(`Can be missed · ${counted(mark.count, "hunter says so", "hunters say so")}`);
+      row.querySelector(".achievement-text")?.appendChild(label);
+    }
+    const button = row.querySelector(".ach-miss-btn");
+    if (!button) return;
+    button.hidden = !missable.canMark;
+    button.setAttribute("aria-pressed", String(Boolean(mark?.mine)));
+    button.title = mark?.mine ? "You said this can be missed. Click to take it back" : "You can miss this one? Warn other hunters";
+    button.setAttribute("aria-label", mark?.mine ? "Take back: can be missed" : "Mark: can be missed");
+  }
+  function makeMissButton(row, item) {
+    const button = make("button", "ach-miss-btn");
+    button.type = "button";
+    button.hidden = true;   // (until it's known who may: drawMissable)
+    button.innerHTML = WARN_ICON;
+    button.addEventListener("click", async () => {
+      const page = missable;
+      button.disabled = true;
+      try {
+        const { mark } = await api.account("hunt-miss", { appid: page.appid, ach_id: item.id, on: !page.marks[item.id]?.mine });
+        page.marks[item.id] = mark;
+        page.drawAll?.();
+      } catch (error) { button.title = error.message; showToastLine(row, error.message); }
+      button.disabled = false;
+    });
+    return button;
+  }
+  /** A problem said under one achievement, for a few seconds. */
+  function showToastLine(row, text) {
+    row.querySelector(".ach-miss-error")?.remove();
+    const line = make("p", "social-error ach-miss-error", text);
+    line.setAttribute("role", "alert");
+    row.appendChild(line);
+    setTimeout(() => line.remove(), 6000);
   }
 
   /** The comments on this game's achievements ({ <achievement id>: how many }), and one put on its button. */
@@ -15724,9 +16343,11 @@
           if (thread) thread.replaceChildren(make("p", "social-error", error.message || "Couldn't load comments."));
         }
       });
+      if (item.achieved) tools.appendChild(makeMissButton(row, item));
       tools.appendChild(commentBtn);
     }
     row.append(side, tools);
+    if (appid === missable.appid) drawMissable(row, item);
 
     if (!secret) return row;
 

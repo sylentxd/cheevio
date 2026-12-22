@@ -14,6 +14,12 @@
      help       games an account wants help with (Hunting buddies: its friends see them)
      help_offers  a friend's "I can help" on one of those
      helped     who offered whom help with what, kept after the request is taken out (Better Together)
+     chats      the help chat of two friends (a < b) about one game (asker: whose request it was; read_a, read_b: the last
+                message each has seen), and chat_messages in it. Gone CHAT_DAYS after the last message (tidy).
+     chat_reports  who reported which chat: only then the owner can read it, up to when it was reported (adminChats)
+     thanks     who thanked whom for the help with which game ("We did it": Helped N hunters on a profile)
+     hunt_votes  how hard a game is (1 to 10) and the hours it took, by those who have it perfect: one per Steam profile
+     hunt_missable  the achievements hunters who have them say can be missed: one mark per Steam profile
      warnings   the owner's warnings to an account (in its bell, and counted on the owner's page)
      account_notes  the owner's private notes on an account
      bin, binned  comments the owner deleted, for BIN_DAYS: one bin row a delete, and in binned each row it took
@@ -54,6 +60,11 @@
                                        (names and pictures: looked up by accounts.js as a game is added, and kept)
      steam-show { who }             → { steamShow }  who sees their Steam side: "everyone", "friends" (the default) or "nobody"
      help-offer { name, appid, on } → { mine }       "I can help", on a friend's game
+     chat { name, appid }           → { chat: { who, game, wants, asked, done, over, closed, mySteam, messages } }   the help chat with
+                                       a friend about a game (chatWith), and its messages seen from now on
+     chat-say { name, appid, text } → { chat }       a message in it (at most CHAT_MAX characters)
+     chat-done { name, appid }      → { chat }       "We did it", by the one who asked: the request goes, and the helper is thanked
+     chat-report { name, appid }    → {}             the chat shown to the owner, as it is now
      buddies  {}                    → { items, linked, listed }   friends' games that need help, and that you own (accounts.js)
      my-games {}                    → { linked, games }   every game on your Steam account: [{ appid, name }] (accounts.js; null: couldn't be read)
      alerts   {}                    → { items, seen }  your notifications (ALERT_DAYS back), and all seen from now on
@@ -71,6 +82,9 @@
      ach-comments { appid, ach_id } → { comments, count }   (public) one achievement's global thread, with replies and reactions
                                        (helped: { count, mine }; has: true when its writer has the achievement, and you may see that)
      ach-counts { appid }           → { counts }   (public) how many comments each of a game's achievements has: { <ach_id>: n }
+     hunt-notes { appid }           → { votes: { count, hard, hours }, mine: { hard, hours } or null, missable: { <ach_id>: { count, mine } } }
+                                       (public) what hunters say about a game: how hard (the average), the hours to perfect it (the middle vote),
+                                       and what can be missed
      comments-older { name, before } → { comments, left, before }   (public) a guestbook's entries before that one (COMMENTS_SHOWN
                                        at a time), how many are left after them, and where to go on from
      comment-report { id }          → {}   someone else's comment, anywhere, told to the owner (once each, REPORTS_A_DAY at most)
@@ -79,6 +93,8 @@
      ach-comment-delete { id }      → {}   (the author's; its replies go with it)
      ach-comment-react { id, emoji, on } → { reactions }   an emoji on one of its entries
      ach-comment-helped { id, on }  → { helped }   "This helped me", on someone else's: the most helpful come first
+     hunt-vote { appid, hard, hours } → { votes, mine }   your vote on a game you have perfect (checked by accounts.js: huntOk); hard 0: taken back
+     hunt-miss { appid, ach_id, on } → { mark: { count, mine } }   "this can be missed", on an achievement you have (huntOk too), or taken back
    @name in a comment's text tells that account (a notification): at most MENTIONS_MAX names, read when the comment is written or edited.
    The profile (your own), follow, friend-add, friend-remove, comment, comment-react, react, help-offer and alerts answers may carry `earned`: the ids of the cheevos
    about two accounts that you have earned (js/app.js unlocks them: noteEarned).
@@ -105,11 +121,18 @@ const WORDS_MAX = 300;        // the owner's own words for the filter
 const MESSAGE_MAX = 300;      // a message to one account
 const BIN_DAYS = 7;           // comments the owner deleted can be put back this long
 const BIN_SHOWN = 2;          // the words of this many of them are listed
+const HOURS_MAX = 5000;       // a vote on the hours a game took
+const MARKS_A_DAY = 100;      // "this can be missed", by one account
+const CHAT_MAX = 500;         // characters in a help chat's message (js/app.js: CHAT_MAX is the same)
+const CHAT_DAYS = 30;         // a help chat goes this long after its last message
+const CHAT_SHOWN = 200;       // messages of one listed, the latest
+const CHAT_A_DAY = 300;       // messages by one account
 const NOTES_MAX = 50;         // the owner's private notes on one account
 // The owner's backup: these tables, without the columns that could open an account (and never the sessions, passkeys or
 // wrong tries). A part is at most BACKUP_ROWS rows, or about BACKUP_BYTES.
+// (Not the help chats: nobody but the two reads those, unless one is reported.)
 const BACKUP_TABLES = ["accounts", "old_names", "hunter_numbers", "follows", "friends", "comments", "mentions", "reports", "reactions",
-  "comment_reactions", "blocks", "help", "help_offers", "helped", "owner_notes", "warnings", "account_notes", "bin", "binned", "my_words", "admin_log", "active_days", "switched_off"];
+  "comment_reactions", "blocks", "help", "help_offers", "helped", "thanks", "hunt_votes", "hunt_missable", "owner_notes", "warnings", "account_notes", "bin", "binned", "my_words", "admin_log", "active_days", "switched_off"];
 const BACKUP_SECRET = /pass|recover|token|secret|^(?:failed|locked_until|usage|steam_code|steam_pending)$/i;
 const BACKUP_ROWS = 1000;
 const BACKUP_BYTES = 2_000_000;
@@ -117,7 +140,7 @@ const BACKUP_STEP = 1e12;     // a part's number: its table × this, plus the la
 // What a frozen account (adminFreeze) can still do, past the public looks: look around, take its own things back, and
 // choose who sees it. Not its sign-ins, its name or its deletion: it may be frozen because someone else has it.
 const FROZEN_CAN = ["me", "save", "passkeys", "devices", "export", "logout", "friends", "here", "feed", "buddies", "my-games", "alerts", "alerts-mute",
-  "online", "steam-show", "board-hide", "unfollow", "friend-remove", "block", "unblock", "comment-delete", "ach-comment-delete", "help-remove"];
+  "online", "steam-show", "board-hide", "unfollow", "friend-remove", "block", "unblock", "comment-delete", "ach-comment-delete", "help-remove", "chat", "chat-report"];
 export const SHOWCASE = 6;
 // The banner colours an account can pick (js/app.js: BANNERS has the colours themselves).
 const BANNERS = ["crimson", "ember", "gold", "forest", "teal", "ocean", "violet", "plum", "slate", "midnight", "aurora", "dusk",
@@ -172,10 +195,11 @@ const ALERTS_SHOWN = 60;
 // Actions that can't change anyone's notifications: the counts kept in memory stay (alertCount).
 const ALERT_READS = ["profile", "people", "by-steam", "who-online", "friends", "feed", "here", "online", "banner", "showcase",
   "favorite-add", "favorite-remove", "buddies", "my-games", "gg-list", "comment-pin", "layout", "steam-show", "steam-code", "steam-verify", "steam-unlink", "board-hide",
-  "hunt-add", "hunt-remove", "hunt-wants", "perfects-show", "ach-comments", "ach-counts", "comments-older", "comment-report", "ach-comment-helped"];
+  "hunt-add", "hunt-remove", "hunt-wants", "perfects-show", "ach-comments", "ach-counts", "comments-older", "comment-report", "ach-comment-helped",
+  "hunt-notes", "hunt-vote", "hunt-miss", "chat", "chat-report"];   // (chat, chat-report: they clear what they change)
 // What an account can turn off (js/app.js: ALERT_GROUPS names them), and the notifications (ALERTS) in each.
 const ALERT_GROUPS = { follows: ["follow"], requests: ["request", "friend"], guestbook: ["comment"], replies: ["reply", "ach-reply"],
-  mentions: ["mention"], reactions: ["gg", "emoji"], help: ["offer"] };
+  mentions: ["mention"], reactions: ["gg", "emoji"], help: ["offer", "chat", "thanks"] };
 /** The groups an account turned off. */
 export const mutedOf = (row) => { try { return JSON.parse(row?.alerts_muted || "[]"); } catch { return []; } };
 // The notifications, a query each (one UNION of them all is too much for Cloudflare's SQLite: at most 5 parts).
@@ -205,6 +229,12 @@ const ALERTS = {
     FROM comments c JOIN comment_reactions r ON r.comment = c.id WHERE c.author = ?1 AND r.author != ?1 AND c.profile NOT LIKE 'ach:%' AND r.created > ?2`,
   offer: `SELECT o.author AS who, o.created AS at, CAST(o.appid AS TEXT) AS item, h.name AS text, '' AS place FROM help_offers o
     JOIN help h ON h.account = o.account AND h.appid = o.appid WHERE o.account = ?1 AND o.created > ?2`,
+  // A help chat: once, with their last message. (been_read: seen in the chat already.)
+  chat: `SELECT m.author AS who, m.created AS at, CAST(c.appid AS TEXT) AS item, m.text, c.name AS place,
+    m.id <= CASE WHEN c.a = ?1 THEN c.read_a ELSE c.read_b END AS been_read
+    FROM chats c JOIN chat_messages m ON m.id = (SELECT MAX(id) FROM chat_messages WHERE chat = c.id AND author != ?1)
+    WHERE (c.a = ?1 OR c.b = ?1) AND m.created > ?2`,
+  thanks: "SELECT account AS who, created AS at, CAST(appid AS TEXT) AS item, name AS text, '' AS place FROM thanks WHERE author = ?1 AND created > ?2",
 };
 // What the accounts you follow and your friends (FEED_PEOPLE) did with others, for the feed: all of it public on
 // their profiles. Nothing done to you: that's a notification. ?1: your id, ?2: since when. (Cloudflare allows few
@@ -316,6 +346,11 @@ export function socialTables(sql) {
   sql.exec("CREATE TABLE IF NOT EXISTS my_words (word_key TEXT PRIMARY KEY, word TEXT, stop INTEGER, added INTEGER)");
   sql.exec("CREATE TABLE IF NOT EXISTS owner_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT, text TEXT, created INTEGER)");
   sql.exec("CREATE INDEX IF NOT EXISTS owner_notes_account ON owner_notes (account, created)");
+  // (steamid: whose game it is, so one Steam profile has one vote, whichever account it's linked to.)
+  sql.exec("CREATE TABLE IF NOT EXISTS hunt_votes (appid INTEGER, steamid TEXT, account TEXT, hard INTEGER, hours INTEGER, created INTEGER, PRIMARY KEY (appid, steamid))");
+  sql.exec("CREATE INDEX IF NOT EXISTS hunt_votes_account ON hunt_votes (account)");
+  sql.exec("CREATE TABLE IF NOT EXISTS hunt_missable (appid INTEGER, ach_id TEXT, steamid TEXT, account TEXT, created INTEGER, PRIMARY KEY (appid, ach_id, steamid))");
+  sql.exec("CREATE INDEX IF NOT EXISTS hunt_missable_account ON hunt_missable (account, created)");
   sql.exec("CREATE TABLE IF NOT EXISTS warnings (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT, why TEXT, created INTEGER)");
   sql.exec("CREATE INDEX IF NOT EXISTS warnings_account ON warnings (account, created)");
   sql.exec("CREATE TABLE IF NOT EXISTS account_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT, text TEXT, created INTEGER)");
@@ -332,6 +367,16 @@ export function socialTables(sql) {
   sql.exec("CREATE TABLE IF NOT EXISTS active_days (day TEXT PRIMARY KEY, n INTEGER)");
   sql.exec("CREATE TABLE IF NOT EXISTS help_offers (account TEXT, appid INTEGER, author TEXT, created INTEGER, PRIMARY KEY (account, appid, author))");
   sql.exec("CREATE INDEX IF NOT EXISTS help_offers_author ON help_offers (author)");
+  sql.exec(`CREATE TABLE IF NOT EXISTS chats (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT, b TEXT, appid INTEGER, asker TEXT, name TEXT, header TEXT, wants TEXT,
+    created INTEGER, last INTEGER, done INTEGER DEFAULT 0, read_a INTEGER DEFAULT 0, read_b INTEGER DEFAULT 0, UNIQUE (a, b, appid))`);
+  sql.exec("CREATE INDEX IF NOT EXISTS chats_b ON chats (b)");
+  sql.exec("CREATE INDEX IF NOT EXISTS chats_last ON chats (last)");
+  sql.exec("CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER, author TEXT, text TEXT, created INTEGER)");
+  sql.exec("CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (chat, id)");
+  sql.exec("CREATE INDEX IF NOT EXISTS chat_messages_author ON chat_messages (author, created)");
+  sql.exec("CREATE TABLE IF NOT EXISTS chat_reports (chat INTEGER, account TEXT, created INTEGER, seen INTEGER DEFAULT 0, PRIMARY KEY (chat, account))");
+  sql.exec("CREATE TABLE IF NOT EXISTS thanks (account TEXT, appid INTEGER, author TEXT, name TEXT, created INTEGER, PRIMARY KEY (account, appid, author))");
+  sql.exec("CREATE INDEX IF NOT EXISTS thanks_author ON thanks (author)");
   if (!sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'helped'").toArray().length) {
     sql.exec("CREATE TABLE helped (account TEXT, appid INTEGER, author TEXT, created INTEGER, PRIMARY KEY (account, appid, author))");
     sql.exec("CREATE INDEX helped_author ON helped (author)");
@@ -354,6 +399,12 @@ function dropOrphans(sql) {
   sql.exec("DELETE FROM comment_reactions WHERE comment NOT IN (SELECT id FROM comments)");
   sql.exec("DELETE FROM mentions WHERE comment NOT IN (SELECT id FROM comments)");
   sql.exec("DELETE FROM reports WHERE comment NOT IN (SELECT id FROM comments)");
+}
+
+/** Help chats' messages and reports, gone with the chat they were in. */
+function dropChatOrphans(sql) {
+  sql.exec("DELETE FROM chat_messages WHERE chat NOT IN (SELECT id FROM chats)");
+  sql.exec("DELETE FROM chat_reports WHERE chat NOT IN (SELECT id FROM chats)");
 }
 
 /** In the bin: replies to entries that are nowhere any more, what was on them, and deletes with nothing left in them. */
@@ -381,7 +432,7 @@ export function frozenAnswer(me, action) {
 
 /** Everything social about an account, gone (its deletion). */
 export function dropSocial(sql, id) {
-  for (const table of ["owner_notes", "warnings", "account_notes"]) sql.exec(`DELETE FROM ${table} WHERE account = ?`, id);
+  for (const table of ["owner_notes", "warnings", "account_notes", "hunt_votes", "hunt_missable"]) sql.exec(`DELETE FROM ${table} WHERE account = ?`, id);
   // (Out of the bin too: what it wrote, what was on its profile, and the replies and emojis on those.)
   sql.exec("DELETE FROM binned WHERE author = ? OR profile = ?", id, id);
   dropBinOrphans(sql);
@@ -398,15 +449,21 @@ export function dropSocial(sql, id) {
   sql.exec("DELETE FROM help WHERE account = ?", id);
   sql.exec("DELETE FROM help_offers WHERE account = ? OR author = ?", id, id);
   sql.exec("DELETE FROM helped WHERE account = ? OR author = ?", id, id);
+  sql.exec("DELETE FROM thanks WHERE account = ? OR author = ?", id, id);
+  sql.exec("DELETE FROM chats WHERE a = ? OR b = ?", id, id);
+  dropChatOrphans(sql);
 }
 
-const PUBLIC_ACTIONS = ["profile", "people", "by-steam", "gg-list", "who-online", "ach-comments", "ach-counts", "comments-older"];
+/** A Steam game's number, or 0. */
+const gameId = (value) => { const id = Number(value); return Number.isInteger(id) && id > 0 && id < 1e10 ? id : 0; };
+
+const PUBLIC_ACTIONS = ["profile", "people", "by-steam", "gg-list", "who-online", "ach-comments", "ach-counts", "comments-older", "hunt-notes"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
   "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online",
   "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show",
   "board-hide", "hunt-add", "hunt-remove", "hunt-wants", "perfects-show",
   "ach-comment", "ach-comment-edit", "ach-comment-delete", "ach-comment-react", "comment-report",
-  "comment-edit", "ach-comment-helped", "alerts-mute"];
+  "comment-edit", "ach-comment-helped", "alerts-mute", "hunt-vote", "hunt-miss", "chat", "chat-say", "chat-done", "chat-report"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -454,6 +511,9 @@ export const socialMethods = {
       case "who-online": return this.whoOnline(me, now);
       case "ach-comments": return this.achComments(body, me);
       case "ach-counts": return this.achCounts(body, me);
+      case "hunt-notes": return this.huntNotes(body, me);
+      case "hunt-vote": return this.huntVote(me, body, now);
+      case "hunt-miss": return this.huntMiss(me, body, now);
       case "comments-older": return this.olderComments(body, me);
       case "comment-report": return this.reportComment(me, body, now);
       case "friends": return this.friendLists(me);
@@ -595,7 +655,8 @@ export const socialMethods = {
         this.sql.exec("DELETE FROM comments WHERE profile = ? AND author = ?", me.id, other.id);
         dropOrphans(this.sql);
         this.sql.exec("DELETE FROM reactions WHERE target = ? AND author = ?", me.id, other.id);
-        for (const table of ["help_offers", "helped"]) {
+        // (Their help chats stay, ended, until they run out: what was said there can still be reported.)
+        for (const table of ["help_offers", "helped", "thanks"]) {
           this.sql.exec(`DELETE FROM ${table} WHERE (account = ? AND author = ?) OR (account = ? AND author = ?)`, me.id, other.id, other.id, me.id);
         }
         break;
@@ -614,8 +675,13 @@ export const socialMethods = {
           if (body.on) this.sql.exec(`INSERT OR IGNORE INTO ${table} (account, appid, author, created) VALUES (?, ?, ?, ?)`, other.id, appid, me.id, now);
           else this.sql.exec(`DELETE FROM ${table} WHERE account = ? AND appid = ? AND author = ?`, other.id, appid, me.id);
         }
+        if (body.on) this.sql.exec("UPDATE chats SET done = 0 WHERE a = ? AND b = ? AND appid = ?", ...[me.id, other.id].sort(), appid);   // (asked again)
         return { body: { mine: Boolean(body.on), earned: this.earnedBy(me) } };
       }
+      case "chat": return this.chatWith(me, other, body);
+      case "chat-say": return this.chatSay(me, other, body, now);
+      case "chat-done": return this.chatDone(me, other, body, now);
+      case "chat-report": return this.chatReport(me, other, body, now);
       default: return { status: 404, body: { error: "No such thing." } };
     }
     return { body: { viewer: this.viewerOf(other, me), earned: [...this.earnedBy(me), ...extra] } };
@@ -818,8 +884,123 @@ export const socialMethods = {
       const offers = this.sql.exec(`SELECT a.id, a.name, a.number FROM help_offers o JOIN accounts a ON a.id = o.author
         WHERE o.account = ? AND o.appid = ? ORDER BY o.created`, row.id, game.appid).toArray();
       return { appid: game.appid, name: game.name, header: game.header, note: game.note, wants: wantsOf(game), at: game.created,
-        ...(row.id === me.id ? { offers: offers.map((offer) => this.card(offer, me)) } : { mine: offers.some((offer) => offer.id === me.id) }) };
+        ...(row.id === me.id ? { offers: offers.map((offer) => ({ ...this.card(offer, me), unread: this.chatUnread(me, offer.id, game.appid) })) }
+          : { mine: offers.some((offer) => offer.id === me.id), unread: this.chatUnread(me, row.id, game.appid) }) };
     });
+  },
+
+  // --- The help chat: two friends, about one game one of them asked help with --------------------------------
+
+  /** The chat of these two about a game (its row), or undefined. */
+  chatRow(me, otherId, appid) {
+    const [a, b] = [me.id, otherId].sort();
+    return this.sql.exec("SELECT * FROM chats WHERE a = ? AND b = ? AND appid = ?", a, b, appid).toArray()[0];
+  },
+  /** How many messages there `me` hasn't seen. */
+  chatUnread(me, otherId, appid) {
+    const row = this.chatRow(me, otherId, appid);
+    return row ? this.count("SELECT COUNT(*) AS n FROM chat_messages WHERE chat = ? AND author != ? AND id > ?", row.id, me.id, row.a === me.id ? row.read_a : row.read_b) : 0;
+  },
+  /**
+   * How two accounts stand about a game: { row, asker (the account whose request it is), help (that request, while it's
+   * there and the other offers), friends } or { error }. A chat starts only between friends, one of whom offered the other
+   * help; once there it stays until it runs out, and takes messages as long as they're friends.
+   */
+  chatStand(me, other, appid) {
+    const offered = (to, by) => this.sql.exec("SELECT h.* FROM help h JOIN help_offers o ON o.account = h.account AND o.appid = h.appid WHERE h.account = ? AND h.appid = ? AND o.author = ?",
+      to.id, appid, by.id).toArray()[0];
+    const row = this.chatRow(me, other.id, appid);
+    const mine = offered(me, other);
+    const help = mine ?? offered(other, me);
+    const friends = this.areFriends(me.id, other.id);
+    if (!row && !friends) return { error: { status: 403, body: { error: "Only friends can chat." } } };
+    if (!row && !help) return { error: { status: 404, body: { error: "This chat is gone." } } };
+    return { row, help, friends, asker: help ? help.account : row.asker };
+  },
+  chatAnswer(me, other, appid) {
+    const { error, row, help, friends, asker } = this.chatStand(me, other, appid);
+    if (error) return error;
+    const messages = row ? this.sql.exec("SELECT id, author, text, created FROM chat_messages WHERE chat = ? ORDER BY id DESC LIMIT ?", row.id, CHAT_SHOWN).toArray().reverse() : [];
+    const seen = messages.at(-1)?.id ?? 0;
+    if (row && seen > (row.a === me.id ? row.read_a : row.read_b)) {
+      this.sql.exec(`UPDATE chats SET ${row.a === me.id ? "read_a" : "read_b"} = ? WHERE id = ?`, seen, row.id);
+      this.alertCounts?.delete(me.id);
+    }
+    const done = !help && Boolean(row?.done);
+    return { body: { chat: { who: this.card(other, me), game: { appid, name: help?.name ?? row.name, header: help?.header ?? row.header }, wants: wantsOf(help ?? row),
+      asked: asker === me.id, done, over: !help && !done, closed: friends ? "" : `You and ${other.name} aren't friends, so this chat has ended.`, mySteam: me.steamid || "",
+      messages: messages.map((message) => ({ id: message.id, mine: message.author === me.id, at: message.created, text: message.text })) } } };
+  },
+  chatWith(me, other, body) {
+    return this.chatAnswer(me, other, gameId(body.appid));
+  },
+  /** The chat's row, made when there's none yet, with the request as it is now. */
+  keepChat(me, other, appid, { help, asker }, now) {
+    const [a, b] = [me.id, other.id].sort();
+    if (help) {
+      this.sql.exec(`INSERT INTO chats (a, b, appid, asker, name, header, wants, created, last) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+        ON CONFLICT (a, b, appid) DO UPDATE SET asker = excluded.asker, name = excluded.name, header = excluded.header, wants = excluded.wants`,
+        a, b, appid, asker, help.name, help.header, help.wants, now);
+    }
+    return this.chatRow(me, other.id, appid);
+  },
+  chatSay(me, other, body, now) {
+    const appid = gameId(body.appid);
+    const stand = this.chatStand(me, other, appid);
+    if (stand.error) return stand.error;
+    if (!stand.friends) return { status: 403, body: { error: `You and ${other.name} aren't friends, so this chat has ended.` } };
+    const text = cleanText(body.text, CHAT_MAX);
+    if (!text) return { status: 400, body: { error: "Write something first." } };
+    const stopped = this.mayNotWrite(me, now) ?? this.stoppedWord(text);
+    if (stopped) return stopped;
+    if (this.count("SELECT COUNT(*) AS n FROM chat_messages WHERE author = ? AND created > ?", me.id, now - 86400) >= CHAT_A_DAY) {
+      return { status: 429, body: { error: "That's enough messages for today." } };
+    }
+    const row = this.keepChat(me, other, appid, stand, now);
+    this.sql.exec("INSERT INTO chat_messages (chat, author, text, created) VALUES (?, ?, ?, ?)", row.id, me.id, text, now);
+    this.sql.exec("UPDATE chats SET last = ? WHERE id = ?", now, row.id);
+    return this.chatAnswer(me, other, appid);
+  },
+  /** "We did it": the request goes (with everyone's offers on it), and who helped is thanked. */
+  chatDone(me, other, body, now) {
+    const appid = gameId(body.appid);
+    const stand = this.chatStand(me, other, appid);
+    if (stand.error) return stand.error;
+    if (!stand.help || stand.asker !== me.id) return { status: 400, body: { error: "That request isn't there anymore." } };
+    const row = this.keepChat(me, other, appid, stand, now);
+    this.sql.exec("UPDATE chats SET done = ? WHERE id = ?", now, row.id);
+    this.sql.exec("INSERT OR IGNORE INTO thanks (account, appid, author, name, created) VALUES (?, ?, ?, ?, ?)", me.id, appid, other.id, stand.help.name, now);
+    this.sql.exec("DELETE FROM help WHERE account = ? AND appid = ?", me.id, appid);
+    this.sql.exec("DELETE FROM help_offers WHERE account = ? AND appid = ?", me.id, appid);
+    return this.chatAnswer(me, other, appid);
+  },
+  chatReport(me, other, body, now) {
+    const row = this.chatRow(me, other.id, gameId(body.appid));
+    if (!row || !this.count("SELECT COUNT(*) AS n FROM chat_messages WHERE chat = ? AND author = ?", row.id, other.id)) {
+      return { status: 400, body: { error: `${other.name} hasn't written anything here.` } };
+    }
+    this.sql.exec("INSERT INTO chat_reports (chat, account, created) VALUES (?1, ?2, ?3) ON CONFLICT (chat, account) DO UPDATE SET created = ?3, seen = 0", row.id, me.id, now);
+    this.alertCounts?.clear();   // (the owner's bell: watchOf)
+    return { body: {} };
+  },
+
+  /** The owner's page: the chats someone reported, not looked at yet, each up to when it was reported. No other chat can be read. */
+  adminChats() {
+    const chats = this.sql.exec(`SELECT c.id, c.appid, c.name AS game, MAX(r.created) AS at, x.name AS one, y.name AS two, GROUP_CONCAT(w.name, ', ') AS reporters
+      FROM chat_reports r JOIN chats c ON c.id = r.chat JOIN accounts x ON x.id = c.a JOIN accounts y ON y.id = c.b JOIN accounts w ON w.id = r.account
+      WHERE r.seen = 0 GROUP BY c.id ORDER BY at DESC LIMIT 50`).toArray();
+    return { body: { chats: chats.map(({ one, two, reporters, ...chat }) => ({ ...chat, people: [one, two], by: reporters.split(", "),
+      messages: this.sql.exec(`SELECT a.name AS who, m.text, m.created AS at FROM chat_messages m JOIN accounts a ON a.id = m.author
+        WHERE m.chat = ? AND m.created <= ? ORDER BY m.id DESC LIMIT ?`, chat.id, chat.at, CHAT_SHOWN).toArray().reverse() })) } };
+  },
+  /** The owner looked at a reported chat: closed to them again. */
+  adminChatDone(id) {
+    const row = this.sql.exec("SELECT id FROM chats WHERE id = ?", Number(id) || 0).toArray()[0];
+    if (!row) return { status: 404, body: { error: "That chat is gone." } };
+    this.sql.exec("UPDATE chat_reports SET seen = 1 WHERE chat = ?", row.id);
+    this.alertCounts?.clear();
+    this.adminNote("chat-ok");   // (no names: a deleted account's would stay)
+    return { body: { ok: true } };
   },
 
   /** Your friends' games that need help. (accounts.js keeps the ones you own, and takes `steamid` out of the answer.) */
@@ -828,7 +1009,8 @@ export const socialMethods = {
         EXISTS (SELECT 1 FROM help_offers o WHERE o.account = h.account AND o.appid = h.appid AND o.author = ?1) AS mine
       FROM friends f JOIN accounts a ON a.id = (CASE WHEN f.a = ?1 THEN f.b ELSE f.a END) JOIN help h ON h.account = a.id
       WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 'friends' ORDER BY h.created DESC LIMIT 200`, me.id).toArray()
-      .map((row) => ({ who: this.card(row, me), appid: row.appid, name: row.game, header: row.header, note: row.note, wants: wantsOf(row), at: row.created, mine: Boolean(row.mine) }));
+      .map((row) => ({ who: this.card(row, me), appid: row.appid, name: row.game, header: row.header, note: row.note, wants: wantsOf(row), at: row.created, mine: Boolean(row.mine),
+        ...(row.mine ? { unread: this.chatUnread(me, row.id, row.appid) } : {}) }));
     return { body: { items, steamid: me.steamid || "" } };
   },
 
@@ -845,12 +1027,20 @@ export const socialMethods = {
       .toArray().map((row) => ({ ...row, kind })));
   },
 
+  /** Of the new chat notifications, those seen in the chat already: not new any more. */
+  chatsRead(me, since) {
+    if (mutedOf(me).includes("help")) return 0;
+    return this.sql.exec(`SELECT COUNT(*) AS n FROM (${ALERTS.chat}) x JOIN accounts p ON p.id = x.who
+      WHERE x.been_read = 1 AND x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1)`, me.id, since).toArray()[0].n;
+  },
+
   /** How many are new. Asked every minute by each open page: kept in memory until something changes (social). */
   alertCount(me, now) {
     const counts = this.alertCounts ??= new Map();
     if (!counts.has(me.id)) {
       const since = Math.max(me.alerts_seen ?? 0, now - ALERT_DAYS * 86400);
       counts.set(me.id, this.alertRows(me, since, me.alerts_seen ?? 0, "COUNT(*) AS n").reduce((sum, { n }) => sum + n, 0)
+        - this.chatsRead(me, since)
         + this.count("SELECT COUNT(*) AS n FROM owner_notes WHERE account = ? AND created > ?", me.id, since)
         + this.count("SELECT COUNT(*) AS n FROM warnings WHERE account = ? AND created > ?", me.id, since)
         + (this.isOwner(me) ? this.watchOf(me.alerts_seen ?? 0).total : 0));
@@ -864,7 +1054,7 @@ export const socialMethods = {
       .toArray().map((row) => ({ ...row, item: "", place: "" }));   // (from Cheevio: nobody's card)
     const items = [...this.alertRows(me, now - ALERT_DAYS * 86400, 0, "x.*, p.id, p.name, p.number", `ORDER BY x.at DESC LIMIT ${ALERTS_SHOWN}`), ...notes]
       .sort((a, b) => b.at - a.at).slice(0, ALERTS_SHOWN)
-      .map((row) => ({ kind: row.kind, who: row.kind === "owner" || row.kind === "warning" ? { name: "" } : this.card(row, me), at: row.at, item: row.item, text: row.text, place: row.place }));
+      .map((row) => ({ kind: row.kind, who: row.kind === "owner" || row.kind === "warning" ? { name: "" } : this.card(row, me), at: row.at, item: row.item, text: row.text, place: row.place, ...(row.been_read ? { read: true } : {}) }));
     this.sql.exec("UPDATE accounts SET alerts_seen = ? WHERE id = ?", now, me.id);
     const { total, ...watch } = this.isOwner(me) ? this.watchOf(0) : { total: 0 };
     return { body: { items, seen: me.alerts_seen ?? 0, ...(total ? { watch } : {}), earned: this.earnedBy(me) } };
@@ -979,6 +1169,7 @@ export const socialMethods = {
         help: me && !hidden("help") && (me.id === row.id || this.areFriends(me.id, row.id)) ? this.helpOf(row, me) : null,
         neighbours: hidden("neighbours") ? null : this.neighboursOf(row, me),
         mutual: hidden("mutual") ? null : this.mutualOf(row, me),
+        helpedCount: this.count("SELECT COUNT(DISTINCT account) AS n FROM thanks WHERE author = ?", row.id),
         counts, comments, commentsTotal, reactions },
       viewer: this.viewerOf(row, me),
       ...(me?.id === row.id ? { earned: this.earnedBy(me), ...(unlocked["better-together"] ? {} : { helped: this.helpedPairs(me) }) } : {}),   // (helped: for accounts.js, which takes it out)
@@ -1138,6 +1329,7 @@ export const socialMethods = {
       ...(by ? { theirs: this.count("SELECT COUNT(*) AS n FROM comments WHERE author = ?", writer) } : {}),
       ...(text ? { found: this.count("SELECT COUNT(*) AS n FROM comments WHERE instr(lower(text), lower(?)) > 0", text) } : {}),
       total: this.count("SELECT COUNT(*) AS n FROM comments"),
+      chats: this.count("SELECT COUNT(DISTINCT chat) AS n FROM chat_reports WHERE seen = 0"),
       flagged: this.count(`SELECT COUNT(*) AS n FROM comments c WHERE ${WAITING}`),
       serious: this.count(`SELECT COUNT(*) AS n FROM comments c WHERE (c.flag LIKE '%"serious"%' AND COALESCE(c.flag_ok, 0) = 0) OR ${REPORTED}`),
     };
@@ -1255,10 +1447,12 @@ export const socialMethods = {
     return this.adminBin();
   },
 
-  /** What's kept only so long, let go (cheevio.js: once an hour): the bin and the log. */
+  /** What's kept only so long, let go (cheevio.js: once an hour): the bin, the log and the help chats. */
   tidy() {
     this.trimBin();
     this.trimLog();
+    this.sql.exec("DELETE FROM chats WHERE last < ?", Math.floor(Date.now() / 1000) - CHAT_DAYS * 86400);
+    dropChatOrphans(this.sql);
   },
 
   /** The owner deletes everything an account wrote in comments, with the replies under them (spam). */
@@ -1491,7 +1685,7 @@ export const socialMethods = {
     return Boolean(account?.name_key) && account.name_key === String(this.env?.OWNER_ACCOUNT || OWNER_ACCOUNT).toLowerCase();
   },
 
-  /** What waits for the owner's look, from after `since`: { reports (comments), flagged (not reported too), help, problems (server), total }. */
+  /** What waits for the owner's look, from after `since`: { reports (comments), flagged (not reported too), help, chats (reported), problems (server), total }. */
   watchOf(since) {
     const reports = this.count("SELECT COUNT(DISTINCT comment) AS n FROM reports WHERE COALESCE(seen, 0) = 0 AND created > ?", since);
     const flagged = this.count(`SELECT COUNT(*) AS n FROM comments WHERE flag <> '' AND COALESCE(flag_ok, 0) = 0 AND COALESCE(edited, created) > ?
@@ -1499,7 +1693,8 @@ export const socialMethods = {
     const help = this.count("SELECT COUNT(*) AS n FROM help WHERE flag <> '' AND COALESCE(flag_ok, 0) = 0 AND COALESCE(noted, created) > ?", since);
     // (In the list: bad within a day. In the count of new ones: since then.)
     const problems = this.count("SELECT COUNT(*) AS n FROM problems WHERE bad_at > ?", Math.max(since, Math.floor(Date.now() / 1000) - 86400));
-    return { reports, flagged, help, problems, total: reports + flagged + help + problems };
+    const chats = this.count("SELECT COUNT(DISTINCT chat) AS n FROM chat_reports WHERE seen = 0 AND created > ?", since);
+    return { reports, flagged, help, chats, problems, total: reports + flagged + help + chats + problems };
   },
 
   /** Why `me` can't write anything others read just now (a ban, or comments switched off for all but the owner), or null. */
@@ -1676,6 +1871,64 @@ export const socialMethods = {
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.owner = ?3 AND b.blocked IN (c.author, p.author))
       GROUP BY c.profile`, start, `ach:${appid};`, me?.id ?? "").toArray()) counts[row.thread.slice(start.length)] = row.n;
     return { body: { counts } };
+  },
+
+  // --- What hunters say about a game: how hard, how long, and what can be missed -------------------
+  // Voted and marked only by who did it: accounts.js asks Cheevio's own copy of their Steam games (body.huntOk).
+
+  /** A game's votes: { count, hard: the average, hours: the middle one }. */
+  huntVotes(appid) {
+    const { count, hard } = this.sql.exec("SELECT COUNT(*) AS count, AVG(hard) AS hard FROM hunt_votes WHERE appid = ?", appid).toArray()[0];
+    if (!count) return { count: 0, hard: 0, hours: 0 };
+    // (The middle vote, or the two in the middle halved: one wild number doesn't move it.)
+    const middle = this.sql.exec("SELECT hours FROM hunt_votes WHERE appid = ? ORDER BY hours LIMIT ? OFFSET ?", appid, 2 - (count % 2), Math.floor((count - 1) / 2)).toArray();
+    return { count, hard: Math.round(hard * 10) / 10, hours: Math.round(middle.reduce((sum, row) => sum + row.hours, 0) / middle.length) };
+  },
+  huntVoteOf(appid, me) {
+    return (me && this.sql.exec("SELECT hard, hours FROM hunt_votes WHERE appid = ? AND account = ?", appid, me.id).toArray()[0]) || null;
+  },
+  huntNotes(body, me) {
+    const appid = gameId(body.appid);
+    if (!appid) return { status: 400, body: { error: "No game given." } };
+    const missable = {};
+    for (const row of this.sql.exec("SELECT ach_id, COUNT(*) AS n, MAX(account = ?) AS mine FROM hunt_missable WHERE appid = ? GROUP BY ach_id", me?.id ?? "", appid).toArray()) {
+      missable[row.ach_id] = { count: row.n, mine: Boolean(row.mine) };
+    }
+    return { body: { votes: this.huntVotes(appid), mine: this.huntVoteOf(appid, me), missable } };
+  },
+
+  huntVote(me, body, now) {
+    const appid = gameId(body.appid);
+    if (!appid) return { status: 400, body: { error: "No game given." } };
+    if (body.hard === 0) this.sql.exec("DELETE FROM hunt_votes WHERE appid = ? AND account = ?", appid, me.id);
+    else {
+      const [hard, hours] = [body.hard, body.hours];
+      if (!Number.isInteger(hard) || hard < 1 || hard > 10) return { status: 400, body: { error: "Pick a number from 1 to 10." } };
+      if (!Number.isInteger(hours) || hours < 1 || hours > HOURS_MAX) return { status: 400, body: { error: `Hours: a whole number from 1 to ${HOURS_MAX}.` } };
+      if (!me.steamid) return { status: 403, body: { error: "Link your Steam profile to your Cheevio account first, on your profile page." } };
+      if (!body.huntOk) return { status: 403, body: { error: "Only hunters who perfected this game can vote. Just did? Refresh your profile and try again." } };
+      // (One vote each: their own from another Steam profile, linked before, goes.)
+      this.sql.exec("DELETE FROM hunt_votes WHERE appid = ? AND account = ?", appid, me.id);
+      this.sql.exec("INSERT OR REPLACE INTO hunt_votes (appid, steamid, account, hard, hours, created) VALUES (?, ?, ?, ?, ?, ?)", appid, me.steamid, me.id, hard, hours, now);
+    }
+    return { body: { votes: this.huntVotes(appid), mine: this.huntVoteOf(appid, me) } };
+  },
+
+  huntMiss(me, body, now) {
+    const appid = gameId(body.appid);
+    const achId = String(body.ach_id ?? "").slice(0, 100);
+    if (!appid || !achId) return { status: 400, body: { error: "No achievement given." } };
+    this.sql.exec("DELETE FROM hunt_missable WHERE appid = ? AND ach_id = ? AND account = ?", appid, achId, me.id);
+    if (body.on) {
+      if (!me.steamid) return { status: 403, body: { error: "Link your Steam profile to your Cheevio account first, on your profile page." } };
+      if (!body.huntOk) return { status: 403, body: { error: "Only hunters who have this achievement can mark it. Just got it? Refresh your profile and try again." } };
+      if (this.count("SELECT COUNT(*) AS n FROM hunt_missable WHERE account = ? AND created > ?", me.id, now - 86400) >= MARKS_A_DAY) {
+        return { status: 429, body: { error: "That's enough marks for today." } };
+      }
+      this.sql.exec("INSERT OR REPLACE INTO hunt_missable (appid, ach_id, steamid, account, created) VALUES (?, ?, ?, ?, ?)", appid, achId, me.steamid, me.id, now);
+    }
+    const count = this.count("SELECT COUNT(*) AS n FROM hunt_missable WHERE appid = ? AND ach_id = ?", appid, achId);
+    return { body: { mark: { count, mine: Boolean(body.on) } } };
   },
 
   /** The accounts @named in a comment's text (at most MENTIONS_MAX, not the writer): their ids. */

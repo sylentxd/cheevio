@@ -255,6 +255,9 @@
   const adminHelp = () => owned("/vips/accounts/help", {});
   const adminHelpOk = (name, appid) => owned("/vips/accounts/help/ok", { name, appid: String(appid) });
   const adminHelpDelete = (name, appid) => owned("/vips/accounts/help/delete", { name, appid: String(appid) });
+  /** The help chats someone reported: { chats: [{ id, appid, game, at, people, by, messages: [{ who, text, at }] }] }. */
+  const adminChats = () => owned("/vips/accounts/chats", {});
+  const adminChatOk = (id) => owned("/vips/accounts/chats/ok", { id: String(id) });
   /** New accounts, active people and comments a day: { days: [{ day, joined, active, comments }], accounts, activeSince }. */
   const adminGrowth = () => owned("/vips/accounts/growth", {});
   /** What the owner did, newest first: { log: [{ id, at, what, who, note }] }. */
@@ -442,7 +445,7 @@
 
   window.cheevio.api = {
     enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, art, store, quota, pulse, member, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
-    accountDetails, accountSignOut, accountUnlink, accountBan, accountFreeze, adminComments, adminCommentsClear, adminCommentsClearText, adminWords, adminWordSet, adminWordRemove, accountMessage, accountWarn, accountWarnRemove, accountNote, accountNoteRemove, accountCheevo, adminToday, adminBin, adminBinBack, adminBinEmpty, adminNoticeCancel, adminProblems, adminProblemClear, adminBackup, adminHelp, adminHelpOk, adminHelpDelete, adminGrowth, adminLog, adminSwitches, adminHidden, adminHide, adminUnhide, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
+    accountDetails, accountSignOut, accountUnlink, accountBan, accountFreeze, adminComments, adminCommentsClear, adminCommentsClearText, adminWords, adminWordSet, adminWordRemove, accountMessage, accountWarn, accountWarnRemove, accountNote, accountNoteRemove, accountCheevo, adminToday, adminBin, adminBinBack, adminBinEmpty, adminNoticeCancel, adminProblems, adminProblemClear, adminBackup, adminHelp, adminHelpOk, adminHelpDelete, adminChats, adminChatOk, adminGrowth, adminLog, adminSwitches, adminHidden, adminHide, adminUnhide, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
     adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, fastest, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
   };

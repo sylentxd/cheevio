@@ -166,6 +166,19 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     // and whether a perfect game GG'd is really one of that profile's.
     delete body.checks;
     delete body.perfectOk;
+    delete body.huntOk;
+    // A vote on how hard a game is, or "this can be missed": only by who has it perfect, or has that achievement, going by
+    // Cheevio's own copy of their linked Steam profile's games. (Taking one back needs no check.)
+    if ((action === "hunt-vote" && body.hard !== 0) || (action === "hunt-miss" && body.on)) {
+      const appid = Number(body.appid);
+      const { steamid } = (await store.act("my-games", {}, { origin, rpID, token, badge: "" })).body ?? {};
+      if (steamid && Number.isInteger(appid) && appid > 0) {
+        const found = await Promise.resolve(action === "hunt-vote" ? helpers.perfected?.(steamid, [appid]) : helpers.steamProgress?.(steamid, [appid]))
+          .catch((error) => { trouble("hunt votes:", error); return null; });
+        if (!found) return json({ error: "Couldn't check your Steam games just now. Try again in a minute." }, 502, headers);
+        body.huntOk = action === "hunt-vote" ? appid in found : Boolean(found[appid]?.have?.includes(String(body.ach_id ?? "")));
+      }
+    }
     if (action === "save" && body.data?.feats?.unlocked && Object.keys(body.data.feats.unlocked).some((id) => STEAM_CHECKS[id])) {
       body.checks = await steamChecks(store, token, helpers);
     }
@@ -1071,7 +1084,13 @@ export class Accounts extends DurableObject {
       ggsGiven: all("SELECT target, item, created FROM reactions WHERE author = ? ORDER BY created", id).map((row) => ({ on: name(row.target), item: row.item, at: row.created })),
       helpWanted: all("SELECT appid, name, note, created FROM help WHERE account = ? ORDER BY created", id),
       messagesFromCheevio: all("SELECT text, created AS at FROM owner_notes WHERE account = ? ORDER BY created", id),
+      gameVotes: all("SELECT appid, hard, hours, created AS at FROM hunt_votes WHERE account = ? ORDER BY created", id),
+      canBeMissed: all("SELECT appid, ach_id AS achievement, created AS at FROM hunt_missable WHERE account = ? ORDER BY created", id),
       warningsFromCheevio: all("SELECT why, created AS at FROM warnings WHERE account = ? ORDER BY created", id),
+      helpChats: all(`SELECT c.a, c.b, c.name AS game, m.author, m.text, m.created FROM chats c JOIN chat_messages m ON m.chat = c.id
+        WHERE c.a = ?1 OR c.b = ?1 ORDER BY m.id`, id).map((row) => ({ with: name(row.a === id ? row.b : row.a), game: row.game, from: row.author === id ? "you" : "them", text: row.text, at: row.created })),
+      thanked: all("SELECT author, name, created FROM thanks WHERE account = ? ORDER BY created", id).map((row) => ({ who: name(row.author), game: row.name, at: row.created })),
+      thankedBy: all("SELECT account, name, created FROM thanks WHERE author = ? ORDER BY created", id).map((row) => ({ who: name(row.account), game: row.name, at: row.created })),
       helpOffered: all("SELECT account, appid, created FROM help_offers WHERE author = ? ORDER BY created", id).map((row) => ({ to: name(row.account), appid: row.appid, at: row.created })),
     };
   }
