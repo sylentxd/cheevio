@@ -98,6 +98,10 @@ html.christmas .topbar::after {
   background: url("../assets/christmas/lights.svg") 0 0 / 140px 28px repeat-x;
 }
 
+/* Down the page the bar comes along, but not its lights: they'd hang over the words. */
+html.christmas .topbar::after { transition: opacity 0.2s; }
+html.christmas .topbar--over::after { opacity: 0; }
+
 /* The site notice (js/app.js: siteNotice) clears the lights hanging over the page. */
 html.christmas .site-notice { margin-top: 2rem; }
 

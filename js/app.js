@@ -142,6 +142,25 @@
     history[replace ? "replaceState" : "pushState"](null, "", query ? `?${query}` : location.pathname);
     route();
     window.scrollTo(0, 0);
+    if (!replace) fadePageIn();
+  }
+
+  /** Another page: it fades in softly, and once more when what it was loading takes the loader's place. */
+  let fadeWatch = null;
+  function fadePageIn() {
+    fadeWatch?.disconnect();
+    fadeWatch = null;
+    if (!app.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const fade = () => app.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+    const loading = () => Boolean(app.querySelector(":scope > .loading"));
+    fade();
+    if (!loading()) return;
+    fadeWatch = new MutationObserver((_, watch) => {
+      if (loading()) return;
+      watch.disconnect();
+      fade();
+    });
+    fadeWatch.observe(app, { childList: true });
   }
 
   // Counts the pages routed to: a page still waiting on an answer (or its error) when this moved on stays quiet.
@@ -244,6 +263,24 @@
   window.addEventListener("resize", placeSlider);
   document.fonts?.ready.then(placeSlider);
 
+  // The top bar stays at the top of the window (css: .topbar). Where it's two rows (phones, small tablets) it slides
+  // away on the way down and comes back on the way up; never while its menu is open or its search is in use.
+  const topBar = document.querySelector(".topbar");
+  const smallBar = window.matchMedia("(max-width: 1060px)");
+  let barY = window.scrollY;
+  const showTopBar = () => topBar.classList.remove("topbar--away");
+  window.addEventListener("scroll", () => {
+    // (Kept inside the page: iPhones scroll a little past both ends and spring back.)
+    const y = Math.max(0, Math.min(window.scrollY, document.documentElement.scrollHeight - window.innerHeight));
+    topBar.classList.toggle("topbar--over", y > 8);
+    if (y <= topBar.offsetHeight || !smallBar.matches) { barY = y; return showTopBar(); }
+    if (Math.abs(y - barY) < 8) return;   // (a finger resting on the page)
+    const away = y > barY && !topMenu.classList.contains("is-open") && !topBar.contains(document.activeElement);
+    topBar.classList.toggle("topbar--away", away);
+    barY = y;
+  }, { passive: true });
+  topBar.addEventListener("focusin", showTopBar);
+
   // Links inside Cheevio change the view without a reload (a new tab still works as usual).
   document.addEventListener("click", (event) => {
     const link = event.target.closest("a[data-nav]");
@@ -263,6 +300,7 @@
     }
     const scroll = Number(event.state?.scroll) || 0;
     route();
+    fadePageIn();
     if (scroll) restoreScroll(scroll);
   });
 
@@ -15116,6 +15154,7 @@ Type the name to confirm:`) !== row.name) return;
         intro.appendChild(join);
       }
       app.replaceChildren(intro, list);
+      if (index >= 0) stickMyPlace(players[index], index + 1);
       return;
     }
     const list = make("ol", "board-list");
@@ -15153,6 +15192,34 @@ Type the name to confirm:`) !== row.name) return;
         "Mark your own profile with the ♡ on the home page to see your place here."));
     }
     app.replaceChildren(...shown);
+    if (me) stickMyPlace(me, me.rank);
+  }
+
+  /** Your place, kept at the bottom of the window while your own row is off the screen. A click goes to the row. */
+  function stickMyPlace(entry, rank) {
+    const row = app.querySelector(".board-row--me");
+    if (!row || !window.IntersectionObserver) return;
+    const bar = make("button", "board-stick");
+    bar.type = "button";
+    bar.setAttribute("aria-label", `Your place: number ${format.number(rank)}, Hunt Score ${format.number(entry.score)}. Go to your row`);
+    const score = make("span", "board-stick-score");
+    score.append(make("strong", "", format.number(entry.score)), make("span", "board-score-label", "Hunt Score"));
+    bar.append(make("span", "board-stick-rank", `#${format.number(rank)}`), makeImage("board-avatar", entry.avatar),
+      make("span", "board-stick-name", entry.name || "Steam player"), make("span", "board-you", "You"), score);
+    bar.addEventListener("click", () => jumpToMyRow());
+    app.appendChild(bar);
+    new IntersectionObserver(([seen], watch) => {
+      if (!row.isConnected) return watch.disconnect();   // (another page)
+      bar.classList.toggle("board-stick--on", !seen.isIntersecting);
+    }, { threshold: 0.5 }).observe(row);
+  }
+
+  /** Down (or up) to your own row on the scoreboard. */
+  function jumpToMyRow() {
+    const row = document.querySelector(".board-row--me");
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+    row?.focus({ preventScroll: true });
   }
 
   const BOARD_CIRCLES = { friends: "Friends", group: "Steam group", challenge: "Weekly challenge" };
@@ -15444,12 +15511,7 @@ Type the name to confirm:`) !== row.name) return;
     }
     const jump = make("button", "button button--small board-jump", "Jump to me");
     jump.type = "button";
-    jump.addEventListener("click", () => {
-      const row = document.querySelector(".board-row--me");
-      const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      row?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
-      row?.focus({ preventScroll: true });
-    });
+    jump.addEventListener("click", jumpToMyRow);
     line.append("You're ", make("strong", "board-mine-rank", `#${format.number(me.rank)}`),
       inTop ? "" : ` (outside the top ${BOARD_SIZE})`, " ", ...(me.moved ? [makeMoved(me.moved), " "] : []), jump);
     return line;

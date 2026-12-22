@@ -143,7 +143,13 @@ img.is-broken { visibility: hidden; }
 /* The page you're on: bright, with one glowing line under it that glides from the page you left
    (js/app.js places it). Coming from a page without one, it grows out from the middle. */
 .topbar-nav[aria-current="page"] { color: var(--text); }
-.topbar { position: relative; }
+/* It stays at the top of the window; over the page it gets a solid back (js/app.js: --over, and --away on phones). */
+.topbar { position: sticky; top: 0; z-index: 40; transition: background-color 0.2s, box-shadow 0.2s, transform 0.25s ease; }
+.topbar--over { background-color: #0a0a0a; box-shadow: 0 8px 24px -12px #000; }
+.topbar--away { transform: translateY(-100%); }
+html:not(.in-app) { scroll-padding-top: 6rem; }   /* (what a link jumps to stops under the bar) */
+@media (max-width: 1060px) { html:not(.in-app) { scroll-padding-top: 8rem; } }
+@media (prefers-reduced-motion: reduce) { .topbar { transition: none; } }
 .topbar-slider {
   position: absolute;
   left: 0;
@@ -4849,3 +4855,31 @@ span.helped { padding-left: 0; border-color: transparent; color: var(--text-mute
   .achievement-when { max-width: 4rem; }
   .achievement-text { overflow-wrap: anywhere; }
 }
+
+/* The menu in the bar that stays: never taller than the window. */
+@media (max-width: 1060px) { .topbar-more.is-open .topbar-more-panel { max-height: calc(100vh - 5rem); max-height: calc(100dvh - 5rem); overflow-y: auto; overscroll-behavior: contain; } }
+
+/* Your place on the scoreboard, at the bottom of the window while your row is off the screen (js/app.js: stickMyPlace).
+   As wide as the rows, so the back-to-top button stays beside it. */
+.board-stick {
+  position: sticky; bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); z-index: 18;
+  display: flex; align-items: center; gap: 0.75rem; box-sizing: border-box; width: 100%; min-height: 3.5rem; margin: 0.6rem 0 -3.5rem; padding: 0.5rem 1rem;
+  border: 1px solid var(--brand); border-radius: 0.7rem;
+  background: linear-gradient(90deg, rgba(170, 0, 48, 0.35), rgba(170, 0, 48, 0.08) 65%), #0d0d0d;
+  box-shadow: 0 10px 30px -6px #000, 0 0 18px -6px var(--brand);
+  color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  opacity: 0; visibility: hidden; transform: translateY(0.75rem); transition: opacity 0.2s, transform 0.2s, visibility 0.2s;
+}
+.board-stick--on { opacity: 1; visibility: visible; transform: none; }
+.board-stick:hover { border-color: #ff5c86; }
+.board-stick:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.board-stick-rank { flex: none; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.board-stick .board-avatar { flex: none; width: 2.1rem; height: 2.1rem; }
+.board-stick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-stick-score { display: grid; flex: none; justify-items: end; margin-left: auto; font-variant-numeric: tabular-nums; line-height: 1.1; }
+/* (a cheevo's pop-up stands on it, not over it) */
+body:has(.board-stick--on) .unlock-toast { bottom: calc(5rem + env(safe-area-inset-bottom, 0px)); }
+.in-app .board-stick { bottom: calc(var(--app-status-h) + 0.75rem); }
+@media (max-width: 1200px) { .board-stick { width: calc(100% - 4.75rem + var(--page-pad)); } }
+@media (max-width: 600px) { .board-stick { width: calc(100% - 3.4rem + var(--page-pad)); gap: 0.55rem; padding: 0.45rem 0.75rem; } }
+@media (prefers-reduced-motion: reduce) { .board-stick { transition: none; } }
