@@ -520,6 +520,8 @@ export default {
         dropHunter: (hunter) => board(env, (it) => it.dropHunter(hunter)),
         resolve: (input) => (input ? resolveSteamId(input, env, ctx) : null),
         steamFacts: (steamids, withRank) => board(env, (it) => it.socialFacts(steamids, withRank)),
+        // The Friends of Cheevio's Steam IDs (a profile linked to one shows the badge).
+        vipIds: () => board(env, (it) => it.vipSteamIds()),
         // (Their games as Cheevio last loaded them: only once their profile was opened on Cheevio.)
         steamGames: (steamid) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).summary(40) : null),
         // The Cheevio level's Steam-side XP (owned games, perfect games, finished sets: see xpFacts).

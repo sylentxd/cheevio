@@ -183,12 +183,30 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
       answer.body = { hidden: board.hidden, by: board.who };
     }
     if (action === "delete" && answer.body?.hunter) await helpers.dropHunter?.(answer.body.hunter);
+    if (action === "profile" && answer.body?.profile && (!answer.status || answer.status === 200)) await freshenProfile(store, answer.body.profile, helpers);
     if (!answer.status || answer.status === 200) await withSteam(action, answer.body, helpers);
     return json(action === "delete" ? {} : answer.body, answer.status ?? 200, headers);
   } catch (error) {
     console.error("account:", error);
     return json({ error: "Something went wrong. Try again in a minute." }, 500, headers);
   }
+}
+
+/**
+ * A profile looked at, by its linked Steam profile (even one hidden from the viewer, which shows nothing of it):
+ * a Friend of Cheevio given in the owner's panel gets the badge however the account was made; and the Steam
+ * name and photo kept with the account (shown on comments and lists) brought up to date with the scoreboard's.
+ */
+async function freshenProfile(store, profile, helpers) {
+  const steamid = await Promise.resolve(store.steamOf(profile.name)).catch(() => "");
+  if (!steamid) return;
+  const [vips, facts] = await Promise.all([
+    !profile.badge && helpers.vipIds ? Promise.resolve(helpers.vipIds()).catch(() => null) : null,
+    helpers.steamFacts ? Promise.resolve(helpers.steamFacts([steamid], false)).catch(() => null) : null,
+  ]);
+  if (vips?.includes(steamid)) profile.badge = "vip";
+  const seen = facts?.[steamid];
+  if (seen?.avatar) await Promise.resolve(store.steamFace(steamid, seen.name ?? "", seen.avatar)).catch(() => null);
 }
 
 /** A password action's body, with the hashes in place of the passwords (or { error, status }). */
@@ -569,6 +587,13 @@ export class Accounts extends DurableObject {
   /** The Steam profile linked to the account of this name (for a GG on one of its perfect games), or "". */
   steamOf(name) {
     return this.findAccount(name)?.steamid ?? "";
+  }
+
+  /** The Steam name and photo kept with the account linked to this Steam profile, as the scoreboard last saw them. */
+  steamFace(steamid, name, avatar) {
+    if (!/^7656\d{13}$/.test(String(steamid)) || !/^https:\/\/[^\s"<>]+$/.test(String(avatar))) return;
+    this.sql.exec(`UPDATE accounts SET steam_avatar = ?2, steam_name = COALESCE(NULLIF(?3, ''), steam_name)
+      WHERE steamid = ?1 AND (steam_avatar IS NOT ?2 OR (?3 != '' AND steam_name IS NOT ?3))`, steamid, avatar, String(name).slice(0, 64));
   }
 
   // --- The one-time XP backfill (cheevio.js: xpBackfill, on the 15-minute cron) ---------------------------
