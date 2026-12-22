@@ -168,6 +168,7 @@
 
   function route() {
     routeTurn++;
+    placeNotice(false);   // (the home page puts it back: showHome)
     const params = new URLSearchParams(location.search);
     const input = params.get("u")?.trim();   // (an address with only spaces: the home page, not an empty lookup)
     const appid = Number(params.get("app"));
@@ -6387,6 +6388,34 @@
     return note;
   }
 
+  // The cheevos page's open groups, while Cheevio stays open in this tab.
+  const openFeatGroups = new Set(["Getting around"]);
+
+  // Good first ones: [id, what to do, where].
+  const FIRST_FEATS = [["first-hunt", "Open any profile", {}], ["lurker", "Open the scoreboard", { board: "" }],
+    ["scholar", "Read how the Hunt Score works", { "hunt-score": "" }], ["explorer", "Read about expeditions", { expedition: "" }]];
+  const FIRST_FEATS_UNTIL = 10;   // cheevos unlocked: no longer someone new
+
+  /** "3 easy ones to start with": the next of FIRST_FEATS, each a link to where it unlocks; null once you're going. */
+  function makeFirstFeats(state) {
+    const left = FIRST_FEATS.filter(([id]) => !state.unlocked[id]).slice(0, 3);
+    if (!left.length || SITE_ACHIEVEMENTS.filter(([id]) => state.unlocked[id]).length >= FIRST_FEATS_UNTIL) return null;
+    const box = make("section", "first-feats");
+    box.appendChild(make("h2", "first-feats-title", left.length === 1 ? "An easy one to start with" : `${left.length} easy ones to start with`));
+    const list = make("div", "first-feats-list");
+    for (const [id, todo, to] of left) {
+      const link = makeNavLink("first-feat", to);
+      const icon = make("span", "feat-icon");
+      icon.innerHTML = featIcon(id, false);   // our own SVG (js/feat-icons.js)
+      const words = make("span", "first-feat-words");
+      words.append(make("strong", "", SITE_ACHIEVEMENTS.find(([key]) => key === id)[1]), make("span", "", `${todo} →`));
+      link.append(icon, words);
+      list.appendChild(link);
+    }
+    box.appendChild(list);
+    return box;
+  }
+
   /** ?achievements: every site achievement, unlocked ones lit, locked ones greyed, hidden ones "???". */
   function showAchievementsPage() {
     setTitle("Cheevos");
@@ -6485,6 +6514,27 @@
     const body = make("div", "feats-body");
     const empty = make("p", "games-empty feats-empty", "Nothing here yet.");
     let filterNow = "all";
+    // Groups fold away under their heading. With a filter on they're all open: what it found is what you asked for.
+    const foldAll = make("button", "feats-sort-button feats-fold-all");
+    foldAll.type = "button";
+    const foldGroups = () => {
+      const sections = [...body.querySelectorAll(".feats-group")];
+      for (const section of sections) {
+        const open = filterNow !== "all" || openFeatGroups.has(section.dataset.group);
+        section.classList.toggle("feats-group--folded", !open);
+        const fold = section.querySelector(".feats-group-fold");
+        fold.setAttribute("aria-expanded", String(open));
+        fold.disabled = filterNow !== "all";
+      }
+      foldAll.hidden = !sections.length || filterNow !== "all";
+      foldAll.textContent = sections.every((section) => openFeatGroups.has(section.dataset.group)) ? "Close all" : "Open all";
+    };
+    foldAll.addEventListener("click", () => {
+      const groups = [...body.querySelectorAll(".feats-group")].map((section) => section.dataset.group);
+      const every = groups.every((group) => openFeatGroups.has(group));
+      for (const group of groups) if (every) openFeatGroups.delete(group); else openFeatGroups.add(group);
+      foldGroups();
+    });
     const applyFilter = (kind) => {
       filterNow = kind;
       setSetting(FEATS_FILTER_KEY, kind);
@@ -6493,6 +6543,7 @@
       // A group with nothing left to show goes too.
       for (const section of body.querySelectorAll(".feats-group")) section.hidden = ![...section.querySelectorAll(".feat")].some((li) => !li.hidden);
       empty.hidden = items.some((li) => !li.hidden);
+      foldGroups();
     };
     for (const [kind, label] of FEAT_FILTERS) {
       if (kind === "new" && !countOf("new")) continue;   // only while there are new ones
@@ -6520,14 +6571,24 @@
           const ids = allIds.filter((id) => featGroupOf(id) === group).sort(compare);
           if (!ids.length) return null;
           const section = make("section", "feats-group");
-          const heading = make("h2", "feats-group-title", group);
+          section.dataset.group = group;
+          const heading = make("h2", "feats-group-title");
+          const fold = make("button", "feats-group-fold", group);
+          fold.type = "button";
+          fold.addEventListener("click", () => {
+            const open = fold.getAttribute("aria-expanded") !== "true";
+            if (open) openFeatGroups.add(group); else openFeatGroups.delete(group);
+            foldGroups();
+          });
+          heading.append(fold);
           heading.appendChild(make("span", "feats-group-count", `${ids.filter((id) => state.unlocked[id]).length} / ${ids.length}`));
           const list = make("ul", "feats-grid");
           list.append(...ids.map((id) => cards.get(id)));
           section.append(heading);
           if (ids.some((id) => PROVEN_FEATS.has(id)) && !steamProven()) {
-            const from = ids.every((id) => PROVEN_FEATS.has(id)) ? "These come from your ♡ profile's Steam stats."
-              : "Most of these come from your ♡ profile's place on the scoreboards.";
+            const proven = ids.filter((id) => PROVEN_FEATS.has(id)).length;
+            const from = proven === ids.length ? "These come from your ♡ profile's Steam stats."
+              : `${proven > ids.length / 2 ? "Most" : "Some"} of these come from your ♡ profile's place on the scoreboards.`;
             section.appendChild(make("p", "feats-group-note", api.signedIn()
               ? `${from} Link that Steam profile to your account (the Steam tab of your hunter page) to earn them.`
               : `${from} Sign in and link that Steam profile to your account to earn them: anyone can ♡ anyone, so it has to be proven yours.`));
@@ -6550,6 +6611,7 @@
       button.addEventListener("click", () => layout(key));
       sorter.appendChild(button);
     }
+    sorter.appendChild(foldAll);
 
     const savedFilter = memory.get(FEATS_FILTER_KEY, "all");
     filterNow = [...filters.children].some((button) => button.dataset.filter === savedFilter) ? savedFilter : "all";
@@ -6557,7 +6619,7 @@
     layout(SORTS.some(([key]) => key === savedSort) ? savedSort : "groups");
     const controls = make("div", "feats-controls");
     controls.append(filters, sorter);
-    page.append(head, controls, body, empty);
+    page.append(head, ...[makeFirstFeats(state)].filter(Boolean), controls, body, empty);
     app.replaceChildren(page);
 
     // Rarity: how many of the browsers that told have each one (reportFeats), once there are enough of them.
@@ -6833,9 +6895,8 @@
    * One row: its picture (`icon`, a node), a small label, the main line and a quiet one under it. `to`: where it
    * goes (makeNavLink's params), or none (a plain row). The main line's text is the row's name for screen readers.
    */
-  function liveRow({ to = null, href = "", icon, label, main, meta = "", extra = null, empty = false }) {
+  function liveRow({ to = null, href = "", icon, label, main, meta = "", extra = null }) {
     const row = to ? makeNavLink("live-row", to) : href ? makeLink("live-row", href) : make("div", "live-row");
-    if (empty) row.classList.add("live-row--empty");
     const box = make("span", "live-icon");
     box.appendChild(icon);
     const text = make("span", "live-text");
@@ -6856,8 +6917,6 @@
     gameList(appid).then((info) => { if (info?.name) title.textContent = info.name; }).catch(() => {});
     return makeArt("live-art", appid);
   }
-  /** A row with nothing to show yet: dim, with a hint (and where it goes, if anywhere). */
-  const liveEmpty = (emoji, label, main, meta, where = {}) => liveRow({ ...where, icon: liveEmoji(emoji), label, main, meta, empty: true });
 
   /** About what share of players have an achievement worth `points` (js/score.js's points, turned back). */
   function shareOf(points) {
@@ -6866,6 +6925,7 @@
   }
 
   /** The "Hunting right now" row's lines, from the pulse (renderOnline calls it too: it stays up to date). */
+  const LIVE_ONLINE_MIN = 3;   // fewer than this: no row (it would only say it's quiet)
   function renderLiveOnline() {
     const row = document.querySelector("[data-live-online]");
     if (!row) return;
@@ -6876,9 +6936,10 @@
     row.querySelector(".live-meta").textContent = onlineNow
       ? `${format.number(members)} ${members === 1 ? "member" : "members"} · ${format.number(guests)} ${guests === 1 ? "guest" : "guests"}`
       : "Right now";
-    row.hidden = !(count > 0);
+    row.hidden = count < LIVE_ONLINE_MIN;
   }
 
+  // (A row with nothing in it yet isn't shown, so the lists never say "nobody".)
   function fillLive(live, answer) {
     const facts = answer.live ?? {};
     const people = [], hunts = [], around = [];
@@ -6890,17 +6951,17 @@
       if (isOgHunter(number)) main.push(make("b", "live-og", "OG"));
       people.push(liveRow({ to: { p: name }, icon: liveLetter(name), label: "Newest on Cheevio", main,
         meta: `Hunter #${format.number(number)}${created ? ` · joined ${format.ago(created)}` : ""}` }));
-    } else people.push(liveEmpty("👋", "Newest on Cheevio", "Nobody yet", "Make an account: it's free", { to: { account: "" } }));
+    }
     if (facts.group?.name) {
       const { steamid, name, avatar, at } = facts.group;
       people.push(liveRow({ to: { u: steamid }, icon: liveAvatar(avatar), label: "Newest group member", main: name,
         meta: `Joined the Steam group ${at ? format.ago(at) : "lately"}` }));
-    } else people.push(liveEmpty("🎮", "Newest group member", "Nobody new yet", "Join the Steam group ↗", { href: GROUP_URL }));
+    }
     if (facts.newest?.steamid) {
       const { steamid, name, avatar, at } = facts.newest;
       people.push(liveRow({ to: { u: steamid }, icon: liveAvatar(avatar), label: "Newest on the scoreboard", main: name || "A hunter",
         meta: `First looked up ${format.ago(at)}` }));
-    } else people.push(liveEmpty("🔍", "Newest on the scoreboard", "Nobody new yet", "Look up a profile to add it"));
+    }
     if (facts.og && facts.og.left > 0) {
       const { left, total } = facts.og;
       const bar = make("span", "live-bar");
@@ -6910,7 +6971,7 @@
       const signedIn = api.signedIn?.();
       people.push(liveRow({ to: signedIn ? null : { account: "" }, icon: liveEmoji("🏅"), label: "OG spots left",
         main: `${format.number(left)} of ${format.number(total)}`, meta: signedIn ? "Hunters #2 to #1,000 get the OG tag" : "Make an account to grab one", extra: bar }));
-    } else if (facts.og) people.push(liveEmpty("🏅", "OG spots left", "All taken", "The first 1,000 hunters got them"));
+    }
 
     // Hunts
     if (answer.latest?.appid) {
@@ -6918,24 +6979,24 @@
       const title = make("span", "", "a game");
       hunts.push(liveRow({ to: { u: steamid, app: appid }, icon: liveGame(appid, title), label: "★ Latest perfect", main: title,
         meta: `${name}${at ? ` · ${format.ago(at)}` : ""}` }));
-    } else hunts.push(liveEmpty("★", "Latest perfect", "No perfect games yet", "This week's first one shows here"));
+    }
     if (facts.rarest?.appid) {
       const { steamid, name, appid, points } = facts.rarest;
       const title = make("span", "", "a game");
       hunts.push(liveRow({ to: { u: steamid, app: appid }, icon: liveGame(appid, title), label: "💎 Rarest unlock this week", main: title,
         meta: `${shareOf(points)} of players have it · by ${name}` }));
-    } else hunts.push(liveEmpty("💎", "Rarest unlock this week", "Nothing yet this week", "Unlock something rare"));
+    }
     if (facts.hunted?.appid) {
       const { appid, hunters, unlocks } = facts.hunted;
       const title = make("span", "", "a game");
       hunts.push(liveRow({ href: `https://store.steampowered.com/app/${appid}/`, icon: liveGame(appid, title), label: "🔥 Most hunted this week", main: title,
         meta: `${format.number(unlocks)} ${unlocks === 1 ? "unlock" : "unlocks"} by ${format.number(hunters)} ${hunters === 1 ? "hunter" : "hunters"}` }));
-    } else hunts.push(liveEmpty("🔥", "Most hunted this week", "No unlocks yet this week", "Every unlock counts here"));
+    }
     if (facts.climber?.steamid) {
       const { steamid, name, avatar, gain } = facts.climber;
       hunts.push(liveRow({ to: { u: steamid }, icon: liveAvatar(avatar), label: "📈 Biggest climber today", main: name,
         meta: `+${format.number(gain)} Hunt Score` }));
-    } else hunts.push(liveEmpty("📈", "Biggest climber today", "Nobody climbed yet today", "Scores move as profiles load"));
+    }
 
     // Around Cheevio
     if (answer.challenge?.name) {
@@ -6947,13 +7008,12 @@
       const unit = challenge?.unit?.[points === 1 ? 0 : 1] ?? "points";
       around.push(liveRow({ to: { u: steamid }, icon: liveEmoji("🥇"), label: "Latest challenge winner", main: name,
         meta: `${challenge?.name ?? "Weekly challenge"} · ${challenge?.plus ? "+" : ""}${format.number(points)} ${unit}` }));
-    } else around.push(liveEmpty("🥇", "Latest challenge winner", "No winner yet", "Join the Steam group to take part ↗", { href: GROUP_URL }));
+    }
     const pulseRow = liveRow({ icon: make("span", "live-big"), label: "Hunting right now", main: "", meta: " " });
     pulseRow.dataset.liveOnline = "";
     around.push(pulseRow);
     const feat = facts.feat?.id ? SITE_ACHIEVEMENTS.find(([id]) => id === facts.feat.id) : null;
-    if (!feat) around.push(liveEmpty("🏆", "Latest cheevo", "None unlocked lately", "See all of Cheevio's cheevos", { to: { achievements: "" } }));
-    else {
+    if (feat) {
       const [id, featName, , hidden] = feat;
       const secret = hidden && !siteUnlocked(id);   // a secret one you don't have: not spoiled here
       const icon = make("span", "live-feat");
@@ -6976,7 +7036,7 @@
     heading.append(make("i", "online-dot"), "Live on Cheevio");
     head.append(heading, make("span", "live-note", "Updates every few minutes"));
     live.replaceChildren(head, cols);
-    live.hidden = false;
+    live.hidden = !cols.childElementCount;
     renderLiveOnline();
   }
 
@@ -7024,6 +7084,13 @@
     const recent = makeRecent();
     hero.appendChild(recent);
 
+    // Someone new: a profile to look at first (Sylent's own), no Steam link needed.
+    if (!recent.childElementCount) {
+      const example = makeNavLink("hero-example", { u: OWNER_STEAMID });
+      example.textContent = "Just looking? See an example profile →";
+      hero.appendChild(example);
+    }
+
     const note = make("p", "hero-note");
     note.append("Your Steam profile and its game details need to be public: ");
     note.appendChild(makeLink("", STEAM_PRIVACY_URL, "privacy settings ↗"));
@@ -7038,6 +7105,7 @@
 
     if (!api.enabled) hero.appendChild(make("p", "hero-note hero-note--warn", "Cheevio's Steam helper is not set up yet (js/config.js)."));
     app.replaceChildren(hero, live);
+    placeNotice(true);
     renderLookups();
     if (!recent.childElementCount) form.elements.profile.focus();
   }
@@ -8178,6 +8246,17 @@ Type the name to confirm:`) !== row.name) return;
     return section;
   }
 
+  const WHY_SHOTS_SHOWN = 3;
+  /** A part of the Features page folded under its heading: `section`'s own first heading becomes what you click. */
+  function foldWhy(section) {
+    const box = make("details", "why-faq-item why-fold");
+    const heading = section.querySelector(".why-heading");
+    const summary = make("summary", "why-faq-question");
+    summary.appendChild(make("h2", "why-fold-title", heading.textContent));
+    heading.remove();
+    box.append(summary, section);
+    return box;
+  }
   function showFeatures() {
     setTitle("Features");
     const page = make("article", "why");
@@ -8224,7 +8303,18 @@ Type the name to confirm:`) !== row.name) return;
       row.append(picture(file, title, "why-shot-image"), caption);
       shots.appendChild(row);
     }
-    shots.appendChild(make("p", "why-note", "Screenshots from a demo profile."));
+    // The first WHY_SHOTS_SHOWN, the rest a click away.
+    const later = [...shots.querySelectorAll(".why-shot")].slice(WHY_SHOTS_SHOWN);
+    for (const row of later) row.hidden = true;
+    const moreShots = make("button", "button why-more", `Show ${later.length} more`);
+    moreShots.type = "button";
+    moreShots.addEventListener("click", () => {
+      for (const row of later) row.hidden = false;
+      moreShots.remove();
+      later[0].tabIndex = -1;
+      later[0].focus({ preventScroll: true });
+    });
+    shots.append(make("p", "why-note", "Screenshots from a demo profile."), moreShots);
 
     const compare = make("section", "why-compare");
     compare.append(
@@ -8320,7 +8410,9 @@ Type the name to confirm:`) !== row.name) return;
       makeLookups("lookups--home"),
     );
 
-    page.append(intro, promises, shots, compare, honest, faq, start);
+    const folds = make("div", "why-folds");
+    folds.append(foldWhy(compare), foldWhy(honest));
+    page.append(intro, shots, promises, folds, faq, start);
     app.replaceChildren(page);
     renderLookups();
 
@@ -8941,6 +9033,12 @@ Type the name to confirm:`) !== row.name) return;
     return midnight.getTimezoneOffset() === 0 ? "midnight UTC" : `${local} your time (midnight UTC)`;
   }
 
+  /** Nothing to say about lookups: Cheevio isn't busy, no wait runs, and it's not the last one before a wait. */
+  function lookupsQuiet() {
+    if (fuel != null && fuel < FUEL_LOW) return false;
+    return Boolean(lookups.unlimited) || (!lookupsWait() && lookups.free - lookups.used !== 1);
+  }
+
   function lookupsText() {
     // By today's server load: "Ready to hunt", "Busy" under FUEL_LOW, and when it's used up
     // "Paused until 1:00 AM" (profiles still open; new games load after the refill).
@@ -8952,6 +9050,7 @@ Type the name to confirm:`) !== row.name) return;
     // "Ready to hunt (2/3)": free lookups left; "Ready to hunt in 4:12": a new profile's wait running.
     if (wait) return low ? `${base} · ${clock(wait)}` : `${base} in ${clock(wait)}`;
     const left = Math.max(0, lookups.free - lookups.used);
+    if (left === 1 && !low) return "1 new profile left, then a short wait";
     if (left) return `${base} (${left}/${lookups.free})`;
     return base;
   }
@@ -9619,6 +9718,14 @@ Type the name to confirm:`) !== row.name) return;
    */
   // The owner's sign-off at the end of a notice, "… - Sylent" (a hyphen, any dash or a minus): left off, the notice is just its words.
   const NOTICE_SIGNED = /\s*[-‐‑‒–—―−~]\s*(Sylent)\s*$/iu;
+  /** On the home page only, so the other pages start with what they're about. A warning is on every page, and the
+   *  admin page shows either kind (that's where it's written). */
+  let noticeHome = false;
+  function placeNotice(home = noticeHome) {
+    noticeHome = home;
+    const bar = document.querySelector(".site-notice");
+    if (bar) bar.hidden = !(home || bar.classList.contains("site-notice--warn") || new URLSearchParams(location.search).has("admin"));
+  }
   function siteNotice(notice) {
     let bar = document.querySelector(".site-notice");
     const id = notice ? `${notice.until}:${notice.text}` : "";
@@ -9648,6 +9755,7 @@ Type the name to confirm:`) !== row.name) return;
     }
     bar.appendChild(words);
     app.before(bar);
+    placeNotice();
     siteNoticeFit(bar);
     new ResizeObserver(() => siteNoticeFit(bar)).observe(bar);
   }
@@ -9688,6 +9796,7 @@ Type the name to confirm:`) !== row.name) return;
   function tickLookups() {
     for (const element of document.querySelectorAll("[data-lookups]")) {
       if (!lookups || !element.querySelector(".lookups-text")) continue;
+      element.hidden = lookupsQuiet();
       const text = element.querySelector(".lookups-text");
       text.textContent = lookupsText();
       // How long the next new profile makes the one after it wait (none while free ones are left).
@@ -9822,8 +9931,7 @@ Type the name to confirm:`) !== row.name) return;
    */
   /**
    * Once a profile is in, at most one quiet suggestion per visit, in a strip that slides open above the
-   * top bar (pushing the page down), with a × to close it: a new visitor's first one is to bookmark
-   * Cheevio (a page can't add a bookmark itself); signed out with CLAIM_MIN+ cheevos, now and then, to
+   * top bar (pushing the page down), with a × to close it: none on someone's very first visit; signed out with CLAIM_MIN+ cheevos, now and then, to
    * keep them with an account (claimDue); on other visits, now and then, to join Cheevio's Steam group.
    */
   const SUGGESTION_DELAY_MS = 1500;
@@ -9833,9 +9941,9 @@ Type the name to confirm:`) !== row.name) return;
     if (suggested) return;
     let words;
     if (memory.get(BOOKMARK_KEY) === "due") {
-      memory.set(BOOKMARK_KEY, "shown");
-      words = ["Planning to come back? You could ", make("strong", "", "bookmark Cheevio"),
-        ". Your profiles stay saved in this browser."];
+      memory.set(BOOKMARK_KEY, "shown");   // someone new: nothing over the page on their first visit ("Is this you?" is on it)
+      suggested = true;
+      return;
     } else if (claimDue()) {
       const count = siteCheevoCount();
       memory.set(CLAIM_KEY, { at: Date.now(), count });
@@ -10295,6 +10403,47 @@ Type the name to confirm:`) !== row.name) return;
     });
     show();
     return button;
+  }
+
+  /**
+   * "Is this you?" under a profile's header, while no profile is marked as yours: Yes marks it (as the ♡ does) and
+   * shows the way to your place. Not on the example (OWNER_STEAMID), nor on one that isn't your account's Steam
+   * profile; a No is remembered for that profile, and after ASK_MINE_MAX of them it stops asking.
+   */
+  const NOT_MINE_KEY = "cheevio.notMine";   // steamids answered No
+  const ASK_MINE_MAX = 3;
+  function makeMineQuestion(profile, header) {
+    const no = memory.get(NOT_MINE_KEY, []) ?? [];
+    const linked = memory.get(ACCOUNT_STEAM_KEY);
+    if (!profile.steamid || memory.get(MINE_KEY) || no.includes(profile.steamid) || no.length >= ASK_MINE_MAX) return null;
+    if (linked ? linked !== profile.steamid : profile.steamid === OWNER_STEAMID) return null;
+    const box = make("section", "mine-ask");
+    box.setAttribute("aria-label", "Is this you?");
+    const words = make("p", "mine-ask-words");
+    words.append(make("strong", "", "Is this you?"), make("span", "", "Say yes to see your place on the scoreboard and find your profile on the home page."));
+    const yes = make("button", "button button--small mine-ask-yes", "Yes, that's me");
+    const nope = make("button", "button button--small mine-ask-no", "No");
+    yes.type = nope.type = "button";
+    const heart = header.querySelector(".player-mine");
+    let said = false;
+    yes.addEventListener("click", () => {
+      said = true;
+      if (!memory.get(MINE_KEY)) heart?.click();
+      const board = makeNavLink("button button--small", { board: "" });
+      board.textContent = "See your place →";
+      words.replaceChildren(make("strong", "", "Nice to meet you!"), make("span", "", "The ♡ next to your name shows it's yours. Click it to undo."));
+      yes.remove();
+      nope.replaceWith(board);
+      board.focus({ preventScroll: true });
+    });
+    nope.addEventListener("click", () => {
+      memory.set(NOT_MINE_KEY, [...no, profile.steamid]);
+      box.remove();
+    });
+    // (Marked with the ♡ itself meanwhile: nothing left to ask.)
+    heart?.addEventListener("click", () => { if (!said && memory.get(MINE_KEY)) box.remove(); });
+    box.append(words, yes, nope);
+    return box;
   }
 
   /** Take a profile or a game out of "Recent" (by its key: recentProfileKey, recentGameKey), on your other devices too. */
@@ -10788,7 +10937,8 @@ Type the name to confirm:`) !== row.name) return;
     const nearly = make("section", "nearly");
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
-    app.replaceChildren(header, stats, status, since, playing, spotlight, highlights, calendar, nearly, hunt.section, games.section);
+    const isMine = makeMineQuestion(profile, header);
+    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, status, since, playing, spotlight, highlights, calendar, nearly, hunt.section, games.section);
     fadeIn(app);
 
     const render = () => {
