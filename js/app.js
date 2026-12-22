@@ -3682,7 +3682,7 @@
       if (now >= lastThursday && now < end) unlockSite("summer-sale");
     }
     if (now.getDay() === 5 && now.getDate() === 13) unlockSite("friday-13");
-    if (document.querySelector(".beta-tag")) unlockSite("early-adopter");   // only while the Beta tag is up
+    unlockSite("early-adopter");   // take this line out when the beta ends
     const first = Math.min(...Object.values(siteState().unlocked));
     if (Number.isFinite(first) && Date.now() / 1000 - first >= 365 * 86400) unlockSite("anniversary");
     {
