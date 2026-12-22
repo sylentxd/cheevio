@@ -945,11 +945,12 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 }
 .country-badge .flag { cursor: inherit; }
 .score-label { color: var(--text-muted); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.68rem; }
-/* Three flairs or more: a tighter line with the board's smaller flairs, so the rosettes stay on it. */
-.player-title:has(.flair ~ .flair ~ .flair) { column-gap: 0.4rem; }
-.player-title:has(.flair ~ .flair ~ .flair) .flair { padding-inline: 0.5rem; font-size: 0.65rem; }
-.player-title:has(.flair ~ .flair ~ .flair) .medals { gap: 0.4rem; padding-inline: 0.55rem; }
-.player-title:has(.flair ~ .flair ~ .flair) :is(.country-badge, .level-badge) { padding-inline: 0.45rem; font-size: 0.7rem; }
+/* Phones: the tags on a line of their own, under the name. */
+@media (max-width: 700px) {
+  .player-title::before { content: ""; order: 1; flex-basis: 100%; margin-top: -0.4rem; }
+  .player-title > :not(.player-name, .player-mine, .player-verified) { order: 2; }
+  .player-title > :is(.medals, .honours-retry) { order: 3; }
+}
 .player-links { margin: 0.25rem 0 0; font-size: 0.8125rem; }
 .player-links a { color: var(--text-muted); text-decoration: none; }
 .player-links a:hover { color: var(--text-soft); }
@@ -2744,7 +2745,8 @@ a.challenge-name:hover { color: var(--perfect); }
 }
 .board-card .board-name { max-width: 100%; margin-top: 0.85rem; font-size: 1.05rem; font-weight: 600; }
 .board-step--1 .board-name { font-size: 1.25rem; }
-.board-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem; }
+.board-tags { display: flex; justify-content: safe center; align-items: center; gap: 0.35rem; max-width: 100%; white-space: nowrap; }
+.board-tags > * { flex: none; }
 .board-card .board-score { margin-top: auto; padding-top: 0.35rem; color: var(--medal); font-size: 1.35rem; line-height: 1; }
 .board-step--1 .board-score { font-size: 1.75rem; }
 .board-small { color: var(--text-muted); font-size: 0.74rem; }
@@ -2752,7 +2754,7 @@ a.challenge-name:hover { color: var(--perfect); }
 
 /* Everyone after them: one table, its headings said once. It goes by its own width (the app's sidebar takes some of the window's). */
 .board-table { container-type: inline-size; }
-.board-heads, .board-row { display: grid; grid-template-columns: 2.25rem 2.25rem minmax(0, 1fr) 6rem 9rem 8rem; align-items: center; gap: 0 0.9rem; padding: 0.5rem 1.1rem 0.5rem 0.85rem; }
+.board-heads, .board-row { display: grid; grid-template-columns: 2.25rem 2.25rem minmax(0, 1fr) 4.5rem 7.5rem 6rem; align-items: center; gap: 0 0.9rem; padding: 0.5rem 1.1rem 0.5rem 0.85rem; }
 .board-heads { padding-top: 0; color: var(--text-muted); font-size: 0.74rem; text-align: right; }
 .board-heads :first-child { text-align: center; }
 .board-heads :nth-child(2) { grid-column: 2 / 4; text-align: left; }
@@ -2799,16 +2801,34 @@ a.challenge-name:hover { color: var(--perfect); }
 .board-mine a { color: var(--text-soft); }
 .board-avatar { width: 2.25rem; height: 2.25rem; border-radius: 50%; background: #111; }
 .board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.95rem; }
-.board-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.4rem; min-width: 0; }   /* (many tags go under the name) */
+.board-line { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
 .board-line .board-name { min-width: 0; }
+.board-pills { flex: 1 0 auto; display: flex; align-items: center; gap: 0.4rem; min-width: 0; white-space: nowrap; }
+.board-pills > * { flex: none; }
 /* The country and level pills, smaller than on a profile. */
 :is(.board-line, .board-tags) :is(.country-badge, .level-badge) { padding: 0.05rem 0.45rem; border-width: 1.5px; font-size: 0.68rem; }
 :is(.board-line, .board-tags) .country-badge { gap: 0.3rem; padding-left: 0.35rem; }
 :is(.board-line, .board-tags) .flag { width: 0.95rem; height: 0.65rem; }
+/* Too many tags for one line: smaller, step by step (js/app.js: keepOnOneLine). */
+.fit-1, .fit-1 .board-pills { column-gap: 0.3rem; }
+.fit-1 .flair { gap: 0.25rem; padding-inline: 0.4rem; font-size: 0.58rem; letter-spacing: 0.02em; }
+.fit-1 :is(.country-badge, .level-badge) { padding-inline: 0.35rem; font-size: 0.64rem; }
+.fit-1 .medals { gap: 0.25rem; padding-inline: 0.4rem; }
+.fit-1 .board-you { padding-inline: 0.45rem; font-size: 0.66rem; }
+.fit-2 .country-badge { gap: 0; font-size: 0; }
+.fit-3 .flair { gap: 0; padding: 0.2rem 0.35rem; font-size: 0; line-height: 1; }   /* (only its icon; the words stay for screen readers and on hover) */
+.fit-3 .flair::before { font-size: 0.66rem; }
+.fit-4 .medal--empty { display: none; }
+.fit-5, .fit-5 .board-pills { column-gap: 0.18rem; }
+.fit-5 .country-badge { display: none; }
+.fit-5 .medals { gap: 0.15rem; padding-inline: 0.3rem; }
+.fit-5 .medal { gap: 0; }
+.fit-5 .medal-count { font-size: 0.58rem; }
+:is(.board-line, .board-tags, .player-title) :is(span, svg) { transition-property: none !important; }   /* (measured right after each step, also with "less motion" on) */
 .board-score-label { color: var(--text-muted); font-size: 0.6rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 /* A narrower table leaves "Counted" out; a phone's has only the place, the name over its tags, and the score. */
 @container (max-width: 800px) {
-  .board-heads, .board-row { grid-template-columns: 2.25rem 2.25rem minmax(0, 1fr) 5rem 7rem; }
+  .board-heads, .board-row { grid-template-columns: 2.25rem 2.25rem minmax(0, 1fr) 4.5rem 6rem; }
   :is(.board-heads, .board-row) > :nth-last-child(2) { display: none; }
 }
 @container (max-width: 640px) {
@@ -2816,8 +2836,12 @@ a.challenge-name:hover { color: var(--perfect); }
   .board-row { padding-block: 0.6rem; }
   .board-row .board-avatar { width: 2.4rem; height: 2.4rem; }
   :is(.board-heads, .board-row) > :nth-last-child(3) { display: none; }
-  .board-line .board-name { flex: 1 1 100%; }
-  .board-line > * { max-width: 100%; }
+  /* The name and the score, and under both the tags on one line. */
+  .board-row { row-gap: 0.3rem; }
+  .board-row > :is(.board-place, :nth-child(2)) { grid-row: 1 / 3; }
+  .board-line { display: contents; }
+  .board-row .board-score { grid-area: 1 / 4; }
+  .board-pills { grid-area: 2 / 3 / 3 / 5; }
 }
 @media (max-width: 700px) {
   .board-title-row { flex-wrap: nowrap; }

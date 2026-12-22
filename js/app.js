@@ -13158,6 +13158,24 @@
     }
   }
 
+  const FIT_STEPS = 5;   // smaller, the flag alone, icons instead of words, no empty rosettes, no country (css: .fit-1 …)
+  /** Keeps tags on one line: each of `boxes()` gets smaller, step by step, while `tooWide(box)`. Again when `root`'s width changes. */
+  function keepOnOneLine(root, boxes, tooWide) {
+    const fit = () => {
+      if (!root.isConnected) return;
+      let left = boxes();
+      for (let step = 1; step <= FIT_STEPS; step += 1) left.forEach((box) => box.classList.remove(`fit-${step}`));
+      for (let step = 1; step <= FIT_STEPS && left.length; step += 1) {
+        left = left.filter(tooWide);   // (all measured, then all changed: one layout a step)
+        left.forEach((box) => box.classList.add(`fit-${step}`));
+      }
+    };
+    let width = -1;
+    new ResizeObserver(() => { if (root.clientWidth !== width) { width = root.clientWidth; fit(); } }).observe(root);
+    document.fonts?.ready.then(fit);
+    return fit;
+  }
+
   function makePlayerHeader(profile, ...actions) {
     const header = make("header", `player${profile.champion ? " player--champion" : ""}`);
     header.appendChild(crownAvatar(makeImage("player-avatar", profile.avatar), profile.champion));
@@ -13231,6 +13249,12 @@
       const medals = data.medals !== undefined && !title.querySelector(".medals") && makeMedals(data.medals, true);
       if (medals) title.appendChild(medals);   // at the line's far right, apart from the flairs (CSS)
     };
+    // The tags on one line (the crown, rosettes and flairs can come later).
+    const refit = keepOnOneLine(title, () => [title], () => {
+      const middles = [...title.querySelectorAll(".country-badge, .level-badge, .flair, .medals")].map((tag) => tag.offsetTop + tag.offsetHeight / 2);
+      return Math.max(...middles) - Math.min(...middles) > 8;
+    });
+    new MutationObserver(refit).observe(title, { childList: true });
     honour(profile);
     if (api.enabled && profile.steamid) showCheevioOwner(header, profile.steamid);
     // (Only on the typed profile's own page: on a compare, ?u= may be the other side; not over an error either.)
@@ -18044,6 +18068,14 @@
     const board = make("div", "board");
     if (podium.children.length) board.appendChild(podium);
     if (list.children.length || near.length) board.appendChild(table);
+    keepOnOneLine(board, () => [...board.querySelectorAll(".board-line, .board-tags")], (box) => {
+      if (box.scrollWidth > box.clientWidth) return true;
+      const name = box.querySelector(".board-name");
+      const pills = box.querySelector(".board-pills");
+      if (!pills) return false;
+      if (!box.clientWidth) return pills.scrollWidth > pills.clientWidth;   // (a phone: the tags have their own line)
+      return name.clientWidth < Math.min(name.scrollWidth, 144);   // a long name is cut, but not to nothing
+    });
     return board;
   }
 
@@ -18104,7 +18136,9 @@
     place.appendChild(pos);
     if (entry.moved) place.appendChild(makeMoved(entry.moved));
     const line = make("span", "board-line");
-    line.append(name, ...tags);
+    const pills = make("span", "board-pills");
+    pills.append(...tags);
+    line.append(name, pills);
     link.append(place, avatar, line, ...[0, 1, 2].map((column) => makeBoardCell(kind, column, entry)));
     const row = make("li");
     row.appendChild(link);
