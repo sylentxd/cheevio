@@ -116,9 +116,22 @@ img.is-broken { visibility: hidden; }
   min-height: 4.75rem;
   padding: 1.1rem clamp(1rem, 3vw, 2.75rem);
   border-bottom: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.01));
+  --line: #37373d;   /* (its buttons' outlines: the page's own don't show on this grey) */
+  background: #18181b;
 }
 .logo { display: inline-flex; text-decoration: none; font-size: 1.75rem; }
+/* On a wide window the logo has its own corner of the bar: dark red, with a slanted edge. (Drawn behind the logo,
+   so the slant doesn't cut off its focus ring.) */
+@media (min-width: 1061px) {
+  .topbar { padding-left: 0; }
+  .topbar .logo { position: relative; align-self: stretch; align-items: center; margin-block: -1.1rem; padding: 0 2.9rem 0 clamp(1rem, 3vw, 2.75rem); }
+  .topbar .logo::before {
+    content: ""; position: absolute; inset: 0; z-index: -1;
+    background: linear-gradient(100deg, #000, #3a0817);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 1.6rem) 100%, 0 100%);
+  }
+  .topbar .logo + .topbar-nav { margin-left: 0.2rem; }
+}
 /* The pages next to the logo, each with its icon (the app's sidebar has the same ones: js/app.js, buildAppShell). */
 .topbar-nav { display: inline-flex; align-items: center; gap: 0.45rem; margin-right: auto; margin-left: 0.75rem; color: var(--text-soft); font-size: 0.95rem; text-decoration: none; transition: color 0.2s; }
 .topbar-nav:hover, .topbar-nav:focus-visible { color: var(--text); }
@@ -130,9 +143,9 @@ img.is-broken { visibility: hidden; }
 .topbar-nav[aria-current="page"] { color: var(--text); }
 /* The main page has its own big search: not this one too. */
 .is-home .topbar > .search--small { display: none; }
-/* It stays at the top of the window; over the page it gets a solid back (js/app.js: --over, and --away on phones). */
+/* It stays at the top of the window; over the page it gets a shadow (js/app.js: --over, and --away on phones). */
 .topbar { position: sticky; top: 0; z-index: 40; transition: background-color 0.2s, box-shadow 0.2s, transform 0.25s ease; }
-.topbar--over { background-color: #0a0a0a; box-shadow: 0 8px 24px -12px #000; }
+.topbar--over { box-shadow: 0 8px 24px -12px #000; }
 .topbar--away { transform: translateY(-100%); }
 html:not(.in-app) { scroll-padding-top: 6rem; }   /* (what a link jumps to stops under the bar) */
 @media (max-width: 1060px) { html:not(.in-app) { scroll-padding-top: 8rem; } }
