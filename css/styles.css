@@ -125,8 +125,8 @@ img.is-broken { visibility: hidden; }
 .topbar-nav svg { width: 1.1rem; height: 1.1rem; color: var(--text-muted); transition: color 0.2s; }
 .topbar-nav:hover svg, .topbar-nav:focus-visible svg, .topbar-nav[aria-current="page"] svg { color: #ff5c86; }
 @media (max-width: 1160px) { .topbar-nav svg { display: none; } }   /* (no room beside a long signed-in name) */
-/* The page you're on: bright, with one glowing line under it that glides from the page you left
-   (js/app.js places it). Coming from a page without one, it grows out from the middle. */
+/* The page you're on: bright, with a line on the bar's bottom edge and a red glow rising from it, that glide
+   from the page you left (js/app.js places them). Coming from a page without one, it grows out from the middle. */
 .topbar-nav[aria-current="page"] { color: var(--text); }
 /* The main page has its own big search: not this one too. */
 .is-home .topbar > .search--small { display: none; }
@@ -140,15 +140,23 @@ html:not(.in-app) { scroll-padding-top: 6rem; }   /* (what a link jumps to stops
 .topbar-slider {
   position: absolute;
   left: 0;
+  bottom: 0;
+  z-index: -1;   /* (behind the words, over the bar's back) */
   width: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--brand), #ff5c86);
-  box-shadow: 0 0 8px #ff5c86;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--brand) 25%, #ff5c86 75%, transparent);
   opacity: 0;
   transform: scaleX(0);
   pointer-events: none;
-  transition: left 0.35s cubic-bezier(0.3, 0.9, 0.3, 1.1), width 0.35s, top 0.35s, opacity 0.2s, transform 0.3s;
+  transition: left 0.35s cubic-bezier(0.3, 0.9, 0.3, 1.1), width 0.35s, opacity 0.2s, transform 0.3s;
+}
+/* The glow: wider than the link, and faded out before its edges, so it has none. */
+.topbar-slider::before {
+  content: "";
+  position: absolute;
+  inset: auto -1.75rem 0;
+  height: 4.25rem;
+  background: radial-gradient(ellipse 50% 100% at 50% 100%, rgba(255, 60, 110, 0.45), rgba(255, 60, 110, 0.2) 40%, rgba(255, 60, 110, 0.06) 72%, transparent);
 }
 .topbar-slider--on { opacity: 1; transform: scaleX(1); }
 @media (prefers-reduced-motion: reduce) { .topbar-slider { transition: none; } }
@@ -2946,6 +2954,10 @@ a.challenge-name:hover { color: var(--perfect); }
 .topbar-nav { white-space: nowrap; }
 /* Its basis is small, so the bar only wraps when even a narrow search can't fit; then it grows up to 22rem. */
 .topbar .search--small { flex: 1 1 11rem; min-width: 11rem; max-width: 22rem; }
+/* Its Go button sits inside the box. */
+.topbar .search--small input { width: 100%; padding-right: 3.75rem; }
+.topbar .search--small .button { position: absolute; top: 4px; right: 4px; bottom: 4px; padding: 0 0.8rem; border-color: transparent; background: #242428; color: var(--text); }
+.topbar .search--small .button:hover, .topbar .search--small .button:focus-visible { background: #34343a; }
 .energy[hidden] { display: none; }
 .energy-button {
   display: inline-flex; align-items: center; gap: 0.4rem;

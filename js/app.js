@@ -248,8 +248,8 @@
     topMenuButton.focus();
   });
 
-  // The glowing line under the top bar's link to the page you're on (css: .topbar-slider). It glides
-  // from link to link; on a page without one it fades away, and it grows back in where it's needed.
+  // The line and glow under the top bar's link to the page you're on (css: .topbar-slider). They glide
+  // from link to link; on a page without one they fade away, and grow back in where they're needed.
   const topSlider = document.querySelector(".topbar-slider");
   function placeSlider() {
     if (!topSlider) return;
@@ -259,7 +259,6 @@
     const place = () => {
       topSlider.style.left = `${link.offsetLeft}px`;
       topSlider.style.width = `${link.offsetWidth}px`;
-      topSlider.style.top = `${link.offsetTop + link.offsetHeight + 6}px`;
     };
     if (on) return place();
     // Not shown yet: jump to the link unseen, then grow in there.
@@ -11085,7 +11084,7 @@
       forward: '<path d="M9 5l7 7-7 7"/>',
       home: '<path d="M4 11 12 4l8 7"/><path d="M6 9.5V20h12V9.5"/>',
       board: '<path d="M7 4h10v4a5 5 0 0 1-10 0Z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 13v3M8 20h8M12 16c-2 0-3 1-3 2h6c0-1-1-2-3-2Z"/>',
-      hunt: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>',
+      hunt: '<path d="M12 3c.5 3.5 6 5.5 6 11a6 6 0 0 1-12 0c0-2.5 1.3-4 2.5-5 .3 1.5 1 2.3 2 2.5C10 8.5 10.5 5.5 12 3Z"/>',
       companion: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
       features: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
       journal: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3Z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>',
