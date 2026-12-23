@@ -5427,3 +5427,30 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 @media (hover: none) { .ach-note--empty .ach-note-edit { opacity: 1; } }
 /* (Four lists when there's a "Just unlocked": narrower, so they still fit in one row.) */
 .live-cols:has(.live-col--unlocked) { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+
+/* Journey (js/app.js: showJourney): the completion DNA, and every perfect game by year. */
+.journey-title { margin: 1rem 0 0; font-size: 1.6rem; }
+.dna, .timeline { margin-top: 2rem; }
+.dna-line { margin: 0 0 1rem; color: var(--text-soft); }
+.dna-line strong { color: var(--text); }
+.dna-line .dna-best { color: var(--perfect); }
+.dna-list { display: grid; gap: 0.75rem; margin: 0; padding: 1.1rem; border: 1px solid var(--line); border-radius: 0.6rem; background: var(--panel); list-style: none; }
+.dna-row { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 3rem 8.5rem; align-items: center; gap: 0.8rem; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.dna-share { text-align: right; font-weight: 600; }
+.dna-count { color: var(--text-muted); font-size: 0.75rem; }
+.timeline-year { position: relative; padding: 0 0 1.8rem 1.6rem; border-left: 2px solid var(--line); margin-left: 0.4rem; }
+.timeline-year::before { content: ""; position: absolute; left: -0.45rem; top: 0.45rem; width: 0.78rem; height: 0.78rem; border-radius: 50%; background: var(--perfect); }
+.timeline-head { display: flex; align-items: baseline; gap: 0.7rem; margin: 0 0 0.8rem; font-size: 1.25rem; }
+.timeline-count { color: var(--text-muted); font-size: 0.78rem; font-weight: 400; }
+.timeline-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 0.7rem; margin: 0; padding: 0; list-style: none; }
+.timeline-game { display: block; height: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: 0.6rem; background: var(--panel); text-decoration: none; transition: border-color 0.2s; }
+.timeline-game:hover, .timeline-game:focus-visible { border-color: var(--perfect); }
+.timeline-art { display: block; width: 100%; aspect-ratio: 460 / 215; object-fit: cover; background: #111; }
+.timeline-text { display: grid; gap: 0.15rem; padding: 0.55rem 0.7rem 0.65rem; }
+.timeline-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; }
+.timeline-when { color: var(--text-muted); font-size: 0.72rem; }
+@media (max-width: 40rem) {
+  .dna-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.35rem 0.7rem; }
+  .dna-row .bar { grid-column: 1 / -1; grid-row: 2; }
+  .timeline-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

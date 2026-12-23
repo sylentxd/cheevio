@@ -4,6 +4,7 @@
      ./?u=<profile>            a player: overview, rarest and recent unlocks, every game with achievements
      ./?u=<profile>&app=<id>   one game: every achievement, unlocked or not, with how rare it is
      ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
+     ./?u=<profile>&journey      every perfect game by year, and what kinds of games get finished ("Journey")
      ./?u=<profile>&on-this-day  the player's unlocks on this date in past years ("On this day")
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
      ./?board&among=challenge  the weekly challenge: the Steam group's members by Hunt Score gained this week (any game)
@@ -231,6 +232,7 @@
     if (params.get("vs")) return showCompare(input, params.get("vs"));
     if (params.has("wrapped")) return showWrapped(input, Number(params.get("wrapped")) || wrappedYear());
     if (params.has("on-this-day")) return showOnThisDay(input);
+    if (params.has("journey")) return showJourney(input);
     return showProfile(input);
   }
 
@@ -3287,10 +3289,11 @@
    * What the Steam store says about every game in a library (/store: no API key calls, 200 games a request),
    * kept for this visit; then the library's value at full price. Once per profile a visit; the page is drawn again when it's in.
    */
+  const libraryLoads = new Map();   // steamid → the promise of that load
   function countLibraryValue(profile) {
-    if (!api.enabled || libraryValues.has(profile.steamid)) return;
+    if (!api.enabled || libraryValues.has(profile.steamid)) return libraryLoads.get(profile.steamid);
     libraryValues.set(profile.steamid, null);
-    (async () => {
+    const load = (async () => {
       const appids = profile.games.map((game) => game.appid);
       const ask = appids.filter((appid) => !storeFacts.has(appid));
       for (let i = 0; i < ask.length; i += 200) {
@@ -3307,6 +3310,8 @@
       libraryValues.set(profile.steamid, appids.reduce((sum, appid) => sum + (storeFacts.get(appid)?.price ?? 0), 0));
       if (onPlayerPage()) onProgress?.();
     })();
+    libraryLoads.set(profile.steamid, load);
+    return load;
   }
 
   /**
@@ -12778,6 +12783,10 @@
     onThisDay.innerHTML = ON_THIS_DAY_ICON;   // our own constant SVG
     onThisDay.append("On this day");
     onThisDay.title = "Your unlocks on this date in past years";
+    const journey = makeNavLink("player-action player-action--on-this-day", { u: player.input, journey: "" });
+    journey.innerHTML = JOURNEY_ICON;   // our own constant SVG
+    journey.append("Journey");
+    journey.title = "Every perfect game by year, and the kinds of games that get finished";
     const refresh = makeRefresh(input);
     // Your own profile (the heart) gets "Challenge a friend": a link to it with an empty vs=, which opens
     // with the compare form ready, so the friend only types their own profile.
@@ -12791,7 +12800,7 @@
       challenge.addEventListener("click", () => unlockSite("those-who-come-after"));
     }
     const compare = makeCompareAction(input, profile);
-    const header = makePlayerHeader(profile, wrapped, onThisDay, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
+    const header = makePlayerHeader(profile, wrapped, onThisDay, journey, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
     // Opened from someone's challenge link (?u=…&vs=): the compare form, open, with a note on who's asking.
     const params = new URLSearchParams(location.search);
     if (!own && params.has("vs") && !params.get("vs")) {
@@ -13274,6 +13283,7 @@
   // Cheevio's flame (the logo's "o", assets/mark/) in the link's colour.
   const CHEEVIO_ICON = '<svg viewBox="2698.6 -724.1 770.8 770.8" aria-hidden="true" fill="currentColor" fill-rule="evenodd"><path d="M3084 22.6A265.6 265.6 0 0 0 3349.6 -243C3349.6 -390 3250 -450 3200 -560C3180 -610 3190 -660 3215 -700C3110 -680 3020 -600 3000 -500C2970 -540 2960 -580 2975 -620C2880 -560 2818.4 -440 2818.4 -243A265.6 265.6 0 0 0 3084 22.6Z M3084 -375.8A132.8 132.8 0 1 0 3084.1 -375.8Z"/></svg>';
   // "On this day": a clock turning back (the day's unlocks in past years).
+  const JOURNEY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v18"/><circle cx="6" cy="7" r="2" fill="currentColor"/><circle cx="6" cy="16" r="2" fill="currentColor"/><path d="M12 7h8M12 16h6"/></svg>';
   const ON_THIS_DAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/><path d="M12 7v5l3 2"/></svg>';
   // Steam's mark (its "steam" logo glyph), drawn in the link's colour.
   const STEAM_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>';
@@ -19255,6 +19265,122 @@
       .sort((a, b) => b.lastUnlock - a.lastUnlock);
     const total = years.reduce((sum, entry) => sum + entry.unlocks.length, 0);
     return { years, perfected, total };
+  }
+
+  const DNA_GENRES = 3;    // a game counts for its first few genres: further down, the store's tags fit loosely
+  const DNA_LEAST = 3;     // games started in a genre before it says anything
+  const DNA_SHOWN = 8;
+
+  /** Of the games started in each genre, how many are perfect: [{ name, started, perfect, share }], the most finished first. */
+  function completionDna(started) {
+    const genres = new Map();
+    for (const game of started) {
+      const names = new Set((storeFacts.get(game.appid)?.tags ?? []).map((tag) => GENRES.get(tag)).filter(Boolean));
+      for (const name of [...names].slice(0, DNA_GENRES)) {
+        const entry = genres.get(name) ?? { name, started: 0, perfect: 0 };
+        entry.started++;
+        if (game.perfect) entry.perfect++;
+        genres.set(name, entry);
+      }
+    }
+    return [...genres.values()].filter((entry) => entry.started >= DNA_LEAST)
+      .map((entry) => ({ ...entry, share: (entry.perfect / entry.started) * 100 }))
+      .sort((a, b) => b.share - a.share || b.started - a.started);
+  }
+
+  function makeDna(dna) {
+    const section = make("section", "dna");
+    section.appendChild(make("h2", "section-title", "Completion DNA"));
+    if (!dna.length) {
+      section.appendChild(make("p", "games-empty", `Not enough games yet: it takes ${DNA_LEAST} started in one genre.`));
+      return section;
+    }
+    const best = dna[0], worst = dna[dna.length - 1];
+    const line = make("p", "dna-line");
+    if (best.perfect) {
+      line.append("Best at finishing ", make("strong", "dna-best", best.name), " games.");
+      if (worst.share < best.share) line.append(" Least likely to finish ", make("strong", "", worst.name), ".");
+    } else line.append("No perfect games in these genres yet.");
+    const list = make("ol", "dna-list");
+    // The most finished, and the least one last.
+    for (const entry of dna.length > DNA_SHOWN ? [...dna.slice(0, DNA_SHOWN - 1), worst] : dna) {
+      const row = make("li", "dna-row");
+      row.append(make("span", "dna-name", entry.name), makeProgressBar(entry.share, "", true),
+        make("span", "dna-share", `${Math.round(entry.share)}%`), make("span", "dna-count", `${format.number(entry.perfect)} of ${format.number(entry.started)} perfect`));
+      list.appendChild(row);
+    }
+    section.append(line, list);
+    return section;
+  }
+
+  /** Every perfect game under its year, the newest first. */
+  function makeTimeline(perfect) {
+    const section = make("section", "timeline");
+    section.appendChild(make("h2", "section-title", "Perfect games timeline"));
+    if (!perfect.length) {
+      section.appendChild(make("p", "games-empty", "No perfect games yet. The first one starts the timeline."));
+      return section;
+    }
+    const years = new Map();
+    for (const game of perfect) {
+      const year = new Date(perfectedAt(game) * 1000).getFullYear();
+      years.set(year, [...(years.get(year) ?? []), game]);
+    }
+    const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+    for (const [year, games] of years) {
+      const block = make("section", "timeline-year");
+      const head = make("h3", "timeline-head", String(year));
+      head.appendChild(make("span", "timeline-count", counted(games.length, "perfect game")));
+      const list = make("ol", "timeline-list");
+      for (const game of games) {
+        const item = make("li");
+        const link = makeNavLink("timeline-game", { u: player.input, app: game.appid });
+        const text = make("span", "timeline-text");
+        text.append(make("span", "timeline-name", game.name),
+          make("span", "timeline-when", `${day.format(new Date(perfectedAt(game) * 1000))} · ${counted(game.total, "achievement")}`));
+        link.append(makeArt("timeline-art", game.appid), text);
+        item.appendChild(link);
+        list.appendChild(item);
+      }
+      block.append(head, list);
+      section.appendChild(block);
+    }
+    return section;
+  }
+
+  /** ?u=…&journey: the completion DNA and the timeline. */
+  async function showJourney(input) {
+    const turn = routeTurn;
+    app.replaceChildren(makeLoading("Looking up the profile…"));
+    let profile;
+    try {
+      profile = await loadPlayer(input);
+    } catch (error) {
+      if (turn === routeTurn) showProfileError(error);
+      return;
+    }
+    if (turn !== routeTurn) return;   // moved on meanwhile
+    setTitle(`Journey · ${profile.name || "Steam player"}`);
+    if (!profile.public || !profile.games.length) {
+      app.replaceChildren(makeBack(), makeMessage("No journey to show", "Cheevio can only see public profiles with public game details."));
+      return;
+    }
+    if (player.checked < profile.games.length) {
+      showPlayerLoading(profile, makeBack(), () => turn === routeTurn, () => showJourney(input));
+      return;
+    }
+    const games = profile.games.map(summarize);
+    const perfect = games.filter((game) => perfectedAt(game) > 0).sort((a, b) => perfectedAt(b) - perfectedAt(a));
+    const started = games.filter((game) => game.loaded && game.unlocked);
+    const status = make("div", "status");
+    const dna = make("section", "dna");
+    dna.append(make("h2", "section-title", "Completion DNA"), makeLoading("Asking the Steam store about the games…"));
+    app.replaceChildren(makeBack(), make("h1", "journey-title", `${profile.name || "Steam player"}'s journey`), status, dna, makeTimeline(perfect));
+    renderStatus(status, profile);
+    await countLibraryValue(profile);
+    if (turn !== routeTurn) return;
+    if (started.some((game) => storeFacts.has(game.appid))) dna.replaceWith(makeDna(completionDna(started)));
+    else dna.lastChild.replaceWith(make("p", "games-empty", "Couldn't reach the Steam store. Try again later."));
   }
 
   async function showOnThisDay(input) {
