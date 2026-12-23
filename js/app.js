@@ -23,7 +23,7 @@
 (() => {
   "use strict";
   const {
-    make, safeUrl, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share, score, store,
+    make, safeUrl, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share, score, store, flame, sound,
   } = window.cheevio;
 
   const app = document.getElementById("app");
@@ -156,6 +156,7 @@
     fadeWatch?.disconnect();
     fadeWatch = null;
     if (!app.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (app.querySelector(":scope > .skeleton")) return;   // (the page takes the place of its own shape: nothing to fade)
     const fade = () => app.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
     const loading = () => Boolean(app.querySelector(":scope > .loading"));
     fade();
@@ -167,6 +168,46 @@
     });
     fadeWatch.observe(app, { childList: true });
   }
+
+  /**
+   * A game opened from its picture: the picture flies to its place on the game's page, and turns into the wide
+   * one there. The page's loading shape (makeGameSkeleton) holds the place until the page itself is drawn.
+   */
+  document.addEventListener("click", (event) => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const link = event.target.closest?.("#app a[data-nav]");
+    const appid = Number(link && new URL(link.href).searchParams.get("app"));
+    const image = appid && [...link.querySelectorAll("img")].find((one) => one.offsetWidth && !one.classList.contains("is-broken"));
+    if (!image) return;
+    const from = (link.classList.contains("shelf-spine") ? link : image).getBoundingClientRect();   // (a spine's picture is wider than the spine)
+    const start = { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px`, borderRadius: "3px" };
+    const flyer = make("div", "cover-flyer");
+    const wide = makeImage("cover-flyer-wide", artFound.get(appid)?.header || headerImage(appid));
+    flyer.append(makeImage("", image.currentSrc || image.src), wide);
+    Object.assign(flyer.style, start);
+    // (A frame later: the click has opened the page by then.)
+    const turnBefore = routeTurn;
+    requestAnimationFrame(() => {
+      const place = app.querySelector(".skeleton-art, .game-art")?.getBoundingClientRect();
+      if (!place || routeTurn === turnBefore) return;
+      const turn = routeTurn;
+      document.querySelector(".cover-flyer")?.remove();
+      document.body.appendChild(flyer);
+      document.documentElement.classList.add("cover-flying");   // (css: its place is kept empty)
+      wide.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: 120, fill: "both" });
+      const land = () => {
+        if (!flyer.isConnected) return;   // (another one took over)
+        const art = app.querySelector(".game-art");
+        const waiting = art ? !art.complete : app.querySelector(".skeleton-art");
+        if (turn === routeTurn && waiting) return void requestAnimationFrame(land);
+        flyer.remove();
+        document.documentElement.classList.remove("cover-flying");
+      };
+      flyer.animate([start, { left: `${place.left}px`, top: `${place.top}px`, width: `${place.width}px`, height: `${place.height}px`, borderRadius: "10px" }],
+        { duration: 620, easing: "cubic-bezier(.2, .85, .25, 1)", fill: "forwards" }).finished.then(land, land);
+    });
+  }, true);
 
   // Counts the pages routed to: a page still waiting on an answer (or its error) when this moved on stays quiet.
   let routeTurn = 0;
@@ -932,6 +973,27 @@
     return box;
   }
 
+  /** Nothing to show: the flame with a face (js/flame.js), a few words, and one button (what it says, what it does). */
+  function makeEmpty(face, title, text, label, act) {
+    const button = make("button", "button button--primary", label);
+    button.type = "button";
+    button.addEventListener("click", act);
+    const box = subMessage(title, text, button);
+    box.classList.add("message--flame");
+    box.insertAdjacentHTML("afterbegin", flame(face));   // our own SVG
+    return box;
+  }
+  /** makeEmpty() for a page of a profile Cheevio can't see into: on your own, the way to Steam's privacy settings. */
+  function makeHiddenPage(profile, title) {
+    const own = myProfile()?.steamid === profile.steamid;
+    const box = makeEmpty("shy", title, "Cheevio can only see public profiles with public game details.",
+      own ? "Open Steam's privacy settings" : "Look up another profile",
+      () => { if (own) window.open("https://steamcommunity.com/my/edit/settings", "_blank", "noopener"); else go({}); });
+    const heading = box.querySelector(".message-title");
+    heading.replaceWith(make("h1", "message-title", title));   // (the page has no other)
+    return box;
+  }
+
   // Small line icons for limit notices (our own SVGs, drawn in the text's colour).
   const svg = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
   const ICONS = {
@@ -1045,6 +1107,36 @@
     line.append(ring, text);
     element.replaceChildren(line);
     return element;
+  }
+
+  /** The shape of a page while it loads: grey bars where its parts will be. */
+  function makeSkeleton() {
+    const box = make("div", "skeleton");
+    box.setAttribute("role", "status");
+    box.appendChild(make("span", "sr-only", "Loading…"));
+    box.appendChild(make("i", "bone bone--back"));
+    return box;
+  }
+  function makeGameSkeleton() {
+    const box = makeSkeleton();
+    const bar = (size) => `<i class="bone bone--${size}"></i>`;   // (classes: the page allows no inline styles)
+    box.insertAdjacentHTML("beforeend", `<div class="game"><i class="bone skeleton-art"></i><div><i class="bone bone--title"></i>${bar("mid")}`
+      + `<i class="bone bone--line"></i>${bar("mid")}<div class="bone-row">${'<i class="bone bone--pill"></i>'.repeat(3)}</div></div></div><i class="bone bone--card"></i>`
+      + `<div class="bone-item"><i class="bone bone--icon"></i><div>${bar("short")}${bar("mid")}</div></div>`.repeat(5));   // our own shapes
+    return box;
+  }
+  function makeShelfSkeleton() {
+    const box = makeSkeleton();
+    // As many books as drawShelf puts on a board.
+    const small = app.clientWidth < 640;
+    const fronts = small ? 1 : 2;
+    const beside = Math.max(1, Math.floor((Math.min(app.clientWidth, 1024) - 40 - fronts * 154) / (small ? 36 : 54)));
+    const step = Math.floor(beside / (fronts + 1));
+    const row = Array.from({ length: beside }, () => '<li class="shelf-item"><i class="bone bone--book"></i></li>');
+    for (let at = 0; at < fronts; at++) row.splice(step * (at + 1) + at, 0, '<li class="shelf-item shelf-item--front"><i class="bone bone--book"></i></li>');
+    box.insertAdjacentHTML("beforeend", '<i class="bone bone--heading"></i><i class="bone bone--lead"></i>'
+      + `<div class="shelf-board"><ul class="shelf-games">${row.join("")}</ul></div>`.repeat(3));   // our own shapes
+    return box;
   }
 
   /** The "Paste your Steam profile link" form, on the home page and in the top bar. */
@@ -2006,7 +2098,7 @@
   const TOASTS_KEY = "cheevio.toasts";   // "off": no pop-up when a cheevo unlocks (the switch on the cheevos page)
   const SYNC_SETTINGS = { list: LIST_KEY, gameSort: GAME_SORT_KEY, featsFilter: "cheevio.featsFilter", featsSort: "cheevio.featsSort",
     toasts: TOASTS_KEY, wheelSources: "cheevio.wheelSources", wheelPrefs: "cheevio.wheelPrefs", wheelSkip: "cheevio.wheelSkip", plans: "cheevio.plans",
-    shelf: "cheevio.shelf" };
+    shelf: "cheevio.shelf", sounds: sound.KEY };
   // And two "once done, done everywhere" notes: the Steam group joined, the bookmark tip seen.
   const SYNC_FLAGS = { group: ["cheevio.group", "joined"], bookmark: ["cheevio.bookmark", "shown"] };
   let accountInfo = null;   // the signed-in account ({ name, created, hunter, passkeys, synced, steam, showcase }), once known
@@ -7273,6 +7365,7 @@
   function showUnlockToast(name, text, rare, id) {
     if (memory.get(TOASTS_KEY) === "off" || (firstVisit && !visitorActed)) return;
     if (toastHeld?.isConnected) return void toastsWaiting.push([name, text, rare, id]);
+    sound.play("unlock");
     const showing = document.querySelector(".unlock-toast:not(.unlock-toast--out)");
     toastNames = showing ? [...toastNames, name] : [name];
     toastRare = (showing && toastRare) || rare;
@@ -10384,10 +10477,16 @@
     toasts.checked = memory.get(TOASTS_KEY) !== "off";
     toasts.setAttribute("aria-label", "Cheevo pop-ups");
     toasts.addEventListener("change", () => setSetting(TOASTS_KEY, toasts.checked ? "on" : "off"));
+    const sounds = make("input", "settings-switch");
+    sounds.type = "checkbox";
+    sounds.checked = sound.on();
+    sounds.setAttribute("aria-label", "Soft sounds");
+    sounds.addEventListener("change", () => { setSetting(sound.KEY, sounds.checked ? "on" : "off"); if (sounds.checked) sound.play("on"); });
     const orders = [LIST_KEY, GAME_SORT_KEY, FEATS_FILTER_KEY, FEATS_SORT_KEY];
     const changed = orders.some((key) => memory.get(key) != null);
     section("Display",
       row("Cheevo pop-ups", "A pop-up when you unlock one of Cheevio's own achievements.", toasts),
+      row("Soft sounds", "Quiet clicks and pops as you use Cheevio.", sounds),
       row("Filters and orders", changed ? "How you sorted and filtered the games list, a game's achievements and the cheevos page."
         : "All as they come: nothing changed yet.",
       button("Reset", () => { for (const key of orders) setSetting(key, null); redraw(); }, { disabled: !changed })));
@@ -10693,7 +10792,7 @@
   /** ?u=…&library: the profile's games as a shelf ("", for anyone), a tier list ("tiers", your own) or by year ("years"). */
   async function showLibrary(input, view) {
     const turn = routeTurn;
-    app.replaceChildren(makeLoading("Looking up the profile…"));
+    app.replaceChildren(view ? makeLoading("Looking up the profile…") : makeShelfSkeleton());
     let profile;
     try {
       profile = await loadPlayer(input);
@@ -10708,7 +10807,7 @@
     const [current, title] = pages.find(([id]) => id === view) ?? pages[0];
     setTitle(current === "" ? `Shelf · ${who}` : title);
     if (!profile.public || !profile.games.length) {
-      app.replaceChildren(makeBack(), makeMessage("No games to show", "Cheevio can only see public profiles with public game details."));
+      app.replaceChildren(makeBack(), makeHiddenPage(profile, "No games to show"));
       return;
     }
     const head = make("div", "library-head");
@@ -14383,6 +14482,38 @@
     };
   }
 
+  const COUNT_UP_MS = 1300;
+  const countsUp = new Map();   // "steamid label" → when that number began to roll
+  /**
+   * The numbers at the top of a profile roll up from 0, the first time they're shown in this visit. The tiles are
+   * drawn again when more is known (the library's value): a number still rolling then goes on from where it was.
+   */
+  function countUp(box) {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let place = 0;
+    for (const value of box.querySelectorAll(".stat-value, .playtime-value")) {
+      const label = value.closest(".stat, .playtime-part")?.querySelector(".stat-label, .playtime-label")?.textContent.split(" · ")[0];
+      const node = [...value.childNodes].find((one) => one.nodeType === Node.TEXT_NODE && /\d/.test(one.data));
+      if (!label || !node) continue;
+      const key = `${player.profile?.steamid} ${label}`;
+      const began = countsUp.get(key) ?? performance.now() + 110 * place++;
+      countsUp.set(key, began);
+      if (performance.now() - began >= COUNT_UP_MS) continue;
+      const full = node.data;
+      const [text] = /\d[\d.,\s\u00a0\u202f’']*\d|\d/.exec(full);
+      const decimals = /[.,](\d{1,2})$/.exec(text)?.[1].length ?? 0;   // (three digits after it: thousands)
+      const target = Number(text.replace(/\D/g, "")) / 10 ** decimals;
+      const step = () => {
+        if (!value.isConnected && performance.now() > began + COUNT_UP_MS) return;
+        const done = Math.min(1, Math.max(0, (performance.now() - began) / COUNT_UP_MS));
+        const now = target * (1 - (1 - done) ** 4);
+        node.data = done === 1 ? full : full.replace(text, () => (decimals ? now.toFixed(decimals) : format.number(Math.floor(now))));
+        if (done < 1) requestAnimationFrame(step);
+      };
+      step();
+    }
+  }
+
   /** The numbers at the top. "Perfect games" is a button: `onPerfect` shows those games in the list. */
   function renderStats(box, summaries, onPerfect, value) {
     const withAchievements = summaries.filter((game) => game.loaded && game.total);
@@ -14421,6 +14552,7 @@
       makeValueTile(value, summaries, perfect),
       makePlaytimeBar(summaries, perfect),
     );
+    countUp(box);
   }
 
   // Under the Library value: facts about the library (libraryFacts), then what it comes to in something else (coffees,
@@ -16717,7 +16849,7 @@
     controls.append(filterGroup, search, sort);
     head.append(title, controls);
     const list = make("ol", "game-list");
-    const empty = make("p", "games-empty");
+    const empty = make("div", "games-empty");
     // Big libraries: the first GAMES_PAGE rows, then more on request (thousands of rows at once is slow).
     const shownKey = player.profile?.steamid ?? player.input;
     let limit = gamesShown.get(shownKey) ?? GAMES_PAGE;
@@ -16768,7 +16900,17 @@
       const hidden = shown.length - limit;
       more.hidden = hidden <= 0;
       more.textContent = `Show ${format.number(Math.min(GAMES_PAGE, hidden))} more (${format.number(hidden)} left)`;
-      empty.textContent = shown.length ? "" : games.length ? "No games match." : "";
+      empty.replaceChildren(...(shown.length || !games.length ? [] : [settings.search
+        ? makeEmpty("look", "No game like that here", "Check the spelling, or look at all the games again.", "Show all games", showAll)
+        : makeEmpty("look", "No games here yet", "Nothing fits this filter.", "Show all games", showAll)]));
+    }
+
+    function showAll() {
+      settings.filter = "all";
+      settings.search = search.value = "";
+      save();
+      render(latest);
+      search.focus({ preventScroll: true });   // (the button is gone)
     }
 
     /** Show one filter (e.g. "perfect") and scroll the list into view. */
@@ -16867,7 +17009,7 @@
   async function showGame(input, appid) {
     countSite("games", appid, "detective", 25);
     const turn = routeTurn;
-    app.replaceChildren(makeLoading());
+    app.replaceChildren(makeGameSkeleton());
 
     let profile;
     try {
@@ -16906,7 +17048,9 @@
     const achievements = mine.map((item) => ({ ...item, ...pick(icons.get(item.id)), description: describe(item, icons.get(item.id)) }));
     const summary = summarize(game);
     const list = makeAchievementsSection(achievements);
-    app.replaceChildren(makeBack(), makeGameHeader(profile, summary), makeHuntNotes(profile, summary, achievements, list), list, makeBackdrop(appid));
+    const header = makeGameHeader(profile, summary);
+    app.replaceChildren(makeBack(), header, makeHuntNotes(profile, summary, achievements, list), list, makeBackdrop(appid));
+    addGameGlow(header);
     showFastest(appid);
     showLinkedAchievement();
   }
@@ -16990,6 +17134,7 @@
     });
     const list = makeAchievementsSection(achievements);
     app.replaceChildren(makeBack(), header, makeHuntNotes(profile, { appid, name, total: 0, unlocked: 0 }, achievements, list), list, makeBackdrop(appid));
+    addGameGlow(header);
     showFastest(appid);
     showLinkedAchievement();
   }
@@ -17123,6 +17268,67 @@
     return box;
   }
 
+  /**
+   * The strongest colour of a loaded picture ({ hue, saturation in % }), or null for one with little colour. The
+   * pixels are sorted by hue into 24 groups, brighter and more colourful ones counting for more; the biggest wins.
+   */
+  function pictureColour(image) {
+    const canvas = make("canvas");
+    canvas.width = canvas.height = 32;
+    const pen = canvas.getContext("2d", { willReadFrequently: true });
+    pen.drawImage(image, 0, 0, 32, 32);
+    const { data } = pen.getImageData(0, 0, 32, 32);
+    const groups = Array.from({ length: 24 }, () => ({ weight: 0, hue: 0, saturation: 0 }));
+    let total = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const [r, g, b] = [data[i] / 255, data[i + 1] / 255, data[i + 2] / 255];
+      const high = Math.max(r, g, b);
+      const range = high - Math.min(r, g, b);
+      if (range < 0.12 || high < 0.2) continue;   // grey, or nearly black
+      const hue = ((high === r ? (g - b) / range : high === g ? (b - r) / range + 2 : (r - g) / range + 4) * 60 + 360) % 360;
+      const weight = range * range;
+      const group = groups[Math.floor(hue / 15) % 24];
+      group.weight += weight;
+      group.hue += weight * hue;
+      group.saturation += weight * (range / high);
+      total += weight;
+    }
+    if (total < 8) return null;
+    const best = groups.reduce((a, b) => (b.weight > a.weight ? b : a));
+    return { hue: Math.round(best.hue / best.weight), saturation: Math.round(Math.min(90, Math.max(55, (best.saturation / best.weight) * 100))) };
+  }
+
+  /** A soft glow in the colour of the game's picture, over the top of its page (css: .game-glow). None when it can't be told. */
+  function addGameGlow(header) {
+    const art = header.querySelector(".game-art");
+    let asked = "";
+    const ask = () => {
+      if (art.classList.contains("is-broken") || asked === art.src) return;
+      asked = art.src;
+      // Asked for once more, as a picture whose pixels may be read (its own address: the kept copy may not be).
+      const image = new Image();
+      image.crossOrigin = "anonymous";
+      image.addEventListener("load", () => {
+        let colour = null;
+        try { colour = pictureColour(image); } catch { /* not allowed to read it: no glow */ }
+        if (!colour || !art.isConnected) return;
+        const glow = make("div", "game-glow");
+        glow.setAttribute("aria-hidden", "true");
+        for (const element of [glow, art]) {
+          element.style.setProperty("--glow-hue", colour.hue);
+          element.style.setProperty("--glow-saturation", `${colour.saturation}%`);
+        }
+        art.classList.add("game-art--glow");
+        app.appendChild(glow);
+      });
+      const address = new URL(art.src);
+      address.searchParams.set("glow", "1");
+      image.src = address.href;
+    };
+    art.addEventListener("load", ask);
+    if (art.complete && art.naturalWidth) ask();
+  }
+
   const ACHIEVEMENTS_SHOWN = 100;   // rows of a game's list before "Show more"
   function makeAchievementsSection(achievements) {
     const linked = new URLSearchParams(location.search).get("ach");
@@ -17232,7 +17438,7 @@
     }
 
     const list = make("ol", "achievement-list");
-    const empty = make("p", "games-empty");
+    const empty = make("div", "games-empty");
     section.append(head, legend, list, empty);
 
     // A long list comes ACHIEVEMENTS_SHOWN at a time (PAYDAY 2 has 1,326); a new filter, sort or search starts over.
@@ -17251,7 +17457,8 @@
       title.textContent = sorted.length === achievements.length
         ? `Achievements (${format.number(achievements.length)})`
         : `Achievements (${format.number(sorted.length)} of ${format.number(achievements.length)})`;
-      empty.textContent = sorted.length ? "" : "No achievements match.";
+      empty.replaceChildren(...(sorted.length ? [] : [makeEmpty("look", "No achievement like that here", "Check the spelling, or look at the whole list again.",
+        "Show all achievements", () => { show = "all"; query = search.value = ""; render(); search.focus({ preventScroll: true }); })]));
       if (sortBy === "rarest") sorted.sort((a, b) => -byPercent(a, b));
       else if (sortBy === "common") sorted.sort(byPercent);
       else if (sortBy === "missing") sorted.sort((a, b) => (a.achieved - b.achieved) || (a.achieved ? b.time - a.time : byPercent(a, b)));
@@ -19706,7 +19913,7 @@
     if (!params.has("wrapped") || params.get("app") || (Number(params.get("wrapped")) || wrappedYear()) !== year) return;   // moved on meanwhile
     setTitle(`${year} Wrapped · ${profile.name}`);
     if (!profile.public || !profile.games.length) {
-      app.replaceChildren(makeBack(), makeMessage("Nothing to wrap", "Cheevio can only see public profiles with public game details."));
+      app.replaceChildren(makeBack(), makeHiddenPage(profile, "Nothing to wrap"));
       return;
     }
     if (player.checked < profile.games.length) {
@@ -20088,7 +20295,7 @@
     if (turn !== routeTurn) return;   // moved on meanwhile
     setTitle(`Journey · ${profile.name || "Steam player"}`);
     if (!profile.public || !profile.games.length) {
-      app.replaceChildren(makeBack(), makeMessage("No journey to show", "Cheevio can only see public profiles with public game details."));
+      app.replaceChildren(makeBack(), makeHiddenPage(profile, "No journey to show"));
       return;
     }
     if (player.checked < profile.games.length) {
@@ -20124,8 +20331,7 @@
     if (!params.has("on-this-day") || params.get("app")) return;   // moved on meanwhile
     setTitle(`On this day · ${profile.name || "Steam player"}`);
     if (!profile.public || !profile.games.length) {
-      app.replaceChildren(makeBack(), makeMessage("Nothing to look back on",
-        "Cheevio can only see public profiles with public game details."));
+      app.replaceChildren(makeBack(), makeHiddenPage(profile, "Nothing to look back on"));
       return;
     }
     if (player.checked < profile.games.length) {
@@ -20148,7 +20354,8 @@
     renderStatus(status, profile);
 
     if (!numbers.total && !numbers.perfected.length) {
-      body.appendChild(make("p", "games-empty", `Nothing unlocked on ${when} in past years.`));
+      body.appendChild(makeEmpty("sleep", "A quiet day", `Nothing unlocked on ${when} in past years. Today could be the first.`,
+        "Pick a game to play", () => go({ u: player.input, library: "" })));
       return;
     }
 

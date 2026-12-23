@@ -6,7 +6,7 @@
        the address is a personal link (cheevio.sylent.eu/<code>: a VIP's or the owner's) and says so
        here; anything else is simply not found. Paths start with "/": this page is shown at any depth.
        connect-src: the Steam helper (CHEEVIO_API in js/config.js: change it here too). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' https://cheevio.marttinjx.workers.dev; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://shared.akamai.steamstatic.com; connect-src 'self' https://cheevio.marttinjx.workers.dev; object-src 'none'; base-uri 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <meta name="referrer" content="no-referrer">
@@ -14,26 +14,43 @@
   <link rel="icon" href="/assets/favicon/favicon.svg?v=6" type="image/svg+xml">
   <link rel="icon" href="/assets/favicon/favicon.ico?v=6" sizes="any">
   <link rel="apple-touch-icon" href="/assets/favicon/apple-touch-icon.png?v=6">
+  <link rel="stylesheet" href="/css/flame.css">
   <style>
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #000; color: #a8a8a8;
-      font-family: system-ui, sans-serif; text-align: center; }
-    main { padding: 2rem 1rem; max-width: 28rem; }
-    img { width: 56px; height: 56px; }
-    h1 { margin: 1rem 0 0.5rem; color: #f2f2f2; font-size: 1.5rem; }
+    body { margin: 0; min-height: 100vh; box-sizing: border-box; display: grid; place-items: center; background: radial-gradient(40rem 26rem at 50% 22%, rgba(170, 0, 48, 0.22), transparent 70%) #000; color: #a8a8a8; font-family: system-ui, sans-serif; text-align: center; }
+    main { padding: 2rem 1rem; max-width: 30rem; }
+    h1 { margin: 0 0 0.5rem; color: #f2f2f2; font-size: 1.9rem; }
     p { margin: 0 0 1.5rem; line-height: 1.5; }
-    a { display: inline-block; padding: 0.6rem 1.2rem; border: 1px solid #4a4a4a; border-radius: 999px;
-      color: #f2f2f2; text-decoration: none; }
-    a:hover, a:focus-visible { border-color: #a8a8a8; outline: none; }
+    .lost-game { display: flex; align-items: center; gap: 1rem; margin: 0 0 1.5rem; padding: 0.8rem; border: 1px solid #2a2a2a; border-radius: 0.9rem; background: rgba(12, 12, 12, 0.85); text-align: left; }
+    .lost-game img { flex: none; width: 5.2rem; height: 7.8rem; border-radius: 0.4rem; object-fit: cover; background: #1c1c1c; }
+    .lost-game div { flex: 1; min-width: 0; }
+    .lost-game small { color: #858585; } .lost-game strong { display: block; margin: 0.15rem 0; color: #f2f2f2; font-size: 1.1rem; }
+    .lost-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.7rem; }
+    .lost a, .lost button { display: inline-block; padding: 0.55rem 1.1rem; border: 1px solid #4a4a4a; border-radius: 999px; background: none; color: #f2f2f2; font: inherit; font-size: 0.9rem; text-decoration: none; cursor: pointer; }
+    .lost :is(a, button):is(:hover, :focus-visible) { border-color: #a8a8a8; }
+    .lost .main { border-color: #aa0030; background: #aa0030; }
+    .lost-game.swap { animation: swap 0.35s ease-out; }
+    @keyframes swap { from { opacity: 0; transform: translateX(1rem) rotate(1.5deg); } }
+    @media (prefers-reduced-motion: reduce) { .lost-game.swap { animation: none; } }
+    .lost-game[hidden] { display: none; }
+    .mark { width: 56px; height: 56px; margin-bottom: 1rem; }
     .ok h1 { color: #f5c542; }
   </style>
   <script src="/js/config.js" defer></script>
+  <script src="/js/flame.js" defer></script>
+  <script src="/js/guess-games.js" defer></script>
   <script src="/js/link.js" defer></script>
 </head>
 <body>
-  <main id="link">
-    <img src="/assets/mark/cheevio-mark-for-dark-bg.svg" alt="">
+  <main id="link" class="lost">
+    <img class="mark" src="/assets/mark/cheevio-mark-for-dark-bg.svg" alt="">
     <h1 id="link-title">Page not found</h1>
     <p id="link-text">There's nothing at this address.</p>
+    <!-- A random game, for an address that's nothing at all (js/link.js: showLost). -->
+    <div class="lost-game" hidden>
+      <img alt="">
+      <div><small>Try this one</small><strong></strong><span></span>
+        <div class="lost-row"><a class="main" target="_blank" rel="noopener noreferrer">See it on Steam</a><button type="button">🎲 Another one</button></div></div>
+    </div>
     <a href="/">Go to Cheevio</a>
   </main>
 </body>

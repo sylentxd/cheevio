@@ -1,0 +1,22 @@
+/* Cheevio: flame.css. The flame with a face (js/flame.js), on index.html and 404.html. */
+
+.flame { display: block; width: 9.5rem; height: auto; margin: 0 auto 0.8rem; overflow: visible; }
+.fl-body { transform-box: fill-box; transform-origin: 50% 100%; animation: fl-sway 3.6s ease-in-out infinite; }
+.fl-shade { fill: #aa0030; opacity: .25; }
+.fl-eyes, .fl-dot { fill: #fff; }
+.fl-eyes { animation: fl-look 5s ease-in-out infinite; }
+.fl-line { fill: none; stroke: #fff; stroke-width: 13; stroke-linecap: round; stroke-linejoin: round; }
+.fl-blush { fill: #ff5c86; opacity: .7; }
+.fl-glass { fill: rgba(255, 255, 255, .12); stroke: #f2f2f2; stroke-width: 20; stroke-linecap: round; transform-box: fill-box; transform-origin: 50% 50%; animation: fl-search 5s ease-in-out infinite; }
+.fl-zzz text { fill: #ff8aa8; font: 700 90px system-ui, sans-serif; opacity: 0; animation: fl-zzz 3.6s ease-in-out infinite; }
+.fl-zzz text:nth-child(2) { animation-delay: .5s; } .fl-zzz text:nth-child(3) { animation-delay: 1s; }
+.flame--shy .fl-body { animation-name: fl-shiver; animation-duration: 2.8s; }
+@keyframes fl-sway { 50% { transform: rotate(2.5deg) scale(1.02, .98); } }
+@keyframes fl-shiver { 0%, 70%, 100% { transform: none; } 76%, 88% { transform: translateX(-9px); } 82%, 94% { transform: translateX(9px); } }
+@keyframes fl-look { 0%, 100% { transform: translateX(-26px); } 45%, 55% { transform: translateX(26px); } }
+@keyframes fl-search { 0%, 100% { transform: translate(-24px, 8px); } 50% { transform: translate(30px, -16px); } }
+@keyframes fl-zzz { 0% { opacity: 0; transform: translateY(20px); } 35%, 65% { opacity: 1; } 100% { opacity: 0; transform: translateY(-20px); } }
+@media (prefers-reduced-motion: reduce) {
+  .fl-body, .fl-eyes, .fl-glass, .fl-zzz text { animation: none; }
+  .fl-zzz text { opacity: 1; }
+}
