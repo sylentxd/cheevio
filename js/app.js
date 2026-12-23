@@ -5632,6 +5632,7 @@
     const TABS = [["overview", "Overview"], ...(self ? [["activity", "Activity"]] : []), ["cheevos", "Cheevos"],
       ...(steam || self ? [["steam", "Steam"]] : []), ["guestbook", "Guestbook", profile.commentsTotal ?? profile.comments.length], ["people", "People", profile.counts.followers]];
     function openTab(key, sub) {
+      const from = tabs.querySelector('[aria-pressed="true"]');
       for (const button of tabs.children) button.setAttribute("aria-pressed", String(button.dataset.tab === key));
       // In the address too: a link to this tab, and the same tab after a change or a reload.
       const params = new URLSearchParams(location.search);
@@ -5639,6 +5640,7 @@
       history.replaceState(history.state, "", `?${params}`);
       ({ overview: drawOverview, steam: drawSteam, cheevos: drawCheevos, activity: drawActivity, guestbook: drawGuestbook,
         people: () => drawPeople(sub) })[key]();
+      motion.switchTab(tabs, from, panel);
       if (sub) tabs.scrollIntoView({ behavior: "smooth", block: "start" });
     }
     for (const [key, label, count] of TABS) {

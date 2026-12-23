@@ -2,7 +2,8 @@
    How things on the page move: cards and progress bars as they come into view, the podium, a list put in another
    order, the small answers of the Play pages and the tier list, rare achievements that shimmer, a climb on the
    scoreboard, two profiles that clash, numbers that changed, a profile that burns off the home page's shelf, a cheevo
-   that unlocks, a level up, a finished group of cheevos, a new best, the hunting calendar and Wrapped.
+   that unlocks, a level up, a finished group of cheevos, a new best, the hunting calendar, Wrapped and a
+   hunter's tabs.
    js/app.js calls the ones in window.cheevio.motion; the rest watch what it draws. For visitors whose device asks
    for less movement, nothing here moves. */
 
@@ -88,6 +89,22 @@
     });
   }
 
+  /** A hunter's tabs come up one by one, and the numbers on them pop and count up. */
+  function raiseTabs(bar) {
+    const key = `tabs ${new URLSearchParams(location.search).get("p")}`;
+    if (shown.has(key)) return;
+    shown.add(key);
+    [...bar.children].forEach((tab, i) => {
+      tab.animate([{ opacity: 0, transform: "translateY(16px)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: 80 + i * 70, easing: EASE, fill: "backwards" });
+      const count = tab.querySelector(".social-tab-count");
+      if (!count) return;
+      const delay = 420 + i * 70;
+      count.animate([{ transform: "scale(0)" }, { transform: "scale(1.5)", background: "#ff2d62", color: "#fff", offset: 0.55 }, { transform: "none" }], { duration: 560, delay, easing: "ease-out", fill: "backwards" });
+      const last = Number(count.textContent);
+      if (last < 30) for (let n = 1; n <= last; n++) setTimeout(() => { count.textContent = n; }, delay + (n * 500) / last);   // (more: "1,234" just pops)
+    });
+  }
+
   // (An observer is told before the page is painted: nothing shows for a moment and then hides.)
   new MutationObserver((changes) => {
     if (reduced.matches) return;
@@ -97,6 +114,7 @@
       each(CARDS, (card) => { if (!waiting.has(card)) hold(card, cardKey(card), "to-come", watchCards); });
       each(".bar", (bar) => { if (!waiting.has(bar) && parseFloat(bar.firstElementChild?.style.width)) hold(bar, barKey(bar), "to-fill", watchBars); });
       each(".board-podium", raisePodium);
+      each(".social-tabs", raiseTabs);
       each(".calendar-grid", (grid) => {
         const key = `calendar ${page()}`;
         const gone = performance.now() - (calendars.get(key) ?? -Infinity);
@@ -513,5 +531,71 @@
     });
   }
 
-  window.cheevio.motion = { glide, flip, shake, land, spark, burst, climb, clash, roll, burn, unlock, levelUp, finishGroup, ablaze, unwrap };
+  const middle = (part, steps, options) => {
+    Object.assign(part.style, { transformBox: "fill-box", transformOrigin: "50% 50%" });
+    part.animate(steps, { easing: "ease-out", fill: "backwards", ...options });
+  };
+  const drawLine = (line, duration, delay = 0) => {
+    const long = line.getTotalLength();
+    line.animate([{ strokeDasharray: `${long} ${long}`, strokeDashoffset: long }, { strokeDasharray: `${long} ${long}`, strokeDashoffset: 0 }], { duration, delay, easing: "ease-in-out", fill: "backwards" });
+  };
+  // What each tab's icon does (its parts: js/app.js, TAB_ICONS).
+  const TAB_MOVES = {
+    overview: (icon, parts) => parts.forEach((part, i) => middle(part, [{ transform: `translate(${i % 3 ? 5 : -5}px, ${i < 2 ? -5 : 5}px) scale(.3)`, opacity: 0 }, { transform: "scale(1.15)", opacity: 1, offset: 0.7 }, { transform: "none", opacity: 1 }],
+      { duration: 420, delay: i * 80 })),
+    activity: (icon, [line]) => {
+      drawLine(line, 750);
+      icon.animate([{ transform: "none" }, { transform: "scale(1.3)" }, { transform: "none" }], { duration: 420, delay: 280, easing: "ease-out" });
+    },
+    cheevos: (icon) => {
+      icon.animate([{ transform: "none" }, { transform: "scale(1.15, .8)", offset: 0.18 }, { transform: "translateY(-9px) rotate(-12deg)", offset: 0.45 }, { transform: "translateY(-9px) rotate(10deg)", offset: 0.6 },
+        { transform: "scale(1.12, .86)", offset: 0.85 }, { transform: "none" }], { duration: 700, easing: "ease-out" });
+      after(300, icon, () => burst(icon, 12, 34, GOLD));
+    },
+    steam: (icon) => icon.animate([0, -14, 12, -10, 8, -4, 0].map((turn) => ({ transform: `rotate(${turn}deg)` })), { duration: 560, easing: "ease-out" }),
+    guestbook: (icon, [bubble, words]) => {
+      middle(bubble, [{ transform: "scale(.6)", opacity: 0 }, { transform: "scale(1.12)", opacity: 1, offset: 0.7 }, { transform: "none", opacity: 1 }], { duration: 320 });
+      drawLine(words, 700, 260);
+    },
+    people: (icon, [head, ...others]) => {
+      middle(head, [{ transform: "none" }, { transform: "translateY(-3px)" }, { transform: "none" }], { duration: 420 });
+      middle(others.at(-1), [{ transform: "translateX(-7px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 520, delay: 120 });
+    },
+  };
+  function moveIcon(tab) {
+    const icon = tab.querySelector("svg");
+    TAB_MOVES[tab.dataset.tab]?.(icon, [...icon.children]);
+  }
+  app.addEventListener("pointerover", (event) => {
+    if (reduced.matches || event.pointerType !== "mouse") return;
+    const tab = event.target.closest?.(".social-tab");
+    if (tab && !tab.contains(event.relatedTarget) && tab.getAttribute("aria-pressed") !== "true") moveIcon(tab);
+  });
+
+  const SLIDE_MS = 460;
+  /** A hunter's page: another tab was opened. The light glides there from tab `from`, its icon moves, and the page under it comes in from that side. */
+  function switchTab(bar, from, panel) {
+    const to = bar.querySelector('[aria-pressed="true"]');
+    if (reduced.matches || !from || from === to || !bar.isConnected) return;
+    moveIcon(to);
+    bar.querySelector(".social-tabs-light")?.remove();   // (still on its way to the one before)
+    const light = make("i", "social-tabs-light");
+    bar.classList.add("is-sliding");   // (before measuring: it makes the bar what the tabs are measured from)
+    const [a, b] = [from, to].map((tab) => ({ left: tab.offsetLeft, top: tab.offsetTop, width: tab.offsetWidth, height: tab.offsetHeight }));
+    const left = Math.min(a.left, b.left);
+    const both = { ...a, left, width: Math.max(a.left + a.width, b.left + b.width) - left };
+    const place = (box) => Object.fromEntries(Object.entries(box).map(([side, px]) => [side, `${px}px`]));
+    bar.appendChild(light);
+    light.animate([place(a), { ...place(both), offset: 0.42, easing: EASE }, place(b)], { duration: SLIDE_MS, easing: "cubic-bezier(.5, 0, .8, .4)", fill: "forwards" }).finished.then(() => {
+      if (!light.isConnected) return;
+      light.remove();
+      bar.classList.remove("is-sliding");
+    });
+    const root = document.documentElement;
+    root.classList.add("is-clashing");   // (nothing to scroll to on the sides)
+    panel.animate([{ transform: `translateX(${b.left > a.left ? 70 : -70}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 340, easing: EASE })
+      .finished.then(() => { if (!panel.getAnimations().length) root.classList.remove("is-clashing"); });   // (not while a quicker click still slides)
+  }
+
+  window.cheevio.motion = { glide, flip, shake, land, spark, burst, climb, clash, roll, burn, unlock, levelUp, finishGroup, ablaze, unwrap, switchTab };
 })();

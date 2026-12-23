@@ -4642,7 +4642,7 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .social-tab[aria-pressed="true"] { color: var(--text); font-weight: 600;
   background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 20%, transparent), color-mix(in srgb, var(--brand) 42%, transparent)); }
 .social-tab[aria-pressed="true"] svg { color: #ff5c86; }
-.social-tab[aria-pressed="true"]::after { content: ""; position: absolute; inset: auto 22% 0; height: 2px; border-radius: 2px;
+.social-tab[aria-pressed="true"]::after, .social-tabs-light::after { content: ""; position: absolute; inset: auto 22% 0; height: 2px; border-radius: 2px;
   background: linear-gradient(90deg, var(--brand), #ff5c86); box-shadow: 0 0 8px #ff5c86; }
 .social-tab-count { padding: 0.05rem 0.4rem; border-radius: 999px; background: rgba(255, 255, 255, 0.1); color: var(--text-soft); font-size: 0.68rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .social-overview { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1rem; align-items: start; }
@@ -5848,3 +5848,11 @@ html.is-clashing { overflow-x: clip; }
 .corner-flap { transform-origin: 40px 5px; }
 .corner-letter { position: absolute; left: 80%; bottom: 6.6rem; display: grid; gap: 0.1rem; width: min(15rem, calc(100vw - 8rem)); margin: 0; padding: 0.8rem 1rem; border: 1px solid rgba(255, 92, 134, 0.5); border-radius: 0.9rem; background: #17090e; box-shadow: 0 1rem 2.5rem #000; color: var(--text-soft); font-size: 0.82rem; line-height: 1.35; overflow-wrap: anywhere; transform-origin: 0 100%; }
 .corner-letter strong { color: var(--text); font-size: 0.95rem; }
+
+/* A hunter's tabs: the light on its way to the one just opened (motion.switchTab). */
+.social-tab svg { overflow: visible; }
+.social-tabs.is-sliding { position: relative; }
+.is-sliding .social-tab { z-index: 1; }
+.is-sliding .social-tab[aria-pressed="true"] { background: none; }
+.is-sliding .social-tab[aria-pressed="true"]::after { content: none; }
+.social-tabs-light { position: absolute; border-radius: 10px; background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 20%, transparent), color-mix(in srgb, var(--brand) 42%, transparent)); }
