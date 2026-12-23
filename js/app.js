@@ -16484,8 +16484,27 @@
 
   const hardWord = (hard) => (hard < 2.5 ? "Very easy" : hard < 4.5 ? "Easy" : hard < 6.5 ? "Medium" : hard < 8.5 ? "Hard" : "Very hard");
 
-  /** "How hard is it?": the votes, and your own when you have it perfect. */
-  function drawVotes(card, game, answer, perfect, voting = false) {
+  /** The numbers 1 to 10, `picked` pressed; `onPick(number)` on a click. */
+  function makeHardScale(picked, onPick) {
+    const scale = make("div", "hunt-scale");
+    scale.setAttribute("role", "group");
+    scale.setAttribute("aria-label", "How hard, from 1 (very easy) to 10 (very hard)");
+    for (let i = 1; i <= 10; i++) {
+      const button = make("button", "hunt-scale-button", String(i));
+      button.type = "button";
+      button.title = hardWord(i);
+      button.setAttribute("aria-pressed", String(i === picked));
+      button.addEventListener("click", () => {
+        for (const [n, other] of [...scale.children].entries()) other.setAttribute("aria-pressed", String(n + 1 === i));
+        onPick(i);
+      });
+      scale.appendChild(button);
+    }
+    return scale;
+  }
+
+  /** "How hard is it?": the votes, and your own when you have it perfect (voting: the form; picked: the number it starts with). */
+  function drawVotes(card, game, answer, perfect, voting = false, picked = answer.mine?.hard ?? 0) {
     const { count = 0, hard = 0, hours = 0 } = answer.votes ?? {};
     const mine = answer.mine ?? null;
     card.replaceChildren(make("h2", "hunt-card-title", "How hard is it?"));
@@ -16506,8 +16525,20 @@
     }
     const foot = make("p", "hunt-card-foot", count ? `${counted(count, "vote")} from hunters who perfected it.`
       : perfect ? "No votes yet. Be the first." : "No votes yet. Hunters who perfected it can vote.");
+    const ask = make("p", "hunt-ask", "You perfected it. How hard was it?");
+    // Not voted yet: the numbers right away; one picked opens the form, for the hours.
+    if (perfect && !voting && !mine) {
+      const status = make("p", "hunt-card-foot");
+      status.setAttribute("role", "status");
+      card.append(foot, ask, makeHardScale(0, (number) => {
+        if (!api.signedIn()) { status.textContent = "Sign in to Cheevio to vote."; return; }
+        drawVotes(card, game, answer, perfect, true, number);
+        card.querySelector(".hunt-hours")?.focus();
+      }), status);
+      return;
+    }
     if (perfect && !voting) {
-      const vote = make("button", `button button--small${mine ? "" : " button--primary"}`, mine ? `Your vote: ${mine.hard}/10, ${format.number(mine.hours)} h` : "You perfected it. Vote");
+      const vote = make("button", "button button--small", `Your vote: ${mine.hard}/10, ${format.number(mine.hours)} h`);
       vote.type = "button";
       vote.addEventListener("click", () => {
         if (!api.signedIn()) { foot.textContent = "Sign in to Cheevio to vote."; return; }
@@ -16520,25 +16551,14 @@
     if (!voting) { card.append(foot); return; }
 
     const form = make("form", "hunt-form");
-    let picked = mine?.hard ?? 0;
-    const scale = make("div", "hunt-scale");
-    scale.setAttribute("role", "group");
-    scale.setAttribute("aria-label", "How hard, from 1 to 10");
     const status = make("p", "hunt-card-foot");
     status.setAttribute("role", "status");
     const said = make("span", "hunt-form-said", picked ? hardWord(picked) : "1 is very easy, 10 is very hard");
-    for (let i = 1; i <= 10; i++) {
-      const button = make("button", "hunt-scale-button", String(i));
-      button.type = "button";
-      button.setAttribute("aria-pressed", String(i === picked));
-      button.addEventListener("click", () => {
-        picked = i;
-        said.textContent = hardWord(i);
-        status.textContent = "";
-        for (const [n, other] of [...scale.children].entries()) other.setAttribute("aria-pressed", String(n + 1 === i));
-      });
-      scale.appendChild(button);
-    }
+    const scale = makeHardScale(picked, (number) => {
+      picked = number;
+      said.textContent = hardWord(number);
+      status.textContent = "";
+    });
     const hoursLine = make("label", "hunt-form-line", "Hours to perfect it ");
     const hoursInput = make("input", "account-input hunt-hours");
     Object.assign(hoursInput, { type: "number", min: 1, max: 5000, step: 1, required: true, inputMode: "numeric", value: String(mine?.hours ?? (Math.min(5000, Math.round((game.playtime || 0) / 60)) || "")) });
@@ -16566,8 +16586,8 @@
       if (!picked) { status.textContent = "Pick a number from 1 to 10 first."; return; }
       send(picked, Math.round(Number(hoursInput.value)), save);
     });
-    form.append(scale, said, hoursLine, buttons, status);
-    card.appendChild(form);
+    form.append(ask, scale, said, hoursLine, buttons, status);
+    card.append(foot, form);
   }
 
   // Your plans: { <appid>: { steamid, name, by: "2027-01-31", from: Unix seconds, had: unlocked then } }.

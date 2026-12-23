@@ -1838,7 +1838,7 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .hunt-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 0.75rem; margin-top: 1.75rem; }
 .hunt-notes:empty { display: none; }
 .hunt-card { display: grid; align-content: start; justify-items: start; gap: 0.7rem; min-width: 0; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
-.hunt-card > .plan-bar, .hunt-card > .hunt-form, .hunt-card > .plan-head { width: 100%; }
+.hunt-card > .plan-bar, .hunt-card > .hunt-form, .hunt-card > .hunt-scale, .hunt-card > .plan-head { width: 100%; }
 .hunt-card-title { margin: 0; color: var(--text-soft); font-size: 0.9rem; font-weight: 500; }
 .hunt-card-foot { margin: 0; color: var(--text-muted); font-size: 0.8rem; line-height: 1.45; }
 .hunt-card-foot:empty { display: none; }
@@ -1850,11 +1850,12 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .hunt-meter { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; width: 100%; max-width: 18rem; }
 .hunt-meter span { height: 0.4rem; border-radius: 2px; background: var(--line); }
 .hunt-meter .is-on { background: var(--legendary); }
+.hunt-ask { margin: 0.2rem 0 -0.2rem; color: var(--text); font-size: 0.9rem; }
 .hunt-form { display: grid; gap: 0.7rem; }
 .hunt-form-said { margin: 0; color: var(--text-soft); font-size: 0.85rem; }
 .hunt-form-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; color: var(--text-soft); font-size: 0.85rem; }
 .hunt-hours { width: 6rem; }
-.hunt-scale { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 0.25rem; max-width: 24rem; }
+.hunt-scale { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 0.25rem; max-width: 26rem; }
 .hunt-scale-button { min-width: 0; height: 2.2rem; padding: 0; border: 1px solid var(--line-hover); border-radius: 8px; background: none; color: var(--text-soft); font: inherit; font-size: 0.85rem; cursor: pointer; }
 .hunt-scale-button:hover { color: var(--text); border-color: var(--text-muted); }
 .hunt-scale-button[aria-pressed="true"] { border-color: var(--legendary); background: rgba(245, 197, 66, 0.16); color: var(--legendary); font-weight: 700; }
