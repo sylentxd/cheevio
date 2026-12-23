@@ -20,7 +20,8 @@
      thanks     who thanked whom for the help with which game ("We did it": Helped N hunters on a profile)
      hunt_votes  how hard a game is (1 to 10) and the hours it took, by those who have it perfect: one per Steam profile
      hunt_missable  the achievements hunters who have them say can be missed: one mark per Steam profile
-     hunt_marks     the same for the other kinds (MARK_KINDS): "online" (needs other players), "gone" (can't be unlocked anymore)
+     hunt_marks     the same for the other kinds (MARK_KINDS): "online" (needs other players), "gone" (can't be unlocked anymore);
+                    and "works": this hunter unlocked it (created: when) after others said it's gone (noteStillWorks)
      warnings   the owner's warnings to an account (in its bell, and counted on the owner's page)
      account_notes  the owner's private notes on an account
      bin, binned  comments the owner deleted, for BIN_DAYS: one bin row a delete, and in binned each row it took
@@ -84,7 +85,7 @@
                                        (helped: { count, mine }; has: true when its writer has the achievement, and you may see that)
      ach-counts { appid }           → { counts }   (public) how many comments each of a game's achievements has: { <ach_id>: n }
      hunt-notes { appid }           → { votes: { count, hard, hours }, mine: { hard, hours } or null, missable: { <ach_id>: { count, mine } },
-                                       marks: { online: (as missable), gone: (its count is 0 until GONE_SHOWN hunters say so) } }
+                                       marks: { online: (as missable), gone: (its count is 0 until GONE_SHOWN hunters say so: see marksOf) } }
                                        (public) what hunters say about a game: how hard (the average), the hours to perfect it (the middle vote),
                                        and what can be missed
      comments-older { name, before } → { comments, left, before }   (public) a guestbook's entries before that one (COMMENTS_SHOWN
@@ -97,7 +98,7 @@
      ach-comment-helped { id, on }  → { helped }   "This helped me", on someone else's: the most helpful come first
      hunt-vote { appid, hard, hours } → { votes, mine }   your vote on a game you have perfect (checked by accounts.js: huntOk); hard 0: taken back
      hunt-miss { appid, ach_id, on, kind } → { mark: { count, mine } }   "this can be missed" (or another of MARK_KINDS), or taken back:
-                                       on an achievement you have, "gone" on any of a game you own (huntOk too)
+                                       on an achievement you have, "gone" on any of a game you play (huntOk too)
    @name in a comment's text tells that account (a notification): at most MENTIONS_MAX names, read when the comment is written or edited.
    The profile (your own), follow, friend-add, friend-remove, comment, comment-react, react, help-offer and alerts answers may carry `earned`: the ids of the cheevos
    about two accounts that you have earned (js/app.js unlocks them: noteEarned).
@@ -127,7 +128,13 @@ const BIN_SHOWN = 2;          // the words of this many of them are listed
 const HOURS_MAX = 5000;       // a vote on the hours a game took
 const MARKS_A_DAY = 100;      // "this can be missed" and the other marks, by one account
 const MARK_KINDS = ["miss", "online", "gone"];   // can be missed (in hunt_missable), needs other players, can't be unlocked anymore
-const GONE_SHOWN = 3;         // hunters who must say "can't be unlocked anymore" before anyone sees it (the page's words say 3 too)
+const GONE_SHOWN = 5;         // hunters who must say "can't be unlocked anymore" before anyone sees it (the page's words say 5 too)
+// So "gone" stays true: said only by an account at least this old, about so many achievements a day, not by who unlocked it
+// lately; it counts for a year (say it again to renew it), and each hunter who unlocks it meanwhile takes one away.
+const GONE_ACCOUNT_AGE = 7 * 86400;
+const GONE_A_DAY = 5;
+const GONE_LATELY = 90 * 86400;
+const GONE_LASTS = 365 * 86400;
 const CHAT_MAX = 500;         // characters in a help chat's message (js/app.js: CHAT_MAX is the same)
 const CHAT_DAYS = 30;         // a help chat goes this long after its last message
 const CHAT_SHOWN = 200;       // messages of one listed, the latest
@@ -1910,16 +1917,54 @@ export const socialMethods = {
   huntNotes(body, me) {
     const appid = gameId(body.appid);
     if (!appid) return { status: 400, body: { error: "No game given." } };
-    const missable = {};
-    for (const row of this.sql.exec("SELECT ach_id, COUNT(*) AS n, MAX(account = ?) AS mine FROM hunt_missable WHERE appid = ? GROUP BY ach_id", me?.id ?? "", appid).toArray()) {
-      missable[row.ach_id] = { count: row.n, mine: Boolean(row.mine) };
+    const { gone, miss, online, said } = this.marksOf(appid, me);
+    const answer = { body: { votes: this.huntVotes(appid), mine: this.huntVoteOf(appid, me), missable: miss, marks: { online, gone } } };
+    if (me?.steamid && said) answer.goneCheck = { steamid: me.steamid, appid };   // (accounts.js: did they unlock one since?)
+    return answer;
+  },
+
+  /**
+   * A game's marks: { miss, online, gone: { <ach_id>: { count, mine } }, said: whether anyone's "gone" counts now }.
+   * Frozen accounts' don't count. "gone": see GONE_LASTS; under GONE_SHOWN its count is 0, so a few can't scare others off.
+   */
+  marksOf(appid, me, now = Math.floor(Date.now() / 1000)) {
+    const marks = { miss: {}, online: {}, gone: {}, said: false };
+    const from = now - GONE_LASTS;
+    const rows = this.sql.exec(`SELECT m.ach_id, m.kind, COUNT(*) AS n, MAX(m.account = ?1) AS mine FROM (
+        SELECT ach_id, 'miss' AS kind, account FROM hunt_missable WHERE appid = ?2
+        UNION ALL SELECT ach_id, kind, account FROM hunt_marks w WHERE appid = ?2 AND (kind = 'online' OR (kind = 'gone' AND created > ?3)
+          OR (kind = 'works' AND created > (SELECT MIN(created) FROM hunt_marks g WHERE g.appid = ?2 AND g.ach_id = w.ach_id AND g.kind = 'gone' AND g.created > ?3)))
+      ) m JOIN accounts a ON a.id = m.account WHERE COALESCE(a.frozen, 0) = 0 GROUP BY m.ach_id, m.kind`, me?.id ?? "", appid, from).toArray();
+    const works = Object.fromEntries(rows.filter((row) => row.kind === "works").map((row) => [row.ach_id, row.n]));
+    for (const { ach_id, kind, n, mine } of rows) {
+      if (!marks[kind]) continue;
+      const left = kind === "gone" ? n - (works[ach_id] ?? 0) : n;
+      const mark = { count: kind === "gone" && left < GONE_SHOWN ? 0 : left, mine: Boolean(mine) };
+      if (kind === "gone") marks.said = true;
+      if (mark.count || mark.mine) marks[kind][ach_id] = mark;
     }
-    const marks = { online: {}, gone: {} };
-    for (const row of this.sql.exec("SELECT ach_id, kind, COUNT(*) AS n, MAX(account = ?) AS mine FROM hunt_marks WHERE appid = ? GROUP BY ach_id, kind", me?.id ?? "", appid).toArray()) {
-      const mark = { count: this.shownMarks(row.kind, row.n), mine: Boolean(row.mine) };
-      if (marks[row.kind] && (mark.count || mark.mine)) marks[row.kind][row.ach_id] = mark;
+    return marks;
+  },
+
+  /**
+   * A verified hunter's unlocks in a game ({ <ach_id>: when }), as Cheevio's own copy has them: one made after someone said that
+   * achievement is gone is noted ("works"), and takes one away; their own "gone" on it goes. The marks then, or null when nothing changed.
+   */
+  async noteStillWorks(steamid, appid, unlocks) {
+    const me = this.sql.exec("SELECT * FROM accounts WHERE steamid = ?", steamid).toArray()[0];
+    if (!me || me.frozen) return null;
+    const from = Math.floor(Date.now() / 1000) - GONE_LASTS;
+    let changed = false;
+    for (const { ach_id, since } of this.sql.exec("SELECT ach_id, MIN(created) AS since FROM hunt_marks WHERE appid = ? AND kind = 'gone' AND created > ? GROUP BY ach_id", appid, from).toArray()) {
+      const at = unlocks[ach_id];
+      if (!(at > since) || this.count("SELECT COUNT(*) AS n FROM hunt_marks WHERE appid = ? AND ach_id = ? AND kind = 'works' AND steamid = ?", appid, ach_id, steamid)) continue;
+      this.sql.exec("DELETE FROM hunt_marks WHERE appid = ? AND ach_id = ? AND kind = 'gone' AND steamid = ? AND created < ?", appid, ach_id, steamid, at);
+      this.sql.exec("INSERT OR REPLACE INTO hunt_marks (appid, ach_id, kind, steamid, account, created) VALUES (?, ?, 'works', ?, ?, ?)", appid, ach_id, steamid, me.id, at);
+      changed = true;
     }
-    return { body: { votes: this.huntVotes(appid), mine: this.huntVoteOf(appid, me), missable, marks } };
+    if (!changed) return null;
+    const { online, gone } = this.marksOf(appid, me);
+    return { online, gone };
   },
 
   huntVote(me, body, now) {
@@ -1939,9 +1984,6 @@ export const socialMethods = {
     return { body: { votes: this.huntVotes(appid), mine: this.huntVoteOf(appid, me) } };
   },
 
-  /** How many hunters a mark is said to have: "gone" says none until enough of them agree, so one can't scare others off. */
-  shownMarks: (kind, count) => (kind === "gone" && count < GONE_SHOWN ? 0 : count),
-
   huntMiss(me, body, now) {
     const kind = body.kind ?? "miss";   // (none: a page from before the other kinds)
     if (!MARK_KINDS.includes(kind)) return { status: 400, body: { error: "No such mark." } };
@@ -1953,8 +1995,17 @@ export const socialMethods = {
     if (body.on) {
       if (!me.steamid) return { status: 403, body: { error: "Link your Steam profile to your Cheevio account first, on your profile page." } };
       if (!body.huntOk) {
-        return { status: 403, body: { error: kind === "gone" ? "Only hunters who play this game can say so. Just started? Refresh your profile and try again."
+        return { status: 403, body: { error: kind === "gone" ? "Only hunters with an achievement in this game can say so. Just got one? Refresh your profile and try again."
           : "Only hunters who have this achievement can mark it. Just got it? Refresh your profile and try again." } };
+      }
+      if (kind === "gone") {
+        if (body.unlockedAt > now - GONE_LATELY) return { status: 403, body: { error: "You unlocked this one lately, so it still works." } };
+        if (now - me.created < GONE_ACCOUNT_AGE) return { status: 403, body: { error: "Your Cheevio account is too new for this one. Try again when it's a week old." } };
+        if (this.count("SELECT COUNT(*) AS n FROM hunt_marks WHERE account = ? AND kind = 'gone' AND created > ?", me.id, now - 86400) >= GONE_A_DAY) {
+          return { status: 429, body: { error: `You can say this about ${GONE_A_DAY} achievements a day. Try again tomorrow.` } };
+        }
+        // (Their own unlock from before doesn't speak against them any more.)
+        this.sql.exec("DELETE FROM hunt_marks WHERE appid = ? AND ach_id = ? AND kind = 'works' AND steamid = ?", appid, achId, me.steamid);
       }
       if (this.count("SELECT COUNT(*) AS n FROM hunt_missable WHERE account = ? AND created > ?", me.id, now - 86400)
         + this.count("SELECT COUNT(*) AS n FROM hunt_marks WHERE account = ? AND created > ?", me.id, now - 86400) >= MARKS_A_DAY) {
@@ -1963,9 +2014,7 @@ export const socialMethods = {
       if (kind === "miss") this.sql.exec("INSERT OR REPLACE INTO hunt_missable (appid, ach_id, steamid, account, created) VALUES (?, ?, ?, ?, ?)", appid, achId, me.steamid, me.id, now);
       else this.sql.exec("INSERT OR REPLACE INTO hunt_marks (appid, ach_id, kind, steamid, account, created) VALUES (?, ?, ?, ?, ?, ?)", appid, achId, kind, me.steamid, me.id, now);
     }
-    const count = this.shownMarks(kind, kind === "miss" ? this.count("SELECT COUNT(*) AS n FROM hunt_missable WHERE appid = ? AND ach_id = ?", appid, achId)
-      : this.count("SELECT COUNT(*) AS n FROM hunt_marks WHERE appid = ? AND ach_id = ? AND kind = ?", appid, achId, kind));
-    return { body: { mark: { count, mine: Boolean(body.on) } } };
+    return { body: { mark: this.marksOf(appid, me, now)[kind][achId] ?? { count: 0, mine: false } } };
   },
 
   /** The accounts @named in a comment's text (at most MENTIONS_MAX, not the writer): their ids. */

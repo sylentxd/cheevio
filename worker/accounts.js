@@ -118,6 +118,7 @@ const LOCK_MAX = 15 * 60;
  *                              perfects: [{ appid, at }], perfectAll: [{ appid, at }], rarity: { got, rare }, unrated }
  *                              (or null; hunting may be null)
  *   steamProgress(id, appids) { <appid>: { got, total } }: their progress in those games, as kept
+ *   unlocks(id, appid)       { <achievement id>: when } they have in that game, as kept (null: not kept)
  *   rate(id)                 rates that player's kept games that aren't yet, after the answer (for rarity)
  *   honours(id)              { champion, championFor, medals: [gold, silver, bronze] }: whichever they have
  *   games(appids)            { <appid>: { name, header } }
@@ -206,18 +207,22 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     delete body.checks;
     delete body.perfectOk;
     delete body.huntOk;
+    delete body.unlockedAt;
     // A vote on how hard a game is, or "this can be missed": only by who has it perfect, or has that achievement, going by
     // Cheevio's own copy of their linked Steam profile's games. (Taking one back needs no check.) "Can't be unlocked
-    // anymore" (gone): by anyone whose copy has the game, as those stuck on it don't have it.
+    // anymore" (gone): by anyone with an achievement in the game, as those stuck on this one don't have it.
     if ((action === "hunt-vote" && body.hard !== 0) || (action === "hunt-miss" && body.on)) {
       const appid = Number(body.appid);
       const { steamid } = (await store.act("my-games", {}, { origin, rpID, token, badge: "" })).body ?? {};
       if (steamid && Number.isInteger(appid) && appid > 0) {
-        const found = await Promise.resolve(action === "hunt-vote" ? helpers.perfected?.(steamid, [appid]) : helpers.steamProgress?.(steamid, [appid]))
+        const gone = action === "hunt-miss" && body.kind === "gone";
+        const found = await Promise.resolve(action === "hunt-vote" ? helpers.perfected?.(steamid, [appid])
+          : gone ? Promise.resolve(helpers.unlocks?.(steamid, appid)).then((unlocks) => unlocks ?? {}) : helpers.steamProgress?.(steamid, [appid]))
           .catch((error) => { trouble("hunt votes:", error); return null; });
         if (!found) return json({ error: "Couldn't check your Steam games just now. Try again in a minute." }, 502, headers);
         body.huntOk = action === "hunt-vote" ? appid in found
-          : body.kind === "gone" ? appid in found : Boolean(found[appid]?.have?.includes(String(body.ach_id ?? "")));
+          : gone ? Object.keys(found).length > 0 : Boolean(found[appid]?.have?.includes(String(body.ach_id ?? "")));
+        if (gone) body.unlockedAt = found[String(body.ach_id ?? "")] ?? 0;
       }
     }
     if (action === "save" && body.data?.feats?.unlocked && Object.keys(body.data.feats.unlocked).some((id) => STEAM_CHECKS[id])) {
@@ -252,6 +257,12 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     }
     if (action === "delete" && answer.body?.hunter) await helpers.dropHunter?.(answer.body.hunter);
     if (action === "profile" && answer.body?.profile && (!answer.status || answer.status === 200)) await freshenProfile(store, answer.body.profile, helpers);
+    // Someone looks at a game with achievements said to be gone: if they unlocked one since, that says it isn't (social.js: noteStillWorks).
+    if (answer.goneCheck) {
+      const { steamid, appid } = answer.goneCheck;
+      const unlocks = await Promise.resolve(helpers.unlocks?.(steamid, appid)).catch(() => null);
+      if (unlocks) answer.body.marks = await store.noteStillWorks(steamid, appid, unlocks).catch((error) => { trouble("still works:", error); return null; }) ?? answer.body.marks;
+    }
     if (answer.unlocked) await markUnlocked(answer.body, answer.unlocked, helpers);
     // Who has which of the game's achievements, among the app's friends (as Cheevio last loaded their games).
     if (answer.friendSteam) {

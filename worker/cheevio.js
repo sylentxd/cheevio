@@ -543,6 +543,8 @@ export default {
         xpFacts: (steamid) => xpFacts(steamid, env, ctx),
         // Their progress in some games ("Hunting right now"): { <appid>: { got, total } }.
         steamProgress: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).progressOf(appids) : null),
+        // What they have in one game, and since when (for "can't be unlocked anymore").
+        unlocks: (steamid, appid) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).unlocksOf(appid) : null),
         // Rate their kept games that aren't yet (see rateKept), after the answer.
         rate: (steamid) => ctx.waitUntil(rateKept(steamid, env, ctx).catch((error) => trouble("rating:", error))),
         // Their weekly challenge honours: { champion, championFor, medals } (whichever they have).
@@ -4064,6 +4066,13 @@ export class AchievementStore extends DurableObject {
       out[appid] = { got: have.length, total: row.total, have };
     }
     return out;
+  }
+
+  /** What they have in one game, as kept: { <achievement id>: when (Unix seconds; 0: Steam didn't say) }; null when it isn't kept. */
+  async unlocksOf(appid) {
+    const row = this.sql.exec("SELECT data FROM games WHERE appid = ?", appid).toArray()[0];
+    if (!row) return null;
+    return Object.fromEntries(JSON.parse(row.data || "[]").filter((item) => item.achieved).map((item) => [String(item.id), item.time || 0]));
   }
 
   /** Used now: delete it all STORE_DAYS from now (moved on by each use, at most once a day). */

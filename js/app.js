@@ -16425,9 +16425,9 @@
   const markOf = (item, kind) => missable.marks[kind]?.[item.id];
   const WARN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 20h18.4Z"/><path d="M12 10.5v4M12 17.3v.1"/></svg>';
   // What hunters can say about an achievement, the worst first: { id, label, does: after "3 achievements here", one: after "1" (when it differs) }.
-  // "gone" may be said without having it (worker/accounts.js), and shows once 3 hunters did (worker/social.js: GONE_SHOWN).
+  // "gone" may be said without having it (worker/accounts.js), and shows once 5 hunters did (worker/social.js: GONE_SHOWN).
   const MARK_KINDS = [
-    { id: "gone", label: "Can't be unlocked anymore", does: "can't be unlocked anymore", note: "Shows once 3 hunters say so",
+    { id: "gone", label: "Can't be unlocked anymore", does: "can't be unlocked anymore", note: "Shows once 5 hunters say so",
       icon: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m5.8 5.8 12.4 12.4"/></svg>' },
     { id: "miss", label: "Can be missed", does: "can be missed", icon: WARN_ICON },
     { id: "online", label: "Needs other players", does: "need other players", one: "needs other players",
