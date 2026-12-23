@@ -116,8 +116,8 @@ img.is-broken { visibility: hidden; }
   min-height: 4.75rem;
   padding: 1.1rem clamp(1rem, 3vw, 2.75rem);
   border-bottom: 1px solid var(--line);
-  --line: #37373d;   /* (its buttons' outlines: the page's own don't show on this grey) */
-  background: #18181b;
+  --line: #2a2a2e;   /* (its buttons' outlines: the page's own don't show on this grey) */
+  background: #0b0b0c;
 }
 .logo { display: inline-flex; text-decoration: none; font-size: 1.75rem; }
 /* On a wide window the logo has its own corner of the bar: dark red, with a slanted edge. (Drawn behind the logo,
