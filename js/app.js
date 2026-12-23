@@ -1335,15 +1335,28 @@
     }
   }
 
-  // You Spin Me Round: a click on the logo's "o" (the flame) wakes it: it looks around and winks (js/flame-life.js).
+  // Wink Wink: a click on the logo's "o" (the flame) wakes it: it looks around and winks (js/flame-life.js).
   // Not a click for the counted ones (LOGO_UNLOCKS); one wink at a time.
   async function wakeLogo(svg) {
     if (svg.classList.contains("hero-lockup--awake")) return;
     svg.classList.add("hero-lockup--awake");
     await flameLife.wink(svg);
     svg.classList.remove("hero-lockup--awake");
-    unlockSite("you-spin-me-round");
+    unlockSite("wink-wink");
   }
+
+  // What happens with the flame (js/flame-life.js says so with a "cheevio-flame" event).
+  const FLAME_FEATS = { dizzy: "you-spin-me-round", woken: "rise-and-shine", gentle: "handle-with-care", back: "old-flame", waited: "slow-burn",
+    across: "fus-ro-dah", sweat: "under-pressure", faint: "lights-out" };
+  const FLAME_WAYS = ["nap", "visit", "peek", "wait", "night", "nerves", "party", "back", "rain"];   // the ways to meet it: Fireborn
+  document.addEventListener("cheevio-flame", ({ detail }) => {
+    if (FLAME_FEATS[detail]) unlockSite(FLAME_FEATS[detail]);
+    if (!FLAME_WAYS.includes(detail)) return;
+    const state = siteState();
+    const met = [...new Set([...(state.flameMet ?? []), detail])];
+    if (met.length !== state.flameMet?.length) memory.set(SITE_KEY, { ...state, flameMet: met });
+    if (met.length >= FLAME_WAYS.length) unlockSite("fireborn");
+  });
 
   // The logo's hidden site achievements (SITE_ACHIEVEMENTS): clicks in one visit → the achievement.
   const LOGO_UNLOCKS = { 10: "curious", 30: "grinder", 69: "nice", 100: "cookie-clicker" };
@@ -1407,7 +1420,18 @@
     ["grinder", "Grinder", "30 logo clicks. Sadly, this one doesn't count towards your Hunt Score.", true, true],
     ["nice", "69 clicks", "Nice.", true, true],
     ["cookie-clicker", "Cookie Clicker Enthusiast", "Clicked the Cheevio logo 100 times. Are you okay?", true, true],
-    ["you-spin-me-round", "You Spin Me Round", "Clicked the o in the Cheevio logo. It winked back.", true, false],
+    ["you-spin-me-round", "You Spin Me Round", "Threw the flame so hard its head was spinning.", true, false],
+    // (The flame's own, js/flame-life.js: noteFlame, below. Wink Wink: wakeLogo. Extinguished: showSettings.)
+    ["wink-wink", "Wink Wink", "Clicked the o in the Cheevio logo. It winked back.", true, false],
+    ["rise-and-shine", "Rise and Shine", "Poked the sleeping flame awake.", false, false],
+    ["handle-with-care", "Handle With Care", "Picked up the flame, and put it down gently.", false, false],
+    ["old-flame", "Old Flame", "The flame welcomed you back after 3 days or more away. It missed you.", false, false],
+    ["slow-burn", "Slow Burn", "Waited so long for a page that the flame fell asleep.", false, false],
+    ["fus-ro-dah", "Fus Ro Dah", "Threw the flame from one side of the window to the other.", true, false],
+    ["under-pressure", "Under Pressure", "Made the flame sweat its hardest: a streak of 6 in Higher or lower.", true, false],
+    ["lights-out", "Lights Out", "Lost a streak of 10 or more in Higher or lower. The flame fainted.", true, true],
+    ["extinguished", "Extinguished", "Turned the flame off in Settings. Cold.", true, false],
+    ["fireborn", "Fireborn", "Met the flame in 9 different ways: asleep, in the rain, at a party…", false, true, 9],
     ["among-the-best", "Among the Best", "Made the top 10 of your country's scoreboard.", false, false],
     ["very-best", "The Very Best", "Number one in your country. Like no one ever was.", false, true],
     ["home-alone", "Home Alone", "The only hunter on Cheevio right now.", true, false],
@@ -1729,7 +1753,12 @@
     "psychosis": "They're hiring test subjects.",
     "say-my-name": "You're goddamn right.",
     "gta": "San Andreas. You still know it by heart.",
-    "you-spin-me-round": "One letter in the logo is only pretending to be asleep.",
+    "you-spin-me-round": "It said pick me up. It didn't say gently.",
+    "wink-wink": "One letter in the logo is only pretending to be asleep.",
+    "fus-ro-dah": "A shout would do it. So would a good throw.",
+    "under-pressure": "Somebody can't watch you win. Higher or lower?",
+    "lights-out": "The longer you win, the harder it falls.",
+    "extinguished": "There's a switch for everything.",
     "silent-night": "Some unlocks happen after bedtime.",
     "right-click": "There's another button on your mouse.",
     "paper-trail": "Some people still like it on paper.",
@@ -1761,9 +1790,10 @@
     ["Visits and time", "regular loyal carry-on this-is-the-way sixty-six-days ithaca touch-grass weekend-off morning-coffee night-owl devils-hour "
       + "samurai high-noon patient-zero five-nights friday-13 ho-ho-ho new-year summer-sale early-adopter anniversary home-alone group-activity "
       + "blake tread-lightly offline-mode shift-tab"],
-    ["Secrets", "curious grinder nice cookie-clicker you-spin-me-round meow dont-press gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
+    ["Secrets", "curious grinder nice cookie-clicker meow dont-press gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
       + "gravity quick-draw hello-there is-anyone-there coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
       + "keyboard-warrior flowers psychosis amaze snake tails you-bored right-click paper-trail leet"],
+    ["The flame", "you-spin-me-round wink-wink rise-and-shine handle-with-care old-flame slow-burn fus-ro-dah under-pressure lights-out extinguished fireborn"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking deal-hunter"],
     ["Companion app", "second-screen sync-or-swim target-acquired called-it silent-night dear-diary do-not-disturb overtime high-five"],
     ["The Cheevio level", LEVEL_MILESTONES.map((n) => `level-${n}`).join(" ")],
@@ -1803,7 +1833,8 @@
   const steamProven = () => api.signedIn() && Boolean(myProfile()?.steamid) && memory.get("cheevio.accountSteam") === myProfile().steamid;
   // Added in the last batch: "New" on the cheevos page even for a browser that never had a list of the known ones.
   const FEATS_RECENT = ["snake", "tails", "peaceful-life", "five-more-minutes", "half-a-day", "nice-run", "welcome-back",
-    "one-more-turn", "triple-digits", "honest-work", "year-of-my-life", "wrong-button", "no-thoughts", "you-spin-me-round"];
+    "one-more-turn", "triple-digits", "honest-work", "year-of-my-life", "wrong-button", "no-thoughts", "you-spin-me-round",
+    "wink-wink", "rise-and-shine", "handle-with-care", "old-flame", "slow-burn", "fus-ro-dah", "under-pressure", "lights-out", "extinguished", "fireborn"];
   const DRG_APPID = 548430;   // Deep Rock Galactic (Found Carl!)
   const OWNER_STEAMID = "76561198236452270";   // Sylent ([REDACTED])
   const recentOpens = [];   // [steamid, when] of the profiles opened in the last minute (Speedrunner)
@@ -1975,6 +2006,7 @@
       case "detective": return [state.games.length, 25];
       case "dark-passenger": return [state.reveals || 0, 25];
       case "business-card": return [state.shares || 0, 5];
+      case "fireborn": return [(state.flameMet ?? []).length, FLAME_WAYS.length];
       case "spin-doctor": return [state.wheelSpins || 0, 25];
       case "dj": return [state.wheelSoundSpins || 0, 10];
       case "globetrotter": return [state.countries.length, 10];
@@ -10484,7 +10516,7 @@
     flames.type = "checkbox";
     flames.checked = flameLife.on();
     flames.setAttribute("aria-label", "The flame");
-    flames.addEventListener("change", () => { setSetting(flameLife.KEY, flames.checked ? "on" : "off"); if (!flames.checked) flameLife.away(); });
+    flames.addEventListener("change", () => { setSetting(flameLife.KEY, flames.checked ? "on" : "off"); if (!flames.checked) { flameLife.away(); unlockSite("extinguished"); } });
     const orders = [LIST_KEY, GAME_SORT_KEY, FEATS_FILTER_KEY, FEATS_SORT_KEY];
     const changed = orders.some((key) => memory.get(key) != null);
     section("Display",

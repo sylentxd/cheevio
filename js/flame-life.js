@@ -22,6 +22,8 @@
   /** Whether it shows itself now: `chance` in 1, and never soon after the last time. */
   const lucky = (chance) => on() && !reduced.matches && Date.now() - (Number(memory.get(SEEN_KEY, 0)) || 0) > PAUSE_MS && Math.random() < chance;
   const seen = () => memory.set(SEEN_KEY, Date.now());
+  /** Something happened with it, for the cheevos (js/app.js: FLAME_FEATS, FLAME_WAYS). */
+  const tell = (what) => document.dispatchEvent(new CustomEvent("cheevio-flame", { detail: what }));
 
   // --- In the corner ----------------------------------------------------------------------------------
 
@@ -86,6 +88,7 @@
     if (!lucky(1 / 3)) return;   // (not this time: maybe the next time nobody's there)
     sleeper = comeUp("sleep", { className: "corner--asleep" });
     if (!sleeper) return;   // (something else is there)
+    tell("nap");
     let pokes = 0;
     const box = sleeper;
     grabbable(box, () => { sleeper = null; clearTimeout(stirring); stirring = 0; });
@@ -100,6 +103,7 @@
       } else if (pokes === 2) {
         draw(box, "awake");
         say(box, "Hey! I was dreaming of 100%.");
+        tell("woken");
         hop(box);
         stirring = setTimeout(wakeUp, 2 * STIRS_MS);
       } else if (pokes === 3) {
@@ -163,6 +167,7 @@
     let x = 0, y = 0, speedX = 0, speedY = 0, tilt = 0, squash = 0;   // x, y: from there
     let press = null;    // the finger or mouse on it: { x, y (where on the screen), dx, dy, at, moved }
     let landing = 0;     // the hardest bump of this throw
+    let from = 0;        // the side it was thrown from: -1 left, 1 right, 0 neither
     let moving = false;
     let last = 0;
     let bored = 0;
@@ -195,6 +200,7 @@
       tilt = squash = 0;
       paint();
       const dizzy = landing > HARD;
+      tell(dizzy ? "dizzy" : "gentle");
       draw(box, dizzy ? "lost" : "awake", dizzy ? STARS : "");
       speak(dizzy ? "Whoa. Everything's spinning." : "Gentle. Thank you.");
       if (dizzy) setTimeout(() => { if (!press && !moving && corner === box) { draw(box, "awake"); speak("Again!"); } }, 3000);
@@ -216,6 +222,8 @@
         if (x < -home.left || x > right) {
           x = Math.max(-home.left, Math.min(right, x));
           landing = Math.max(landing, Math.abs(speedX));
+          if (from === (x < 0 ? 1 : -1)) tell("across");
+          from = 0;
           speedX *= -0.65;
         }
         if (y < -home.top) { y = -home.top; speedY = Math.abs(speedY) * 0.5; }
@@ -266,6 +274,9 @@
       if (performance.now() - press.at > 90) speedX = speedY = 0;   // (held still, then let go)
       press = null;
       box.classList.remove("corner--held");
+      const place = body.getBoundingClientRect();
+      const share = (place.x + place.width / 2) / document.documentElement.clientWidth;
+      from = share < 1 / 3 ? -1 : share > 2 / 3 ? 1 : 0;
       speedX = Math.max(-FASTEST, Math.min(FASTEST, speedX));
       speedY = Math.max(-FASTEST, Math.min(FASTEST, speedY));
     };
@@ -278,7 +289,9 @@
   function dropBy() {
     if (document.hidden || document.querySelector("dialog[open]") || document.activeElement?.matches("input, textarea") || !lucky(1 / 3)) return;
     const box = comeUp("awake", { words: "Go on, pick me up." });
-    if (box) grabbable(box).stays(12000);
+    if (!box) return;
+    tell("visit");
+    grabbable(box).stays(12000);
   }
   setTimeout(dropBy, (1 + Math.random() * 5) * 60 * 1000);   // once a visit at most, 1 to 6 minutes in
 
@@ -301,7 +314,9 @@
     const days = Math.floor((now - last) / DAY_MS);
     if (last && days >= AWAY_DAYS) {
       const box = comeUp("awake", { extra: ARM, words: `Welcome back! ${days} days without you.` });
-      if (box) goDown(box, 6500);
+      if (!box) return;
+      tell("back");
+      goDown(box, 6500);
       return;
     }
     const night = now.toDateString();
@@ -311,7 +326,9 @@
     if (Math.random() < 0.5) return void campfire();
     const time = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     const box = comeUp("sleep", { extra: HATS.night, words: `It's ${time}. One more game?` });
-    if (box) goDown(box, 7000);
+    if (!box) return;
+    tell("night");
+    goDown(box, 7000);
   }, 2500);
 
   /** Your own profile, opened (js/app.js: showLoadedProfile): its Steam birthday, for the visits to come too. */
@@ -364,6 +381,7 @@
   async function campfire() {
     const box = comeUp("awake", { className: "corner--camp" });
     if (!box) return;
+    tell("night");
     const scene = make("div", "camp");
     scene.innerHTML = '<svg viewBox="0 0 300 130" aria-hidden="true"><path d="M178 122l74 -20M178 102l74 20" stroke="#6b4226" stroke-width="12" stroke-linecap="round"/>'
       + '<path class="corner-lit" d="M215 112c-34 0 -34 -34 -14 -62c2 12 8 14 12 6c2 -16 0 -26 8 -38c4 26 34 40 26 72c-4 16 -16 22 -32 22Z" fill="#ff7a1a"/><path class="corner-lit" d="M216 112c-18 0 -20 -20 -6 -38c4 8 8 4 8 -6c14 14 24 44 -2 44Z" fill="#ffd05c"/>'
@@ -416,6 +434,7 @@
     const box = comeUp("awake", { extra: HATS.party, words: "Perfect! Every single one." });
     if (!box) return;
     memory.set(PARTY_KEY, [...had, appid].slice(-50));
+    tell("party");
     await wait(800);
     const place = box.getBoundingClientRect();
     throwConfetti(place.left + place.width / 2, place.top + 30);
@@ -446,6 +465,7 @@
     if (!on()) return;
     wet = comeUp("shy", { words: "No internet. I'll wait here.", className: "corner--wet" });
     wet.querySelector(".flame").insertAdjacentHTML("beforeend", CLOUD);   // our own SVG
+    tell("rain");
   });
   window.addEventListener("online", () => {
     if (!wet) return;
@@ -467,6 +487,7 @@
     peeked.add(location.search);
     if (!lucky(1 / 4)) return;
     seen();
+    tell("peek");
     const box = make("div", "flame-peek");
     box.setAttribute("aria-hidden", "true");
     box.innerHTML = flame("awake");   // our own SVG
@@ -485,7 +506,7 @@
   /** A wait that takes long: the flame takes the ring's place, with a word under the page's own. */
   async function waitAlong(line) {
     if (!on() || Math.random() > 0.5) return;   // (every other time)
-    const tell = make("span", "loading-aside");
+    const aside = make("span", "loading-aside");
     const box = make("span", "loading-flame");
     const words = document.documentElement.classList.contains("christmas") ? "snowflakes" : "pixels";
     const steps = [[5000, "awake", "Steam is taking its time…"], [6000, "awake", "Still here. Still waiting…"], [8000, "sleep", `I counted all the ${words}. Twice.`]];
@@ -494,11 +515,13 @@
       if (!line.isConnected) return;
       if (!i) {
         line.querySelector(".loading-ring")?.replaceWith(box);
-        line.appendChild(tell);
+        line.appendChild(aside);
       }
       box.innerHTML = flame(face);   // our own SVG
       box.classList.toggle("loading-flame--tapping", i === 1);
-      tell.textContent = text;
+      aside.textContent = text;
+      if (!i) tell("wait");
+      if (i === steps.length - 1) tell("waited");
     }
   }
 
@@ -506,6 +529,8 @@
 
   const DROPS = [[2905, -430], [3270, -430], [2935, -330], [3245, -330], [2880, -250], [3290, -250]];
   const NERVES = [[6, "shy", 6], [3, "awake", 3], [1, "awake", 1], [0, "awake", 0]];   // [from this streak, face, drops]
+
+  const FAINTS_FROM = 10;   // Lights Out: a lost streak of this many
 
   /** It watches along, some of the times: { box, streak(n), lost() }, or null. */
   function nerves() {
@@ -516,9 +541,13 @@
     box.appendChild(body);
     let drawn = null;
     let fell = null;
+    let run = 0;
+    tell("nerves");
     return {
       box,
       streak(count) {
+        run = count;
+        if (run >= NERVES[0][0]) tell("sweat");
         const now = NERVES.find(([from]) => count >= from);
         if (now === drawn) return;
         fell?.cancel();
@@ -529,6 +558,7 @@
       },
       lost() {
         drawn = null;
+        if (run >= FAINTS_FROM) setTimeout(tell, 1600, "faint");   // (once it's down)
         body.className = "nerves-flame";
         body.innerHTML = flame("lost");   // our own SVG
         fell = body.animate([{ transform: "none" }, { transform: "rotate(-9deg)", offset: 0.3 }, { transform: "rotate(84deg)", offset: 0.75, easing: "ease-in" }, { transform: "rotate(78deg)", offset: 0.87 }, { transform: "rotate(84deg)" }],

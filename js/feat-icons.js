@@ -8,6 +8,17 @@
   const LINE = {
     // The level milestones (level-5 … level-500): the progress ring, most of it full, and an arrow up.
     "level": "<circle cx=\"12\" cy=\"12\" r=\"8.5\" stroke-dasharray=\"40 13.4\" transform=\"rotate(-90 12 12)\"/><path d=\"M12 15.5V9m0 0-3 3m3-3 3 3\"/>",
+    // The flame's own (js/flame-life.js).
+    "wink-wink": "<path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\"/><path d=\"M9.6 14.6v.9\" stroke-width=\"2.2\"/><path d=\"M13 15.1h2.2M10.4 17.8c1 .8 2.2.8 3.2 0\"/>",
+    "rise-and-shine": "<g transform=\"translate(2.4 5) scale(.8)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\" fill=\"currentColor\" fill-opacity=\".3\"/><path d=\"M9.8 14.8v.8M14.2 14.8v.8\" stroke-width=\"2.4\"/></g><path d=\"M12 1.8v2M4.6 4.2l1.4 1.5M19.4 4.2L18 5.7M1.8 11h2M20.2 11h2\"/>",
+    "handle-with-care": "<g transform=\"translate(4.2 -.6) scale(.65)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\" fill=\"currentColor\" fill-opacity=\".3\"/></g><path d=\"M2.5 16.5h3l3 1.8h4a1.5 1.5 0 0 1 0 3H9M13.8 19.4l5-2.6a1.5 1.5 0 0 1 1.6 2.5l-5.6 3.2H8l-2.5-1h-3\"/>",
+    "old-flame": "<path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\"/><path d=\"M12 18.6s-2.9-1.6-2.9-3.5a1.4 1.4 0 0 1 2.9-.6 1.4 1.4 0 0 1 2.9.6c0 1.9-2.9 3.5-2.9 3.5z\" fill=\"currentColor\" stroke=\"none\"/>",
+    "slow-burn": "<path d=\"M5.5 2.5h13M5.5 21.5h13M7 2.5c0 5 3.8 6.5 3.8 9.500S7 16.500 7 21.500M17 2.5c0 5-3.800 6.500-3.800 9.500s3.800 4.500 3.800 9.500\"/><g transform=\"translate(7.6 12.6) scale(.37)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\" fill=\"currentColor\" stroke=\"none\"/></g><path d=\"M9.500 6h5\"/>",
+    "fus-ro-dah": "<g transform=\"translate(8.500 1.500) rotate(24 8 12) scale(.8)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\" fill=\"currentColor\" fill-opacity=\".3\"/></g><path d=\"M2.500 8.500c1.300 2.300 1.300 4.700 0 7M5.500 6.500c2 3.600 2 7.400 0 11\"/>",
+    "under-pressure": "<path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\"/><path d=\"M9.800 15v.8M14.200 15v.8\" stroke-width=\"2.200\"/><path d=\"M10.500 18.500c1-.8 2-.8 3 0\"/><path d=\"M4 5.500c1 1.400 1.500 2.100 1.500 2.900a1.500 1.500 0 0 1-3 0c0-.8.5-1.500 1.500-2.900zM20 3.500c1 1.400 1.500 2.100 1.500 2.900a1.500 1.500 0 0 1-3 0c0-.8.5-1.500 1.500-2.900z\" fill=\"currentColor\" stroke=\"none\"/>",
+    "lights-out": "<g transform=\"translate(23.500 4.500) rotate(90) scale(.88)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\"/><path d=\"M8.800 13.800l1.800 1.800M10.600 13.800l-1.800 1.800M13.400 13.800l1.800 1.800M15.200 13.800l-1.800 1.800\"/></g><path d=\"M2.500 21.500h19\"/>",
+    "extinguished": "<path d=\"M8.500 21.500v-9h7v9M5.500 21.500h13M12 12.500V10\"/><path d=\"M12 7.500c-2-1.500 2-2.800 0-5M15.500 7c-1-.9 1-1.700 0-3\" opacity=\".7\"/>",
+    "fireborn": "<g transform=\"translate(3 2.200) scale(.75)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\" fill=\"currentColor\" fill-opacity=\".3\"/></g><path d=\"M6.500 17.500C3 16.500 1.500 13 2 8c1.300 1.500 2.500 2.200 4 2.500M17.500 17.500c3.500-1 5-4.500 4.500-9.500-1.300 1.500-2.500 2.200-4 2.500M8 21.500h8\"/>",
     // A pet rock with a little face, on the ground: the friend of everyone with nothing to do (You Bored?).
     // Zero to Hero: a line climbing to a star. Hall of Fame: a message with a pin. Mixed Feelings: half happy, half sad.
     // Next Door: two houses side by side, a heart between them.
@@ -255,6 +266,8 @@
   LINE["dj"] = "<circle cx=\"10\" cy=\"13\" r=\"8\"/><circle cx=\"10\" cy=\"13\" r=\"2.5\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M10 7.5a5.5 5.5 0 0 1 5.5 5.5\"/><path d=\"M19.5 2.5v6.2\"/><circle cx=\"18\" cy=\"9\" r=\"1.6\" fill=\"currentColor\"/><path d=\"M19.5 2.5l2.5 1\"/>";
   const FEAT_LINE = {
     "you-bored": "bored",
+    "wink-wink": "wink-wink", "rise-and-shine": "rise-and-shine", "handle-with-care": "handle-with-care", "old-flame": "old-flame", "slow-burn": "slow-burn",
+    "fus-ro-dah": "fus-ro-dah", "under-pressure": "under-pressure", "lights-out": "lights-out", "extinguished": "extinguished", "fireborn": "fireborn",
     "you-spin-me-round": "question",   // (a question mark, even unlocked: the secret stays a secret)
     "iron-will": "iron-will",
     "window-shopping": "window-shopping",

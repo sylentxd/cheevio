@@ -39,6 +39,8 @@ export const FEAT_IDS = new Set([
   "year-of-my-life", "wrong-button", "no-thoughts", "hunted",
   "new-phone", "its-really-me", "fan-mail", "trophy-cabinet", "just-right", "set-complete",
   "you-spin-me-round",
+  "wink-wink", "rise-and-shine", "handle-with-care", "old-flame", "slow-burn",
+  "fus-ro-dah", "under-pressure", "lights-out", "extinguished", "fireborn",
   "zero-to-hero", "hall-of-fame", "mixed-feelings", "next-door", "overkill", "return-address", "dont-press",
   "deal-hunter",
   "second-screen", "sync-or-swim", "target-acquired", "called-it", "silent-night",
