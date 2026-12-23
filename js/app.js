@@ -18203,10 +18203,10 @@
       const theirs = kind.value(other);
       const next = make("span", "board-strip-next");
       const text = make("span", "board-name");
-      const name = other.name || "Steam player";
-      if (up) text.append(make("strong", "", kind.gap(theirs - mine + 1)), ` to pass ${name}`);
-      else if (mine > theirs) text.append(make("strong", "", kind.gap(mine - theirs)), ` ahead of ${name}`);
-      else text.append(`Level with ${name}`);
+      const spot = `#${format.number(me.rank + (up ? -1 : 1))}`;   // (their place, not their name)
+      if (up) text.append(make("strong", "", kind.gap(theirs - mine + 1)), ` to reach ${spot}`);
+      else if (mine > theirs) text.append(make("strong", "", kind.gap(mine - theirs)), ` ahead of ${spot}`);
+      else text.append(`Level with ${spot}`);
       // The bar goes from the hunter behind you to the one ahead.
       const from = down ? kind.value(down) : 0;
       const bar = makeProgressBar(up && theirs > from ? (100 * (mine - from)) / (theirs - from) : 100);
