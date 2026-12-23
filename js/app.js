@@ -7028,6 +7028,7 @@
   // The cheevos page's open groups, while Cheevio stays open in this tab.
   const openFeatGroups = new Set(["Getting around"]);
   const openSecrets = new Set();   // the lists whose "9 hidden" row is open
+  const GROUPS_DONE_KEY = "cheevio.groupsDone";   // [group]: the finished ones that lit up already
 
   // Good first ones: [id, what to do, where].
   const FIRST_FEATS = [["first-hunt", "Open any profile", {}], ["lurker", "Open the scoreboard", { board: "" }],
@@ -7262,6 +7263,18 @@
           return section;
         }).filter(Boolean);
         body.replaceChildren(...sections);
+        // A group just finished: open, and it lights up. (One that got new cheevos since can do it again.)
+        if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          const whole = sections.filter((section) => !section.querySelector(".feat:not(.feat--on)"));
+          const names = new Set(whole.map((section) => section.dataset.group));
+          const lit = () => (memory.get(GROUPS_DONE_KEY, []) ?? []).filter((group) => names.has(group));
+          const before = lit();
+          memory.set(GROUPS_DONE_KEY, before);
+          for (const section of whole.filter((one) => !before.includes(one.dataset.group))) {
+            openFeatGroups.add(section.dataset.group);
+            motion.finishGroup(section, () => memory.set(GROUPS_DONE_KEY, [...lit(), section.dataset.group]));
+          }
+        }
       } else {
         const list = make("ul", "feats-grid");
         list.append(...[...allIds].sort(compare).map((id) => cards.get(id)));
@@ -7437,6 +7450,7 @@
       toastTimer = setTimeout(leave, 1200);
     });
     (document.querySelector(".arcade[open]") ?? document.body).appendChild(toast);   // (over an open Snake, not behind it)
+    motion.unlock(icon, toastRare);
     toastTimer = setTimeout(leave, many ? 3800 : 3000);
   }
 
@@ -10918,6 +10932,7 @@
             else link.append(makeArt("", game.appid), make("span", "", game.name));
             const item = make("li", facingFront ? "shelf-item shelf-item--front" : "shelf-item");
             item.appendChild(link);
+            item.addEventListener("click", (event) => { if (event.target === item) link.click(); });   // (pulled up: where its foot was)
             row.appendChild(item);
           }
           const board = make("div", "shelf-board");
@@ -11267,6 +11282,8 @@
 
     let streak = 0;
     let best = Number(memory.get(HIGHER_KEY, 0)) || 0;
+    let toBeat = best;   // your best when this streak began
+    let popped = 0;      // the streak that last flared up
     let waiting = [];   // the games still to come, shuffled: every game once before one comes back
     const next = (not = null) => {
       if (!waiting.length) {
@@ -11299,6 +11316,10 @@
       const top = make("span", "", "Your best ");
       top.appendChild(make("b", "", format.number(best)));
       score.replaceChildren(now, top);
+      if (toBeat && streak > toBeat) {
+        motion.ablaze(now.lastElementChild, streak !== popped);
+        popped = streak;
+      }
       nerves?.streak(streak);
     };
     const round = (left, right, focus) => {
@@ -11325,7 +11346,7 @@
         nerves?.lost();
         const again = make("button", "button button--primary", "Play again");
         again.type = "button";
-        again.addEventListener("click", () => { streak = 0; waiting = []; status.textContent = ""; const first = next(); round(first, next(first), true); });
+        again.addEventListener("click", () => { streak = popped = 0; toBeat = best; waiting = []; status.textContent = ""; const first = next(); round(first, next(first), true); });
         status.replaceChildren(make("span", "", `Wrong! Your streak was ${format.number(streak)}. `), again);
         again.focus();
       };
@@ -12318,6 +12339,11 @@
       alertCount = answer.alerts;
       renderAlertDot();
       appBridgeAlerts(before, alertCount);
+    }
+    if (answer?.gg && !document.hidden) {
+      const { who, at, item, text } = answer.gg;
+      const what = item.startsWith("feat:") ? featShown(item.slice(5))?.name : text || "a perfect game";
+      if (what) flameLife.bringGg(at, who.name, what);
     }
   }
 
@@ -14288,22 +14314,28 @@
     const seen = window.cheevio.xp.level(summed.total);
     const key = `cheevio.level.${String(name).toLowerCase()}`;
     const was = memory.get(key, null);
-    memory.set(key, seen.level);
+    const saw = () => memory.set(key, seen.level);
     for (const n of LEVEL_MILESTONES) if (n <= seen.level) unlockSite(`level-${n}`);
-    if (was == null || seen.level <= was || memory.get(TOASTS_KEY) === "off") return;
-    if (ringWrap && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) showLevelBurst(ringWrap, seen);
-    else showLevelStrip(seen);
+    if (was == null || seen.level <= was || memory.get(TOASTS_KEY) === "off") return saw();
+    // (On the ring: seen once it bursts. A page still loading draws its header again, and it starts over there.)
+    if (ringWrap && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) showLevelBurst(ringWrap, seen, was, saw);
+    else { saw(); showLevelStrip(seen); }
   }
 
-  /** The burst on the big ring (?u=): an expanding crimson ring, the badge pops, a label rises above it. */
-  function showLevelBurst(wrap, seen) {
+  /** The burst on the big ring (?u=): it fills up, then an expanding crimson ring, the new level pops, a label rises under it. */
+  function showLevelBurst(wrap, seen, was, saw) {
     const burst = make("span", "levelup-burst");
     const label = make("span", "levelup-label");
     label.append(make("span", "levelup-kicker", "Level up"), make("strong", "levelup-name", `Cheevio level ${seen.level}`));
     const badge = wrap.querySelector(".xp-ring-badge");
-    wrap.append(burst, label);
-    badge?.classList.add("levelup-pop");
-    setTimeout(() => { burst.remove(); label.remove(); badge?.classList.remove("levelup-pop"); }, 3600);
+    badge.textContent = String(was);
+    motion.levelUp(wrap, () => {
+      saw();
+      badge.textContent = String(seen.level);
+      wrap.append(burst, label);
+      badge.classList.add("levelup-pop");
+      setTimeout(() => { burst.remove(); label.remove(); badge.classList.remove("levelup-pop"); }, 3600);
+    });
   }
 
   /** The strip at the top (everywhere else): the ring, the level, the way to the next, a line along its edge. */
@@ -20101,6 +20133,7 @@
     bookends.append(column(`First unlock of ${numbers.year}`, numbers.unlocks[0]),
       column("Latest unlock", numbers.unlocks[numbers.unlocks.length - 1]));
     box.appendChild(bookends);
+    motion.unwrap(box, done);
   }
 
   /**

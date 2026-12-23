@@ -204,7 +204,7 @@ export const HELP_WANTS = 3;          // achievements picked in one of those gam
 const STEAM_SHOW = ["everyone", "friends", "nobody"];
 const ALERT_DAYS = 30;                // how far back notifications go (friend requests waiting: however old)
 const ALERTS_SHOWN = 60;
-// Actions that can't change anyone's notifications: the counts kept in memory stay (alertCount).
+// Actions that can't change anyone's notifications: the counts kept in memory stay (newAlerts).
 const ALERT_READS = ["profile", "people", "by-steam", "who-online", "friends", "feed", "here", "online", "banner", "showcase",
   "favorite-add", "favorite-remove", "buddies", "my-games", "gg-list", "comment-pin", "layout", "steam-show", "steam-code", "steam-verify", "steam-unlink", "board-hide",
   "hunt-add", "hunt-remove", "hunt-wants", "perfects-show", "ach-comments", "ach-counts", "comments-older", "comment-report", "ach-comment-helped",
@@ -1061,16 +1061,19 @@ export const socialMethods = {
       WHERE x.been_read = 1 AND x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1)`, me.id, since).toArray()[0].n;
   },
 
-  /** How many are new. Asked every minute by each open page: kept in memory until something changes (social). */
-  alertCount(me, now) {
+  /** How many are new (`alerts`), and the last new GG (`gg`). Asked every minute by each open page: kept in memory until something changes (social). */
+  newAlerts(me, now) {
     const counts = this.alertCounts ??= new Map();
     if (!counts.has(me.id)) {
       const since = Math.max(me.alerts_seen ?? 0, now - ALERT_DAYS * 86400);
-      counts.set(me.id, this.alertRows(me, since, me.alerts_seen ?? 0, "COUNT(*) AS n").reduce((sum, { n }) => sum + n, 0)
+      const alerts = this.alertRows(me, since, me.alerts_seen ?? 0, "COUNT(*) AS n").reduce((sum, { n }) => sum + n, 0)
         - this.chatsRead(me, since)
         + this.count("SELECT COUNT(*) AS n FROM owner_notes WHERE account = ? AND created > ?", me.id, since)
         + this.count("SELECT COUNT(*) AS n FROM warnings WHERE account = ? AND created > ?", me.id, since)
-        + (this.isOwner(me) ? this.watchOf(me.alerts_seen ?? 0).total : 0));
+        + (this.isOwner(me) ? this.watchOf(me.alerts_seen ?? 0).total : 0);
+      const gg = mutedOf(me).includes("reactions") ? null : this.sql.exec(`SELECT x.at, x.item, p.id, p.name, p.number FROM (${ALERTS.gg}) x JOIN accounts p ON p.id = x.who
+        WHERE x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1) ORDER BY x.at DESC LIMIT 1`, me.id, since).toArray()[0];
+      counts.set(me.id, { alerts, ...(gg ? { gg: { who: this.card(gg), at: gg.at, item: gg.item } } : {}) });
     }
     return counts.get(me.id);
   },
@@ -1112,7 +1115,7 @@ export const socialMethods = {
     // (`account`: for the top bar's count of members, in accounts.js; not in the answer. A hidden one counts too, unnamed.)
     const body = {};
     // (Never in the way of being online: a count that fails is only left out.)
-    try { body.alerts = this.alertCount(me, now); } catch (error) { console.error("alerts:", error); }
+    try { Object.assign(body, this.newAlerts(me, now)); } catch (error) { console.error("alerts:", error); }
     // (Their first minute here today: one more for the owner's Growth.)
     if (dayOf(me.here_at ?? 0) !== dayOf(now)) this.sql.exec("INSERT INTO active_days (day, n) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET n = n + 1", dayOf(now));
     this.sql.exec("UPDATE accounts SET here_at = ? WHERE id = ?", now, me.id);

@@ -1,6 +1,6 @@
 /* Cheevio: flame-life.js
    The flame (js/flame.js) as somebody who lives here: it naps in the corner (and can be poked, picked up and thrown),
-   drops by, says hello, celebrates, waits along, gets nervous in Higher or lower, and looks out of the logo.
+   drops by, says hello, celebrates, reads along, brings you a GG, waits along, gets nervous in Higher or lower, and looks out of the logo.
    Most of it is left to chance, so it stays a surprise: `lucky()`. Settings turns all of it off: `on()`.
    One of it in the corner at a time. For visitors whose device asks for less movement, only the word about the
    internet connection shows, and the days in a row on a profile, still. */
@@ -51,7 +51,7 @@
     if (!reduced.matches) bubble.animate([{ opacity: 0, transform: "scale(.6)" }, { opacity: 1, transform: "scale(1.05)" }, { opacity: 1, transform: "none" }], { duration: 350 });
   }
   /** The flame comes up in the corner. null when it's there already, or turned off. */
-  function comeUp(face, { extra = "", words = "", className = "" } = {}) {
+  function comeUp(face, { extra = "", words = "", className = "", rises = true } = {}) {
     if (corner || !on()) return null;
     seen();
     const box = corner = make("div", `corner ${className}`.trim());
@@ -60,7 +60,7 @@
     draw(box, face, extra);
     document.body.appendChild(box);
     if (words) say(box, words);
-    if (!reduced.matches) box.animate([{ transform: "translateY(130%)" }, { transform: "translateY(-6%)", offset: 0.75 }, { transform: "none" }], { duration: 900, easing: "ease-out" });
+    if (rises && !reduced.matches) box.animate([{ transform: "translateY(130%)" }, { transform: "translateY(-6%)", offset: 0.75 }, { transform: "none" }], { duration: 900, easing: "ease-out" });
     return box;
   }
   /** …and goes again, after `ms`. */
@@ -498,6 +498,99 @@
     ], { duration: 4600, easing: "ease-in-out" }).finished.then(() => box.remove());
   }, { passive: true });
 
+  // --- Reading along on the long text pages --------------------------------------------------------------
+
+  const TEXTS = ["hunt-score", "privacy", "features", "expedition"];
+  const READS_FROM = 250;   // px down the page: somebody's reading
+  const PAGE_PX = 260;      // it turns a page every so far
+  const READS_ROOM = 125;   // px beside the text it needs
+  const GLASSES = '<g fill="rgba(255, 255, 255, .12)" stroke="#f5c542" stroke-width="13"><circle cx="3030" cy="-246" r="50"/><circle cx="3138" cy="-246" r="50"/><path d="M3080 -250q4 -10 8 0" fill="none"/></g>';
+  const RIGHT_PAGE = "M60 52C76 44 96 43 111 45V5C96 3 76 5 60 13Z";
+  const BOOK = `<svg class="corner-book" viewBox="0 0 120 62" aria-hidden="true"><path d="M60 58L4 50V8L60 14L116 8V50Z" fill="#7a0022"/><path d="M60 52C44 44 24 43 9 45V5C24 3 44 5 60 13Z" fill="#f4efe4"/><path d="${RIGHT_PAGE}" fill="#fffaf0"/>`
+    + '<path d="M18 15q18 -2 34 5M18 24q18 -2 34 5M18 33q18 -2 34 5M102 15q-18 -2 -34 5M102 24q-18 -2 -34 5M102 33q-18 -2 -34 5" stroke="#b9ae9a" stroke-width="2" fill="none"/>'
+    + `<path class="corner-page" d="${RIGHT_PAGE}" fill="#fff" stroke="#d9cfbc" visibility="hidden"/></svg>`;
+  const tried = new Set();   // the pages (addresses) it was asked for, this visit
+  let reader = null;         // { box, page (its address), at (where it last turned a page), turning, done }
+
+  window.addEventListener("scroll", () => {
+    if (reader) return readOn();
+    const page = location.search;
+    if (window.scrollY < READS_FROM || tried.has(page) || !TEXTS.some((name) => new URLSearchParams(page).has(name))) return;
+    tried.add(page);
+    if (app.firstElementChild?.getBoundingClientRect().left < READS_ROOM || document.documentElement.classList.contains("in-app") || !lucky(1 / 3)) return;
+    const box = comeUp("awake", { extra: GLASSES, className: "corner--reads" });
+    if (!box) return;
+    box.querySelector(".corner-flame").insertAdjacentHTML("beforeend", BOOK);   // our own SVG
+    reader = { box, page, at: window.scrollY, turning: false, done: false };
+  }, { passive: true });
+
+  async function readOn() {
+    const me = reader;
+    if (corner !== me.box) return void (reader = null);   // (sent away)
+    if (me.done) return;
+    const tall = document.documentElement.scrollHeight;
+    if (window.scrollY + window.innerHeight > tall - 160) {
+      me.done = true;
+      say(me.box, "The end. Good read!");
+      return stopReading(3500);
+    }
+    const gone = window.scrollY - me.at;
+    if (Math.abs(gone) < PAGE_PX || me.turning) return;
+    me.at = window.scrollY;
+    me.turning = true;
+    const sheet = me.box.querySelector(".corner-page");
+    const steps = [{ transform: "scaleX(1)" }, { transform: `scaleX(0) skewY(${gone > 0 ? -14 : 14}deg)` }, { transform: "scaleX(-1)" }];
+    sheet.setAttribute("visibility", "visible");
+    await sheet.animate(gone > 0 ? steps : steps.reverse(), { duration: 420, easing: "ease-in-out" }).finished;
+    sheet.setAttribute("visibility", "hidden");
+    me.turning = false;
+  }
+  async function stopReading(ms = 0) {
+    const me = reader;
+    await goDown(me.box, ms);
+    if (reader === me) reader = null;
+  }
+
+  // --- A GG somebody gave you (js/app.js: sayHere) --------------------------------------------------------
+
+  const GG_KEY = "cheevio.ggBrought";   // when the last one it brought was given (Unix seconds)
+  const ENVELOPE = '<svg class="corner-envelope" viewBox="0 0 80 56" aria-hidden="true"><rect x="2" y="2" width="76" height="52" rx="6" fill="#f4efe4"/><path d="M4 52L32 27M76 52L48 27" stroke="#cbbfa8" stroke-width="3"/>'
+    + '<path class="corner-flap" d="M3 5L40 34L77 5Z" fill="#fff" stroke="#cbbfa8" stroke-width="3" stroke-linejoin="round"/><circle class="corner-seal" cx="40" cy="31" r="9" fill="#aa0030"/></svg>';
+
+  /** It hops in with a letter: `who` gave you a GG for `what`, `at` (Unix seconds). Each once. */
+  async function bringGg(at, who, what) {
+    if (reduced.matches || at <= (Number(memory.get(GG_KEY, 0)) || 0) || document.querySelector("dialog[open]")) return;
+    const box = comeUp("awake", { className: "corner--mail", rises: false });
+    if (!box) return;   // (the next minute, then)
+    memory.set(GG_KEY, at);
+    const body = box.querySelector(".corner-flame");
+    body.insertAdjacentHTML("beforeend", ENVELOPE);   // our own SVG
+    const envelope = body.querySelector(".corner-envelope");
+    const far = box.getBoundingClientRect().right + 60;
+    const hops = 5;
+    const steps = Array.from({ length: hops * 2 + 1 }, (_, i) => ({ easing: i % 2 ? "ease-in" : "ease-out",
+      transform: `translate(${-far * (1 - i / (hops * 2))}px, ${i % 2 ? -34 : 0}px) rotate(${i % 2 ? 7 : 0}deg)` }));
+    await box.animate(steps, { duration: 1700 }).finished;
+    envelope.animate([{ transform: "none" }, { transform: "translateY(-16px) rotate(-8deg)" }, { transform: "none" }], { duration: 420 });
+    await wait(480);
+    body.querySelector(".corner-seal").remove();
+    body.querySelector(".corner-flap").animate([{ transform: "none" }, { transform: "scaleY(-.8)" }], { duration: 300, fill: "forwards" });
+    await wait(260);
+    const letter = make("p", "corner-letter");
+    letter.append(make("strong", "", "GG!"), make("span", "", `${who} gave you a GG for ${what}.`));
+    body.appendChild(letter);
+    letter.animate([{ transform: "translate(-2rem, 4rem) scale(.1)", opacity: 0 }, { transform: "scale(1.05)", opacity: 1, offset: 0.7 }, { transform: "none", opacity: 1 }], { duration: 560, easing: "ease-out" });
+    await wait(450);
+    if (corner !== box) return;
+    motion.burst(letter, 24, 170, ["#ff5c86", "#f5c542", "#fff"]);
+    body.querySelector(".flame").animate([{ transform: "none" }, { transform: "translateY(-14px)" }, { transform: "none" }], { duration: 420, iterations: 3 });
+    await wait(6000);
+    if (corner !== box) return;
+    letter.remove();
+    await box.animate([{ transform: "none" }, { transform: `translate(${-far / 2}px, -26px) rotate(-7deg)` }, { transform: `translateX(${-far}px)` }], { duration: 800, easing: "ease-in", fill: "forwards" }).finished;
+    leave(box);
+  }
+
   // --- While a page loads -------------------------------------------------------------------------------
 
   const LOADING = ":scope > :is(.loading, .skeleton, .profile-loading), :scope > * > .loading";
@@ -664,6 +757,7 @@
 
   if (!reduced.matches) {
     new MutationObserver(() => {
+      if (reader && reader.page !== location.search && !reader.done) { reader.done = true; stopReading(); }   // (another page)
       const line = app.querySelector(LOADING);
       if (line?.matches(".loading") && !line.dataset.waiting) {
         line.dataset.waiting = "1";
@@ -709,5 +803,5 @@
     logo?.svg.classList.remove("is-awake", "is-filling");
   }
 
-  window.cheevio.flameLife = { KEY, on, away, party, wink, noteBorn, nerves, streak };
+  window.cheevio.flameLife = { KEY, on, away, party, wink, noteBorn, nerves, streak, bringGg };
 })();

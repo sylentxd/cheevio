@@ -4533,10 +4533,12 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 .levelup-pop { animation: levelup-pop 0.9s cubic-bezier(0.2, 1.4, 0.4, 1); }
 @keyframes levelup-pop { 0% { transform: translateX(-50%) scale(1); } 40% { transform: translateX(-50%) scale(1.5); }
   100% { transform: translateX(-50%) scale(1); } }
-.levelup-label { position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%);
+.levelup-label { position: absolute; z-index: 5; left: 50%; top: calc(100% + 14px); transform: translateX(-50%);   /* (over it, it'd be behind the top bar) */
+  padding: 0.4rem 0.8rem; border: 1px solid rgba(255, 92, 134, 0.5); border-radius: 0.7rem; background: #17090e;
   display: flex; flex-direction: column; align-items: center; gap: 0.15rem; white-space: nowrap; pointer-events: none;
   line-height: 1.35;   /* (its own: the ring wrap's is 0, which would collapse the two lines onto each other) */
   animation: levelup-rise 3.4s ease forwards; }
+@media (max-width: 75rem) { .levelup-label { margin-left: 1.8rem; } }   /* (the picture is at the window's edge) */
 .levelup-label .levelup-name { text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8); }
 @keyframes levelup-rise { 0% { opacity: 0; transform: translate(-50%, 8px); } 12% { opacity: 1; transform: translate(-50%, 0); }
   75% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -10px); } }
@@ -5806,3 +5808,43 @@ html.is-clashing { overflow-x: clip; }
 .shelf-person.is-burning { pointer-events: none; }
 .shelf-person.is-burning :is(.shelf-ring, .shelf-tools) { visibility: hidden; }
 .shelf-person.is-burning .shelf-name { opacity: 0; transition: opacity 0.9s 0.3s; }
+
+/* A cheevo's pop-up: its picture fills with color (motion.unlock). */
+.unlock-toast-icon:has(.unlock-grey, .unlock-shine) { position: relative; overflow: hidden; }
+.unlock-toast-icon > svg { grid-area: 1 / 1; }
+.unlock-grey { color: #6d6d73; filter: grayscale(1) brightness(0.75); }
+.unlock-shine { position: absolute; inset: -20%; background: linear-gradient(110deg, transparent 38%, rgba(255, 255, 255, 0.85) 50%, transparent 62%); }
+
+
+/* Higher or lower: a new best burns (motion.ablaze). */
+.higher-score b.ablaze { position: relative; z-index: 0; display: inline-block; margin-left: 0.55rem; color: #fff; text-shadow: 0 0 0.5rem #ff7a1a, 0 1px 2px #3a0000; }
+.ablaze-fire { position: absolute; z-index: -1; left: calc(50% - 1.05rem); bottom: -0.1rem; width: 2.1rem; height: 2.5rem; overflow: visible; transform-origin: 50% 100%; pointer-events: none; }
+.ablaze-fire path { transform-box: fill-box; transform-origin: 50% 100%; animation: ablaze-lick 0.42s ease-in-out infinite alternate; }
+.ablaze-fire path:nth-child(2) { animation-duration: 0.31s; }
+.ablaze-fire path:nth-child(3) { animation-duration: 0.24s; }
+@keyframes ablaze-lick { from { transform: scale(1, 0.92) skewX(-3deg); } to { transform: scale(0.93, 1.08) skewX(4deg); } }
+
+/* The Shelf: a game pulled out, the ones beside it lean into the gap. Only the links move, so the mouse stays on what it's on. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .shelf-item { --give: 1; position: relative; }
+  .shelf-item--front { --give: 0.4; }
+  .shelf-item > a { transition: transform 0.32s cubic-bezier(0.3, 1.5, 0.5, 1); }
+  .shelf-item:is(:hover, :has(:focus-visible)) { z-index: 3; cursor: pointer; }
+  .shelf-item:is(:hover, :has(:focus-visible)) > a { transform: translateY(-2.1rem) scale(1.04); }
+  .shelf-item:has(+ .shelf-item:is(:hover, :has(:focus-visible))) > a { transform: rotate(calc(6deg * var(--give))); transform-origin: 100% 100%; }
+  .shelf-item:has(+ .shelf-item + .shelf-item:is(:hover, :has(:focus-visible))) > a { transform: rotate(calc(3deg * var(--give))); transform-origin: 100% 100%; }
+  .shelf-item:is(:hover, :has(:focus-visible)) + .shelf-item > a { transform: rotate(calc(-6deg * var(--give))); transform-origin: 0 100%; }
+  .shelf-item:is(:hover, :has(:focus-visible)) + .shelf-item + .shelf-item > a { transform: rotate(calc(-3deg * var(--give))); transform-origin: 0 100%; }
+}
+
+/* The flame reads along, and brings a GG (js/flame-life.js). */
+.corner-book { position: absolute; left: 10%; bottom: -0.2rem; width: 80%; overflow: visible; }
+.corner-page { transform-origin: 60px 0; }
+.corner--reads .corner-words { margin-bottom: 0.9rem; }
+.corner--reads .fl-eyes { animation: corner-reads 2.1s linear infinite; }
+@keyframes corner-reads { from, to { transform: translate(-9px, 12px); } 80% { transform: translate(9px, 12px); } }
+.corner--mail { z-index: 47; }
+.corner-envelope { position: absolute; left: 88%; bottom: 1.6rem; width: 3.6rem; overflow: visible; filter: drop-shadow(0 0 2px #000) drop-shadow(0 0.3rem 0.6rem rgba(0, 0, 0, 0.8)); }
+.corner-flap { transform-origin: 40px 5px; }
+.corner-letter { position: absolute; left: 80%; bottom: 6.6rem; display: grid; gap: 0.1rem; width: min(15rem, calc(100vw - 8rem)); margin: 0; padding: 0.8rem 1rem; border: 1px solid rgba(255, 92, 134, 0.5); border-radius: 0.9rem; background: #17090e; box-shadow: 0 1rem 2.5rem #000; color: var(--text-soft); font-size: 0.82rem; line-height: 1.35; overflow-wrap: anywhere; transform-origin: 0 100%; }
+.corner-letter strong { color: var(--text); font-size: 0.95rem; }

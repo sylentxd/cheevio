@@ -1,7 +1,8 @@
 /* Cheevio: motion.js
    How things on the page move: cards and progress bars as they come into view, the podium, a list put in another
    order, the small answers of the Play pages and the tier list, rare achievements that shimmer, a climb on the
-   scoreboard, two profiles that clash, numbers that changed, and a profile that burns off the home page's shelf.
+   scoreboard, two profiles that clash, numbers that changed, a profile that burns off the home page's shelf, a cheevo
+   that unlocks, a level up, a finished group of cheevos, a new best, the hunting calendar and Wrapped.
    js/app.js calls the ones in window.cheevio.motion; the rest watch what it draws. For visitors whose device asks
    for less movement, nothing here moves. */
 
@@ -14,7 +15,7 @@
 
   // --- What the page draws: each once a visit ---------------------------------------------------------
 
-  const CARDS = ".stat, .playtime, .spotlight-list > li, a.hunt-card, .game-row";
+  const CARDS = ".stat:not(.stats--wrapped > *), .playtime, .spotlight-list > li, a.hunt-card, .game-row";
   const shown = new Set();       // what already came in this visit, by key: drawn again, it's simply there
   const waiting = new WeakMap(); // element → its key, until it comes into view
   let gliding = false;           // rows that glide() moves don't come in too
@@ -39,6 +40,29 @@
     fill.animate([{ width: "0%" }, { width: fill.style.width }],
       { duration: 950, delay: 100 + 45 * Math.min(i, 8), easing: EASE, fill: "backwards" });
   }));
+
+  const CALENDAR_MS = 1700;         // from the oldest week to this one
+  const calendars = new Map();      // key → when it began to fill in (it's drawn again as games are checked)
+  const watchCalendars = new IntersectionObserver((entries) => entries.filter((entry) => entry.isIntersecting).forEach(({ target }) => {
+    watchCalendars.unobserve(target);
+    const key = waiting.get(target);
+    shown.add(key);
+    target.classList.remove("to-come");
+    calendars.set(key, performance.now());
+    fillCalendar(target, 0);
+  }), { threshold: 0.5 });
+  /** The hunting calendar's squares come in, week by week; then today's lights up. `gone`: ms since it began. */
+  function fillCalendar(grid, gone) {
+    const days = [...grid.children];
+    const weeks = Math.ceil(days.length / 7);
+    days.forEach((day, i) => {
+      const lit = !day.classList.contains("calendar-day--0");
+      day.animate([{ opacity: 0, transform: "scale(.2)" }, { opacity: 1, transform: lit ? "scale(1.35)" : "none", offset: 0.6 }, { opacity: 1, transform: "none" }],
+        { duration: 340, delay: Math.floor(i / 7) * (CALENDAR_MS / weeks) + (i % 7) * 16, easing: "ease-out", fill: "backwards" }).currentTime = gone;
+    });
+    days.at(-1).animate([{ transform: "none", boxShadow: "0 0 0 0 #ff5c86" }, { transform: "scale(1.9)", boxShadow: "0 0 1rem .2rem #ff5c86", offset: 0.35 }, { transform: "none", boxShadow: "0 0 0 0 transparent" }],
+      { duration: 1000, delay: CALENDAR_MS + 350 }).currentTime = gone;
+  }
 
   /** Kept back until it comes into view (css: .to-come, .to-fill), unless it did before. */
   function hold(element, key, className, watcher) {
@@ -73,6 +97,12 @@
       each(CARDS, (card) => { if (!waiting.has(card)) hold(card, cardKey(card), "to-come", watchCards); });
       each(".bar", (bar) => { if (!waiting.has(bar) && parseFloat(bar.firstElementChild?.style.width)) hold(bar, barKey(bar), "to-fill", watchBars); });
       each(".board-podium", raisePodium);
+      each(".calendar-grid", (grid) => {
+        const key = `calendar ${page()}`;
+        const gone = performance.now() - (calendars.get(key) ?? -Infinity);
+        if (gone < CALENDAR_MS + 1350) fillCalendar(grid, gone);
+        else if (!waiting.has(grid)) hold(grid, key, "to-come", watchCalendars);
+      });
     }
   }).observe(app, { childList: true, subtree: true });
 
@@ -374,5 +404,114 @@
     requestAnimationFrame(frame);
   }
 
-  window.cheevio.motion = { glide, flip, shake, land, spark, burst, climb, clash, roll, burn };
+  const GOLD = ["#ffcf5c", "#fff1c2", "#f0a020"];
+  const after = (ms, element, then) => setTimeout(() => { if (element.isConnected) then(); }, ms);
+
+  /** A cheevo's pop-up: its picture is grey, fills with color and shines. A rare one gives off gold sparks. */
+  function unlock(icon, rare) {
+    if (reduced.matches) return;
+    const art = icon.firstElementChild;
+    const grey = art.cloneNode(true);
+    grey.classList.add("unlock-grey");
+    icon.prepend(grey);
+    const fills = { duration: 600, delay: 450, easing: "ease-in-out", fill: "backwards" };
+    art.animate([{ clipPath: "inset(100% 0 0 0)" }, { clipPath: "inset(0)" }], fills).finished.then(() => grey.remove());
+    icon.animate([{ background: "#222226" }, {}], fills);
+    const shine = make("i", "unlock-shine");
+    icon.appendChild(shine);
+    shine.animate([{ transform: "translateX(-110%)" }, { transform: "translateX(110%)" }], { duration: 600, delay: 1050, fill: "both" }).finished.then(() => shine.remove());
+    after(1050, icon, () => {
+      icon.animate([{ transform: "none" }, { transform: "scale(1.22)", offset: 0.35 }, { transform: "none" }], { duration: 480, easing: "ease-out" });
+      if (!rare) return;
+      burst(icon, 26, 110, GOLD);
+      after(180, icon, () => burst(icon, 14, 65, GOLD));
+    });
+  }
+
+  /** A level up on the big ring: it fills, bursts, and starts again for the next level. `then()` at the burst. */
+  async function levelUp(wrap, then) {
+    const ring = wrap.querySelector(".xp-ring");
+    const arc = ring.lastElementChild;   // (js/xp.js: ring; the way so far)
+    const whole = Number(arc.getAttribute("stroke-dasharray"));
+    await arc.animate([{ strokeDashoffset: whole * 0.3 }, { strokeDashoffset: 0 }], { duration: 1100, delay: 400, easing: "cubic-bezier(.5, 0, .3, 1)", fill: "backwards" }).finished;
+    if (!wrap.isConnected) return;
+    wrap.animate([{ transform: "none" }, { transform: "scale(.94)", offset: 0.4 }, { transform: "scale(1.12)", offset: 0.65 }, { transform: "none" }], { duration: 520 });
+    await arc.animate([{ strokeDashoffset: 0, stroke: "#fff", strokeWidth: 9 }, { strokeDashoffset: 0, strokeWidth: 9 }], { duration: 230 }).finished;
+    if (!wrap.isConnected) return;
+    const place = ring.getBoundingClientRect();
+    for (let i = 0; i < 40; i++) {
+      const [x, y] = [Math.cos((Math.PI * i) / 20), Math.sin((Math.PI * i) / 20)];
+      const far = 40 + Math.random() * 80;
+      spark(place.x + (place.width / 2) * (1 + x), place.y + (place.height / 2) * (1 + y), x * far, y * far, ["#ff5c86", "#fff", "#aa0030"][i % 3], { ms: 900, size: 5 });
+    }
+    arc.animate([{ strokeDashoffset: whole }, {}], { duration: 800, delay: 350, easing: "ease-out", fill: "backwards" });
+    then();
+  }
+
+  const GROUP_STEP_MS = 95;
+  /** The cheevos page: a finished group's cards light up one after another once they're in view, then its count. `then()` when it begins. */
+  function finishGroup(section, then) {
+    new IntersectionObserver((entries, watcher) => {
+      if (!section.isConnected) return watcher.disconnect();
+      if (!entries.at(-1).isIntersecting) return;
+      watcher.disconnect();
+      then();
+      const cards = [...section.querySelectorAll(".feat:not([hidden])")];
+      const step = Math.min(GROUP_STEP_MS, 2500 / cards.length);
+      cards.forEach((card, i) => {
+        const delay = 500 + i * step;
+        card.animate([{}, { boxShadow: "0 0 1.6rem .1rem rgba(255, 207, 92, .55)", transform: "translateY(-5px)", borderColor: "#ffcf5c", offset: 0.3 }, {}], { duration: 900, delay, easing: "ease-out" });
+        card.querySelector(".feat-icon").animate([{ transform: "none" }, { transform: "scale(1.18) rotate(-6deg)", offset: 0.35 }, { transform: "none" }], { duration: 700, delay });
+      });
+      after(750 + cards.length * step, section, () => {
+        const count = section.querySelector(".feats-group-count");
+        count.animate([{}, { transform: "scale(1.7)", color: "#ffcf5c", offset: 0.35 }, {}], { duration: 900 });
+        burst(count, 26, 110, ["#ffcf5c", "#ff5c86", "#fff"]);
+      });
+    }, { rootMargin: "0px 0px -35%" }).observe(section.querySelector(".feats-grid"));
+  }
+
+  const FIRE = [["#d81e2c", "M30 70C6 70 0 52 8 36C12 28 14 22 12 12C22 16 26 24 27 30C30 20 30 10 26 0C42 8 46 22 46 32C49 28 50 24 49 18C60 32 62 70 30 70Z"],
+    ["#ff7a1a", "M30 70C14 70 10 56 16 44C20 38 21 32 20 26C28 30 30 38 31 42C34 36 35 30 33 22C44 32 52 70 30 70Z"],
+    ["#ffd257", "M30 70C21 70 19 61 23 54C26 49 27 46 27 41C34 46 40 70 30 70Z"]];
+  /** Higher or lower: a streak that beats your best burns. `pops`: it just went up. */
+  function ablaze(number, pops) {
+    if (reduced.matches) return;
+    number.classList.add("ablaze");
+    number.insertAdjacentHTML("beforeend", `<svg class="ablaze-fire" viewBox="0 0 60 72" aria-hidden="true">${FIRE.map(([color, shape]) => `<path d="${shape}" fill="${color}"/>`).join("")}</svg>`);   // our own SVG
+    const embers = setInterval(() => {
+      if (!number.isConnected) return clearInterval(embers);
+      const place = number.getBoundingClientRect();
+      spark(place.x + place.width / 2 + (Math.random() - 0.5) * 24, place.y - 4, (Math.random() - 0.5) * 26, -36 - Math.random() * 34, "#ffb05c", { ms: 900, size: 3 });
+    }, 170);
+    if (!pops) return;
+    number.lastElementChild.animate([{ transform: "scale(.2)", opacity: 0 }, { transform: "scale(1.45)", opacity: 1, offset: 0.45 }, { transform: "none" }], { duration: 700, easing: "ease-out" });
+    number.animate([{ scale: 1 }, { scale: 1.5, offset: 0.4 }, { scale: 1 }], 700);
+    burst(number, 22, 90, ["#ffb05c", "#ff5c86", "#ffd257"]);
+  }
+
+  /** Wrapped: the big numbers drop in one by one, the rarest unlock last. Once a visit, and only if it's whole at first sight. */
+  function unwrap(box, whole) {
+    const key = `wrapped ${location.search}`;
+    if (shown.has(key)) return;
+    shown.add(key);
+    if (reduced.matches || !whole) return;
+    const rarest = box.querySelector(".wrapped-feature:has(.rarity)");
+    const others = [...box.querySelectorAll(".wrapped-feature")].filter((card) => card !== rarest);
+    let delay = 400;
+    for (const card of [...box.querySelectorAll(".stats--wrapped > .stat"), ...others]) {
+      card.animate([{ transform: "translateY(-90px)", opacity: 0, easing: "cubic-bezier(.6, 0, 1, .8)" }, { transform: "none", opacity: 1, offset: 0.5, easing: "ease-out" },
+        { transform: "translateY(-9px)", offset: 0.68, easing: "ease-in" }, { transform: "none", offset: 0.84 }, { transform: "none" }], { duration: 620, delay, fill: "backwards" });
+      delay += 330;
+    }
+    if (!rarest) return;
+    delay += 700;
+    rarest.animate([{ transform: "scale(1.9)", opacity: 0 }, { transform: "scale(.97)", opacity: 1, offset: 0.75 }, { transform: "none", opacity: 1 }], { duration: 520, delay, easing: "ease-in", fill: "backwards" });
+    after(delay + 400, rarest, () => {
+      rarest.animate([{ boxShadow: "0 0 0 1px #ffcf5c, 0 0 3rem rgba(255, 207, 92, .7)" }, { boxShadow: "0 0 0 1px transparent, 0 0 0 transparent" }], { duration: 1800, easing: "ease-out" });
+      burst(rarest, 44, 280, GOLD);
+    });
+  }
+
+  window.cheevio.motion = { glide, flip, shake, land, spark, burst, climb, clash, roll, burn, unlock, levelUp, finishGroup, ablaze, unwrap };
 })();

@@ -423,6 +423,12 @@ async function withSteam(action, body, helpers) {
     for (const item of body.items) if (item.item.startsWith("perfect:")) item.text = info[item.item.slice(8)]?.name ?? "";
     return;
   }
+  // The last new GG, for the flame to bring: the name of the perfected game.
+  if (action === "here") {
+    const appid = body.gg?.item.startsWith("perfect:") ? Number(body.gg.item.slice(8)) : 0;
+    if (appid) body.gg.text = (await Promise.resolve(helpers.games?.([appid])).catch(() => null))?.[appid]?.name ?? "";
+    return;
+  }
   if (!helpers.steamFacts) return;
   // (The owner's own Steam profile linked: the owner's badge, however the account was made.)
   if (action === "profile" && helpers.ownerSteamid && body.profile?.steam?.steamid === helpers.ownerSteamid) body.profile.badge = "owner";
