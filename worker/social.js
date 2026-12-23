@@ -96,7 +96,7 @@
      ach-comment-delete { id }      → {}   (the author's; its replies go with it)
      ach-comment-react { id, emoji, on } → { reactions }   an emoji on one of its entries
      ach-comment-helped { id, on }  → { helped }   "This helped me", on someone else's: the most helpful come first
-     hunt-vote { appid, hard, hours } → { votes, mine }   your vote on a game you have perfect (checked by accounts.js: huntOk); hard 0: taken back
+     hunt-vote { appid, hard, hours } → { votes, mine }   your vote on a game you have perfect and played (checked by accounts.js: huntOk, played); hard 0: taken back
      hunt-miss { appid, ach_id, on, kind } → { mark: { count, mine } }   "this can be missed" (or another of MARK_KINDS), or taken back:
                                        on an achievement you have, "gone" on any of a game you play (huntOk too)
    @name in a comment's text tells that account (a notification): at most MENTIONS_MAX names, read when the comment is written or edited.
@@ -129,9 +129,9 @@ const HOURS_MAX = 5000;       // a vote on the hours a game took
 const MARKS_A_DAY = 100;      // "this can be missed" and the other marks, by one account
 const MARK_KINDS = ["miss", "online", "gone"];   // can be missed (in hunt_missable), needs other players, can't be unlocked anymore
 const GONE_SHOWN = 5;         // hunters who must say "can't be unlocked anymore" before anyone sees it (the page's words say 5 too)
-// So "gone" stays true: said only by an account at least this old, about so many achievements a day, not by who unlocked it
+const VOTE_ACCOUNT_AGE = 7 * 86400;   // a Cheevio account at least this old votes on how hard a game is, and says "gone"
+// So "gone" stays true: said only by an account old enough (VOTE_ACCOUNT_AGE), about so many achievements a day, not by who unlocked it
 // lately; it counts for a year (say it again to renew it), and each hunter who unlocks it meanwhile takes one away.
-const GONE_ACCOUNT_AGE = 7 * 86400;
 const GONE_A_DAY = 5;
 const GONE_LATELY = 90 * 86400;
 const GONE_LASTS = 365 * 86400;
@@ -1903,12 +1903,12 @@ export const socialMethods = {
   // --- What hunters say about a game: how hard, how long, and what can be missed -------------------
   // Voted and marked only by who did it: accounts.js asks Cheevio's own copy of their Steam games (body.huntOk).
 
-  /** A game's votes: { count, hard: the average, hours: the middle one }. */
+  /** A game's votes: { count, hard: the average, hours: the middle one }. (Frozen accounts' don't count.) */
   huntVotes(appid) {
-    const { count, hard } = this.sql.exec("SELECT COUNT(*) AS count, AVG(hard) AS hard FROM hunt_votes WHERE appid = ?", appid).toArray()[0];
+    const { count, hard } = this.sql.exec("SELECT COUNT(*) AS count, AVG(hard) AS hard FROM hunt_votes WHERE appid = ? AND account NOT IN (SELECT id FROM accounts WHERE frozen = 1)", appid).toArray()[0];
     if (!count) return { count: 0, hard: 0, hours: 0 };
     // (The middle vote, or the two in the middle halved: one wild number doesn't move it.)
-    const middle = this.sql.exec("SELECT hours FROM hunt_votes WHERE appid = ? ORDER BY hours LIMIT ? OFFSET ?", appid, 2 - (count % 2), Math.floor((count - 1) / 2)).toArray();
+    const middle = this.sql.exec("SELECT hours FROM hunt_votes WHERE appid = ? AND account NOT IN (SELECT id FROM accounts WHERE frozen = 1) ORDER BY hours LIMIT ? OFFSET ?", appid, 2 - (count % 2), Math.floor((count - 1) / 2)).toArray();
     return { count, hard: Math.round(hard * 10) / 10, hours: Math.round(middle.reduce((sum, row) => sum + row.hours, 0) / middle.length) };
   },
   huntVoteOf(appid, me) {
@@ -1977,6 +1977,8 @@ export const socialMethods = {
       if (!Number.isInteger(hours) || hours < 1 || hours > HOURS_MAX) return { status: 400, body: { error: `Hours: a whole number from 1 to ${HOURS_MAX}.` } };
       if (!me.steamid) return { status: 403, body: { error: "Link your Steam profile to your Cheevio account first, on your profile page." } };
       if (!body.huntOk) return { status: 403, body: { error: "Only hunters who perfected this game can vote. Just did? Refresh your profile and try again." } };
+      if (!body.played) return { status: 403, body: { error: "Steam shows no playtime for you in this game. Is your playtime hidden on Steam? Make it public, refresh your profile and try again." } };
+      if (now - me.created < VOTE_ACCOUNT_AGE) return { status: 403, body: { error: "Your Cheevio account is too new to vote. Try again when it's a week old." } };
       // (One vote each: their own from another Steam profile, linked before, goes.)
       this.sql.exec("DELETE FROM hunt_votes WHERE appid = ? AND account = ?", appid, me.id);
       this.sql.exec("INSERT OR REPLACE INTO hunt_votes (appid, steamid, account, hard, hours, created) VALUES (?, ?, ?, ?, ?, ?)", appid, me.steamid, me.id, hard, hours, now);
@@ -2000,7 +2002,7 @@ export const socialMethods = {
       }
       if (kind === "gone") {
         if (body.unlockedAt > now - GONE_LATELY) return { status: 403, body: { error: "You unlocked this one lately, so it still works." } };
-        if (now - me.created < GONE_ACCOUNT_AGE) return { status: 403, body: { error: "Your Cheevio account is too new for this one. Try again when it's a week old." } };
+        if (now - me.created < VOTE_ACCOUNT_AGE) return { status: 403, body: { error: "Your Cheevio account is too new for this one. Try again when it's a week old." } };
         if (this.count("SELECT COUNT(*) AS n FROM hunt_marks WHERE account = ? AND kind = 'gone' AND created > ?", me.id, now - 86400) >= GONE_A_DAY) {
           return { status: 429, body: { error: `You can say this about ${GONE_A_DAY} achievements a day. Try again tomorrow.` } };
         }

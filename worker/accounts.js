@@ -118,6 +118,7 @@ const LOCK_MAX = 15 * 60;
  *                              perfects: [{ appid, at }], perfectAll: [{ appid, at }], rarity: { got, rare }, unrated }
  *                              (or null; hunting may be null)
  *   steamProgress(id, appids) { <appid>: { got, total } }: their progress in those games, as kept
+ *   minutes(id, appid)       their minutes played in that game, as Steam last listed them (0: none, or hidden)
  *   unlocks(id, appid)       { <achievement id>: when } they have in that game, as kept (null: not kept)
  *   rate(id)                 rates that player's kept games that aren't yet, after the answer (for rarity)
  *   honours(id)              { champion, championFor, medals: [gold, silver, bronze] }: whichever they have
@@ -208,6 +209,7 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     delete body.perfectOk;
     delete body.huntOk;
     delete body.unlockedAt;
+    delete body.played;
     // A vote on how hard a game is, or "this can be missed": only by who has it perfect, or has that achievement, going by
     // Cheevio's own copy of their linked Steam profile's games. (Taking one back needs no check.) "Can't be unlocked
     // anymore" (gone): by anyone with an achievement in the game, as those stuck on this one don't have it.
@@ -222,6 +224,11 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
         if (!found) return json({ error: "Couldn't check your Steam games just now. Try again in a minute." }, 502, headers);
         body.huntOk = action === "hunt-vote" ? appid in found
           : gone ? Object.keys(found).length > 0 : Boolean(found[appid]?.have?.includes(String(body.ach_id ?? "")));
+        if (action === "hunt-vote" && body.huntOk) {
+          const minutes = await Promise.resolve(helpers.minutes?.(steamid, appid)).catch((error) => { trouble("hunt votes:", error); return null; });
+          if (minutes === null) return json({ error: "Couldn't check your Steam games just now. Try again in a minute." }, 502, headers);
+          body.played = minutes > 0;
+        }
         if (gone) body.unlockedAt = found[String(body.ach_id ?? "")] ?? 0;
       }
     }

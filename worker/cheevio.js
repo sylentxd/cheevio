@@ -543,6 +543,8 @@ export default {
         xpFacts: (steamid) => xpFacts(steamid, env, ctx),
         // Their progress in some games ("Hunting right now"): { <appid>: { got, total } }.
         steamProgress: (steamid, appids) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).progressOf(appids) : null),
+        // Their minutes in one game (for a vote on how hard it is).
+        minutes: (steamid, appid) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).minutesIn(appid) : 0),
         // What they have in one game, and since when (for "can't be unlocked anymore").
         unlocks: (steamid, appid) => (env.ACHIEVEMENTS ? achievementStore(env, steamid).unlocksOf(appid) : null),
         // Rate their kept games that aren't yet (see rateKept), after the answer.
@@ -4066,6 +4068,12 @@ export class AchievementStore extends DurableObject {
       out[appid] = { got: have.length, total: row.total, have };
     }
     return out;
+  }
+
+  /** Their minutes in one game, as Steam last listed them (0: none, hidden by them on Steam, or not in the list). */
+  async minutesIn(appid) {
+    const owned = JSON.parse(this.sql.exec("SELECT games FROM owned WHERE id = 1").toArray()[0]?.games ?? "{}");
+    return Number(owned[appid]?.[1]) || 0;
   }
 
   /** What they have in one game, as kept: { <achievement id>: when (Unix seconds; 0: Steam didn't say) }; null when it isn't kept. */
