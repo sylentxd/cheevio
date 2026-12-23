@@ -1834,6 +1834,11 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .added-extra { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; }
 .added-extra .added-text { margin: 0; }
 .added-link { color: var(--text); }
+/* "How hard was it?" on your profile (js/app.js: renderAskVote). */
+.ask-vote { display: grid; gap: 0.8rem; }
+.ask-vote .hunt-scale { max-width: none; }
+.ask-vote-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+.ask-vote-more[hidden] { display: none; }
 @media (max-width: 560px) { .added-head { flex-wrap: wrap; } .added-art { display: none; } .added-words { flex: 1 1 60%; } .added-head .button { order: 1; flex: 1 1 100%; } }
 .hunt-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 0.75rem; margin-top: 1.75rem; }
 .hunt-notes:empty { display: none; }

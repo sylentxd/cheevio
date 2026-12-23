@@ -7570,6 +7570,8 @@
   const WHY_SHOTS = [
     ["profile", "Your whole hunt at a glance", "Perfect games, completion, playtime, what your library is worth and your Hunt Score, with the games you perfected last up front."],
     ["closest", "Know what to hunt next", "The games you're closest to perfecting, with the achievements still missing and a guide for each one."],
+    ["votes", "How hard is it, really?", "Hunters who perfected a game vote on how hard it was and how long it took. See it before you start, and add your own vote after."],
+    ["warnings", "No nasty surprises", "Hunters mark what can be missed, what needs other players and what can't be unlocked anymore. You see it on the game's page and in the Companion app."],
     ["wheel", "Can't decide? Spin the wheel", "Pick what goes on it: games you never played, ones you're close to perfecting, wishlist deals. It picks, you hunt."],
     ["companion", "Cheevio over your game", "The Companion app for Windows shows what's left while you play, and pops up every unlock. Free, no sign-in.",
       ["Get the app →", { companion: "" }]],
@@ -7591,7 +7593,7 @@
   ];
   // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
   const WHY_SHOT_SIZES = {
-    wheel: [950, 1072], companion: [870, 1122],
+    votes: [976, 509], warnings: [1332, 662], wheel: [950, 1072], companion: [870, 1122],
     profile: [2112, 1432], closest: [1422, 546], hidden: [2112, 1412], wrapped: [2112, 1318],
     "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1034, 156], country: [1984, 1422],
     challenge: [1984, 1580], social: [1984, 1774], feed: [1984, 1210], cheevos: [1984, 1290], account: [1184, 1214],
@@ -9844,15 +9846,18 @@
       "Nothing to sign in to", "It reads Steam's own files on your PC, and never changes them. No password, no account."],
   ];
   const COMPANION_SHOTS = [
-    ["overlay-close", 870, 1122, "Right over your game", "Your progress, your goal and what's left, in a small window that stays on top of the game."],
+    ["overlay-close", 1320, 1112, "Right over your game", "Your progress, your goal and what's left, in a small window that stays on top of the game."],
     ["popup-close", 1320, 825, "Unlocks, as they happen", "Each one in a popup with its rarity, in the site's colors. Top, top right or bottom right."],
-    ["lists-close", 1520, 910, "Your hunts and history", "Everything you've starred, by game, and every unlock it has seen. Both searchable."],
-    ["settings-close", 640, 510, "Make it yours", "Sounds and volume, size, see-through, quiet hours, and Start with Windows."],
+    ["warnings-close", 1100, 1180, "Know before you miss it", "Warnings from hunters on Cheevio, right under each achievement."],
+    ["stream-close", 1320, 825, "Show it on your stream", "Turn on Stream mode in the settings and paste its link in OBS, as a Browser source."],
+    ["lists-close", 1660, 1000, "Your hunts and history", "Everything you've starred, by game, and every unlock it has seen. Both searchable."],
+    ["settings-close", 1000, 1056, "Make it yours", "Sounds and volume, size, see-through, quiet hours, and Start with Windows."],
   ];
   const COMPANION_FAQ = [
     ["Windows says it's from an unknown publisher.", "The app isn't signed with a paid certificate yet, so SmartScreen asks first. Click \"More info\", then \"Run anyway\"."],
     ["How do I open it?", "Click its icon in the tray (next to the clock), or press F8 (you can change the key in Settings). Right-click the window for its settings."],
     ["Does it work in fullscreen?", "In windowed and borderless-windowed games, yes. In exclusive fullscreen nothing can show on top of a game, the companion included."],
+    ["How do I use Stream mode?", "Right-click the window for the settings and turn on Stream mode. Copy the link, add a Browser source in OBS and paste it. Only your own PC can open that link."],
     ["Does my Steam profile need to be public?", "For your progress, the same as on the site: your game details need to be public. New unlocks it sees on your PC either way."],
     ["How do I remove it?", "Windows Settings › Apps › Installed apps › Cheevio Companion › Uninstall."],
   ];
@@ -9903,7 +9908,7 @@
       row.append(makeZoomable(image), caption);
       shots.appendChild(row);
     }
-    shots.appendChild(make("p", "why-note", "Shown over Phantom Blade Zero."));
+    shots.appendChild(make("p", "why-note", "Shown over Red Dead Redemption 2. Progress and warnings are examples."));
 
     const faq = make("section", "why-faq");
     faq.appendChild(make("h2", "why-heading", "Good to know"));
@@ -12701,6 +12706,7 @@
     const stats = make("section", "stats");
     const status = make("div", "status");
     const added = make("section", "added");
+    const askVote = make("section", "added");
     const since = make("section", "since");
     const spotlight = make("section", "spotlight");
     const plans = make("section", "plans");
@@ -12712,7 +12718,7 @@
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
     const isMine = makeMineQuestion(profile, header);
-    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, status, added, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, games.section);
+    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, status, added, askVote, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, games.section);
     fadeIn(app);
 
     const render = () => {
@@ -12732,6 +12738,7 @@
       }
       renderStatus(status, profile);
       renderAdded(added, profile, summaries);
+      renderAskVote(askVote, profile, summaries);
       renderSince(since, profile, summaries);
       renderPlans(plans, profile, summaries);
       renderPlaying(playing, profile, summaries);
@@ -14418,6 +14425,78 @@
       card.appendChild(line);
     }
     box.replaceChildren(card);
+  }
+
+  // "You perfected … How hard was it?" on your own profile: a game perfected in the last ASK_VOTE_DAYS, one at a time,
+  // the newest first, until you vote or hide it. Only who can vote is asked (worker/social.js: huntVote).
+  const ASK_VOTE_DAYS = 30;
+  const VOTE_ASKED_KEY = "cheevio.voteAsked";   // [appid]: voted or hidden (this browser)
+  function renderAskVote(box, profile, summaries) {
+    if (!isMe(profile) || !api.enabled || !api.signedIn() || memory.get(ACCOUNT_STEAM_KEY, "") !== profile.steamid) {
+      delete box.dataset.appid;
+      return box.replaceChildren();
+    }
+    if (box.dataset.appid) return;   // (one is up, maybe being answered: a load calls this many times a second)
+    const asked = memory.get(VOTE_ASKED_KEY, []) ?? [];
+    const from = Date.now() / 1000 - ASK_VOTE_DAYS * 86400;
+    const [game] = summaries.filter((item) => item.loaded && item.perfect && item.playtime > 0 && item.lastUnlock > from && !asked.includes(item.appid))
+      .sort((a, b) => b.lastUnlock - a.lastUnlock);
+    if (!game) return;
+    box.dataset.appid = game.appid;
+    const done = () => memory.set(VOTE_ASKED_KEY, [...new Set([...(memory.get(VOTE_ASKED_KEY, []) ?? []), game.appid])].slice(-200));
+    const next = () => {
+      done();
+      delete box.dataset.appid;
+      box.replaceChildren();
+      renderAskVote(box, profile, summaries);
+    };
+    api.account("hunt-notes", { appid: game.appid }).then((answer) => {
+      if (!box.isConnected) return;
+      if (answer.mine) return next();   // (voted already, on its page)
+      const card = make("div", "added-card");
+      const head = make("div", "added-head");
+      const words = make("div", "added-words");
+      const text = make("p", "added-text", "Your vote helps others pick their next hunt.");
+      words.append(make("h2", "added-title", `You perfected ${game.name}. How hard was it?`), text);
+      const hide = make("button", "added-hide", "×");
+      hide.type = "button";
+      hide.title = "Don't ask about this game";
+      hide.setAttribute("aria-label", `Don't ask about ${game.name}`);
+      hide.addEventListener("click", next);
+      head.append(makeArt("added-art", game.appid), words, hide);
+
+      let picked = 0;
+      const form = make("form", "ask-vote");
+      const more = make("div", "ask-vote-more");
+      more.hidden = true;
+      const label = make("label", "hunt-form-line", "Hours to perfect it ");
+      const hours = make("input", "account-input hunt-hours");
+      Object.assign(hours, { type: "number", min: 1, max: 5000, step: 1, required: true, inputMode: "numeric", value: String(Math.min(5000, Math.max(1, Math.round(game.playtime / 60)))) });
+      label.appendChild(hours);
+      const save = make("button", "button button--small button--primary", "Save my vote");
+      save.type = "submit";
+      more.append(label, save);
+      const status = make("p", "hunt-card-foot");
+      status.setAttribute("role", "status");
+      form.append(makeHardScale(0, (number) => { picked = number; more.hidden = false; }), more, status);
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        save.disabled = true;
+        status.textContent = "";
+        try {
+          const { votes } = await api.account("hunt-vote", { appid: game.appid, hard: picked, hours: Math.round(Number(hours.value)) });
+          done();
+          words.replaceChildren(make("h2", "added-title", "Thanks for your vote!"), text);
+          text.textContent = `${game.name}: ${Math.round(votes.hard * 10) / 10}/10, ${hardWord(votes.hard).toLowerCase()}, from ${counted(votes.count, "vote")}.`;
+          hide.title = "Close";
+          hide.setAttribute("aria-label", "Close");
+          form.remove();
+          hide.focus();
+        } catch (error) { status.textContent = error.message; save.disabled = false; }
+      });
+      card.append(head, form);
+      box.replaceChildren(card);
+    }).catch(() => {});   // (asked again at the next visit)
   }
 
   /** Keep this look at the profile; what's gained since the visit before ({ since, achievements, perfect: [game] }), or null the first time. */
