@@ -1,0 +1,10 @@
+# Search engines may read Cheevio's own pages, not players' stats: each one they open would use up Steam calls.
+User-agent: Googlebot
+User-agent: Bingbot
+Disallow: /*?u=
+Disallow: /*&u=
+
+User-agent: *
+Disallow:
+
+Sitemap: https://cheevio.sylent.eu/sitemap.xml
