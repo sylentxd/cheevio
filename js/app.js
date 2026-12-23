@@ -1068,6 +1068,72 @@
     });
   }
 
+  let commentsFor = "";   // the achievement just picked in the finder: its comments open with its game page
+
+  /** The top bar's box also finds achievements: in the profile on screen, else in your own saved one. */
+  function wireFinder(form) {
+    const field = form.elements.profile;
+    const panel = make("div", "finder");
+    panel.hidden = true;
+    form.appendChild(panel);
+    let kept = null;   // your saved copy, read once each time the box is focused (a big library's is large)
+    const readKept = async () => {
+      const mine = myProfile();
+      const saved = mine && await store.get(profileKey(mine.input ?? mine.steamid).toLowerCase());
+      return saved?.profile ? { input: mine.input ?? mine.steamid, profile: saved.profile, progress: new Map(saved.progress) } : null;
+    };
+    const source = () => (player.profile ? player : kept ??= readKept());
+    let turn = 0;
+    let timer = 0;
+    const close = () => { turn++; clearTimeout(timer); panel.hidden = true; };
+    const render = async () => {
+      const mineTurn = ++turn;
+      const typed = field.value.trim();
+      const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+      if (typed.length < 2 || /[/:]|^\d{17}$/.test(typed)) return close();
+      const from = await source();
+      if (mineTurn !== turn) return;
+      const found = [];
+      for (const game of from?.profile.games ?? []) for (const item of from.progress.get(game.appid) ?? []) {
+        const text = `${item.name} ${item.description ?? ""} ${game.name}`.toLowerCase();
+        if (words.every((word) => text.includes(word))) found.push({ game, item, named: words.every((word) => item.name.toLowerCase().includes(word)) });
+      }
+      found.sort((a, b) => b.named - a.named || a.item.achieved - b.item.achieved || (b.item.percent ?? -1) - (a.item.percent ?? -1));
+      const list = make("ul", "finder-list");
+      for (const { game, item, named } of found.slice(0, 6)) {
+        const row = make("li", "finder-row");
+        const link = makeNavLink("finder-link", { u: from.input, app: game.appid, ach: item.id });
+        link.addEventListener("click", () => { commentsFor = item.id; close(); });
+        // Hidden, still locked, and not asked for by its name: no spoilers (Steam leaves a hidden one's description out).
+        const secret = !item.achieved && !item.description && !named;
+        const text = make("span", "finder-text");
+        text.append(make("span", "finder-name", secret ? "Hidden achievement" : item.name), make("span", "finder-about", item.description || (secret ? "Open it to see what it is" : "Hidden achievement")),
+          make("span", "finder-game", `${game.name}${item.achieved ? " · Unlocked" : ""}`));
+        link.append(secret ? make("span", "finder-icon") : makeFramedPicture("finder-icon", game.appid, item), text, makeRarity(item.percent));
+        row.appendChild(link);
+        if (!secret) row.appendChild(makeGuideLink(game.appid, item.name));
+        list.appendChild(row);
+      }
+      const label = make("p", "finder-label", !from ? "Open your profile once to search its achievements" : !found.length ? "No achievements match"
+        : found.length > 6 ? `Achievements · 6 of ${format.number(found.length)}` : "Achievements");
+      label.setAttribute("role", "status");
+      panel.replaceChildren(label, list);
+      if (words.length === 1) {
+        const open = make("button", "finder-profile");
+        open.type = "submit";   // the same as Go
+        open.append("Open Steam profile ", make("strong", "", typed), make("kbd", "finder-key", "Enter"));
+        panel.appendChild(open);
+      }
+      panel.hidden = false;
+    };
+    field.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(render, 120); });
+    field.addEventListener("focus", () => { kept = null; render(); });
+    form.addEventListener("keydown", (event) => { if (event.key === "Escape" && !panel.hidden) { field.focus(); close(); } });
+    form.addEventListener("submit", close);
+    document.addEventListener("pointerdown", (event) => { if (!form.contains(event.target)) close(); });
+    form.addEventListener("focusout", (event) => { if (event.relatedTarget && !form.contains(event.relatedTarget)) close(); });
+  }
+
   // --- Home -------------------------------------------------------------------------------------------
 
   /** The big logo on the home page: the wordmark, its "o" a flame (assets/logo/cheevio-lowercase-for-dark-bg.svg). */
@@ -3752,6 +3818,7 @@
     document.addEventListener("input", (event) => {
       const box = event.target;
       if (!box.closest?.("input, textarea, [contenteditable]") || box.type === "password") return;
+      if (box.id === "top-profile") { typed = ""; return; }   // it searches achievements ("Hollow Knight"): no secret words there
       const text = box.isContentEditable ? box.textContent : String(box.value ?? "");
       const caret = Number.isInteger(box.selectionStart) ? box.selectionStart : text.length;
       typed = text.slice(0, caret).toLowerCase().slice(-20);
@@ -16144,9 +16211,12 @@
   /** Opened from a link to one achievement (&ach=<its id>, see makeAchievementLink): scrolled to it, and lit up for a moment. */
   function showLinkedAchievement() {
     const wanted = new URLSearchParams(location.search).get("ach");
+    const withComments = commentsFor === wanted;
+    commentsFor = "";
     const row = wanted && [...app.querySelectorAll(".achievement")].find((item) => item.dataset.id === wanted);
     if (!row) return;
     row.classList.add("achievement--linked");
+    if (withComments) row.querySelector(".ach-comment-btn")?.click();
     row.scrollIntoView({ block: "center" });
   }
 
@@ -19237,6 +19307,7 @@
   // --- Start --------------------------------------------------------------------------------------------
 
   wireSearch(topSearch);
+  wireFinder(topSearch);
   route();
   fetchLookups();
   startPulse();

@@ -3023,6 +3023,26 @@ a.challenge-name:hover { color: var(--perfect); }
 .topbar .search--small input { width: 100%; padding-right: 3.75rem; }
 .topbar .search--small .button { position: absolute; top: 4px; right: 4px; bottom: 4px; padding: 0 0.8rem; border-color: transparent; background: #242428; color: var(--text); }
 .topbar .search--small .button:hover, .topbar .search--small .button:focus-visible { background: #34343a; }
+/* The achievements found, under the box (js/app.js: wireFinder). */
+.finder { position: absolute; top: calc(100% + 0.5rem); right: 0; z-index: 40; width: 30rem; max-height: 75vh; overflow-y: auto; box-sizing: border-box; padding: 0.5rem; border: 1px solid var(--line-hover); border-radius: 14px; background: #0b0b0b; box-shadow: 0 20px 50px rgba(0,0,0,.8); }
+.finder-label { margin: 0.3rem 0.6rem 0.4rem; color: var(--text-muted); font-size: 0.72rem; }
+.finder-list { margin: 0; padding: 0; list-style: none; }
+.finder-row { display: flex; align-items: center; gap: 0.6rem; padding-right: 0.6rem; border-radius: 0.6rem; }
+.finder-row:hover, .finder-row:focus-within { background: #181818; }
+.finder-row .nearly-guide { padding: 0.25rem 0.65rem; font-size: 0.72rem; }
+.finder-link { display: flex; flex: 1; align-items: center; gap: 0.7rem; min-width: 0; padding: 0.5rem 0 0.5rem 0.6rem; font-size: 0.78rem; text-decoration: none; }
+.finder-icon { width: 2.4rem; height: 2.4rem; flex: none; border-radius: 0.3rem; background: #111; }
+.finder-text { display: grid; flex: 1; min-width: 0; }
+.finder-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finder-name { font-size: 0.88rem; }
+.finder-about { color: var(--text-soft); font-size: 0.74rem; }
+.finder-game { color: var(--text-muted); font-size: 0.7rem; }
+.finder-profile { display: flex; width: 100%; box-sizing: border-box; align-items: center; gap: 0.35rem; margin-top: 0.4rem; padding: 0.7rem 0.6rem; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text-soft); font: inherit; font-size: 0.8rem; text-align: left; cursor: pointer; }
+.finder-profile:hover, .finder-profile:focus-visible { color: var(--text); }
+.finder-key { margin-left: auto; padding: 0.1rem 0.45rem; border: 1px solid var(--line); border-radius: 5px; font: inherit; font-size: 0.68rem; }
+@media (max-width: 1060px) { .finder { left: 0; width: auto; } }
+/* The Companion app: beside its side menu, which would cut it off. */
+.in-app .app-sidebar .finder { position: fixed; top: calc(var(--app-title-h) + 0.7rem); left: calc(var(--app-side-w) + 0.5rem); right: auto; width: min(30rem, calc(100vw - var(--app-side-w) - 1.5rem)); }
 .energy[hidden] { display: none; }
 .energy-button {
   display: inline-flex; align-items: center; gap: 0.4rem;
