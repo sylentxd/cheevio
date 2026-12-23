@@ -3032,12 +3032,13 @@ a.challenge-name:hover { color: var(--perfect); }
 .finder-row .nearly-guide { padding: 0.25rem 0.65rem; font-size: 0.72rem; }
 .finder-link { display: flex; flex: 1; align-items: center; gap: 0.7rem; min-width: 0; padding: 0.5rem 0 0.5rem 0.6rem; font-size: 0.78rem; text-decoration: none; }
 .finder-icon { width: 2.4rem; height: 2.4rem; flex: none; border-radius: 0.3rem; background: #111; }
+.finder-avatar { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; flex: none; border-radius: 50%; background: #242428; object-fit: cover; font-size: 0.95rem; }
 .finder-text { display: grid; flex: 1; min-width: 0; }
 .finder-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .finder-name { font-size: 0.88rem; }
 .finder-about { color: var(--text-soft); font-size: 0.74rem; }
 .finder-game { color: var(--text-muted); font-size: 0.7rem; }
-.finder-profile { display: flex; width: 100%; box-sizing: border-box; align-items: center; gap: 0.35rem; margin-top: 0.4rem; padding: 0.7rem 0.6rem; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text-soft); font: inherit; font-size: 0.8rem; text-align: left; cursor: pointer; }
+.finder-profile { position: sticky; bottom: -0.5rem; display: flex; width: 100%; box-sizing: border-box; align-items: center; gap: 0.35rem; margin-top: 0.4rem; padding: 0.7rem 0.6rem; border: 0; border-top: 1px solid var(--line); background: #0b0b0b; color: var(--text-soft); font: inherit; font-size: 0.8rem; text-align: left; cursor: pointer; }
 .finder-profile:hover, .finder-profile:focus-visible { color: var(--text); }
 .finder-key { margin-left: auto; padding: 0.1rem 0.45rem; border: 1px solid var(--line); border-radius: 5px; font: inherit; font-size: 0.68rem; }
 @media (max-width: 1060px) { .finder { left: 0; width: auto; } }

@@ -37,6 +37,8 @@
   const MINE_KEY = "cheevio.mine";        // the visitor's own profile (the heart): { input, steamid, name, avatar }
   const SAVED_KEY = "cheevio.saved";      // profiles saved with the pin (at most SAVED_MAX), the same shape
   const RECENT_MAX = 5;
+  const PEOPLE_KEY = "cheevio.people";    // everyone opened in this browser, the latest first (the same shape), for the top bar's suggestions
+  const PEOPLE_MAX = 500;
   const RECENT_GAMES_KEY = "cheevio.recentGames";   // the last RECENT_GAMES_MAX games opened: [{ appid, name, input, owner, at }]
   const RECENT_GAMES_MAX = 6;
   const GAME_SORT_KEY = "cheevio.gameSort";   // a game's achievements: their order
@@ -1070,7 +1072,18 @@
 
   let commentsFor = "";   // the achievement just picked in the finder: its comments open with its game page
 
-  /** The top bar's box also finds achievements: in the profile on screen, else in your own saved one. */
+  /** People opened here before whose name (or custom link) has `typed` in it: names starting with it first, then the latest. */
+  function knownPeople(typed) {
+    const seen = new Set();
+    const word = typed.toLowerCase();
+    const starts = (item) => String(item.name ?? "").toLowerCase().startsWith(word);
+    return [memory.get(MINE_KEY), ...memory.get(SAVED_KEY, []), ...memory.get(RECENT_KEY, []), ...memory.get(PEOPLE_KEY, [])]
+      .filter((item) => item?.steamid && !seen.has(item.steamid) && seen.add(item.steamid)
+        && [item.name, item.input].some((text) => String(text ?? "").toLowerCase().includes(word)))
+      .sort((a, b) => starts(b) - starts(a));
+  }
+
+  /** The top bar's box also finds people opened before, and achievements: in the profile on screen, else in your own saved one. */
   function wireFinder(form) {
     const field = form.elements.profile;
     const panel = make("div", "finder");
@@ -1118,6 +1131,20 @@
         : found.length > 6 ? `Achievements · 6 of ${format.number(found.length)}` : "Achievements");
       label.setAttribute("role", "status");
       panel.replaceChildren(label, list);
+      const people = knownPeople(typed).slice(0, 3);
+      if (people.length) {
+        const known = make("ul", "finder-list");
+        for (const person of people) {
+          const row = make("li", "finder-row");
+          const link = makeNavLink("finder-link", { u: person.input || person.steamid });
+          link.addEventListener("click", close);
+          link.append(person.avatar ? makeImage("finder-avatar", person.avatar) : make("span", "finder-avatar", String(person.name || "?").slice(0, 1).toUpperCase()),
+            make("span", "finder-name", person.name || person.steamid));
+          row.appendChild(link);
+          known.appendChild(row);
+        }
+        panel.prepend(make("p", "finder-label", "Hunters"), known);
+      }
       if (words.length === 1) {
         const open = make("button", "finder-profile");
         open.type = "submit";   // the same as Go
@@ -10502,8 +10529,9 @@
       button("Clear", () => {
         for (const item of recent) forgetRecent(recentProfileKey(item));
         for (const item of games) forgetRecent(recentGameKey(item));
+        memory.remove(PEOPLE_KEY);   // (the top bar's suggestions)
         redraw();
-      }, { disabled: !recent.length && !games.length })));
+      }, { disabled: !recent.length && !games.length && !memory.get(PEOPLE_KEY, []).length })));
 
     // Saved stats (counted from the browser's database: filled in when it answers).
     const statsNote = showLoading(make("p", "settings-note"), "Counting…");
@@ -12168,6 +12196,7 @@
     forgetShelfSeen(profile.steamid);   // looked at now: its next Hunt Score is the one to compare with
     const recent = memory.get(RECENT_KEY, []).filter((item) => item?.steamid && item.steamid !== entry.steamid);
     memory.set(RECENT_KEY, [{ ...entry, at: Math.floor(Date.now() / 1000) }, ...recent].slice(0, RECENT_MAX));
+    memory.set(PEOPLE_KEY, [entry, ...memory.get(PEOPLE_KEY, []).filter((item) => item?.steamid !== entry.steamid)].slice(0, PEOPLE_MAX));
     syncSoon();   // (to your other devices too)
     const mine = memory.get(MINE_KEY);
     // (Or "My profile" marked without its steamid, from an older entry: the same input fills it in.)
@@ -12277,6 +12306,7 @@
     memory.set(RECENT_GONE_KEY, trimGone({ ...memory.get(RECENT_GONE_KEY, {}), [key]: Math.floor(Date.now() / 1000) }));
     memory.set(RECENT_KEY, memory.get(RECENT_KEY, []).filter((item) => item && recentProfileKey(item) !== key));
     memory.set(RECENT_GAMES_KEY, memory.get(RECENT_GAMES_KEY, []).filter((item) => item && recentGameKey(item) !== key));
+    memory.set(PEOPLE_KEY, memory.get(PEOPLE_KEY, []).filter((item) => item && recentProfileKey(item) !== key));
     memory.remove(LAST_KEY);   // (else it stands in for an empty list)
     syncSoon();
   }
