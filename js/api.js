@@ -183,6 +183,18 @@
     return Array.isArray(body.games) ? body.games : [];
   };
 
+  /** The player's Steam friends in a game right now: [{ steamid, name, avatar, appid, game }] ([] too when their list is private). */
+  const friendsNow = async (steamid) => {
+    const body = await request("/friends-now", { steamid });
+    return Array.isArray(body.friends) ? body.friends : [];
+  };
+
+  /** Steam's most played games and how many people are in each now (Higher or lower): [{ appid, name, players, picture }]. */
+  const playersNow = async () => {
+    const body = await request("/play", {});
+    return Array.isArray(body.games) ? body.games : [];
+  };
+
   /**
    * Games' pictures from the Steam store, for the newer ones whose aren't at the usual address: { appid: { header, hero } }
    * (hero: the wide library art; "" when none), for up to ART_BATCH games in one request.
@@ -452,7 +464,7 @@
   }
 
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, ART_BATCH, art, store, quota, pulse, member, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, playersNow, friendsNow, ART_BATCH, art, store, quota, pulse, member, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
     accountDetails, accountSignOut, accountUnlink, accountBan, accountFreeze, adminComments, adminCommentsClear, adminCommentsClearText, adminWords, adminWordSet, adminWordRemove, accountMessage, accountWarn, accountWarnRemove, accountNote, accountNoteRemove, accountCheevo, adminToday, adminBin, adminBinBack, adminBinEmpty, adminNoticeCancel, adminProblems, adminProblemClear, adminBackup, adminHelp, adminHelpOk, adminHelpDelete, adminChats, adminChatOk, adminGrowth, adminLog, adminSwitches, adminHidden, adminHide, adminUnhide, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
     adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, fastest, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,

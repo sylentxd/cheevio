@@ -324,7 +324,7 @@
   }
 
   /** The dialog: a preview, "Download", "Copy" (where the browser can) and "Close". */
-  async function show(card) {
+  async function show(card, draw = render) {
     const dialog = make("dialog", "share-dialog");
     dialog.setAttribute("aria-label", "Share image");
     const preview = make("div", "share-preview");
@@ -346,7 +346,7 @@
 
     let blob;
     try {
-      blob = await render(card);
+      blob = await draw(card);
     } catch {
       preview.replaceChildren(make("p", "loading", "Couldn't draw the image in this browser."));
       return;
@@ -589,5 +589,54 @@
     download.focus();
   }
 
-  window.cheevio.share = { show, certificate };
+  // --- Tier list -----------------------------------------------------------------------------------
+  // cheevio.share.tiers({ name, rows: [{ label, colour, games: [{ name, image }] }], filename })
+
+  async function renderTiers({ name, rows }) {
+    const WIDE = 1200, LABEL = 130, COVER_W = 92, COVER_H = 138, GAP = 10, TOP = 120;
+    const across = Math.floor((WIDE - PAD * 2 - LABEL - GAP) / (COVER_W + GAP));
+    const heights = rows.map((row) => Math.max(1, Math.ceil(row.games.length / across)) * (COVER_H + GAP) + GAP);
+    await Promise.all([`600 44px ${FONT}`, `700 54px ${FONT}`, `400 22px ${FONT}`].map((font) => document.fonts?.load(font).catch(() => null)));
+    const pictures = await Promise.all(rows.map((row) => Promise.all(row.games.map((game) => loadImage(game.image)))));
+    const canvas = document.createElement("canvas");
+    canvas.width = WIDE;
+    canvas.height = TOP + heights.reduce((sum, height) => sum + height + GAP, 0) + 60;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = COLOURS.bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = COLOURS.text;
+    ctx.font = `600 44px ${FONT}`;
+    ctx.fillText(fit(ctx, name, WIDE - PAD * 2), PAD, 78);
+    let y = TOP;
+    rows.forEach((row, at) => {
+      ctx.fillStyle = COLOURS.panel;
+      ctx.fillRect(PAD, y, WIDE - PAD * 2, heights[at]);
+      ctx.fillStyle = row.colour;
+      ctx.fillRect(PAD, y, LABEL, heights[at]);
+      ctx.fillStyle = "#000";
+      ctx.font = `700 54px ${FONT}`;
+      ctx.textAlign = "center";
+      ctx.fillText(row.label, PAD + LABEL / 2, y + heights[at] / 2 + 19);
+      ctx.textAlign = "left";
+      row.games.forEach((game, index) => {
+        const x = PAD + LABEL + GAP + (index % across) * (COVER_W + GAP);
+        const top = y + GAP + Math.floor(index / across) * (COVER_H + GAP);
+        const picture = pictures[at][index];
+        if (picture) return drawCover(ctx, picture, x, top, COVER_W, COVER_H, 8);
+        ctx.fillStyle = COLOURS.line;   // no picture: its name
+        ctx.fillRect(x, top, COVER_W, COVER_H);
+        ctx.fillStyle = COLOURS.text;
+        ctx.font = `400 14px ${FONT}`;
+        ctx.fillText(fit(ctx, game.name, COVER_W - 12), x + 6, top + COVER_H / 2);
+      });
+      y += heights[at] + GAP;
+    });
+    ctx.fillStyle = COLOURS.muted;
+    ctx.font = `400 22px ${FONT}`;
+    ctx.fillText(location.host || "cheevio.sylent.eu", PAD, canvas.height - 28);
+    return toBlob(canvas);
+  }
+  const tiers = (card) => show(card, renderTiers);
+
+  window.cheevio.share = { show, certificate, tiers };
 })();

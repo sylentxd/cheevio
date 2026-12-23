@@ -625,6 +625,8 @@ async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip
   if (url.pathname === "/wishlist") return wishlist(url, env, ctx, cors);
   if (url.pathname === "/friend-games") return friendGames(url, env, ctx, cors);
   if (url.pathname === "/store-games") return storeGames(ctx, cors);
+  if (url.pathname === "/play") return playersNow(ctx, cors);
+  if (url.pathname === "/friends-now") return friendsNow(url, env, ctx, cors, usage);
   if (url.pathname === "/scoreboard") return scoreboard(url, env, ctx, cors);
   if (url.pathname === "/history") return history(url, env, ctx, cors);
   if (url.pathname === "/libraries") return libraries(env, ctx, cors);
@@ -1562,7 +1564,7 @@ async function artBatch(url, ctx, cors) {
         if (items.size) found[appid] = { header: "", hero: "" };   // the store answered, but doesn't know this one
         continue;
       }
-      found[appid] = { header: item.header, hero: item.hero };
+      found[appid] = { header: item.header, hero: item.hero, box: item.box };
       // (None: asked again tomorrow, not in a week.)
       ctx.waitUntil(cachePut(`art/${appid}`, found[appid], item.header ? 7 * DAY : DAY).catch(() => {}));
     }
@@ -1595,12 +1597,13 @@ async function storeItemAssets(appids, country) {
   return new Map(items.map((item) => [Number(item?.appid ?? item?.id), { name: String(item?.name ?? ""), ...picturesOf(item) }]));
 }
 
-/** A store item's { header, hero } addresses ("" when none): its header picture and its wide library art. */
+/** A store item's { header, hero, box } addresses ("" when none): its header picture, its wide library art and its upright box art. */
 function picturesOf(item) {
   const format = String(item?.assets?.asset_url_format ?? "");
   const address = (file) => (format.includes("${FILENAME}") && /^[\w./-]+$/.test(file ?? "")
     ? `https://shared.akamai.steamstatic.com/store_item_assets/${format.replace("${FILENAME}", file)}` : "");
-  return { header: address(item?.assets?.header), hero: address(item?.assets?.library_hero) };
+  return { header: address(item?.assets?.header), hero: address(item?.assets?.library_hero),
+    box: address(item?.assets?.library_capsule_2x ?? item?.assets?.library_capsule) };
 }
 
 // --- /wishlist: wishlisted games on sale, and how easy their achievements are ------------------------
@@ -1725,6 +1728,70 @@ async function storeGames(ctx, cors) {
     return games.length ? { games } : null;   // null: not kept, asked again next time
   }, STORE_GAMES_SECONDS);
   if (!found) return reply({ error: "The Steam store didn't answer. Try again in a minute." }, 502, cors);
+  return reply(found, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
+// --- /friends-now: a player's Steam friends who are in a game right now ("Playing now") ----------------
+
+const FRIENDS_NOW_SECONDS = 120;
+
+/**
+ * GET /friends-now?steamid=7656…
+ *   { friends: [{ steamid, name, avatar, appid, game }], private? }: only friends whose game Steam shows to everyone.
+ *   private: the friends list isn't public. A key call per 100 friends, kept for FRIENDS_NOW_SECONDS.
+ */
+async function friendsNow(url, env, ctx, cors, usage) {
+  const steamid = String(url.searchParams.get("steamid") ?? "");
+  if (!/^7656\d{13}$/.test(steamid)) return reply({ error: "No Steam account in the request." }, 400, cors);
+  const found = await cached(ctx, `friendsnow/${steamid}`, async () => {
+    const circle = await friendIds(steamid, env, ctx);
+    if (circle.private) return { friends: [], private: true };
+    const pages = [];
+    for (let i = 0; i < circle.ids.length; i += 100) pages.push(circle.ids.slice(i, i + 100));
+    const answers = await Promise.all(pages.map((ids) => {
+      usage.keys++;
+      return steam("ISteamUser/GetPlayerSummaries/v2", { key: env.STEAM_API_KEY, steamids: ids.join(",") });
+    }));
+    return { friends: answers.flatMap((data) => data?.response?.players ?? [])
+      // (A game added to Steam by hand has a huge number of its own: it's no Steam game.)
+      .filter((friend) => friend.gameextrainfo && Number(friend.gameid) > 0 && Number(friend.gameid) < 2 ** 32)
+      .map((friend) => ({ steamid: String(friend.steamid), name: String(friend.personaname ?? ""),
+        avatar: String(friend.avatarmedium ?? friend.avatar ?? ""), appid: Number(friend.gameid), game: String(friend.gameextrainfo) })) };
+  }, FRIENDS_NOW_SECONDS);
+  return reply(found, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
+// --- /play: the most played games and how many people are in them now (Higher or lower) ----------------
+
+const PLAY_SECONDS = 600;
+
+/**
+ * GET /play
+ *   { games: [{ appid, name, players, picture }] }: Steam's 100 most played right now (no key), without the
+ *   programs, demos and adult-only games on that list. picture: the upright box art (or the header).
+ */
+async function playersNow(ctx, cors) {
+  const found = await cached(ctx, "play", async () => {
+    const chart = await fetch(`${STEAM_API}/ISteamChartsService/GetGamesByConcurrentPlayers/v1/`).catch(() => null);
+    const ranks = chart?.ok ? (await chart.json().catch(() => null))?.response?.ranks ?? [] : [];
+    if (!ranks.length) return null;   // null: not kept, asked again next time
+    const input = { ids: ranks.map(({ appid }) => ({ appid })), context: { language: "english", country_code: "US" },
+      data_request: { include_assets: true } };
+    const store = await fetch(`${STEAM_API}/IStoreBrowseService/GetItems/v1/?` + new URLSearchParams({ input_json: JSON.stringify(input) }))
+      .catch(() => null);
+    const items = store?.ok ? (await store.json().catch(() => null))?.response?.store_items ?? [] : [];
+    const byId = new Map(items.map((item) => [Number(item?.appid ?? item?.id), item]));
+    const games = ranks.flatMap(({ appid, concurrent_in_game: players }) => {
+      const item = byId.get(appid);
+      const descriptors = (item?.content_descriptorids ?? []).map(Number);
+      // (type 0: a game.)
+      if (item?.success !== 1 || item.type !== 0 || !item.name || !(players > 0) || descriptors.includes(3) || descriptors.includes(4)) return [];
+      const { box, header } = picturesOf(item);
+      return [{ appid, name: String(item.name), players, picture: box || header }];
+    });
+    return games.length ? { games } : null;
+  }, PLAY_SECONDS);
+  if (!found) return reply({ error: "Steam didn't answer. Try again in a minute." }, 502, cors);
   return reply(found, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
