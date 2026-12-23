@@ -95,7 +95,7 @@
            left out. "count": how many games the whole wishlist has. The wishlist is kept for an hour; it
            needs the profile's game details to be public.
 
-     GET /art?appid=4115450
+     GET /art?appid=4115450   (or appids=1,2,3: many at once)
        200 { "appid", "header" }   the game's header picture from the Steam store ("" when none), for
            the games whose picture isn't at the usual address (newer ones). Kept for a day.
 
@@ -1462,9 +1462,9 @@ async function storeFacts(url, ctx, cors) {
   const appids = [...new Set(String(url.searchParams.get("appids") ?? "").split(",").map(Number)
     .filter((appid) => Number.isInteger(appid) && appid > 0))].slice(0, STORE_BATCH);
   if (!appids.length) return reply({ error: "No games in the request." }, 400, cors);
-  const developers = {}, released = {}, prices = {}, tags = {}, franchises = {}, early = [], free = [], adult = [];
+  const developers = {}, released = {}, prices = {}, tags = {}, franchises = {}, pictures = {}, early = [], free = [], adult = [];
   const keep = (appid, fact) => {
-    developers[appid] = fact.d; released[appid] = fact.r; prices[appid] = fact.p; tags[appid] = fact.t ?? [];
+    developers[appid] = fact.d; released[appid] = fact.r; prices[appid] = fact.p; tags[appid] = fact.t ?? []; pictures[appid] = fact.pic;
     if (fact.fr?.length) franchises[appid] = fact.fr;
     if (fact.e) early.push(appid);
     if (fact.f) free.push(appid);
@@ -1475,12 +1475,12 @@ async function storeFacts(url, ctx, cors) {
   const missing = new Set();
   await Promise.all(appids.map(async (appid) => {
     const hit = await cacheGet(factKey(appid)).catch(() => null);
-    if (Array.isArray(hit?.d) && Array.isArray(hit?.t) && "e" in hit && "a" in hit && Array.isArray(hit.fr)) keep(appid, hit);
+    if (Array.isArray(hit?.d) && Array.isArray(hit?.t) && "e" in hit && "a" in hit && Array.isArray(hit.fr) && hit.pic) keep(appid, hit);
     else missing.add(appid);
   }));
   const ask = async (ids, country) => {
     const input = { ids: ids.map((appid) => ({ appid })), context: { language: "english", country_code: country },
-      data_request: { include_basic_info: true, include_release: true, include_all_purchase_options: true, include_tag_count: 10 } };
+      data_request: { include_basic_info: true, include_release: true, include_all_purchase_options: true, include_tag_count: 10, include_assets: true } };
     const response = await fetch(`${STEAM_API}/IStoreBrowseService/GetItems/v1/?` + new URLSearchParams({ input_json: JSON.stringify(input) }))
       .catch(() => null);
     return response?.ok ? (await response.json().catch(() => null))?.response?.store_items ?? [] : [];
@@ -1517,11 +1517,13 @@ async function storeFacts(url, ctx, cors) {
       fact.a = listed && (descriptors.includes(3) || descriptors.includes(4) || fact.t.includes(9130));
       // Its series, as the store names it (Franchise Fan): [] when none.
       fact.fr = listed ? (item.basic_info?.franchises ?? []).map((entry) => String(entry?.name ?? "").trim()).filter(Boolean).slice(0, 3) : [];
+      // Its header and wide art, for games whose aren't at the usual address.
+      fact.pic = picturesOf(item);
       keep(appid, fact);
       ctx.waitUntil(cachePut(factKey(appid), fact, 7 * DAY).catch(() => {}));
     }
   }
-  return reply({ developers, released, prices, tags, franchises, early, free, adult }, 200, { ...cors, "Cache-Control": "public, max-age=86400" });
+  return reply({ developers, released, prices, tags, franchises, pictures, early, free, adult }, 200, { ...cors, "Cache-Control": "public, max-age=86400" });
 }
 
 /** A game's full price in cents: its cheapest edition sold on its own (not in a bundle), before any sale; 0 when free or not sold. */
@@ -1535,7 +1537,41 @@ function fullPrice(item) {
 
 // --- /art: a game's header picture, when the usual address has none -----------------------------
 
+/**
+ * With appids=1,2,3 (up to STORE_BATCH): { art: { appid: { header, hero } } }, the header and the wide library art of
+ * each ("" when it has none), in one call to the store (no key). Games the store didn't answer for are left out.
+ */
+async function artBatch(url, ctx, cors) {
+  const appids = [...new Set(url.searchParams.get("appids").split(",").map(Number)
+    .filter((appid) => Number.isInteger(appid) && appid > 0))].slice(0, STORE_BATCH);
+  if (!appids.length) return reply({ error: "No games in the request." }, 400, cors);
+  const found = {};
+  const missing = [];
+  await Promise.all(appids.map(async (appid) => {
+    const hit = await cacheGet(`art/${appid}`).catch(() => null);
+    if (hit) found[appid] = hit; else missing.push(appid);
+  }));
+  if (missing.length) {
+    const items = await storeItemAssets(missing, "US");
+    // (Not in the US store: Germany's, as /store asks.)
+    const elsewhere = missing.filter((appid) => !items.get(appid)?.header);
+    if (elsewhere.length) for (const [appid, item] of await storeItemAssets(elsewhere, "DE")) if (item.header) items.set(appid, item);
+    for (const appid of missing) {
+      const item = items.get(appid);
+      if (!item) {
+        if (items.size) found[appid] = { header: "", hero: "" };   // the store answered, but doesn't know this one
+        continue;
+      }
+      found[appid] = { header: item.header, hero: item.hero };
+      // (None: asked again tomorrow, not in a week.)
+      ctx.waitUntil(cachePut(`art/${appid}`, found[appid], item.header ? 7 * DAY : DAY).catch(() => {}));
+    }
+  }
+  return reply({ art: found }, 200, { ...cors, "Cache-Control": "no-store" });
+}
+
 async function art(url, ctx, cors) {
+  if (url.searchParams.has("appids")) return artBatch(url, ctx, cors);
   const appid = Number(url.searchParams.get("appid"));
   if (!Number.isInteger(appid) || appid <= 0) return reply({ error: "No game in the request." }, 400, cors);
   const { header } = await storeInfo(appid, ctx);
@@ -1545,14 +1581,26 @@ async function art(url, ctx, cors) {
 
 /** A game's name and header from the store service (IStoreBrowseService/GetItems, no key): { name, header } or null. */
 async function storeItemArt(appid) {
-  const input = { ids: [{ appid: Number(appid) }], context: { language: "english", country_code: "US" },
+  const item = (await storeItemAssets([Number(appid)], "US")).get(Number(appid));
+  return item?.name ? { name: item.name, header: item.header } : null;
+}
+
+/** Up to STORE_BATCH games' names and pictures from that service: Map of appid → { name, header, hero } ("" when none). */
+async function storeItemAssets(appids, country) {
+  const input = { ids: appids.map((appid) => ({ appid })), context: { language: "english", country_code: country },
     data_request: { include_assets: true } };
-  const response = await fetch(`${STEAM_API}/IStoreBrowseService/GetItems/v1/?` + new URLSearchParams({ input_json: JSON.stringify(input) }));
-  if (!response.ok) return null;
-  const item = (await response.json().catch(() => null))?.response?.store_items?.[0];
-  const format = String(item?.assets?.asset_url_format ?? ""), file = String(item?.assets?.header ?? "");
-  if (!item || !format.includes("${FILENAME}") || !/^[\w./-]+$/.test(file)) return item?.name ? { name: String(item.name), header: "" } : null;
-  return { name: String(item.name ?? ""), header: `https://shared.akamai.steamstatic.com/store_item_assets/${format.replace("${FILENAME}", file)}` };
+  const response = await fetch(`${STEAM_API}/IStoreBrowseService/GetItems/v1/?` + new URLSearchParams({ input_json: JSON.stringify(input) }))
+    .catch(() => null);
+  const items = response?.ok ? (await response.json().catch(() => null))?.response?.store_items ?? [] : [];
+  return new Map(items.map((item) => [Number(item?.appid ?? item?.id), { name: String(item?.name ?? ""), ...picturesOf(item) }]));
+}
+
+/** A store item's { header, hero } addresses ("" when none): its header picture and its wide library art. */
+function picturesOf(item) {
+  const format = String(item?.assets?.asset_url_format ?? "");
+  const address = (file) => (format.includes("${FILENAME}") && /^[\w./-]+$/.test(file ?? "")
+    ? `https://shared.akamai.steamstatic.com/store_item_assets/${format.replace("${FILENAME}", file)}` : "");
+  return { header: address(item?.assets?.header), hero: address(item?.assets?.library_hero) };
 }
 
 // --- /wishlist: wishlisted games on sale, and how easy their achievements are ------------------------

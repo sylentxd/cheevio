@@ -969,30 +969,54 @@
   }
 
   /**
-   * A game's header picture. Steam keeps newer games' pictures under a hashed folder, so when the
-   * usual address (headerImage) has none, the helper is asked for the store's own (once per game).
+   * A game's pictures. Steam keeps newer games' under a hashed folder, so when the usual address (headerImage) has
+   * none, the store's own is used: it comes with the library's store facts (countLibraryValue), and for other games
+   * the helper is asked, every game waiting for one in the same request.
    */
-  const artAddresses = new Map();   // appid → the promise of the store's address ("" when none)
-  /** The store's address for a game's header: asked once; a failed ask (or none yet) is asked again a little later. */
-  async function artAddress(appid) {
-    for (const pause of [0, 4000, 15000]) {
-      if (pause) await new Promise((done) => setTimeout(done, pause));
-      if (!artAddresses.has(appid)) artAddresses.set(appid, api.art(appid).catch(() => ""));
-      const address = await artAddresses.get(appid);
-      if (address) return address;
-      artAddresses.delete(appid);
+  const artFound = new Map();     // appid → { header, hero }: the store's addresses ("" when none)
+  const artMoved = new Set();     // appids with no header at the usual address
+  const artWaiting = new Map();   // appid → the promise of them
+  let artQueue = null;            // the games of the next request: { appids, answer }
+  function askArt(appid) {
+    if (!artQueue || artQueue.appids.length >= api.ART_BATCH) {
+      const queue = { appids: [] };
+      queue.answer = new Promise((done) => setTimeout(done, 150)).then(() => {
+        if (artQueue === queue) artQueue = null;
+        return api.art(queue.appids);
+      }).catch(() => ({}));
+      artQueue = queue;
     }
-    artAddresses.set(appid, Promise.resolve(""));   // none after all: not asked again on this visit
-    return "";
+    artQueue.appids.push(appid);
+    return artQueue.answer.then((art) => art[appid] ?? null);
+  }
+  /** The store's addresses for a game's pictures: asked once; a failed ask is asked again a little later. */
+  function artAddress(appid) {
+    if (!artWaiting.has(appid)) artWaiting.set(appid, (async () => {
+      await Promise.all(libraryLoads.values());   // (they never fail)
+      if (artFound.has(appid)) return artFound.get(appid);
+      for (const pause of [0, 4000, 15000]) {
+        if (pause) await new Promise((done) => setTimeout(done, pause));
+        const art = await askArt(appid);
+        if (!art) continue;
+        artFound.set(appid, art);
+        return art;
+      }
+      artWaiting.delete(appid);   // not answered: the next picture of it asks again
+      return { header: "", hero: "" };
+    })());
+    return artWaiting.get(appid);
   }
   function makeArt(className, appid, alt = "") {
-    const image = makeImage(className, headerImage(appid), alt);
+    const known = artMoved.has(appid) && artFound.get(appid)?.header;
+    const image = makeImage(className, known || headerImage(appid), alt);
+    if (known) return image;
     image.addEventListener("error", async () => {
-      const address = await artAddress(appid);
-      if (!address) return;   // none: makeImage's is-broken hides it
+      artMoved.add(appid);
+      const { header } = await artAddress(appid);
+      if (!header) return;   // none: makeImage's is-broken hides it
       image.addEventListener("error", () => image.classList.add("is-broken"), { once: true });
       image.classList.remove("is-broken");
-      image.src = safeUrl(address);
+      image.src = safeUrl(header);
     }, { once: true });
     return image;
   }
@@ -3302,6 +3326,7 @@
         try { found = await api.store(chunk); } catch { libraryValues.set(profile.steamid, -1); return; }
         for (const appid of chunk) {
           if (!(appid in found.developers)) continue;   // not answered: asked again next visit
+          if (found.pictures[appid]) artFound.set(appid, found.pictures[appid]);
           storeFacts.set(appid, { developers: found.developers[appid] ?? [], released: Number(found.released[appid]) || 0,
             price: Number(found.prices[appid]) || 0, tags: found.tags[appid] ?? [], early: found.early.has(appid), free: found.free.has(appid),
             adult: found.adult.has(appid), franchises: found.franchises[appid] ?? [] });
@@ -16149,7 +16174,8 @@
     const row = make("li");
     const state = game.perfect ? " game-row--perfect" : game.unlocked ? " game-row--progress" : "";
     const link = makeNavLink(`game-row${state}`, { u: player.input, app: game.appid });
-    link.appendChild(makeImage("game-row-icon", game.icon));
+    // The game's art on a wide screen, its small icon on a narrow one or when there's no art (css).
+    link.append(makeArt("game-row-art", game.appid), makeImage("game-row-icon", game.icon));
     const main = make("span", "game-row-main");
     const top = make("span", "game-row-top");
     const name = make("span", "game-row-name");
@@ -16464,7 +16490,12 @@
     const image = make("img");
     image.alt = "";
     image.addEventListener("load", () => box.classList.add("game-backdrop--in"));
-    image.addEventListener("error", () => box.remove());
+    image.addEventListener("error", async () => {
+      const { hero } = await artAddress(appid);
+      if (!hero) return box.remove();
+      image.addEventListener("error", () => box.remove(), { once: true });
+      image.src = safeUrl(hero);
+    }, { once: true });
     image.src = headerImage(appid).replace("header.jpg", "library_hero.jpg");
     box.appendChild(image);
     return box;

@@ -183,8 +183,16 @@
     return Array.isArray(body.games) ? body.games : [];
   };
 
-  /** A game's header picture from the Steam store ("" when none): for the newer games whose picture isn't at the usual address. */
-  const art = async (appid) => String((await request("/art", { appid }))?.header ?? "");
+  /**
+   * Games' pictures from the Steam store, for the newer ones whose aren't at the usual address: { appid: { header, hero } }
+   * (hero: the wide library art; "" when none), for up to ART_BATCH games in one request.
+   */
+  const ART_BATCH = 200;
+  const art = async (appids) => {
+    // (appid: a helper from before it took many answers for the first.)
+    const body = await request("/art", { appid: appids[0], appids: appids.join(",") });
+    return body?.art ?? { [appids[0]]: { header: String(body?.header ?? ""), hero: "" } };
+  };
 
   /**
    * { used, free, next, wait, after, fuel }: this visitor's new profiles today, or { unlimited: true, role, fuel }.
@@ -334,12 +342,12 @@
   /**
    * What the Steam store says about each game, up to 200: { developers: { appid: [names] }, released: { appid: unix
    * seconds }, prices: { appid: euro cents }, tags: { appid: [tag ids] }, early: [appids still in Early Access],
-   * free: [free to play appids], adult: [adults-only appids] }. Games the store didn't answer for are left out.
+   * free: [free to play appids], adult: [adults-only appids], pictures: { appid: { header, hero } } (as art's) }. Games the store didn't answer for are left out.
    */
   const store = async (appids) => {
     const body = await request("/store", { appids: appids.join(",") });
     return { developers: body.developers ?? {}, released: body.released ?? {}, prices: body.prices ?? {}, tags: body.tags ?? {},
-      franchises: body.franchises ?? {},
+      franchises: body.franchises ?? {}, pictures: body.pictures ?? {},
       early: new Set((body.early ?? []).map(Number)), free: new Set((body.free ?? []).map(Number)),
       adult: new Set((body.adult ?? []).map(Number)) };
   };
@@ -444,7 +452,7 @@
   }
 
   window.cheevio.api = {
-    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, art, store, quota, pulse, member, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
+    enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, ART_BATCH, art, store, quota, pulse, member, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
     accountDetails, accountSignOut, accountUnlink, accountBan, accountFreeze, adminComments, adminCommentsClear, adminCommentsClearText, adminWords, adminWordSet, adminWordRemove, accountMessage, accountWarn, accountWarnRemove, accountNote, accountNoteRemove, accountCheevo, adminToday, adminBin, adminBinBack, adminBinEmpty, adminNoticeCancel, adminProblems, adminProblemClear, adminBackup, adminHelp, adminHelpOk, adminHelpDelete, adminChats, adminChatOk, adminGrowth, adminLog, adminSwitches, adminHidden, adminHide, adminUnhide, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
     adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, fastest, challenge, libraries, home, human, puzzle,
     vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
