@@ -16482,25 +16482,47 @@
     return box;
   }
 
-  const hardWord = (hard) => (hard < 2.5 ? "Very easy" : hard < 4.5 ? "Easy" : hard < 6.5 ? "Medium" : hard < 8.5 ? "Hard" : "Very hard");
+  // How hard, from 1 to 10: a word (under the average too) and what it means.
+  const HARD_WORDS = [["Free", "It almost unlocks itself."], ["Very easy", "Just play, and it's yours."], ["Easy", "A few extra steps, nothing hard."],
+    ["Fairly easy", "Some cleanup after the story."], ["Medium", "Takes some effort and a plan."], ["Tricky", "A few achievements fight back."],
+    ["Hard", "Needs real skill or a lot of patience."], ["Very hard", "Many, many tries."], ["Brutal", "Most hunters give up here."],
+    ["Nightmare", "Only for the most stubborn hunters."]];
+  const hardWords = (hard) => HARD_WORDS[Math.min(10, Math.max(1, Math.round(hard))) - 1];
+  const hardWord = (hard) => hardWords(hard)[0];
+  /** Its colour (css: .hard--…). */
+  const hardTone = (hard) => (hard <= 3 ? "easy" : hard <= 6 ? "medium" : hard <= 8 ? "hard" : "brutal");
 
-  /** The numbers 1 to 10, `picked` pressed; `onPick(number)` on a click. */
+  /** The numbers 1 to 10, `picked` pressed, and under them what the one pointed at (or picked) means; `onPick(number)` on a click. */
   function makeHardScale(picked, onPick) {
+    const box = make("div", "hunt-rate");
     const scale = make("div", "hunt-scale");
     scale.setAttribute("role", "group");
-    scale.setAttribute("aria-label", "How hard, from 1 (very easy) to 10 (very hard)");
+    scale.setAttribute("aria-label", "How hard, from 1 to 10");
+    const said = make("p", "hunt-said");
+    const say = (number) => {
+      said.className = `hunt-said${number ? ` hard--${hardTone(number)}` : ""}`;
+      if (!number) return said.replaceChildren("1 is free, 10 is a nightmare.");
+      const [word, about] = hardWords(number);
+      said.replaceChildren(make("strong", "", `${word}.`), ` ${about}`);
+    };
     for (let i = 1; i <= 10; i++) {
-      const button = make("button", "hunt-scale-button", String(i));
+      const button = make("button", `hunt-scale-button hard--${hardTone(i)}`, String(i));
       button.type = "button";
-      button.title = hardWord(i);
+      button.setAttribute("aria-label", `${i}: ${hardWords(i).join(". ")}`);
       button.setAttribute("aria-pressed", String(i === picked));
+      for (const type of ["pointerenter", "focus"]) button.addEventListener(type, () => say(i));
+      for (const type of ["pointerleave", "blur"]) button.addEventListener(type, () => say(picked));
       button.addEventListener("click", () => {
+        picked = i;
         for (const [n, other] of [...scale.children].entries()) other.setAttribute("aria-pressed", String(n + 1 === i));
+        say(i);
         onPick(i);
       });
       scale.appendChild(button);
     }
-    return scale;
+    say(picked);
+    box.append(scale, said);
+    return box;
   }
 
   /** "How hard is it?": the votes, and your own when you have it perfect (voting: the form; picked: the number it starts with). */
@@ -16553,10 +16575,8 @@
     const form = make("form", "hunt-form");
     const status = make("p", "hunt-card-foot");
     status.setAttribute("role", "status");
-    const said = make("span", "hunt-form-said", picked ? hardWord(picked) : "1 is very easy, 10 is very hard");
     const scale = makeHardScale(picked, (number) => {
       picked = number;
-      said.textContent = hardWord(number);
       status.textContent = "";
     });
     const hoursLine = make("label", "hunt-form-line", "Hours to perfect it ");
@@ -16586,7 +16606,7 @@
       if (!picked) { status.textContent = "Pick a number from 1 to 10 first."; return; }
       send(picked, Math.round(Number(hoursInput.value)), save);
     });
-    form.append(ask, scale, said, hoursLine, buttons, status);
+    form.append(ask, scale, hoursLine, buttons, status);
     card.append(foot, form);
   }
 
