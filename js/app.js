@@ -23,7 +23,7 @@
 (() => {
   "use strict";
   const {
-    make, safeUrl, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share, score, store, flame, sound,
+    make, safeUrl, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share, score, store, flame, sound, motion, flameLife,
   } = window.cheevio;
 
   const app = document.getElementById("app");
@@ -1335,16 +1335,16 @@
     }
   }
 
-  // You Spin Me Round: a click on the logo's "o" (the flame) spins it once round its hole, flaring as it goes
-  // (css/styles.css, .hero-lockup--loading). Not a click for the counted ones (LOGO_UNLOCKS); one spin at a time.
-  function loadLogoRing(svg) {
-    if (svg.classList.contains("hero-lockup--loading")) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return unlockSite("you-spin-me-round");
-    svg.classList.add("hero-lockup--loading");
-    svg.querySelector(".hero-o-spin").addEventListener("animationend", () => {
-      svg.classList.remove("hero-lockup--loading");
-      unlockSite("you-spin-me-round");
-    }, { once: true });
+  // You Spin Me Round: a click on the logo's "o" (the flame) wakes it: it looks around and winks (js/flame-life.js).
+  // Not a click for the counted ones (LOGO_UNLOCKS); one wink at a time.
+  async function wakeLogo(svg) {
+    if (svg.classList.contains("hero-lockup--awake")) return;
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      svg.classList.add("hero-lockup--awake");
+      await flameLife.wink(svg);
+      svg.classList.remove("hero-lockup--awake");
+    }
+    unlockSite("you-spin-me-round");
   }
 
   // The logo's hidden site achievements (SITE_ACHIEVEMENTS): clicks in one visit → the achievement.
@@ -1363,7 +1363,7 @@
   });
 
   function logoClicked(button, event) {
-    if (event.target.closest?.(".hero-o")) return loadLogoRing(event.target.closest("svg"));
+    if (event.target.closest?.(".hero-o")) return wakeLogo(event.target.closest("svg"));
     logoClicks++;
     const unlock = LOGO_UNLOCKS[logoClicks] && !siteUnlocked(LOGO_UNLOCKS[logoClicks]) ? LOGO_UNLOCKS[logoClicks] : "";
     // The pop: restarted on every click (the reflow lets the same animation run again).
@@ -1409,7 +1409,7 @@
     ["grinder", "Grinder", "30 logo clicks. Sadly, this one doesn't count towards your Hunt Score.", true, true],
     ["nice", "69 clicks", "Nice.", true, true],
     ["cookie-clicker", "Cookie Clicker Enthusiast", "Clicked the Cheevio logo 100 times. Are you okay?", true, true],
-    ["you-spin-me-round", "You Spin Me Round", "Clicked the o in the Cheevio logo and watched it load all the way to 100%.", true, false],
+    ["you-spin-me-round", "You Spin Me Round", "Clicked the o in the Cheevio logo. It winked back.", true, false],
     ["among-the-best", "Among the Best", "Made the top 10 of your country's scoreboard.", false, false],
     ["very-best", "The Very Best", "Number one in your country. Like no one ever was.", false, true],
     ["home-alone", "Home Alone", "The only hunter on Cheevio right now.", true, false],
@@ -1731,7 +1731,7 @@
     "psychosis": "They're hiring test subjects.",
     "say-my-name": "You're goddamn right.",
     "gta": "San Andreas. You still know it by heart.",
-    "you-spin-me-round": "One letter in the logo is still loading.",
+    "you-spin-me-round": "One letter in the logo is only pretending to be asleep.",
     "silent-night": "Some unlocks happen after bedtime.",
     "right-click": "There's another button on your mouse.",
     "paper-trail": "Some people still like it on paper.",
@@ -10931,6 +10931,7 @@
         if (!held || before === held) return hold(null);
         const tile = held;
         list.insertBefore(tile, before);
+        if (list !== poolList) motion.land(tile);
         hold(null);
         save();
         share.disabled = !rows.some((row) => row.list.children.length);
@@ -11120,6 +11121,7 @@
       input.value = "";
       choices.replaceChildren();
       draw();
+      if (appid !== answer) motion.shake(form, input, list.lastElementChild);
       if (!form.hidden) input.focus();
     };
     input.addEventListener("input", suggest);
@@ -11269,9 +11271,11 @@
       const hidden = card(right, make("p", "", "has more or fewer people playing?"), buttons);
       const answer = (higher) => {
         const good = higher ? right.players >= left.players : right.players <= left.players;   // (the same: both are right)
-        buttons.replaceWith(...count(right));
+        const [number, words] = count(right);
+        buttons.replaceWith(number, words);
         versus.textContent = good ? "✓" : "✕";
         versus.classList.add(good ? "is-right" : "is-wrong");
+        motion.flip(number, good, versus);
         if (good) {
           streak++;
           if (streak > best) memory.set(HIGHER_KEY, best = streak);
@@ -11316,7 +11320,7 @@
     };
     section("In your browser",
       "The stats of the profiles you open, so they open instantly next time.",
-      "Your cheevos, ♡ profile, pins, recent profiles and games, hunt plans, shelf favorites, tier list, Play results, and settings.",
+      "Your cheevos, ♡ profile, pins, recent profiles and games, hunt plans, shelf favorites, tier list, Play results, when you were last here, and settings.",
       "Your sign-in, when you have an account (a session key), and a Friends of Cheevio link if you were given one.",
       "It stays on your device. Clearing this site's data in your browser removes all of it.",
       "One cookie, sylent_feats on sylent.eu: only the names of cheevos earned on sylent.eu (sending a report, for one).");
@@ -16825,7 +16829,7 @@
       const button = make("button", "segmented-button", label);
       button.type = "button";
       button.dataset.filter = id;
-      button.addEventListener("click", () => { settings.filter = id; limit = GAMES_PAGE; save(); render(latest); });
+      button.addEventListener("click", () => { settings.filter = id; limit = GAMES_PAGE; save(); redraw(); });
       filterGroup.appendChild(button);
       return button;
     });
@@ -16834,7 +16838,7 @@
     search.type = "search";
     search.placeholder = "Find a game";
     search.setAttribute("aria-label", "Find a game");
-    search.addEventListener("input", () => { settings.search = search.value.trim().toLowerCase(); limit = GAMES_PAGE; render(latest); });
+    search.addEventListener("input", () => { settings.search = search.value.trim().toLowerCase(); limit = GAMES_PAGE; redraw(); });
 
     const sort = make("select", "games-sort");
     sort.setAttribute("aria-label", "Sort by");
@@ -16844,7 +16848,7 @@
       sort.appendChild(option);
     }
     sort.value = settings.sort;
-    sort.addEventListener("change", () => { settings.sort = sort.value; limit = GAMES_PAGE; save(); render(latest); });
+    sort.addEventListener("change", () => { settings.sort = sort.value; limit = GAMES_PAGE; save(); redraw(); });
 
     controls.append(filterGroup, search, sort);
     head.append(title, controls);
@@ -16855,8 +16859,13 @@
     let limit = gamesShown.get(shownKey) ?? GAMES_PAGE;
     const more = make("button", "button games-more");
     more.type = "button";
-    more.addEventListener("click", () => { limit += GAMES_PAGE; render(latest); });
+    more.addEventListener("click", () => { limit += GAMES_PAGE; redraw(); });
     section.append(head, list, more, empty);   // a new filter, sort or search starts from GAMES_PAGE again
+
+    /** Drawn again after a new filter, order or search: the rows move to their new places. */
+    function redraw() {
+      motion.glide(list, () => render(latest));
+    }
 
     function save() {
       setSetting(LIST_KEY, { filter: settings.filter, sort: settings.sort });
@@ -16909,7 +16918,7 @@
       settings.filter = "all";
       settings.search = search.value = "";
       save();
-      render(latest);
+      redraw();
       search.focus({ preventScroll: true });   // (the button is gone)
     }
 
@@ -16918,7 +16927,7 @@
       settings.filter = id;
       limit = GAMES_PAGE;
       save();
-      render(latest);
+      redraw();
       const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       section.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
     }
@@ -17051,6 +17060,7 @@
     const header = makeGameHeader(profile, summary);
     app.replaceChildren(makeBack(), header, makeHuntNotes(profile, summary, achievements, list), list, makeBackdrop(appid));
     addGameGlow(header);
+    if (summary.perfect && myProfile()?.steamid === profile.steamid) flameLife.party(appid, summary.lastUnlock);
     showFastest(appid);
     showLinkedAchievement();
   }

@@ -16,7 +16,14 @@
 @keyframes fl-look { 0%, 100% { transform: translateX(-26px); } 45%, 55% { transform: translateX(26px); } }
 @keyframes fl-search { 0%, 100% { transform: translate(-24px, 8px); } 50% { transform: translate(30px, -16px); } }
 @keyframes fl-zzz { 0% { opacity: 0; transform: translateY(20px); } 35%, 65% { opacity: 1; } 100% { opacity: 0; transform: translateY(-20px); } }
+/* Its waving arm, and the rain it stands in (js/flame-life.js). */
+.fl-arm { transform-box: fill-box; transform-origin: 0 100%; animation: fl-wave 0.5s ease-in-out infinite alternate; }
+@keyframes fl-wave { from { transform: rotate(-14deg); } to { transform: rotate(26deg); } }
+.fl-drop { opacity: 0; animation: fl-rain 0.7s linear infinite; }
+.fl-drop--1 { animation-delay: 0.23s; }
+.fl-drop--2 { animation-delay: 0.46s; }
+@keyframes fl-rain { 0% { opacity: 0; } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(330px); } }
 @media (prefers-reduced-motion: reduce) {
-  .fl-body, .fl-eyes, .fl-glass, .fl-zzz text { animation: none; }
+  .fl-body, .fl-eyes, .fl-glass, .fl-zzz text, .fl-arm, .fl-drop { animation: none; }
   .fl-zzz text { opacity: 1; }
 }

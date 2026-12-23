@@ -3660,18 +3660,14 @@ a.challenge-name:hover { color: var(--perfect); }
 .hero-logo .hero-lockup { transition: transform 0.25s ease, filter 0.25s ease; }
 .hero-logo:hover .hero-lockup { transform: scale(1.015); filter: drop-shadow(0 0 18px color-mix(in srgb, var(--brand) 35%, transparent)); }
 .hero-logo--pop .hero-lockup { animation: logo-dip 0.2s ease-out; }
-/* You Spin Me Round (js/app.js: loadLogoRing): the "o" (the flame) spins once round its hole, flares, and settles.
-   Its hole's centre in the flame's box: 50% across, (700 - 243) / 722.6 down (assets/logo/: path.o). */
+/* You Spin Me Round (js/app.js: wakeLogo): the "o" (the flame) flickers when pointed at, and winks when clicked. */
 .hero-o { cursor: pointer; pointer-events: all; }
-.hero-o-spin { transform-box: fill-box; transform-origin: 50% 63.24%; }
-.hero-lockup--loading .hero-o-spin { animation: logo-ring-load 2.4s ease-in-out; }
-@keyframes logo-ring-load {
-  0% { transform: rotate(0); }
-  15% { transform: rotate(-25deg) scale(0.92); }
-  70% { transform: rotate(360deg) scale(1.08); filter: none; }
-  80% { transform: rotate(360deg) scale(1.08); filter: drop-shadow(0 0 60px #ff5c86); }
-  100% { transform: rotate(360deg); filter: none; }
-}
+.hero-lockup { overflow: visible; }
+.hero-o-spin { transform-box: fill-box; transform-origin: 50% 100%; }
+.hero-logo:has(.hero-o:hover) .hero-o-spin { animation: flame-flicker 1.1s ease-in-out infinite; }
+.hero-face { pointer-events: none; }
+.hero-face ellipse { transform-box: fill-box; transform-origin: 50% 50%; }
+@keyframes flame-flicker { 0%, 100% { transform: none; } 20% { transform: scale(0.96, 1.08) skewX(3deg); } 45% { transform: scale(1.04, 0.97) skewX(-3deg); } 70% { transform: scale(0.97, 1.12) skewX(-2deg); } 85% { transform: scale(1.02, 0.99) skewX(2deg); } }
 @keyframes logo-dip { 0% { transform: scale(1); } 50% { transform: scale(0.98); } 100% { transform: scale(1); } }
 .logo-ring {
   position: absolute; width: 16px; height: 16px; border-radius: 50%;
@@ -3707,7 +3703,7 @@ a.challenge-name:hover { color: var(--perfect); }
 .unlock-toast--rare .unlock-toast-icon { color: #ffcf5c; background: rgba(255, 207, 92, 0.14); }
 .unlock-toast--rare .unlock-toast-kicker { color: #ffcf5c; }
 @media (prefers-reduced-motion: reduce) {
-  .hero-logo--pop .hero-lockup, .unlock-toast, .unlock-toast--out { animation: none; }
+  .hero-logo--pop .hero-lockup, .hero-logo:has(.hero-o:hover) .hero-o-spin, .unlock-toast, .unlock-toast--out { animation: none; }
 }
 
 
@@ -5689,3 +5685,54 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 .message--flame { margin: 2rem auto; }
 .message--flame .message-title { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .bone, .game-glow { animation: none; } .game-art { transition: none; } }
+
+/* --- Movement (js/motion.js) --- */
+.to-come { opacity: 0; }                              /* a card not seen yet: it comes in when it is */
+.to-fill .bar-fill { width: 0 !important; }           /* a bar not seen yet: it fills when it is */
+
+/* A perfect game's picture catches the light when pointed at. */
+.spotlight-art { overflow: hidden; }
+.spotlight-art::before { content: ""; position: absolute; z-index: 1; inset: -20% auto -20% 0; width: 45%; background: linear-gradient(90deg, transparent, rgba(255, 220, 230, 0.2) 25%, rgba(255, 255, 255, 0.75) 50%, rgba(255, 220, 230, 0.2) 75%, transparent); transform: translateX(-160%) skewX(-18deg); pointer-events: none; }
+.spotlight-card:is(:hover, :focus-visible) .spotlight-art::before { transform: translateX(330%) skewX(-18deg); transition: transform 0.85s cubic-bezier(0.3, 0.1, 0.3, 1); }
+.spotlight-card:is(:hover, :focus-visible) .perfect-star { animation: star-shine 0.7s 0.3s ease-out; }
+@keyframes star-shine { 40% { transform: scale(1.5) rotate(25deg); filter: drop-shadow(0 0 8px #ff5c86); } }
+
+/* Higher or lower: the card with the number (motion.flip). */
+.higher-count { perspective: 600px; }
+.flip-card { position: relative; display: inline-block; min-width: 9rem; transform-style: preserve-3d; }
+.flip-card b { display: block; padding: 0.1rem 1rem; border: 2px solid var(--perfect); border-radius: 0.7rem; background: #1a060c; backface-visibility: hidden; font-weight: 600; }
+.flip-card .flip-back { position: absolute; inset: 0; color: var(--perfect); }
+.flip-card .flip-front { transform: rotateY(180deg); }
+.flip-card .is-right { border-color: var(--progress); background: #03241b; }
+
+@media (max-width: 40rem) { .flip-card { min-width: 0; } }
+@media (prefers-reduced-motion: reduce) { .spotlight-art::before { content: none; } .spotlight-card .perfect-star { animation: none !important; } }
+
+/* --- The flame that lives here (js/flame-life.js) --- */
+.corner { position: fixed; z-index: 40; left: 1.2rem; bottom: 0.4rem; display: grid; justify-items: center; pointer-events: none; }
+.corner--asleep { pointer-events: auto; cursor: pointer; }
+.in-app .corner { left: calc(var(--app-side-w) + 1.2rem); }
+.corner .flame { width: 7rem; margin: 0; }
+.corner-words { position: relative; max-width: 13rem; margin: 0 0 1.9rem; padding: 0.55rem 0.9rem; border-radius: 1rem; background: #f2f2f2; color: #111; font-size: 0.88rem; font-weight: 500; text-align: center; transform-origin: 50% 100%; }
+.corner-words::after { content: ""; position: absolute; left: 50%; bottom: -0.4rem; width: 0.9rem; height: 0.9rem; background: inherit; transform: translateX(-50%) rotate(45deg); }
+.corner--wet .corner-words { margin-bottom: 3.2rem; }
+.corner--wet .fl-body { filter: saturate(0.55) brightness(0.75); }
+.corner-confetti { position: fixed; z-index: 60; width: 9px; height: 14px; border-radius: 2px; pointer-events: none; }
+.flame-peek { position: fixed; z-index: 40; right: 0; bottom: 34%; pointer-events: none; }
+.flame-peek .flame { width: 9rem; margin: 0; rotate: -18deg; }
+.loading-flame .flame { width: 5rem; margin: 0; }
+.loading-flame--tapping .fl-body { animation: flame-tap 0.42s ease-in-out infinite; }
+@keyframes flame-tap { 50% { transform: scale(1.06, 0.93); } }
+.loading-aside { color: var(--text-muted); }
+
+/* The logo in the top bar: fills up while a page loads, opens its eyes after, and when pointed at. */
+.logo svg.wordmark { overflow: visible; }
+.logo-dim { opacity: 0; fill: #4a1420; }
+.logo-eyes { transition: transform 0.08s linear; }
+.logo-eyes ellipse { transform-box: fill-box; transform-origin: 50% 50%; transform: scaleY(0); transition: transform 0.18s ease-out; }
+.is-awake .logo-eyes ellipse { transform: none; animation: logo-blink 3.2s 1s linear infinite; }
+@keyframes logo-blink { 0%, 6%, 100% { transform: none; } 3% { transform: scaleY(0.08); } }
+.is-filling .logo-dim { opacity: 1; }
+.is-filling .o { fill: #ff2d62; animation: logo-fill 1.4s ease-in-out infinite; }
+@keyframes logo-fill { from { clip-path: inset(100% 0 0 0); } 80%, to { clip-path: inset(-20% 0 0 0); } }
+@media (max-width: 40rem) { .corner { left: 0.5rem; } .corner .flame { width: 5rem; } .flame-peek .flame { width: 6rem; } }
