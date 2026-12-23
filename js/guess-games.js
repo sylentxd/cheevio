@@ -1,6 +1,7 @@
 /* Cheevio: guess-games.js
    The mystery games of "Guess the game" (?play, js/app.js: showGuess), one a day in this order, then from the top
-   again: [appid, name, year it first came out, genre]. New ones go at the end: the days' games before then stay put. */
+   again: [appid, name, year it first came out, genre]. New ones go at the end: the days' games before then stay put.
+   Each one's screenshots, by random Steam players: js/guess-shots.json, { appid: [[number on Steam, picture]] }. */
 
 window.cheevio.guessGames = [
   [2246340, "Monster Hunter Wilds", 2025, "Action"],

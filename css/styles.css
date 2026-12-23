@@ -5526,21 +5526,16 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 .play-status { min-height: 1.4rem; margin: 0.9rem 0 0; color: var(--text-soft); font-size: 0.9rem; text-align: center; }
 .play-status .button { margin-left: 0.6rem; }
 
-.guess-picture { overflow: hidden; aspect-ratio: 460 / 215; border: 1px solid var(--line); border-radius: 0.8rem; background: #111; container-type: inline-size; }
-/* (Blurred by the picture's width, so a phone shows as much as a big screen. A little larger: no see-through edges.) */
-.guess-picture img { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.12); filter: blur(var(--guess-blur, 0)); transition: filter 0.6s; pointer-events: none; }
-.guess-picture--0 { --guess-blur: 5.5cqw; }
-.guess-picture--1 { --guess-blur: 4cqw; }
-.guess-picture--2 { --guess-blur: 3cqw; }
-.guess-picture--3 { --guess-blur: 2.2cqw; }
-.guess-picture--4 { --guess-blur: 1.6cqw; }
-.guess-picture--5 { --guess-blur: 1.1cqw; }
-.guess-picture--clear img { transform: none; }
-.guess-steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.4rem; margin: 0.9rem 0; }
-.guess-steps i { height: 0.4rem; border-radius: 1rem; background: var(--line); }
-.guess-steps .is-wrong { background: var(--brand); }
-.guess-steps .is-right { background: var(--progress); }
-.guess-steps .is-now { background: var(--text); }
+.guess-picture { position: relative; overflow: hidden; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 0.8rem; background: #111; }
+.guess-picture img, .guess-step img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.guess-picture-count { position: absolute; left: 0.7rem; bottom: 0.7rem; padding: 0.3rem 0.7rem; border-radius: 99px; background: rgb(0 0 0 / 70%); font-size: 0.78rem; }
+.guess-steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.4rem; margin: 0.6rem 0 0.9rem; }
+.guess-step { position: relative; display: grid; place-items: center; min-width: 0; padding: 0; aspect-ratio: 16 / 9; overflow: hidden; border: 2px solid var(--line); border-radius: 0.4rem; background: var(--panel); color: var(--text-muted); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.guess-step:disabled { cursor: default; }
+.guess-step img { position: absolute; inset: 0; }
+.guess-step.is-wrong { border-color: var(--brand); }
+.guess-step[aria-pressed="true"] { border-color: var(--text); }
+.guess-step.is-right { border-color: var(--progress); }
 .guess-list { display: grid; gap: 0.45rem; margin: 0; padding: 0; list-style: none; }
 .guess-row { display: flex; align-items: center; gap: 0.7rem; padding: 0.65rem 0.9rem; border: 1px solid var(--line); border-radius: 0.6rem; background: var(--panel); font-size: 0.9rem; }
 .guess-row b { color: var(--perfect); font-weight: 500; }
@@ -5554,6 +5549,7 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 .guess-choice:hover, .guess-choice:focus-visible { border-color: var(--line-hover); background: var(--panel-hover); color: var(--text); }
 .guess-end { text-align: center; }
 .guess-end p { margin: 0 0 1rem; color: var(--text-soft); font-size: 0.9rem; }
+.guess-end .guess-credit { color: var(--text-muted); font-size: 0.8rem; }
 .guess-answer { margin: 0.6rem 0 0.3rem; font-size: 1.3rem; }
 
 .higher-score { display: flex; justify-content: space-between; margin: 0 0 0.8rem; color: var(--text-soft); font-size: 0.9rem; }
@@ -5577,7 +5573,6 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
   .higher-count { font-size: 1.5rem; }
   .higher-buttons { flex-direction: column; }
 }
-@media (prefers-reduced-motion: reduce) { .guess-picture img { transition: none; } }
 
 
 /* 14. Playing now, and the library's shelf, tier list and time machine (?u=…&library) ------------ */
@@ -5595,10 +5590,9 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 .friends-now-words > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .friends-now-words b { font-size: 0.92rem; font-weight: 500; }
 .friends-now-line small { color: var(--text-muted); font-size: 0.78rem; }
-.friends-now-line .friends-now-owned { flex: none; margin-left: auto; color: var(--progress); }
 .friends-now-more { margin-top: 0.8rem; }
 
-.library-links { display: flex; margin-top: 1rem; }
+.library-head { margin-top: 1rem; }
 .library-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; }
 .library-head .button { margin-bottom: 1.4rem; }
 .library-head .button:disabled { opacity: 0.45; cursor: default; }

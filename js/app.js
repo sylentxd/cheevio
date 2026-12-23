@@ -6399,6 +6399,8 @@
         // (On its own: the feed doesn't wait for it, or go without it when it fails.)
         const feedCard = panel.firstChild;
         makeBuddies().then((box) => { if (feedCard.isConnected) feedCard[box.querySelector(".help-item") ? "before" : "after"](box); }).catch(() => {});
+        const mine = steam?.steamid ?? myProfile()?.steamid;
+        if (mine) makeFriendsNow(mine).then((box) => { if (box && feedCard.isConnected) panel.prepend(box); }).catch(() => {});
         // Doomscroller: the last of 15 or more, out of sight at first, then scrolled to.
         if (list.children.length >= 15 && !siteUnlocked("doomscroller")) {
           let below = false;
@@ -10605,38 +10607,33 @@
 
   const FRIENDS_NOW_SHOWN = 6;
 
-  /** Your own profile's "Playing now": the Steam friends in a game at this moment. Hidden when there are none (or Steam won't say). */
-  function makeFriendsNow(profile) {
-    const section = make("section", "friends-now");
-    section.hidden = true;
-    const owned = new Set(profile.games.map((game) => game.appid));
-    api.friendsNow(profile.steamid).then((friends) => {
-      if (!friends.length) return;
-      const title = make("h2", "section-title friends-now-title", "Playing now");
-      const list = make("ul", "friends-now-list");
-      for (const friend of friends) {
-        const link = makeNavLink("friends-now-card", { u: friend.steamid });
-        const words = make("span", "friends-now-words");
-        words.append(make("b", "", friend.name), make("small", "", friend.game));
-        const line = make("span", "friends-now-line");
-        line.append(makeImage("friends-now-face", friend.avatar), words);
-        if (owned.has(friend.appid)) line.appendChild(make("small", "friends-now-owned", "You own it"));
-        link.append(makeArt("friends-now-art", friend.appid), line);
-        const item = make("li");
-        item.appendChild(link);
-        list.appendChild(item);
-      }
-      section.append(title, make("p", "friends-now-count", friends.length === 1 ? "1 of your friends is in a game." : `${format.number(friends.length)} of your friends are in a game.`), list);
-      const rest = [...list.children].slice(FRIENDS_NOW_SHOWN);
-      if (rest.length) {
-        for (const item of rest) item.hidden = true;
-        const more = make("button", "button button--small friends-now-more", `Show all ${format.number(friends.length)}`);
-        more.type = "button";
-        more.addEventListener("click", () => { for (const item of rest) item.hidden = false; more.remove(); rest[0].firstChild.focus(); });
-        section.appendChild(more);
-      }
-      section.hidden = false;
-    }).catch(() => {});   // (a nice extra: without it the page is as before)
+  /** Your Activity tab's "Playing now": your Steam friends in a game at this moment. Null when there are none (or their list is private). */
+  async function makeFriendsNow(steamid) {
+    const friends = await api.friendsNow(steamid);
+    if (!friends.length) return null;
+    const section = make("section", "social-card friends-now");
+    const list = make("ul", "friends-now-list");
+    for (const friend of friends) {
+      const link = makeNavLink("friends-now-card", { u: friend.steamid });
+      const words = make("span", "friends-now-words");
+      words.append(make("b", "", friend.name), make("small", "", friend.game));
+      const line = make("span", "friends-now-line");
+      line.append(makeImage("friends-now-face", friend.avatar), words);
+      link.append(makeArt("friends-now-art", friend.appid), line);
+      const item = make("li");
+      item.appendChild(link);
+      list.appendChild(item);
+    }
+    section.append(make("h2", "social-card-title friends-now-title", "Playing now"),
+      make("p", "friends-now-count", friends.length === 1 ? "1 of your Steam friends is in a game." : `${format.number(friends.length)} of your Steam friends are in a game.`), list);
+    const rest = [...list.children].slice(FRIENDS_NOW_SHOWN);
+    if (rest.length) {
+      for (const item of rest) item.hidden = true;
+      const more = make("button", "button button--small friends-now-more", `Show all ${format.number(friends.length)}`);
+      more.type = "button";
+      more.addEventListener("click", () => { for (const item of rest) item.hidden = false; more.remove(); rest[0].firstChild.focus(); });
+      section.appendChild(more);
+    }
     return section;
   }
 
@@ -10707,20 +10704,12 @@
     if (turn !== routeTurn) return;   // moved on meanwhile
     const who = profile.name || "Steam player";
     const own = myProfile()?.steamid === profile.steamid;
-    const pages = [["", "Shelf", `${who}'s shelf`], ["tiers", "Tier list", "My tier list"], ["years", "Time machine", "Time machine"]];
-    const [current, , title] = pages.find(([id]) => id === view) ?? pages[0];
+    const pages = [["", `${who}'s shelf`], ["tiers", "My tier list"], ["years", "Time machine"]];
+    const [current, title] = pages.find(([id]) => id === view) ?? pages[0];
     setTitle(current === "" ? `Shelf · ${who}` : title);
     if (!profile.public || !profile.games.length) {
       app.replaceChildren(makeBack(), makeMessage("No games to show", "Cheevio can only see public profiles with public game details."));
       return;
-    }
-    const links = make("nav", "segmented play-links library-links");
-    links.setAttribute("aria-label", "Library");
-    for (const [id, label] of pages) {
-      const link = makeNavLink("segmented-button", { u: player.input, library: id });
-      link.textContent = label;
-      if (id === current) link.setAttribute("aria-current", "page");
-      links.appendChild(link);
     }
     const head = make("div", "library-head");
     const words = make("div");
@@ -10728,7 +10717,7 @@
     words.append(make("h1", "play-title", title), lead);
     head.appendChild(words);
     const body = make("div", "library");
-    app.replaceChildren(makeBack(), links, head, body);
+    app.replaceChildren(makeBack(), head, body);
     const games = [...profile.games].sort((a, b) => b.playtime - a.playtime || a.name.localeCompare(b.name));
     if (current === "tiers") return own ? drawTiers() : needMine();
     if (current === "years") return drawYears();
@@ -10957,8 +10946,9 @@
   /** A game's name as it's compared: "NieR:Automata™" → "nier automata". */
   const plainName = (name) => name.normalize("NFD").replace(/[\u0300-\u036f'’™®]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-  /** ?play: one mystery game a day, its picture clearer with every wrong guess. */
-  function showGuess() {
+  /** ?play: one mystery game a day, one more player's screenshot of it with every wrong guess. */
+  async function showGuess() {
+    const routed = routeTurn;
     setTitle("Guess the game");
     const games = window.cheevio.guessGames;
     const day = localDay();
@@ -10968,11 +10958,26 @@
     const guesses = saved?.day === day && Array.isArray(saved.guesses)
       ? saved.guesses.filter((appid) => games.some((game) => game[0] === appid)).slice(0, GUESS_TRIES) : [];
 
-    const page = makePlayPage("guess", "Guess the game", "One mystery game a day. The picture gets clearer with every wrong guess.");
+    const page = makePlayPage("guess", "Guess the game", "One mystery game a day. Every wrong guess shows another screenshot, taken by a real player.");
+    page.appendChild(makeLoading("Getting the screenshots…"));
+    app.replaceChildren(page);
+    let shots;   // [[its number on Steam, its picture]]: six, and a spare or two for ones the player took down since
+    try {
+      shots = (await (await fetch("js/guess-shots.json")).json())[answer].slice();
+    } catch {
+      if (routed !== routeTurn) return;
+      const again = make("button", "button", "Try again");
+      again.type = "button";
+      again.addEventListener("click", showGuess);
+      page.lastChild.replaceWith(make("p", "games-empty", "The screenshots didn't load."), again);
+      return;
+    }
+    if (routed !== routeTurn) return;   // moved on meanwhile
+    page.lastChild.remove();
+
     const picture = make("div", "guess-picture");
-    picture.appendChild(makeArt("", answer, "Today's mystery game, blurred"));
     const steps = make("div", "guess-steps");
-    steps.setAttribute("aria-hidden", "true");
+    let shown = 0;   // the screenshot in the big picture
     const list = make("ol", "guess-list");
     const status = make("p", "play-status");
     status.setAttribute("role", "status");
@@ -11028,12 +11033,44 @@
       status.textContent = found.length ? "Pick one from the list." : again ? "You tried that one already." : "That game isn't one of the mystery games.";
     });
 
+    const isOver = () => guesses.at(-1) === answer || guesses.length >= GUESS_TRIES;
+    const shot = (at, alt) => {
+      const [, path] = shots[at];
+      const image = makeImage("", `https://images.steamusercontent.com/ugc/${path}/?imw=1024&ima=fit&impolicy=Letterbox&letterbox=false`);
+      image.alt = alt;
+      image.addEventListener("error", () => {   // gone from Steam: the next one takes its place
+        const gone = shots.findIndex((other) => other[1] === path);
+        if (gone < 0 || shots.length === 1) return;
+        shots.splice(gone, 1);
+        drawShots();
+      });
+      return image;
+    };
+    const credit = makeLink("", "", "See this one on Steam ↗");
+    const drawShots = () => {
+      const count = Math.min(GUESS_TRIES, shots.length);
+      const open = isOver() ? count : Math.min(guesses.length + 1, count);
+      shown = Math.min(shown, open - 1);
+      picture.replaceChildren(shot(shown, isOver() ? `${answerName}, screenshot ${shown + 1}` : `Today's mystery game, screenshot ${shown + 1}`),
+        make("span", "guess-picture-count", `Screenshot ${shown + 1} of ${count}`));
+      steps.replaceChildren(...Array.from({ length: count }, (_, at) => {
+        const button = make("button", `guess-step${guesses[at] === answer ? " is-right" : at < guesses.length ? " is-wrong" : ""}`);
+        button.type = "button";
+        button.setAttribute("aria-label", `Screenshot ${at + 1}`);
+        button.setAttribute("aria-pressed", String(at === shown));
+        button.disabled = at >= open;
+        button.append(at < open ? shot(at, "") : String(at + 1));
+        button.addEventListener("click", () => { shown = at; drawShots(); steps.children[at]?.focus(); });
+        return button;
+      }));
+      credit.href = `https://steamcommunity.com/sharedfiles/filedetails/?id=${shots[shown][0]}`;
+    };
+
     const draw = () => {
       const won = guesses.at(-1) === answer;
-      const over = won || guesses.length >= GUESS_TRIES;
-      picture.className = `guess-picture guess-picture--${over ? "clear" : guesses.length}`;
-      steps.replaceChildren(...Array.from({ length: GUESS_TRIES }, (_, at) => make("i",
-        guesses[at] === answer ? "is-right" : at < guesses.length ? "is-wrong" : at === guesses.length && !over ? "is-now" : "")));
+      const over = isOver();
+      shown = won ? guesses.length - 1 : guesses.length;   // (drawShots stops at the last one)
+      drawShots();
       list.replaceChildren(...guesses.map((appid) => {
         const [, name, itsYear, itsGenre] = games.find((game) => game[0] === appid);
         const right = appid === answer;
@@ -11046,7 +11083,6 @@
       }));
       form.hidden = over;
       if (!over) return;
-      picture.querySelector("img").alt = answerName;
       const share = make("button", "button button--primary", "Copy result");
       share.type = "button";
       const text = `Cheevio Guess the game #${turn + 1}: ${won ? guesses.length : "X"}/${GUESS_TRIES}\n`
@@ -11060,11 +11096,12 @@
           window.prompt("Copy your result:", text);
         }
       });
+      const by = make("p", "guess-credit", "Screenshots by Steam players. ");
+      by.appendChild(credit);
       end.replaceChildren(make("h2", "guess-answer", answerName),
-        make("p", "", `${genre}, ${year}. ${won ? `You got it in ${guesses.length === 1 ? "one try" : `${guesses.length} tries`}!` : "Not this time."} A new game comes tomorrow.`), share);
+        make("p", "", `${genre}, ${year}. ${won ? `You got it in ${guesses.length === 1 ? "one try" : `${guesses.length} tries`}!` : "Not this time."} A new game comes tomorrow.`), by, share);
     };
     page.append(picture, steps, list, form, choices, status, end);
-    app.replaceChildren(page);
     draw();
   }
 
@@ -13385,7 +13422,15 @@
     const library = makeNavLink("player-action player-action--on-this-day", { u: player.input, library: "" });
     library.innerHTML = LIBRARY_ICON;   // our own constant SVG
     library.append("Shelf");
-    library.title = "The games on a shelf, a tier list, and the years they came out";
+    library.title = "The games on a shelf";
+    const tiers = makeNavLink("player-action player-action--on-this-day", { u: player.input, library: "tiers" });
+    tiers.innerHTML = TIERS_ICON;   // our own constant SVG
+    tiers.append("Tier list");
+    tiers.title = "Rank your games from S to D";
+    const years = makeNavLink("player-action player-action--on-this-day", { u: player.input, library: "years" });
+    years.innerHTML = YEARS_ICON;   // our own constant SVG
+    years.append("Time machine");
+    years.title = "The games by the year they came out";
     const refresh = makeRefresh(input);
     // Your own profile (the heart) gets "Challenge a friend": a link to it with an empty vs=, which opens
     // with the compare form ready, so the friend only types their own profile.
@@ -13399,7 +13444,7 @@
       challenge.addEventListener("click", () => unlockSite("those-who-come-after"));
     }
     const compare = makeCompareAction(input, profile);
-    const header = makePlayerHeader(profile, wrapped, onThisDay, journey, library, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
+    const header = makePlayerHeader(profile, wrapped, onThisDay, journey, library, ...(myProfile()?.steamid === profile.steamid ? [tiers] : []), years, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
     // Opened from someone's challenge link (?u=…&vs=): the compare form, open, with a note on who's asking.
     const params = new URLSearchParams(location.search);
     if (!own && params.has("vs") && !params.get("vs")) {
@@ -13423,7 +13468,7 @@
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
     const isMine = makeMineQuestion(profile, header);
-    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, status, added, askVote, since, plans, ...(own ? [makeFriendsNow(profile)] : []), playing, spotlight, highlights, calendar, starred, nearly, hunt.section, games.section);
+    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, status, added, askVote, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, games.section);
     fadeIn(app);
 
     const render = () => {
@@ -13883,6 +13928,8 @@
   const CHEEVIO_ICON = '<svg viewBox="2698.6 -724.1 770.8 770.8" aria-hidden="true" fill="currentColor" fill-rule="evenodd"><path d="M3084 22.6A265.6 265.6 0 0 0 3349.6 -243C3349.6 -390 3250 -450 3200 -560C3180 -610 3190 -660 3215 -700C3110 -680 3020 -600 3000 -500C2970 -540 2960 -580 2975 -620C2880 -560 2818.4 -440 2818.4 -243A265.6 265.6 0 0 0 3084 22.6Z M3084 -375.8A132.8 132.8 0 1 0 3084.1 -375.8Z"/></svg>';
   // "On this day": a clock turning back (the day's unlocks in past years).
   const JOURNEY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v18"/><circle cx="6" cy="7" r="2" fill="currentColor"/><circle cx="6" cy="16" r="2" fill="currentColor"/><path d="M12 7h8M12 16h6"/></svg>';
+  const TIERS_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21V5h6v16M9 12H3v9h18v-6h-6"/></svg>';
+  const YEARS_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12M6 21h12M7 3v3.5c0 2.5 5 4 5 5.5s-5 3-5 5.5V21M17 3v3.5c0 2.5-5 4-5 5.5s5 3 5 5.5V21"/></svg>';
   const LIBRARY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18M5 5v11M9 4v12M13 6v10M16.5 6.5l3 9.5"/></svg>';
   const ON_THIS_DAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/><path d="M12 7v5l3 2"/></svg>';
   // Steam's mark (its "steam" logo glyph), drawn in the link's colour.
