@@ -1723,6 +1723,15 @@
     ["wrong-button", "Wrong Button", "A game with less than 5 minutes on it.", true, false],
     ["no-thoughts", "No Thoughts, Just Vibes", "10 hours in a game without unlocking a single one of its achievements.", true, false],
     ["hunted", "The HUNTED", "Typed sylent, and something started looking for you. You are now being hunted.", true, true],
+    ["first-try", "I Know This One!", "Guessed the mystery game on the first try.", false, false],
+    ["eagle-eye", "Eagle Eye", "Guessed 25 mystery games right.", false, true, 25],
+    ["higher-ground", "Higher Ground", "A streak of 10 in Higher or lower. It's over!", false, false, 10],
+    ["s-tier", "S Tier", "Put a game in every row of your tier list.", false, false],
+    ["hot-take", "Hot Take", "Put your most played game in the lowest tier.", true, false],
+    ["dust-collector", "Dust Collector", "Pulled a game you never played off your Shelf.", false, false],
+    ["eighty-eight", "88 Miles per Hour", "Took a trip in the Time machine.", false, false],
+    ["youve-got-mail", "You've Got Mail", "Opened a guestbook message the flame brought you.", false, false],
+    ["half-evil", "Only Half Evil", "Unlocked 332 cheevos. This is number 333.", false, true, 332],
   ];
   // The level's milestones (js/xp.js): 5, 10, 25, 50, 75, 100, then every 25 up to the cap. Their cheevos are
   // generated here (the id-listing command above doesn't see them) and in worker/feat-ids.js: keep the two in
@@ -1769,7 +1778,7 @@
   const FEAT_GROUPS = [
     ["Getting around", "first-hunt know-thyself lurker look-back explorer scholar fine-print detective credits better-call-saul lost redacted "
       + "show-off business-card those-who-come-after desire wheel-of-fortune spin-doctor fate-accepted gambler iron-will window-shopping peer-pressure blind-date last-mile dj spoiler dark-passenger time-traveller patience speedy-delivery videotapes thank-you mentalist "
-      + "set-complete shiny-hunter full-spectrum"],
+      + "half-evil set-complete shiny-hunter full-spectrum"],
     ["Profiles and pins", "collector collector-2 collector-3 blood-slides globetrotter north-remembers speedrunner eeny-meeny picking-favorites "
       + "shelby full-house precious mayhem-vote the-purge surprise imposter second-opinion press-f echo"],
     ["Comparing", "rival self-love matchmaker underdog one-batch fist-my-bump preem-choom nemesis far-lands kindred-spirits great-minds generation-gap"],
@@ -1794,7 +1803,8 @@
     ["Secrets", "curious grinder nice cookie-clicker meow dont-press gta say-my-name thats-what-she-said patrick-jane photographic-memory pong night-vision "
       + "gravity quick-draw hello-there is-anyone-there coral rock-and-stone netrunner great-sportsmanship nice-try alt-f4 hunted blind "
       + "keyboard-warrior flowers psychosis amaze snake tails you-bored right-click paper-trail leet"],
-    ["The flame", "you-spin-me-round wink-wink rise-and-shine handle-with-care old-flame slow-burn fus-ro-dah under-pressure lights-out extinguished fireborn"],
+    ["Play and library", "first-try eagle-eye higher-ground s-tier hot-take dust-collector eighty-eight"],
+    ["The flame", "youve-got-mail you-spin-me-round wink-wink rise-and-shine handle-with-care old-flame slow-burn fus-ro-dah under-pressure lights-out extinguished fireborn"],
     ["Sylent's other sites", "ball-knower tanker best-user wishful-thinking deal-hunter"],
     ["Companion app", "second-screen sync-or-swim target-acquired called-it silent-night dear-diary do-not-disturb overtime high-five"],
     ["The Cheevio level", LEVEL_MILESTONES.map((n) => `level-${n}`).join(" ")],
@@ -1835,7 +1845,8 @@
   // Added in the last batch: "New" on the cheevos page even for a browser that never had a list of the known ones.
   const FEATS_RECENT = ["snake", "tails", "peaceful-life", "five-more-minutes", "half-a-day", "nice-run", "welcome-back",
     "one-more-turn", "triple-digits", "honest-work", "year-of-my-life", "wrong-button", "no-thoughts", "you-spin-me-round",
-    "wink-wink", "rise-and-shine", "handle-with-care", "old-flame", "slow-burn", "fus-ro-dah", "under-pressure", "lights-out", "extinguished", "fireborn"];
+    "wink-wink", "rise-and-shine", "handle-with-care", "old-flame", "slow-burn", "fus-ro-dah", "under-pressure", "lights-out", "extinguished", "fireborn",
+    "first-try", "eagle-eye", "higher-ground", "s-tier", "hot-take", "dust-collector", "eighty-eight", "youve-got-mail", "half-evil"];
   const DRG_APPID = 548430;   // Deep Rock Galactic (Found Carl!)
   const OWNER_STEAMID = "76561198236452270";   // Sylent ([REDACTED])
   const recentOpens = [];   // [steamid, when] of the profiles opened in the last minute (Speedrunner)
@@ -1892,8 +1903,9 @@
   const FEATS_TAKEN_KEY = "cheevio.featsTaken";   // ids the owner took from this account (dropTaken)
   const SITE_KEY = "cheevio.feats";   // { unlocked: { id: Unix seconds }, profiles: [steamid], days: ["2026-12-12"] }
   // (profiles: up to SITE_LIST_MAX; seen: steamid → when last opened; reveals: hidden Steam achievements revealed;
+  // guessed: the days, since 1970, whose mystery game was guessed right;
   // streak: { day, run }: days in a row with a visit.)
-  const siteState = () => ({ unlocked: {}, profiles: [], days: [], games: [], countries: [], seen: {}, reveals: 0, streak: { day: 0, run: 0 },
+  const siteState = () => ({ unlocked: {}, profiles: [], days: [], games: [], countries: [], guessed: [], seen: {}, reveals: 0, streak: { day: 0, run: 0 },
     ...memory.get(SITE_KEY, {}) });
   const SITE_LIST_MAX = 50;
   // A personal note on an unlocked card, under what it's for.
@@ -1941,6 +1953,7 @@
     const group = FEAT_GROUPS.find(([, ids]) => ids.includes(id));
     if (group && groupFinished(group[1], state.unlocked)) setTimeout(() => unlockSite("set-complete"));
     setTimeout(checkColors);
+    setTimeout(checkHalfEvil);
     showUnlockToast(item[1], item[2], item[4], id);
     recentUnlocks.push(Date.now());
     while (recentUnlocks.length && Date.now() - recentUnlocks[0] > 60000) recentUnlocks.shift();
@@ -1951,6 +1964,13 @@
     reportTimer = setTimeout(reportFeats, 5000);   // for the rarity (a few unlocks at once: told together)
     syncSoon();
     renderSiteCount();
+  }
+
+  /** Only Half Evil: 332 others, however many there are by then. */
+  const HALF_EVIL_NEEDS = 332;
+  const othersThanHalfEvil = (state) => SITE_ACHIEVEMENTS.filter(([key]) => key !== "half-evil" && state.unlocked[key]).length;
+  function checkHalfEvil() {
+    if (othersThanHalfEvil(siteState()) >= HALF_EVIL_NEEDS) unlockSite("half-evil");
   }
 
   /** Shiny Hunter (a rare cheevo) and Full Spectrum (a normal, a hidden and a rare one: the tiles' red, purple and gold). */
@@ -2007,6 +2027,9 @@
       case "detective": return [state.games.length, 25];
       case "dark-passenger": return [state.reveals || 0, 25];
       case "business-card": return [state.shares || 0, 5];
+      case "eagle-eye": return [state.guessed.length, 25];
+      case "higher-ground": return [Number(memory.get(HIGHER_KEY, 0)) || 0, 10];
+      case "half-evil": return [othersThanHalfEvil(state), HALF_EVIL_NEEDS];
       case "fireborn": return [(state.flameMet ?? []).length, FLAME_WAYS.length];
       case "spin-doctor": return [state.wheelSpins || 0, 25];
       case "dj": return [state.wheelSoundSpins || 0, 10];
@@ -7063,6 +7086,7 @@
   /** ?achievements: every site achievement, unlocked ones lit, locked ones greyed, hidden ones "???". */
   function showAchievementsPage() {
     checkColors();   // (for those who had the colors before these two came)
+    checkHalfEvil();   // (or got the last ones on another device)
     setTitle("Cheevos");
     { const state = siteState(); if (!state.lookedAtPage) { state.lookedAtPage = true; memory.set(SITE_KEY, state); } }   // no Mentalist after this
     // (Past 50 before this achievement existed, so no day was kept: today counts as that day.)
@@ -10933,6 +10957,8 @@
           for (const [game, facingFront] of order) {
             const link = makeNavLink(facingFront ? "shelf-front" : "shelf-spine", { u: player.input, app: game.appid });
             link.title = `${game.name}: ${hoursPlayed(game)}`;
+            // (Nothing played at all: Steam doesn't show this profile's hours.)
+            if (own && !(game.playtime > 0) && games[0].playtime > 0) link.addEventListener("click", () => unlockSite("dust-collector"));
             if (facingFront) link.appendChild(makeBoxArt(game, game.name));
             else link.append(makeArt("", game.appid), make("span", "", game.name));
             const item = make("li", facingFront ? "shelf-item shelf-item--front" : "shelf-item");
@@ -10983,6 +11009,11 @@
         return { row, list, label, colour };
       });
       const save = () => memory.set(TIERS_KEY, Object.fromEntries(rows.map(({ list, label }) => [label, [...list.children].map((tile) => Number(tile.dataset.appid))])));
+      const reward = () => {
+        if (rows.every(({ list }) => list.children.length)) unlockSite("s-tier");
+        if (games[0].playtime > 0 && rows.at(-1).list.contains(tiles.get(games[0].appid))) unlockSite("hot-take");
+      };
+      reward();   // (a list from before these two)
       const put = (list, before, label) => {
         if (!held || before === held) return hold(null);
         const tile = held;
@@ -10990,6 +11021,7 @@
         if (list !== poolList) motion.land(tile);
         hold(null);
         save();
+        reward();
         share.disabled = !rows.some((row) => row.list.children.length);
         status.textContent = `${tile.title}: ${label}`;
       };
@@ -11064,7 +11096,7 @@
         space.appendChild(bar);
         button.append(space, make("span", "", String(year)));
         button.setAttribute("aria-label", `${year}: ${counted(years.get(year).length, "game")}`);
-        button.addEventListener("click", () => open(year, button));
+        button.addEventListener("click", () => { open(year, button); unlockSite("eighty-eight"); });
         bars.appendChild(button);
         if (years.get(year).length === most) open(year, button);   // (the newest of the fullest years)
       }
@@ -11240,6 +11272,10 @@
       }));
       form.hidden = over;
       if (!over) return;
+      if (won) {
+        if (guesses.length === 1) unlockSite("first-try");
+        countSite("guessed", day, "eagle-eye", 25);
+      }
       const share = make("button", "button button--primary", "Copy result");
       share.type = "button";
       const text = `Cheevio Guess the game #${turn + 1}: ${won ? guesses.length : "X"}/${GUESS_TRIES}\n`
@@ -11326,6 +11362,7 @@
         popped = streak;
       }
       nerves?.streak(streak);
+      if (best >= 10) unlockSite("higher-ground");
     };
     const round = (left, right, focus) => {
       drawScore();
@@ -12359,6 +12396,7 @@
       const { who, at, text } = answer.mail;
       const link = makeNavLink("corner-read", hunterTo(myHunter(), { tab: "guestbook" }));
       link.textContent = "Read it →";
+      link.addEventListener("click", () => unlockSite("youve-got-mail"));
       flameLife.bringMail(at, who.name, makeCommentText(text, "corner-quote"), link);
     }
   }
