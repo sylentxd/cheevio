@@ -23,7 +23,19 @@
 .fl-drop--1 { animation-delay: 0.23s; }
 .fl-drop--2 { animation-delay: 0.46s; }
 @keyframes fl-rain { 0% { opacity: 0; } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(330px); } }
+/* Its sweat, the stars when it's dizzy, and the sparks off a long streak. */
+.fl-sweat { fill: #7cc4ff; opacity: 0; animation: fl-sweat 1.2s ease-in infinite; }
+.fl-sweat:nth-of-type(2n) { animation-delay: 0.4s; }
+.fl-sweat:nth-of-type(3n) { animation-delay: 0.8s; }
+@keyframes fl-sweat { 0% { opacity: 0; transform: none; } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(260px); } }
+.fl-stars { animation: fl-orbit 1.1s linear infinite; }
+@keyframes fl-orbit { 0%, 100% { transform: translateX(-90px); } 50% { transform: translate(90px, 26px); } }
+.fl-spark { fill: #ffc46b; opacity: 0; animation: fl-spark 1.6s ease-out infinite; }
+.fl-spark--1 { animation-delay: 0.7s; }
+.fl-spark--2 { animation-delay: 0.3s; }
+.fl-spark--3 { animation-delay: 1.1s; }
+@keyframes fl-spark { 0% { opacity: 0; transform: translateY(120px); } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(40px, -300px); } }
 @media (prefers-reduced-motion: reduce) {
-  .fl-body, .fl-eyes, .fl-glass, .fl-zzz text, .fl-arm, .fl-drop { animation: none; }
+  .fl-body, .fl-eyes, .fl-glass, .fl-zzz text, .fl-arm, .fl-drop, .fl-spark { animation: none; }
   .fl-zzz text { opacity: 1; }
 }

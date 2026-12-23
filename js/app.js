@@ -1339,11 +1339,9 @@
   // Not a click for the counted ones (LOGO_UNLOCKS); one wink at a time.
   async function wakeLogo(svg) {
     if (svg.classList.contains("hero-lockup--awake")) return;
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      svg.classList.add("hero-lockup--awake");
-      await flameLife.wink(svg);
-      svg.classList.remove("hero-lockup--awake");
-    }
+    svg.classList.add("hero-lockup--awake");
+    await flameLife.wink(svg);
+    svg.classList.remove("hero-lockup--awake");
     unlockSite("you-spin-me-round");
   }
 
@@ -2098,7 +2096,7 @@
   const TOASTS_KEY = "cheevio.toasts";   // "off": no pop-up when a cheevo unlocks (the switch on the cheevos page)
   const SYNC_SETTINGS = { list: LIST_KEY, gameSort: GAME_SORT_KEY, featsFilter: "cheevio.featsFilter", featsSort: "cheevio.featsSort",
     toasts: TOASTS_KEY, wheelSources: "cheevio.wheelSources", wheelPrefs: "cheevio.wheelPrefs", wheelSkip: "cheevio.wheelSkip", plans: "cheevio.plans",
-    shelf: "cheevio.shelf", sounds: sound.KEY };
+    shelf: "cheevio.shelf", sounds: sound.KEY, flame: flameLife.KEY };
   // And two "once done, done everywhere" notes: the Steam group joined, the bookmark tip seen.
   const SYNC_FLAGS = { group: ["cheevio.group", "joined"], bookmark: ["cheevio.bookmark", "shown"] };
   let accountInfo = null;   // the signed-in account ({ name, created, hunter, passkeys, synced, steam, showcase }), once known
@@ -10482,11 +10480,17 @@
     sounds.checked = sound.on();
     sounds.setAttribute("aria-label", "Soft sounds");
     sounds.addEventListener("change", () => { setSetting(sound.KEY, sounds.checked ? "on" : "off"); if (sounds.checked) sound.play("on"); });
+    const flames = make("input", "settings-switch");
+    flames.type = "checkbox";
+    flames.checked = flameLife.on();
+    flames.setAttribute("aria-label", "The flame");
+    flames.addEventListener("change", () => { setSetting(flameLife.KEY, flames.checked ? "on" : "off"); if (!flames.checked) flameLife.away(); });
     const orders = [LIST_KEY, GAME_SORT_KEY, FEATS_FILTER_KEY, FEATS_SORT_KEY];
     const changed = orders.some((key) => memory.get(key) != null);
     section("Display",
       row("Cheevo pop-ups", "A pop-up when you unlock one of Cheevio's own achievements.", toasts),
       row("Soft sounds", "Quiet clicks and pops as you use Cheevio.", sounds),
+      row("The flame", "The flame from the logo drops by now and then: it naps in the corner, waits along, and celebrates with you. Off: it stays away.", flames),
       row("Filters and orders", changed ? "How you sorted and filtered the games list, a game's achievements and the cheevos page."
         : "All as they come: nothing changed yet.",
       button("Reset", () => { for (const key of orders) setSetting(key, null); redraw(); }, { disabled: !changed })));
@@ -11254,7 +11258,8 @@
     const board = make("div", "higher-board");
     const status = make("p", "play-status");
     status.setAttribute("role", "status");
-    body.replaceChildren(score, board, status);
+    const nerves = flameLife.nerves();
+    body.replaceChildren(score, ...(nerves ? [nerves.box] : []), board, status);
 
     const drawScore = () => {
       const now = make("span", "", "Streak ");
@@ -11262,6 +11267,7 @@
       const top = make("span", "", "Your best ");
       top.appendChild(make("b", "", format.number(best)));
       score.replaceChildren(now, top);
+      nerves?.streak(streak);
     };
     const round = (left, right, focus) => {
       drawScore();
@@ -11284,6 +11290,7 @@
           setTimeout(() => { if (turn === routeTurn) { status.textContent = ""; round(right, next(right), true); } }, 1500);
           return;
         }
+        nerves?.lost();
         const again = make("button", "button button--primary", "Play again");
         again.type = "button";
         again.addEventListener("click", () => { streak = 0; waiting = []; status.textContent = ""; const first = next(); round(first, next(first), true); });
@@ -11320,7 +11327,7 @@
     };
     section("In your browser",
       "The stats of the profiles you open, so they open instantly next time.",
-      "Your cheevos, ♡ profile, pins, recent profiles and games, hunt plans, shelf favorites, tier list, Play results, when you were last here, and settings.",
+      "Your cheevos, ♡ profile, pins, recent profiles and games, hunt plans, shelf favorites, tier list, Play results, when you were last here, your last places on the scoreboard, your Steam birthday, and settings.",
       "Your sign-in, when you have an account (a session key), and a Friends of Cheevio link if you were given one.",
       "It stays on your device. Clearing this site's data in your browser removes all of it.",
       "One cookie, sylent_feats on sylent.eu: only the names of cheevos earned on sylent.eu (sending a report, for one).");
@@ -13092,7 +13099,7 @@
       it.type = "button";
       it.title = "Remove from Recent";
       it.setAttribute("aria-label", `Remove ${name} from Recent`);
-      it.addEventListener("click", () => { forgetRecent(key); redraw(); });
+      it.addEventListener("click", () => { forgetRecent(key); motion.burn(it.closest(".shelf-person"), redraw); });
       return it;
     };
     /** One person: the avatar (or their first letter), the name under it, and the tools over it. */
@@ -13141,7 +13148,8 @@
             store.persist();
           }
           notePrefsChanged();
-          redraw();
+          if (on && !recent.some((other) => same(other, item))) motion.burn(cell, redraw);   // (one who's still in Recent stays)
+          else redraw();
         });
         pin.setAttribute("aria-label", `${on ? "Unpin" : "Pin"} ${name}`);
         if (full) pin.classList.add("is-full");
@@ -13548,6 +13556,9 @@
     }
     const compare = makeCompareAction(input, profile);
     const header = makePlayerHeader(profile, wrapped, onThisDay, journey, library, ...(myProfile()?.steamid === profile.steamid ? [tiers] : []), years, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
+    const burning = flameLife.streak(currentStreak(new Set(unlockedAchievements(profile).filter((item) => item.time).map((item) => dayKey(item.time)))));
+    if (burning) header.appendChild(burning);
+    if (own) flameLife.noteBorn(profile.steamid, profile.created);
     // Opened from someone's challenge link (?u=…&vs=): the compare form, open, with a note on who's asking.
     const params = new URLSearchParams(location.search);
     if (!own && params.has("vs") && !params.get("vs")) {
@@ -14492,6 +14503,8 @@
    * The numbers at the top of a profile roll up from 0, the first time they're shown in this visit. The tiles are
    * drawn again when more is known (the library's value): a number still rolling then goes on from where it was.
    */
+  const statsSeen = new Map();   // "steamid label" → { text, from, more, at }: the number last shown, and what it rolled from
+  const ROLLS = /^(Hunt Score|Perfect game|Achievement|Game started)$/;
   function countUp(box) {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let place = 0;
@@ -14499,10 +14512,22 @@
       const label = value.closest(".stat, .playtime-part")?.querySelector(".stat-label, .playtime-label")?.textContent.split(" · ")[0];
       const node = [...value.childNodes].find((one) => one.nodeType === Node.TEXT_NODE && /\d/.test(one.data));
       if (!label || !node) continue;
-      const key = `${player.profile?.steamid} ${label}`;
+      const name = label.replace(/s\b/g, "");   // ("1 Perfect game", "2 Perfect games")
+      const key = `${player.profile?.steamid} ${name}`;
+      // Higher after a Refresh: it rolls on from what it was. (Only once every game is in.)
+      const was = statsSeen.get(key);
+      let roll = null;
+      if (ROLLS.test(name) && player.checked >= (player.profile?.games.length ?? Infinity)) {
+        const more = was ? Number(node.data.replace(/\D/g, "")) - Number(was.text.replace(/\D/g, "")) : 0;
+        roll = !was || more ? { text: node.data, from: was?.text, more, at: performance.now() } : was;
+        statsSeen.set(key, roll);
+      }
       const began = countsUp.get(key) ?? performance.now() + 110 * place++;
       countsUp.set(key, began);
-      if (performance.now() - began >= COUNT_UP_MS) continue;
+      if (performance.now() - began >= COUNT_UP_MS) {
+        if (roll?.more > 0) motion.roll(value, roll.from, roll.text, format.number(roll.more), performance.now() - roll.at);
+        continue;
+      }
       const full = node.data;
       const [text] = /\d[\d.,\s\u00a0\u202f’']*\d|\d/.exec(full);
       const decimals = /[.,](\d{1,2})$/.exec(text)?.[1].length ?? 0;   // (three digits after it: thousands)
@@ -15461,6 +15486,17 @@
     setTimeout(() => burst.remove(), 1800);
   }
 
+  /** The current streak: days in a row with an unlock, up to today (or yesterday, if today has none yet). `days`: has(dayKey). */
+  function currentStreak(days) {
+    const back = new Date();
+    back.setHours(12, 0, 0, 0);
+    const has = () => days.has(dayKey(back.getTime() / 1000));
+    if (!has()) back.setDate(back.getDate() - 1);
+    let count = 0;
+    while (has()) { count++; back.setDate(back.getDate() - 1); }
+    return count;
+  }
+
   // --- Player: unlock calendar --------------------------------------------------------------------------
 
   const CALENDAR_WEEKS = 53;
@@ -15510,11 +15546,7 @@
         months.appendChild(label);
       }
     }
-    // The current streak: days in a row up to today (or yesterday, if today has none yet).
-    let current = 0;
-    const back = new Date(today);
-    if (!days.has(keyOf(back))) back.setDate(back.getDate() - 1);
-    while (days.has(keyOf(back))) { current++; back.setDate(back.getDate() - 1); }
+    const current = currentStreak(days);
 
     const facts = make("p", "calendar-facts");
     const fact = (value, label) => {
@@ -18881,6 +18913,7 @@
       }
       app.replaceChildren(intro, board, foot);
       if (index >= 0) stickMyPlace(players[index], index + 1);
+      if (index >= 0) climbBoard(`${mine.steamid} ${among}`, index + 1);
       return;
     }
 
@@ -18913,6 +18946,16 @@
     }
     app.replaceChildren(intro, board, foot);
     if (me) stickMyPlace(me, me.rank);
+    if (index >= 0) climbBoard(`${mine.steamid} ${country}`, me.rank);
+  }
+
+  const PLACES_KEY = "cheevio.lastPlaces";   // { "steamid board": your place when you last saw that board }
+  /** Higher than when you last looked: your row climbs to its new place (not onto the podium, it has its own way up). */
+  function climbBoard(board, rank) {
+    const places = memory.get(PLACES_KEY, {}) ?? {};
+    const row = app.querySelector(".board-list .board-row--me");
+    if (row && places[board] > rank) motion.climb(row, places[board]);
+    memory.set(PLACES_KEY, { ...places, [board]: rank });
   }
 
   /** Under a board: who's on it, and (everyone's or a country's) the way off it. */
@@ -19663,6 +19706,7 @@
     }
     app.replaceChildren(makeComparePage(sides, inputA, inputB));
     fadeIn(app);
+    motion.clash(app.querySelector(".compare-head"));
   }
 
   /** One player's numbers for Compare. */

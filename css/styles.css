@@ -5735,4 +5735,74 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 .is-filling .logo-dim { opacity: 1; }
 .is-filling .o { fill: #ff2d62; animation: logo-fill 1.4s ease-in-out infinite; }
 @keyframes logo-fill { from { clip-path: inset(100% 0 0 0); } 80%, to { clip-path: inset(-20% 0 0 0); } }
-@media (max-width: 40rem) { .corner { left: 0.5rem; } .corner .flame { width: 5rem; } .flame-peek .flame { width: 6rem; } }
+
+/* Picked up and thrown: its words over its head, inside the window (--nudge). */
+.corner--grab .corner-flame { pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
+.corner--held .corner-flame { cursor: grabbing; }
+.corner--thrown .corner-words { position: absolute; left: 50%; bottom: 100%; width: max-content; margin-bottom: 0.9rem; translate: calc(-50% + var(--nudge, 0px)) 0; }
+.corner--thrown .corner-words::after { left: calc(50% - var(--nudge, 0px)); }
+.corner-flame { position: relative; }
+.corner-cake { position: absolute; left: 86%; bottom: 0.3rem; width: 78%; }
+.corner-cake svg, .camp svg { display: block; width: 100%; overflow: visible; }
+.corner-lit { transform-box: fill-box; transform-origin: 50% 100%; animation: flame-lick 0.5s ease-in-out infinite alternate; }
+@keyframes flame-lick { to { transform: scale(0.85, 1.2) skewX(6deg); } }
+.camp { position: absolute; left: 0; bottom: 0; width: 285%; }
+.camp::before { content: ""; position: absolute; inset: -60% -20% -30% 15%; background: radial-gradient(closest-side, rgba(255, 140, 40, 0.3), transparent); animation: camp-glow 1.3s ease-in-out infinite alternate; }
+@keyframes camp-glow { to { opacity: 0.55; } }
+.corner--camp .flame { position: relative; z-index: 1; }
+.camp-stick { transform-origin: 92px 84px; }
+.camp-burns { visibility: hidden; }
+.camp--burning .camp-burns { visibility: visible; }
+.camp--burning .camp-mallow { fill: #2b1a12; }
+
+/* Higher or lower: it sits on the two games. */
+.nerves { position: relative; z-index: 3; height: 0; pointer-events: none; }
+.nerves-flame { position: absolute; left: calc(50% - 2.6rem); bottom: -0.35rem; width: 5.2rem; transform-origin: 70% 96%; }
+.nerves-flame .flame { width: 100%; margin: 0; }
+.nerves-flame--3 { animation: flame-tremble 0.5s linear infinite; }
+.nerves-flame--6 { animation: flame-tremble 0.16s linear infinite; }
+@keyframes flame-tremble { 25% { transform: translateX(-2px) rotate(-1deg); } 75% { transform: translateX(2px) rotate(1deg); } }
+
+/* Days in a row with an unlock, at the end of a profile's header. */
+.streak { display: flex; flex: none; align-items: flex-end; gap: 0.7rem; margin: -1.2rem 0; }
+.streak .flame { width: 2.6rem; margin: 0; overflow: visible; }
+.streak--warm .flame { width: 4rem; }
+.streak--hot .flame { width: 5.4rem; filter: drop-shadow(0 0 14px rgba(255, 45, 98, 0.55)); }
+.streak--blaze .flame { width: 6.2rem; filter: drop-shadow(0 0 22px rgba(255, 122, 26, 0.75)); }
+.streak--hot .fl-body > path:first-child { fill: #ff2d62; }
+.streak--blaze .fl-body > path:first-child { fill: #ff7a1a; }
+.streak-words { margin: 0 0 0.3rem; color: var(--text-muted); font-size: 0.85rem; }
+.streak-words strong { display: block; color: var(--text); font-size: 1.5rem; line-height: 1.1; white-space: nowrap; }
+
+@media (max-width: 40rem) {
+  .corner { left: 0.5rem; }
+  .corner .flame { width: 5rem; }
+  .flame-peek .flame { width: 6rem; }
+  .nerves-flame { left: calc(50% - 1.7rem); width: 3.4rem; }
+  .player:has(> .streak) { flex-wrap: wrap; }
+  .player > .streak { flex-basis: 100%; align-items: center; margin: -0.4rem 0 0; }
+  .player > .streak .flame { width: 2.4rem; }
+  .player > .streak--blaze .flame, .player > .streak--hot .flame { width: 3rem; }
+  .streak-words { margin: 0; }
+  .streak-words strong { display: inline; font-size: 1.05rem; }
+}
+
+/* --- More movement (js/motion.js) --- */
+.spark { position: fixed; z-index: 60; border-radius: 50%; pointer-events: none; }
+.shimmer { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.shimmer-beam { position: absolute; top: -20%; bottom: -20%; left: 0; width: 9rem; }
+.shimmer-star { position: absolute; width: 1.1rem; height: 1.1rem; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); }
+.board-list li.is-climbing { position: relative; z-index: 3; }
+.board-row--climbing { box-shadow: 0 10px 34px rgba(0, 0, 0, 0.7), 0 0 26px rgba(255, 45, 98, 0.45); background-color: #1b0610; }
+.board-climbed { flex: none; color: #3ddc97; font-size: 0.85rem; font-weight: 700; white-space: nowrap; }
+html.is-clashing { overflow-x: clip; }
+.stat:has(.stat-plus) { position: relative; }
+.stat-plus { position: absolute; top: 0.8rem; right: 0.9rem; color: #3ddc97; font-weight: 700; pointer-events: none; }
+.stat--score .stat-plus { top: auto; bottom: 0.55rem; }
+.rolling { display: inline-flex; overflow: hidden; height: 1.2em; line-height: 1.2em; vertical-align: bottom; }
+.rolling > span > span { display: block; }
+.stat--perfect .rolling span { color: #ff5c86; -webkit-text-fill-color: #ff5c86; }   /* (its colours are cut out of a background, which doesn't move along) */
+.shelf-burn { position: absolute; z-index: 5; pointer-events: none; }
+.shelf-person.is-burning { pointer-events: none; }
+.shelf-person.is-burning :is(.shelf-ring, .shelf-tools) { visibility: hidden; }
+.shelf-person.is-burning .shelf-name { opacity: 0; transition: opacity 0.9s 0.3s; }

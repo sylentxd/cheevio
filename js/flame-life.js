@@ -1,15 +1,27 @@
 /* Cheevio: flame-life.js
-   The flame (js/flame.js) as somebody who lives here: it sleeps in the corner when nobody's there (and can be poked),
-   says hello, celebrates, waits along, and looks out of the logo. One of it in the corner at a time. For visitors
-   whose device asks for less movement, only the word about the internet connection shows. */
+   The flame (js/flame.js) as somebody who lives here: it naps in the corner (and can be poked, picked up and thrown),
+   drops by, says hello, celebrates, waits along, gets nervous in Higher or lower, and looks out of the logo.
+   Most of it is left to chance, so it stays a surprise: `lucky()`. Settings turns all of it off: `on()`.
+   One of it in the corner at a time. For visitors whose device asks for less movement, only the word about the
+   internet connection shows, and the days in a row on a profile, still. */
 
 (() => {
   "use strict";
-  const { make, memory, flame } = window.cheevio;
+  const { make, memory, flame, motion } = window.cheevio;
   const app = document.getElementById("app");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   const DAY_MS = 24 * 3600 * 1000;
+
+  // --- How often -------------------------------------------------------------------------------------
+
+  const KEY = "cheevio.flame";            // "off": it stays away (Settings; synced: js/app.js, SYNC_SETTINGS)
+  const SEEN_KEY = "cheevio.flameSeen";   // when it last showed itself (ms), in any tab
+  const PAUSE_MS = 10 * 60 * 1000;        // it leaves people alone at least this long after that
+  const on = () => memory.get(KEY) !== "off";
+  /** Whether it shows itself now: `chance` in 1, and never soon after the last time. */
+  const lucky = (chance) => on() && !reduced.matches && Date.now() - (Number(memory.get(SEEN_KEY, 0)) || 0) > PAUSE_MS && Math.random() < chance;
+  const seen = () => memory.set(SEEN_KEY, Date.now());
 
   // --- In the corner ----------------------------------------------------------------------------------
 
@@ -26,7 +38,9 @@
   let corner = null;   // the one there now
 
   function draw(box, face, extra = "") {
-    box.querySelector(".corner-flame").innerHTML = flame(face, extra);   // our own SVG
+    const old = box.querySelector(".flame");   // (it may have things next to it)
+    if (old) old.outerHTML = flame(face, extra);   // our own SVG
+    else box.querySelector(".corner-flame").innerHTML = flame(face, extra);
   }
   function say(box, words) {
     box.querySelector(".corner-words")?.remove();
@@ -34,9 +48,10 @@
     box.prepend(bubble);
     if (!reduced.matches) bubble.animate([{ opacity: 0, transform: "scale(.6)" }, { opacity: 1, transform: "scale(1.05)" }, { opacity: 1, transform: "none" }], { duration: 350 });
   }
-  /** The flame comes up in the corner. null when it's there already. */
+  /** The flame comes up in the corner. null when it's there already, or turned off. */
   function comeUp(face, { extra = "", words = "", className = "" } = {}) {
-    if (corner) return null;
+    if (corner || !on()) return null;
+    seen();
     const box = corner = make("div", `corner ${className}`.trim());
     box.setAttribute("role", "status");
     box.appendChild(make("div", "corner-flame"));
@@ -49,8 +64,8 @@
   /** …and goes again, after `ms`. */
   async function goDown(box, ms = 0) {
     await wait(ms);
-    if (corner !== box) return;
-    if (!reduced.matches) await box.animate([{ transform: "none" }, { transform: "translateY(130%)" }], { duration: 450, easing: "ease-in", fill: "forwards" }).finished;
+    if (corner !== box || box.matches(".corner--held")) return;
+    if (!reduced.matches) await box.animate([{ transform: "none" }, { transform: "translateY(130%)" }], { duration: 450, easing: "ease-in", fill: "forwards", composite: "add" }).finished;   // (from where it was thrown to)
     leave(box);
   }
   function leave(box) {
@@ -68,12 +83,14 @@
   let stirring = 0;
 
   function fallAsleep() {
-    if (reduced.matches) return;
+    if (!lucky(1 / 3)) return;   // (not this time: maybe the next time nobody's there)
     sleeper = comeUp("sleep", { className: "corner--asleep" });
-    if (!sleeper) return void (sleepTimer = setTimeout(fallAsleep, SLEEP_AFTER_MS));   // (something else is there)
+    if (!sleeper) return;   // (something else is there)
     let pokes = 0;
     const box = sleeper;
+    grabbable(box, () => { sleeper = null; clearTimeout(stirring); stirring = 0; });
     box.addEventListener("click", async () => {
+      if (sleeper !== box) return;   // (leaving, or picked up)
       pokes++;
       clearTimeout(stirring);
       if (pokes === 1) {
@@ -129,10 +146,148 @@
   }, { passive: true });
   somebody();
 
+  // --- Picked up and thrown -----------------------------------------------------------------------------
+
+  const STARS = `<g class="fl-stars" fill="#f5c542">${[2960, 3084, 3208].map((x) => `<path d="M${x} -800l14 30 32 4-23 23 6 33-29-16-29 16 6-33-23-23 32-4Z"/>`).join("")}</g>`;
+  const FALL = 3000;       // px/s²
+  const FASTEST = 2600;    // px/s
+  const HARD = 900;        // a landing at this speed makes it dizzy
+  const GRAB_PX = 8;       // a press that moves this far picks it up (less: a poke)
+  const STAYS_MS = 7000;   // left alone after that, it goes
+
+  /** Lets the flame in `box` be dragged and thrown; `picked` when that first happens. */
+  function grabbable(box, picked = () => {}) {
+    const body = box.querySelector(".corner-flame");
+    box.classList.add("corner--grab");
+    let home = null;     // where the flame stood, before it was first picked up
+    let x = 0, y = 0, speedX = 0, speedY = 0, tilt = 0, squash = 0;   // x, y: from there
+    let press = null;    // the finger or mouse on it: { x, y (where on the screen), dx, dy, at, moved }
+    let landing = 0;     // the hardest bump of this throw
+    let moving = false;
+    let last = 0;
+    let bored = 0;
+
+    const paint = () => {
+      box.style.transform = `translate(${x}px, ${y}px)`;
+      body.style.transformOrigin = press ? "50% 20%" : "50% 100%";
+      body.style.transform = `rotate(${tilt}deg) scale(${1 + squash * 0.28}, ${1 - squash * 0.32})`;
+    };
+    const speak = (words) => {
+      say(box, words);
+      // Over its head, but never past the sides of the window.
+      const bubble = box.querySelector(".corner-words");
+      const place = body.getBoundingClientRect();
+      const half = bubble.offsetWidth / 2;
+      const middle = place.x + place.width / 2;
+      const nudge = Math.max(half + 8, Math.min(document.documentElement.clientWidth - half - 8, middle)) - middle;
+      bubble.style.setProperty("--nudge", `${nudge}px`);
+    };
+    const stays = (ms = STAYS_MS) => { clearTimeout(bored); bored = setTimeout(() => { if (!press && !moving) goDown(box); }, ms); };
+    function bump(speed) {
+      landing = Math.max(landing, speed);
+      squash = Math.min(1, speed / 1500);
+      if (speed < 500) return;
+      const place = body.getBoundingClientRect();
+      for (let i = 0; i < 8; i++) motion.spark(place.x + place.width / 2, place.bottom - 6, (i - 3.5) * 22, -12 - Math.random() * 20, "#77777d", { ms: 500 });
+    }
+    function landed() {
+      moving = false;
+      tilt = squash = 0;
+      paint();
+      const dizzy = landing > HARD;
+      draw(box, dizzy ? "lost" : "awake", dizzy ? STARS : "");
+      speak(dizzy ? "Whoa. Everything's spinning." : "Gentle. Thank you.");
+      if (dizzy) setTimeout(() => { if (!press && !moving && corner === box) { draw(box, "awake"); speak("Again!"); } }, 3000);
+      stays();
+    }
+    function step(now) {
+      if (corner !== box) return;   // (gone, or something that matters more came)
+      const time = Math.min(0.03, (now - last) / 1000);
+      last = now;
+      if (press) {
+        tilt += (Math.max(-38, Math.min(38, speedX / 26)) - tilt) * 0.16;
+        speedX *= 0.94;
+      } else {
+        const right = document.documentElement.clientWidth - home.right;
+        speedY += FALL * time;
+        x += speedX * time;
+        y += speedY * time;
+        tilt += (Math.max(-60, Math.min(60, speedX / 14)) - tilt) * 0.1;
+        if (x < -home.left || x > right) {
+          x = Math.max(-home.left, Math.min(right, x));
+          landing = Math.max(landing, Math.abs(speedX));
+          speedX *= -0.65;
+        }
+        if (y < -home.top) { y = -home.top; speedY = Math.abs(speedY) * 0.5; }
+        if (y >= 0) {
+          y = 0;
+          if (speedY > 60) bump(speedY);
+          speedY = speedY > 160 ? -speedY * 0.52 : 0;
+          speedX *= 0.8;
+          if (!speedY && Math.abs(speedX) < 14) return landed();
+        }
+      }
+      squash *= 0.86;
+      paint();
+      requestAnimationFrame(step);
+    }
+
+    body.addEventListener("pointerdown", (event) => {
+      if (event.button) return;
+      event.preventDefault();
+      body.setPointerCapture(event.pointerId);
+      press = { x: event.clientX, y: event.clientY, dx: event.clientX - x, dy: event.clientY - y, at: performance.now(), moved: false };
+    });
+    body.addEventListener("pointermove", (event) => {
+      if (!press) return;
+      if (!press.moved) {
+        if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < GRAB_PX) return;
+        press.moved = true;
+        picked();
+        clearTimeout(bored);
+        box.querySelector(".corner-words")?.remove();
+        box.classList.remove("corner--asleep");
+        box.classList.add("corner--held", "corner--thrown");
+        home ??= body.getBoundingClientRect();
+        draw(box, "shy");
+        landing = speedX = speedY = 0;
+        if (!moving) { moving = true; last = performance.now(); requestAnimationFrame(step); }
+      }
+      const now = performance.now();
+      const time = Math.max(8, now - press.at) / 1000;
+      speedX = speedX * 0.6 + ((event.clientX - press.x) / time) * 0.4;
+      speedY = speedY * 0.6 + ((event.clientY - press.y) / time) * 0.4;
+      Object.assign(press, { x: event.clientX, y: event.clientY, at: now });
+      x = event.clientX - press.dx;
+      y = event.clientY - press.dy;
+    });
+    const drop = () => {
+      if (!press) return;
+      if (performance.now() - press.at > 90) speedX = speedY = 0;   // (held still, then let go)
+      press = null;
+      box.classList.remove("corner--held");
+      speedX = Math.max(-FASTEST, Math.min(FASTEST, speedX));
+      speedY = Math.max(-FASTEST, Math.min(FASTEST, speedY));
+    };
+    body.addEventListener("pointerup", drop);
+    body.addEventListener("pointercancel", drop);
+    return { stays };
+  }
+
+  /** It drops by, to be picked up. */
+  function dropBy() {
+    if (document.hidden || document.querySelector("dialog[open]") || document.activeElement?.matches("input, textarea") || !lucky(1 / 3)) return;
+    const box = comeUp("awake", { words: "Go on, pick me up." });
+    if (box) grabbable(box).stays(12000);
+  }
+  setTimeout(dropBy, (1 + Math.random() * 5) * 60 * 1000);   // once a visit at most, 1 to 6 minutes in
+
   // --- Hello, and good night --------------------------------------------------------------------------
 
   const LAST_KEY = "cheevio.lastHere";     // when Cheevio was last open here (ms)
-  const NIGHT_KEY = "cheevio.nightCap";    // the last night it asked (a date)
+  const NIGHT_KEY = "cheevio.nightCap";    // the last night it may have come by (a date)
+  const BORN_KEY = "cheevio.steamBorn";    // { steamid, created }: when your ♡ profile's Steam account was made (Unix seconds)
+  const CAKE_KEY = "cheevio.cake";         // the last year it brought a cake
   const AWAY_DAYS = 3;
 
   // (A moment after the page: js/app.js looks first whether anything of Cheevio's is kept here, to know a new visitor.)
@@ -142,7 +297,7 @@
     const here = () => memory.set(LAST_KEY, Date.now());
     here();
     document.addEventListener("visibilitychange", here);
-    if (reduced.matches) return;
+    if (reduced.matches || birthday()) return;
     const days = Math.floor((now - last) / DAY_MS);
     if (last && days >= AWAY_DAYS) {
       const box = comeUp("awake", { extra: ARM, words: `Welcome back! ${days} days without you.` });
@@ -150,14 +305,104 @@
       return;
     }
     const night = now.toDateString();
-    if (now.getHours() < 5 && memory.get(NIGHT_KEY) !== night) {
-      const time = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-      const box = comeUp("sleep", { extra: HATS.night, words: `It's ${time}. One more game?` });
-      if (!box) return;
-      memory.set(NIGHT_KEY, night);
-      goDown(box, 7000);
-    }
+    if (now.getHours() >= 5 || memory.get(NIGHT_KEY) === night) return;
+    memory.set(NIGHT_KEY, night);   // (one try a night)
+    if (!lucky(1 / 2)) return;
+    if (Math.random() < 0.5) return void campfire();
+    const time = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const box = comeUp("sleep", { extra: HATS.night, words: `It's ${time}. One more game?` });
+    if (box) goDown(box, 7000);
   }, 2500);
+
+  /** Your own profile, opened (js/app.js: showLoadedProfile): its Steam birthday, for the visits to come too. */
+  function noteBorn(steamid, created) {
+    if (created > 0) memory.set(BORN_KEY, { steamid, created });
+    if (!reduced.matches) birthday();
+  }
+  /** Today's your Steam account's birthday: a cake, once a year. Whether it came. */
+  function birthday() {
+    const born = memory.get(BORN_KEY);
+    if (!born?.created || born.steamid !== memory.get("cheevio.mine")?.steamid) return false;
+    const day = new Date(born.created * 1000), today = new Date();
+    const years = today.getFullYear() - day.getFullYear();
+    if (years < 1 || new Date(today.getFullYear(), day.getMonth(), day.getDate()).toDateString() !== today.toDateString()   // (February 29: March 1)
+      || memory.get(CAKE_KEY) === today.getFullYear()) return false;
+    const box = comeUp("awake", { words: `Happy Steam birthday! ${years} ${years === 1 ? "year" : "years"}.` });
+    if (!box) return false;
+    memory.set(CAKE_KEY, today.getFullYear());
+    eatCake(box, years);
+    return true;
+  }
+  async function eatCake(box, years) {
+    const body = box.querySelector(".corner-flame");
+    const cake = make("div", "corner-cake");
+    cake.innerHTML = `<svg viewBox="0 0 120 120" aria-hidden="true">${[30, 50, 70, 90].map((x) => `<rect x="${x - 3}" y="26" width="6" height="26" rx="2" fill="#c9d6ff"/><path class="corner-lit" d="M${x} 6q8 10 0 18q-8 -8 0 -18Z" fill="#f5c542"/>`).join("")}`
+      + '<rect x="14" y="50" width="92" height="56" rx="9" fill="#7a4a2b"/><path d="M14 66V59a9 9 0 0 1 9-9h74a9 9 0 0 1 9 9v7q-7 12 -15 0q-8 14 -16 0q-7 12 -15 0q-8 14 -16 0q-7 12 -15 0q-8 12 -15 0Z" fill="#ffd3de"/>'
+      + `<text x="60" y="97" text-anchor="middle" font-size="23" font-weight="800" fill="#fff">${years}</text><ellipse cx="60" cy="109" rx="58" ry="7" fill="#d8d8de"/></svg>`;   // our own SVG, the years a number
+    body.appendChild(cake);
+    cake.animate([{ transform: "translateX(260px)" }, { transform: "none" }], { duration: 900, delay: 300, easing: "cubic-bezier(.2, .9, .3, 1)", fill: "backwards" });
+    await wait(3000);
+    // It takes a breath, and blows.
+    const me = box.querySelector(".flame");
+    await me.animate([{ transform: "none" }, { transform: "rotate(-10deg) scale(1.08)" }], { duration: 650, easing: "ease-out" }).finished;
+    me.animate([{ transform: "rotate(-10deg) scale(1.08)" }, { transform: "rotate(14deg) scale(.96, 1)", offset: 0.25 }, { transform: "rotate(14deg)", offset: 0.7 }, { transform: "none" }], { duration: 1100 });
+    for (const candle of cake.querySelectorAll(".corner-lit")) {
+      await wait(130);
+      const place = candle.getBoundingClientRect();
+      candle.remove();
+      for (let i = 0; i < 3; i++) motion.spark(place.x, place.y, 14 + Math.random() * 16, -40 - i * 14, "#8d8d92", { ms: 1100 });
+    }
+    await wait(350);
+    if (corner !== box) return;
+    const place = cake.getBoundingClientRect();
+    throwConfetti(place.x + place.width / 2, place.y);
+    say(box, "Make a wish. A 100% one.");
+    goDown(box, 4500);
+  }
+
+  /** At night: by the fire, with a marshmallow. */
+  async function campfire() {
+    const box = comeUp("awake", { className: "corner--camp" });
+    if (!box) return;
+    const scene = make("div", "camp");
+    scene.innerHTML = '<svg viewBox="0 0 300 130" aria-hidden="true"><path d="M178 122l74 -20M178 102l74 20" stroke="#6b4226" stroke-width="12" stroke-linecap="round"/>'
+      + '<path class="corner-lit" d="M215 112c-34 0 -34 -34 -14 -62c2 12 8 14 12 6c2 -16 0 -26 8 -38c4 26 34 40 26 72c-4 16 -16 22 -32 22Z" fill="#ff7a1a"/><path class="corner-lit" d="M216 112c-18 0 -20 -20 -6 -38c4 8 8 4 8 -6c14 14 24 44 -2 44Z" fill="#ffd05c"/>'
+      + '<g class="camp-stick"><path d="M92 84L190 38" stroke="#a9794c" stroke-width="4" stroke-linecap="round"/><rect class="camp-mallow" x="180" y="24" width="24" height="19" rx="7" fill="#fff" transform="rotate(-25 192 34)"/><path class="corner-lit camp-burns" d="M190 26c-14 -4 -10 -18 0 -30c8 10 18 26 0 30Z" fill="#ff9a2e"/></g></svg>';   // our own SVG
+    box.querySelector(".corner-flame").appendChild(scene);
+    const mallow = scene.querySelector(".camp-mallow"), stick = scene.querySelector(".camp-stick"), burns = scene.querySelector(".camp-burns");
+    const embers = setInterval(() => {
+      if (corner !== box) return clearInterval(embers);
+      const place = scene.querySelector(".corner-lit").getBoundingClientRect();
+      motion.spark(place.x + place.width * Math.random(), place.y + 10, (Math.random() - 0.5) * 50, -60 - Math.random() * 60, "#ffb05c", { ms: 1300, size: 3 });
+    }, 200);
+    const sway = stick.animate([{ transform: "rotate(-3deg)" }, { transform: "rotate(5deg)" }], { duration: 1600, iterations: Infinity, direction: "alternate", easing: "ease-in-out" });
+    const browns = mallow.animate([{ fill: "#fff" }, { fill: "#f3d6a6", offset: 0.5 }, { fill: "#b5732f" }], { duration: 6000, fill: "forwards" });
+    const shut = () => box.querySelector(".corner-words")?.remove();
+    await wait(1000);
+    say(box, "Can't sleep either?");
+    await wait(3000);
+    shut();
+    await wait(1800);
+    say(box, "Almost golden…");
+    await wait(1600);
+    browns.cancel();
+    scene.classList.add("camp--burning");
+    draw(box, "shy");
+    say(box, "Oh no. Oh no oh no.");
+    await wait(1800);
+    const smoke = burns.getBoundingClientRect();
+    for (let i = 0; i < 6; i++) motion.spark(smoke.x + smoke.width / 2, smoke.y, (Math.random() - 0.5) * 30, -50, "#8d8d92", { ms: 1200, size: 8 });
+    burns.remove();
+    draw(box, "awake");
+    say(box, "I like them crispy.");
+    await wait(900);
+    sway.cancel();
+    await stick.animate([{ transform: "none" }, { transform: "rotate(-58deg) translateX(-60px)" }], { duration: 700, fill: "forwards", easing: "ease-in-out" }).finished;
+    mallow.remove();
+    box.querySelector(".flame").animate([{ transform: "none" }, { transform: "scale(1.06, .93)" }, { transform: "none" }], { duration: 260, iterations: 5 });
+    await goDown(box, 2600);
+    clearInterval(embers);
+  }
 
   // --- A game just finished (js/app.js: showGame) -------------------------------------------------------
 
@@ -198,6 +443,7 @@
   window.addEventListener("offline", () => {
     if (corner) leave(corner);   // (this matters more)
     sleeper = null;
+    if (!on()) return;
     wet = comeUp("shy", { words: "No internet. I'll wait here.", className: "corner--wet" });
     wet.querySelector(".flame").insertAdjacentHTML("beforeend", CLOUD);   // our own SVG
   });
@@ -217,8 +463,10 @@
   const peeked = new Set();   // the pages (addresses) it looked in on, this visit
   window.addEventListener("scroll", () => {
     const tall = document.documentElement.scrollHeight;
-    if (reduced.matches || tall < window.innerHeight * 2.5 || window.scrollY + window.innerHeight < tall - 90 || peeked.has(location.search)) return;
+    if (tall < window.innerHeight * 2.5 || window.scrollY + window.innerHeight < tall - 90 || peeked.has(location.search)) return;
     peeked.add(location.search);
+    if (!lucky(1 / 4)) return;
+    seen();
     const box = make("div", "flame-peek");
     box.setAttribute("aria-hidden", "true");
     box.innerHTML = flame("awake");   // our own SVG
@@ -236,6 +484,7 @@
 
   /** A wait that takes long: the flame takes the ring's place, with a word under the page's own. */
   async function waitAlong(line) {
+    if (!on() || Math.random() > 0.5) return;   // (every other time)
     const tell = make("span", "loading-aside");
     const box = make("span", "loading-flame");
     const words = document.documentElement.classList.contains("christmas") ? "snowflakes" : "pixels";
@@ -251,6 +500,59 @@
       box.classList.toggle("loading-flame--tapping", i === 1);
       tell.textContent = text;
     }
+  }
+
+  // --- Higher or lower (js/app.js: showHigher): the longer the streak, the more it sweats -------------------
+
+  const DROPS = [[2905, -430], [3270, -430], [2935, -330], [3245, -330], [2880, -250], [3290, -250]];
+  const NERVES = [[6, "shy", 6], [3, "awake", 3], [1, "awake", 1], [0, "awake", 0]];   // [from this streak, face, drops]
+
+  /** It watches along, some of the times: { box, streak(n), lost() }, or null. */
+  function nerves() {
+    if (!on() || reduced.matches || Math.random() > 0.5) return null;
+    const box = make("div", "nerves");
+    box.setAttribute("aria-hidden", "true");
+    const body = make("div", "nerves-flame");
+    box.appendChild(body);
+    let drawn = null;
+    let fell = null;
+    return {
+      box,
+      streak(count) {
+        const now = NERVES.find(([from]) => count >= from);
+        if (now === drawn) return;
+        fell?.cancel();
+        fell = null;
+        const [from, face, drops] = drawn = now;
+        body.className = `nerves-flame nerves-flame--${from}`;
+        body.innerHTML = flame(face, DROPS.slice(0, drops).map(([x, y]) => `<path class="fl-sweat" d="M${x} ${y}q26 40 0 56q-26 -16 0 -56Z"/>`).join(""));   // our own SVG
+      },
+      lost() {
+        drawn = null;
+        body.className = "nerves-flame";
+        body.innerHTML = flame("lost");   // our own SVG
+        fell = body.animate([{ transform: "none" }, { transform: "rotate(-9deg)", offset: 0.3 }, { transform: "rotate(84deg)", offset: 0.75, easing: "ease-in" }, { transform: "rotate(78deg)", offset: 0.87 }, { transform: "rotate(84deg)" }],
+          { duration: 1000, delay: 600, fill: "forwards" });   // (after the number has turned over)
+      },
+    };
+  }
+
+  // --- Days in a row with an unlock (js/app.js: showLoadedProfile): the more, the bigger it burns ----------
+
+  const STREAKS = [[60, "blaze"], [20, "hot"], [5, "warm"], [3, "small"]];   // [from this many days, how it burns]
+
+  /** Next to a profile's name; null under 3 days, or when it's turned off. */
+  function streak(days) {
+    const burns = on() && STREAKS.find(([from]) => days >= from)?.[1];
+    if (!burns) return null;
+    const box = make("div", `streak streak--${burns}`);
+    box.title = `Unlocked something ${days} days in a row`;
+    const sparks = days < 20 ? "" : [2960, 3060, 3140, 3230].map((x, i) => `<circle class="fl-spark fl-spark--${i}" cx="${x}" cy="-560" r="16"/>`).join("");
+    box.innerHTML = flame("awake", sparks);   // our own SVG
+    const words = make("p", "streak-words");
+    words.append(make("strong", "", `${days} days`), make("span", "", " in a row"));
+    box.appendChild(words);
+    return box;
   }
 
   // --- The logo in the top bar: its flame fills up while a page loads, then opens its eyes --------------
@@ -311,7 +613,7 @@
   }
   /** `held`: open until told otherwise (pointed at); else closed, now or after `ms`. */
   function openEyes(held, ms = 0) {
-    if (reduced.matches) return;
+    if (reduced.matches || (held || ms) && !on()) return;
     clearTimeout(eyesTimer);
     if (held || ms) {
       logo.svg.classList.add("is-awake");
@@ -321,7 +623,7 @@
   }
   function startFilling() {
     clearTimeout(fillTimer);
-    fillTimer = setTimeout(() => { if (logo && loading) { logo.svg.classList.remove("is-awake"); logo.svg.classList.add("is-filling"); } }, 200);   // (a quick page: nothing)
+    fillTimer = setTimeout(() => { if (logo && loading && on()) { logo.svg.classList.remove("is-awake"); logo.svg.classList.add("is-filling"); } }, 200);   // (a quick page: nothing)
   }
   function stopFilling() {
     clearTimeout(fillTimer);
@@ -348,6 +650,7 @@
 
   /** The flame wakes up: a face in its hole, a look around, and a wink. Resolves when it's asleep again. */
   async function wink(svg) {
+    if (!on() || reduced.matches) return;
     const fire = svg.querySelector(".hero-o-spin");
     const { hole, eyes } = addEyes(svg, fire);
     eyes.setAttribute("class", "hero-face");
@@ -368,5 +671,13 @@
     eyes.remove();
   }
 
-  window.cheevio.flameLife = { party, wink };
+  /** Just turned off in Settings: it goes at once. */
+  function away() {
+    if (corner) leave(corner);
+    sleeper = wet = null;
+    document.querySelector(".flame-peek")?.remove();
+    logo?.svg.classList.remove("is-awake", "is-filling");
+  }
+
+  window.cheevio.flameLife = { KEY, on, away, party, wink, noteBorn, nerves, streak };
 })();
