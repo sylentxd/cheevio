@@ -495,9 +495,10 @@
         if (quick) {
           // Only the games that can have changed: played since, new, or not loaded last time.
           const old = new Map(before.profile.games.map((game) => [game.appid, game]));
+          const perfect = perfectToCheck(profile, before.progress);
           todo = profile.games.filter((game) => {
             const was = old.get(game.appid);
-            return !was || !before.progress.has(game.appid) || before.failed.has(game.appid)
+            return perfect.has(game.appid) || !was || !before.progress.has(game.appid) || before.failed.has(game.appid)
               || was.playtime !== game.playtime || was.lastPlayed !== game.lastPlayed;
           });
           if (achievementsHidden(before.profile, before.progress)) todo = profile.games;   // maybe public by now
@@ -664,6 +665,7 @@
         const missed = [];
         if (answer) {
           for (const game of answer.games) {
+            noteAdded(profile, game.appid, state.progress.get(game.appid), game.achievements);
             state.progress.set(game.appid, game.achievements);
             state.todo?.delete(game.appid);
           }
@@ -791,6 +793,42 @@
       }
     }
     return null;
+  }
+
+  // Your perfect games that added achievements since: { steamid, games: { <appid>: [the new ones' ids] } }, until
+  // you have them or hide it (renderAdded). Only what this browser saw: it needs the game's list from before.
+  const ADDED_KEY = "cheevio.added";
+  const PERFECT_CHECK_KEY = "cheevio.perfectCheck";   // the last perfect game checked for new ones (its appid)
+  const isMe = (profile) => Boolean(profile?.steamid) && myProfile()?.steamid === profile.steamid;
+  const addedGames = (steamid) => {
+    const kept = memory.get(ADDED_KEY, null);
+    return kept?.steamid === steamid ? kept.games ?? {} : {};
+  };
+
+  /**
+   * On your own quick refresh: one request's worth of your perfect games, in turns, to see if they added
+   * achievements (an unplayed game isn't asked about otherwise). The helper answers from its kept copy, and asks
+   * Steam only about a game that did.
+   */
+  function perfectToCheck(profile, progress) {
+    if (!isMe(profile)) return new Set();
+    const perfect = profile.games.filter((game) => summarizeFrom(progress, game).perfect).map((game) => game.appid).sort((a, b) => a - b);
+    const last = memory.get(PERFECT_CHECK_KEY, 0);
+    const turn = [...perfect.filter((appid) => appid > last), ...perfect.filter((appid) => appid <= last)].slice(0, api.BATCH);
+    if (turn.length) memory.set(PERFECT_CHECK_KEY, turn.at(-1));
+    return new Set(turn);
+  }
+
+  /** A game of yours just loaded: `was` perfect, and has achievements now that it didn't have then? Kept in ADDED_KEY. */
+  function noteAdded(profile, appid, was, now) {
+    if (!was?.length || !isMe(profile)) return;
+    const games = addedGames(profile.steamid);
+    if (!games[appid] && !summarizeFrom(new Map([[appid, was]]), { appid }).perfect) return;
+    const known = new Set(was.map((item) => item.id));
+    const added = now.filter((item) => !known.has(item.id) && !item.achieved && !item.archived).map((item) => item.id);
+    if (!added.length) return;
+    gameLists.delete(appid);   // (the list this visit has is from before them: no pictures for the new ones)
+    memory.set(ADDED_KEY, { steamid: profile.steamid, games: { ...games, [appid]: [...new Set([...(games[appid] ?? []), ...added])] } });
   }
 
   /** One game of the player, with its numbers worked out (null fields while not loaded yet). */
@@ -10463,7 +10501,7 @@
       "The devices you're signed in on: the browser and system (\"Chrome on Windows\") and when each was last used.",
       `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, so they follow you to every device.`,
       "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase and banner, which notifications you turned off, and the Steam profile you linked, if you did.",
-      "Your votes on how hard a game is and how long it took, and the achievements you marked as \"can be missed\", with your Steam ID so each profile votes once. Others only see the totals, never who voted. You can take them back, and they go when the account is deleted.",
+      "Your votes on how hard a game is and how long it took, and the achievements you warned others about (can be missed, needs other players, can't be unlocked anymore), with your Steam ID so each profile votes once. Others only see the totals, never who voted. You can take them back, and they go when the account is deleted.",
       "Help chats: what you and a friend write to each other about a game one of you asked help with. Only you two can read it, and it's deleted 30 days after the last message, or with either account. If one of you reports the chat, Cheevio's owner can read it up to then, until they've dealt with the report. It isn't in the backups.",
       "Who thanked you for helping: your profile shows how many hunters you helped, not who.",
       "What Cheevio's owner did about an account or its comments (a ban, a deleted comment) and the reason: for a year. The words of a deleted or checked comment: for 90 days. They go when the account is deleted, but for the name of an account the owner deleted.",
@@ -12662,6 +12700,7 @@
     }
     const stats = make("section", "stats");
     const status = make("div", "status");
+    const added = make("section", "added");
     const since = make("section", "since");
     const spotlight = make("section", "spotlight");
     const plans = make("section", "plans");
@@ -12673,7 +12712,7 @@
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
     const isMine = makeMineQuestion(profile, header);
-    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, status, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, games.section);
+    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, status, added, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, games.section);
     fadeIn(app);
 
     const render = () => {
@@ -12692,6 +12731,7 @@
           && load.at >= profileOpenedAt && load.done && load.done - profileOpenedAt < 5000) unlockSite("speedy-delivery");
       }
       renderStatus(status, profile);
+      renderAdded(added, profile, summaries);
       renderSince(since, profile, summaries);
       renderPlans(plans, profile, summaries);
       renderPlaying(playing, profile, summaries);
@@ -14310,6 +14350,74 @@
     }
     box.replaceChildren(card);
     if (gains.perfect.length && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) celebrate(card);
+  }
+
+  const ADDED_SHOWN = 6;   // a game's new achievements in the box; the rest are on its page
+
+  /** Your own profile: "… isn't perfect anymore", for each perfect game that added achievements (noteAdded). */
+  function renderAdded(box, profile, summaries) {
+    if (!isMe(profile)) return box.replaceChildren();
+    const games = addedGames(profile.steamid);
+    const lost = [], extra = [];
+    let done = false;
+    for (const game of summaries) {
+      if (!games[game.appid] || !game.loaded) continue;
+      const left = missingOf(game).filter((item) => games[game.appid].includes(item.id));
+      if (left.length) (game.perfect ? extra : lost).push({ game, left });
+      else { delete games[game.appid]; done = true; }   // you have them all
+    }
+    if (done) memory.set(ADDED_KEY, { steamid: profile.steamid, games });
+    // (Drawn again only when it changed: a load calls this many times a second.)
+    const shown = JSON.stringify([lost, extra].map((list) => list.map(({ game, left }) => [game.appid, game.completion, left.length])));
+    if (box.dataset.shown === shown) return;
+    box.dataset.shown = shown;
+    if (!lost.length && !extra.length) return box.replaceChildren();
+
+    const hide = (game) => {
+      const button = make("button", "added-hide", "×");
+      button.type = "button";
+      button.title = "Hide this";
+      button.setAttribute("aria-label", `Hide this about ${game.name}`);
+      button.addEventListener("click", () => {
+        const kept = addedGames(profile.steamid);
+        delete kept[game.appid];
+        memory.set(ADDED_KEY, { steamid: profile.steamid, games: kept });
+        renderAdded(box, profile, summaries);
+      });
+      return button;
+    };
+    const card = make("div", `added-card${lost.length ? " added-card--lost" : ""}`);
+    for (const { game, left } of lost) {
+      const item = make("div", "added-game");
+      const words = make("div", "added-words");
+      words.append(make("h2", "added-title", `${game.name} isn't perfect anymore`),
+        make("p", "added-text", `The game added ${counted(left.length, "achievement")}. You're at ${format.completion(game.completion)} now.`));
+      const head = make("div", "added-head");
+      head.append(makeArt("added-art", game.appid), words,
+        Object.assign(makeNavLink("button button--primary", { u: player.input, app: game.appid }), { textContent: "Get it back" }), hide(game));
+      const list = make("ul", "added-list");
+      for (const achievement of left.slice(0, ADDED_SHOWN)) {
+        const row = make("li", "added-item");
+        const about = make("span", "added-about");
+        about.append(makeRarity(achievement.percent), ` of players · +${score.points(achievement.percent)} pts`);
+        const text = make("span", "added-item-words");
+        text.append(make("span", "added-name", achievement.name), about);
+        row.append(makeFramedPicture("added-icon", game.appid, achievement), text);
+        list.appendChild(row);
+      }
+      item.append(head, list);
+      if (left.length > ADDED_SHOWN) item.appendChild(make("p", "added-text", `and ${format.number(left.length - ADDED_SHOWN)} more`));
+      card.appendChild(item);
+    }
+    for (const { game, left } of extra) {
+      const line = make("div", "added-extra");
+      const text = make("p", "added-text");
+      text.append(Object.assign(makeNavLink("added-link", { u: player.input, app: game.appid }), { textContent: game.name }),
+        ` added ${counted(left.length, "extra achievement")}. It still counts as perfect.`);
+      line.append(text, hide(game));
+      card.appendChild(line);
+    }
+    box.replaceChildren(card);
   }
 
   /** Keep this look at the profile; what's gained since the visit before ({ since, achievements, perfect: [game] }), or null the first time. */
@@ -16173,7 +16281,7 @@
       locked: achievements.filter((item) => !item.achieved).length,
       hidden: achievements.filter((item) => item.hidden).length,
     };
-    const canMiss = (item) => Boolean(missable.marks[item.id]?.count);
+    const canMiss = (item) => MARK_KINDS.some(({ id }) => markOf(item, id)?.count);
     const isStarred = (item) => Boolean(companionHunts[commentsApp]?.includes(item.id));
     const shows = { missable: canMiss, starred: isStarred, all: () => true, unlocked: (item) => item.achieved, locked: (item) => !item.achieved, hidden: (item) => item.hidden };
 
@@ -16193,7 +16301,7 @@
       return [id, button];
     });
     if (showButtons.length > 2) controls.appendChild(group);   // "All" and one other would show the same list
-    // "Can be missed": there once the marks are in, and there are some (makeHuntNotes).
+    // "Warnings" (MARK_KINDS): there once the marks are in, and there are some (makeHuntNotes).
     const missButton = make("button", "segmented-button");
     missButton.type = "button";
     missButton.addEventListener("click", () => { show = "missable"; render(); });
@@ -16201,7 +16309,7 @@
     section.drawMissable = () => {
       const count = achievements.filter(canMiss).length;
       missButton.innerHTML = WARN_ICON.replace("<svg", '<svg class="segmented-button-icon"');
-      missButton.append(`Can be missed ${format.number(count)}`);
+      missButton.append(`Warnings ${format.number(count)}`);
       if (count && !missButton.isConnected) { group.appendChild(missButton); if (!group.isConnected) controls.prepend(group); }
       const showing = show === "missable";
       if (!count) { missButton.remove(); if (showing) show = "all"; }
@@ -16312,9 +16420,19 @@
 
   // --- One game: what hunters say about it (how hard, how long, what can be missed), and your plan for it ----------
   // Kept by the server (worker/social.js: hunt-notes): votes by those who have it perfect, marks by those who have the
-  // achievement. The plan is your own, kept here and with your account (PLANS_KEY, one of SYNC_SETTINGS).
-  let missable = { appid: 0, marks: {}, canMark: false, drawAll: null };   // this page's: { <achievement id>: { count, mine } }
+  // achievement (MARK_KINDS). The plan is your own, kept here and with your account (PLANS_KEY, one of SYNC_SETTINGS).
+  let missable = { appid: 0, marks: {}, canMark: false, drawAll: null };   // this page's marks: { <kind>: { <achievement id>: { count, mine } } }
+  const markOf = (item, kind) => missable.marks[kind]?.[item.id];
   const WARN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 20h18.4Z"/><path d="M12 10.5v4M12 17.3v.1"/></svg>';
+  // What hunters can say about an achievement, the worst first: { id, label, does: after "3 achievements here", one: after "1" (when it differs) }.
+  // "gone" may be said without having it (worker/accounts.js), and shows once 3 hunters did (worker/social.js: GONE_SHOWN).
+  const MARK_KINDS = [
+    { id: "gone", label: "Can't be unlocked anymore", does: "can't be unlocked anymore", note: "Shows once 3 hunters say so",
+      icon: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m5.8 5.8 12.4 12.4"/></svg>' },
+    { id: "miss", label: "Can be missed", does: "can be missed", icon: WARN_ICON },
+    { id: "online", label: "Needs other players", does: "need other players", one: "needs other players",
+      icon: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-4 3.2-6 6.5-6s5.7 2 6.5 6M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.5c2 .8 3.1 2.7 3.5 5.5"/></svg>' },
+  ];
 
   function makeHuntNotes(profile, game, achievements, list) {
     const box = make("section", "hunt-notes");
@@ -16331,24 +16449,32 @@
     box.prepend(card);
     box.appendChild(warn);
     showLoading(card);
-    /** The warning: what can still be missed in this list. */
+    /** The warning: the marks on what's still locked in this list. */
     page.drawAll = () => {
-      const open = achievements.filter((item) => !item.achieved && page.marks[item.id]?.count);
+      const locked = achievements.filter((item) => !item.achieved);
+      const kinds = MARK_KINDS.map((kind) => ({ ...kind, count: locked.filter((item) => markOf(item, kind.id)?.count).length })).filter((kind) => kind.count);
+      const open = locked.filter((item) => kinds.some((kind) => markOf(item, kind.id)?.count));
       warn.hidden = !open.length;
+      if (!open.length) { warn.replaceChildren(); list.drawMissable?.(); return; }
+      const [worst, ...others] = kinds;
+      warn.className = `hunt-warning mark--${worst.id}`;
       const icon = make("span", "hunt-warning-icon");
-      icon.innerHTML = WARN_ICON;
+      icon.innerHTML = worst.icon;
       const show = make("button", "button button--small", open.length === 1 ? "Show it" : "Show them");
       show.type = "button";
       show.addEventListener("click", () => list.showMissable?.());
       const words = make("p", "hunt-warning-text");
-      words.append(make("strong", "", open.length === 1 ? "1 achievement here can be missed." : `${format.number(open.length)} achievements here can be missed.`),
-        " Check before you play too far.");
+      const does = (kind) => (kind.count === 1 && kind.one) || kind.does;
+      words.append(make("strong", "", `${counted(worst.count, "achievement")} here ${does(worst)}.`));
+      if (others.length) words.append(` ${others.map((kind) => `${format.number(kind.count)} ${does(kind)}`).join(", and ")}.`);
+      if (kinds.some((kind) => kind.id === "miss")) words.append(" Check before you play too far.");
       warn.replaceChildren(icon, words, show);
       list.drawMissable?.();
     };
     api.account("hunt-notes", { appid: game.appid }).then((answer) => {
       if (page !== missable) return;
-      page.marks = answer.missable ?? {};
+      page.marks = { miss: answer.missable ?? {}, ...answer.marks };
+      page.kinds = MARK_KINDS.filter((kind) => page.marks[kind.id]);   // (an older helper only knows "miss")
       page.canMark = mine && api.signedIn();
       drawVotes(card, game, answer, perfect);
       page.drawAll();
@@ -16600,39 +16726,96 @@
     box.replaceChildren(...(list.children.length ? [make("h2", "section-title", "Starred in the app"), list] : []));
   }
 
-  /** "Can be missed" on an achievement's row, and the button that marks it (for those who have it). */
+  /** The marks on an achievement's row, and the button to mark it (who may: marksFor). */
   function drawMissable(row, item) {
-    row.querySelector(".achievement-missable")?.remove();
-    const mark = missable.marks[item.id];
-    if (mark?.count && !isSecret(item)) {
-      const label = make("span", "achievement-missable");
-      label.innerHTML = WARN_ICON;
-      label.append(`Can be missed · ${counted(mark.count, "hunter says so", "hunters say so")}`);
-      row.querySelector(".achievement-text")?.appendChild(label);
+    for (const label of row.querySelectorAll(".achievement-missable")) label.remove();
+    if (!isSecret(item)) {
+      for (const kind of MARK_KINDS) {
+        const count = markOf(item, kind.id)?.count;
+        if (!count) continue;
+        const label = make("span", `achievement-missable mark--${kind.id}`);
+        label.innerHTML = kind.icon;
+        label.append(`${kind.label} · ${counted(count, "hunter says so", "hunters say so")}`);
+        row.querySelector(".achievement-text")?.appendChild(label);
+      }
     }
     const button = row.querySelector(".ach-miss-btn");
     if (!button) return;
-    button.hidden = !missable.canMark;
-    button.setAttribute("aria-pressed", String(Boolean(mark?.mine)));
-    button.title = mark?.mine ? "You said this can be missed. Click to take it back" : "You can miss this one? Warn other hunters";
-    button.setAttribute("aria-label", mark?.mine ? "Take back: can be missed" : "Mark: can be missed");
+    const mine = marksFor(item).filter((kind) => markOf(item, kind.id)?.mine);
+    button.hidden = !missable.canMark || !marksFor(item).length;
+    button.classList.toggle("is-marked", mine.length > 0);
+    button.title = mine.length ? `You said: ${mine.map((kind) => kind.label.toLowerCase()).join(", ")}` : "Warn other hunters about this one";
+    button.setAttribute("aria-label", button.title);
   }
+  /** The marks you may give an achievement: all of them when you have it, only "gone" when you don't. */
+  const marksFor = (item) => (missable.kinds ?? []).filter((kind) => item.achieved || kind.id === "gone");
+
+  /** The warning button on a row: opens a small menu with the marks. */
   function makeMissButton(row, item) {
+    const box = make("span", "ach-miss");
     const button = make("button", "ach-miss-btn");
     button.type = "button";
     button.hidden = true;   // (until it's known who may: drawMissable)
     button.innerHTML = WARN_ICON;
-    button.addEventListener("click", async () => {
+    button.setAttribute("aria-haspopup", "menu");
+    button.setAttribute("aria-expanded", "false");
+    box.appendChild(button);
+    let menu = null;
+    const outside = (event) => { if (!box.contains(event.target)) close(); };
+    const close = () => {
+      menu?.remove();
+      menu = null;
+      button.setAttribute("aria-expanded", "false");
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+    box.addEventListener("keydown", (event) => {
+      if (!menu) return;
+      if (event.key === "Escape") { event.stopPropagation(); close(); button.focus(); }
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      const items = [...menu.querySelectorAll("button")], i = items.indexOf(document.activeElement);
+      items[(i + (event.key === "ArrowDown" ? 1 : i < 0 ? 0 : -1) + items.length) % items.length].focus();
+    });
+    const mark = async (kind) => {
       const page = missable;
+      close();
+      button.focus();
       button.disabled = true;
       try {
-        const { mark } = await api.account("hunt-miss", { appid: page.appid, ach_id: item.id, on: !page.marks[item.id]?.mine });
-        page.marks[item.id] = mark;
-        page.drawAll?.();
-      } catch (error) { button.title = error.message; showToastLine(row, error.message); }
+        const answer = await api.account("hunt-miss", { appid: page.appid, ach_id: item.id, kind: kind.id, on: !page.marks[kind.id][item.id]?.mine });
+        page.marks[kind.id][item.id] = answer.mark;
+        if (page === missable) page.drawAll?.();
+      } catch (error) { showToastLine(row, error.message); }
       button.disabled = false;
+    };
+    button.addEventListener("click", () => {
+      if (menu) return close();
+      menu = make("div", "ach-miss-menu");
+      menu.setAttribute("role", "menu");
+      menu.setAttribute("aria-label", "Warn other hunters");
+      menu.appendChild(make("p", "ach-miss-title", "Warn other hunters"));
+      for (const kind of marksFor(item)) {
+        const mine = Boolean(markOf(item, kind.id)?.mine);
+        const choice = make("button", `ach-miss-choice mark--${kind.id}`);
+        choice.type = "button";
+        choice.setAttribute("role", "menuitemcheckbox");
+        choice.setAttribute("aria-checked", String(mine));
+        choice.innerHTML = kind.icon;
+        const words = make("span", "", kind.label);
+        const note = mine ? "You said so. Click to take it back" : kind.note;
+        if (note) words.appendChild(make("small", "", note));
+        choice.appendChild(words);
+        choice.addEventListener("click", () => mark(kind));
+        menu.appendChild(choice);
+      }
+      box.appendChild(menu);
+      button.setAttribute("aria-expanded", "true");
+      menu.querySelector("button").focus();
+      document.addEventListener("pointerdown", outside);
+      document.addEventListener("focusin", outside);
     });
-    return button;
+    return box;
   }
   /** A problem said under one achievement, for a few seconds. */
   function showToastLine(row, text) {
@@ -16838,7 +17021,7 @@
           if (thread) thread.replaceChildren(make("p", "social-error", error.message || "Couldn't load comments."));
         }
       });
-      if (item.achieved) tools.appendChild(makeMissButton(row, item));
+      tools.appendChild(makeMissButton(row, item));
       tools.appendChild(commentBtn);
     }
     row.append(side, tools);
