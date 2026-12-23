@@ -1978,11 +1978,8 @@ body:has(.game-backdrop) > :is(.bookmark-bar, .site-notice, .site-footer) { posi
   border-radius: 0.5rem;
   background: var(--panel);
 }
-/* A stripe and a soft glow in its rarity's colour. */
-.achievement[class*="tier--"]:not(.tier--common) {
-  background: linear-gradient(var(--tier), var(--tier)) 0 0 / 3px 100% no-repeat,
-    linear-gradient(90deg, color-mix(in srgb, var(--tier) 11%, var(--panel)), var(--panel) 40%);
-}
+/* A soft glow in its rarity's colour. */
+.achievement[class*="tier--"]:not(.tier--common) { background: linear-gradient(90deg, color-mix(in srgb, var(--tier) 11%, var(--panel)), var(--panel) 40%); }
 /* A star from the Companion app, and "Show more" under a long list. */
 .achievement-star { display: inline-block; vertical-align: -0.12em; color: #ff5c86; }
 .achievement-star svg { display: block; width: 1em; height: 1em; }
