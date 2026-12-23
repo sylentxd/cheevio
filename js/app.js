@@ -19288,6 +19288,47 @@
       .sort((a, b) => b.share - a.share || b.started - a.started);
   }
 
+  /**
+   * The genres as a DNA strand: each is a bar between the two threads, filled by the share finished. `down`: from top
+   * to bottom (narrow screens), else from left to right. Decoration: the numbers are said beside it.
+   */
+  function makeStrand(dna, down) {
+    const step = down ? 92 : 122, wide = down ? 46 : 74, middle = wide + 14, length = step * dna.length;
+    const at = (along, across) => (down ? [across, along] : [along, across]).map((n) => n.toFixed(1));
+    const thread = (side) => {
+      const points = [];
+      for (let along = 0; along <= length; along += 4) points.push(at(along, middle + side * wide * Math.sin(Math.PI * along / step)).join(" "));
+      return `M${points.join("L")}`;
+    };
+    const bar = (along, from, to, color, width) => {
+      const [x1, y1] = at(along, from), [x2, y2] = at(along, to);
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/>`;
+    };
+    const id = `dna-${down ? "down" : "across"}`;
+    const [endX, endY] = at(length, 0);
+    const fade = (name, from, to) => `<linearGradient id="${id}-${name}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${endX}" y2="${endY}">`
+      + `<stop stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient>`;
+    let bars = "";
+    dna.forEach((entry, i) => {
+      for (const part of [0.2, 0.35, 0.65, 0.8]) {
+        const reach = wide * Math.sin(Math.PI * part);
+        bars += bar(step * (i + part), middle - reach, middle + reach, "#2a2a2e", 2.5);
+      }
+      const along = step * (i + 0.5), from = middle - wide + 9, to = middle + wide - 9;
+      bars += bar(along, from, to, "#29292d", 13);
+      const filled = (to - from) * entry.share / 100;
+      if (filled) bars += down ? bar(along, from, from + filled, "#ff3d70", 13) : bar(along, to - filled, to, "#ff3d70", 13);
+    });
+    const [width, height] = at(length, middle * 2);
+    const strand = make("div", `dna-strand dna-strand--${down ? "down" : "across"}`);
+    strand.setAttribute("aria-hidden", "true");
+    // Only our own numbers in it.
+    strand.innerHTML = `<svg viewBox="0 0 ${width} ${height}" fill="none"><defs>${fade("light", "#f2f2f2", "#55555c")}${fade("pink", "#ff5c86", "#7a0024")}</defs>${bars}`
+      + `<path d="${thread(1)}" stroke="url(#${id}-light)" stroke-width="5"/><path d="${thread(-1)}" stroke="#070707" stroke-width="11"/>`
+      + `<path d="${thread(-1)}" stroke="url(#${id}-pink)" stroke-width="5"/></svg>`;
+    return strand;
+  }
+
   function makeDna(dna) {
     const section = make("section", "dna");
     section.appendChild(make("h2", "section-title", "Completion DNA"));
@@ -19301,15 +19342,19 @@
       line.append("Best at finishing ", make("strong", "dna-best", best.name), " games.");
       if (worst.share < best.share) line.append(" Least likely to finish ", make("strong", "", worst.name), ".");
     } else line.append("No perfect games in these genres yet.");
-    const list = make("ol", "dna-list");
     // The most finished, and the least one last.
-    for (const entry of dna.length > DNA_SHOWN ? [...dna.slice(0, DNA_SHOWN - 1), worst] : dna) {
-      const row = make("li", "dna-row");
-      row.append(make("span", "dna-name", entry.name), makeProgressBar(entry.share, "", true),
-        make("span", "dna-share", `${Math.round(entry.share)}%`), make("span", "dna-count", `${format.number(entry.perfect)} of ${format.number(entry.started)} perfect`));
-      list.appendChild(row);
+    const shown = dna.length > DNA_SHOWN ? [...dna.slice(0, DNA_SHOWN - 1), worst] : dna;
+    const list = make("ol", "dna-list");
+    for (const entry of shown) {
+      const item = make("li", "dna-genre");
+      item.append(make("span", "dna-share", `${Math.round(entry.share)}%`), make("span", "dna-name", entry.name),
+        make("span", "dna-count", `${format.number(entry.perfect)} of ${format.number(entry.started)} perfect`));
+      list.appendChild(item);
     }
-    section.append(line, list);
+    const box = make("div", "dna-box");
+    box.dataset.genres = shown.length;
+    box.append(makeStrand(shown, false), makeStrand(shown, true), list);
+    section.append(line, box);
     return section;
   }
 

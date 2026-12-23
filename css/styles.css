@@ -5434,10 +5434,27 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 .dna-line { margin: 0 0 1rem; color: var(--text-soft); }
 .dna-line strong { color: var(--text); }
 .dna-line .dna-best { color: var(--perfect); }
-.dna-list { display: grid; gap: 0.75rem; margin: 0; padding: 1.1rem; border: 1px solid var(--line); border-radius: 0.6rem; background: var(--panel); list-style: none; }
-.dna-row { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 3rem 8.5rem; align-items: center; gap: 0.8rem; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
-.dna-share { text-align: right; font-weight: 600; }
-.dna-count { color: var(--text-muted); font-size: 0.75rem; }
+.dna-box { padding: 1.4rem 1.1rem; border: 1px solid var(--line); border-radius: 0.9rem; background: var(--panel); }
+.dna-strand svg { display: block; width: 100%; }
+.dna-strand--down { display: none; }
+.dna-list { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0.9rem 0 0; padding: 0; list-style: none; text-align: center; }
+.dna-genre { display: grid; align-content: start; gap: 0.15rem; font-variant-numeric: tabular-nums; }
+.dna-share { font-size: 1.45rem; font-weight: 700; line-height: 1.1; }
+.dna-genre:first-child .dna-share { color: var(--perfect); }
+.dna-name { font-size: 0.82rem; }
+.dna-count { color: var(--text-muted); font-size: 0.72rem; }
+/* Few genres: the strand keeps its size (about 7.6rem a genre), in the middle. */
+.dna-box:is([data-genres="1"], [data-genres="2"], [data-genres="3"], [data-genres="4"]) > * { max-width: 30rem; margin-inline: auto; }
+.dna-box:is([data-genres="1"], [data-genres="2"]) > * { max-width: 15rem; }
+/* Narrow: from top to bottom, each genre beside its bar (92px: makeStrand's step). */
+@media (max-width: 52rem) {
+  .dna-box { display: flex; gap: 1.2rem; padding: 1.4rem 1rem; }
+  .dna-box.dna-box > * { max-width: none; margin-inline: 0; }
+  .dna-strand--across { display: none; }
+  .dna-strand--down { display: block; flex: none; width: 120px; }
+  .dna-list { grid-auto-flow: row; grid-auto-columns: auto; grid-auto-rows: 92px; margin: 0; text-align: left; }
+  .dna-genre { align-content: center; }
+}
 .timeline-year { position: relative; padding: 0 0 1.8rem 1.6rem; border-left: 2px solid var(--line); margin-left: 0.4rem; }
 .timeline-year::before { content: ""; position: absolute; left: -0.45rem; top: 0.45rem; width: 0.78rem; height: 0.78rem; border-radius: 50%; background: var(--perfect); }
 .timeline-head { display: flex; align-items: baseline; gap: 0.7rem; margin: 0 0 0.8rem; font-size: 1.25rem; }
@@ -5450,7 +5467,5 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 .timeline-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; }
 .timeline-when { color: var(--text-muted); font-size: 0.72rem; }
 @media (max-width: 40rem) {
-  .dna-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.35rem 0.7rem; }
-  .dna-row .bar { grid-column: 1 / -1; grid-row: 2; }
   .timeline-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
