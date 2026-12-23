@@ -1274,7 +1274,31 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 
 @media (prefers-reduced-motion: reduce) { .since-card { animation: none; } .confetti { display: none; } }
 
-.highlights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2rem; }
+/* A rarity's colour, for what's inside. */
+.tier--legendary { --tier: var(--legendary); }
+.tier--epic { --tier: var(--epic); }
+.tier--rare { --tier: var(--rare); }
+.tier--uncommon { --tier: var(--uncommon); }
+.tier--common { --tier: var(--common); }
+/* The rarest unlocks: small trophies, side by side. */
+.trophies { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
+.trophy {
+  display: grid; justify-items: center; align-content: start; gap: 0.1rem; height: 100%; padding: 0.9rem 0.7rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--tier) 35%, var(--line)); border-radius: 0.6rem;
+  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--tier) 22%, var(--panel)), var(--panel) 65%);
+  text-align: center; text-decoration: none; transition: border-color 0.2s;
+}
+.trophy:hover, .trophy:focus-visible { border-color: var(--tier); }
+.trophy-icon { width: 3rem; height: 3rem; margin-bottom: 0.5rem; border-radius: 0.35rem; background: #111; }
+.trophy-name, .trophy-game { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trophy-name { font-size: 0.85rem; }
+.trophy-game { color: var(--text-muted); font-size: 0.72rem; }
+.trophy-rarity { margin-top: 0.15rem; color: var(--tier); font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mini-list.mini-list--two { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.35rem 0.6rem; }
+@media (max-width: 40rem) {
+  .trophies { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mini-list.mini-list--two { grid-template-columns: minmax(0, 1fr); }
+}
 .mini-list { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
 .mini {
   display: grid;
@@ -1793,6 +1817,15 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 }
 .back:hover, .back:focus-visible { color: var(--text-soft); }
 
+/* The game's art behind the top of its page (js/app.js: makeBackdrop). (isolation: under the page, over its background.) */
+main:has(> .game-backdrop) { isolation: isolate; }
+body:has(.game-backdrop) > :is(.bookmark-bar, .site-notice, .site-footer) { position: relative; z-index: 1; }
+.game-backdrop { position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: 33rem; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 0.5s; }
+.game-backdrop--in { opacity: 1; }
+.game-backdrop img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; opacity: 0.45; }
+.game-backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.55) 50%, #000), linear-gradient(90deg, rgba(0, 0, 0, 0.7), transparent 50%, rgba(0, 0, 0, 0.7)); }
+.in-app .game-backdrop { left: var(--app-side-w); }
+@media (prefers-reduced-motion: reduce) { .game-backdrop { transition: none; } }
 .game { display: grid; grid-template-columns: minmax(0, 23rem) minmax(0, 1fr); gap: 1.75rem; align-items: center; }
 .game-art { width: 100%; aspect-ratio: 460 / 215; object-fit: cover; border-radius: 0.6rem; border: 1px solid var(--line); background: #111; }
 .game-name { margin: 0 0 0.6rem; font-size: 1.75rem; font-weight: 600; line-height: 1.2; }
@@ -1933,6 +1966,11 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   background: var(--panel);
+}
+/* A stripe and a soft glow in its rarity's colour. */
+.achievement[class*="tier--"]:not(.tier--common) {
+  background: linear-gradient(var(--tier), var(--tier)) 0 0 / 3px 100% no-repeat,
+    linear-gradient(90deg, color-mix(in srgb, var(--tier) 11%, var(--panel)), var(--panel) 40%);
 }
 /* A star from the Companion app, and "Show more" under a long list. */
 .achievement-star { display: inline-block; vertical-align: -0.12em; color: #ff5c86; }
@@ -3111,7 +3149,6 @@ a.challenge-name:hover { color: var(--perfect); }
 
 @media (max-width: 860px) {
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .highlights { grid-template-columns: minmax(0, 1fr); }
   .game { grid-template-columns: minmax(0, 1fr); }
   .wrapped-features { grid-template-columns: minmax(0, 1fr); }
   .hunt-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }

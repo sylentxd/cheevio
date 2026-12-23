@@ -14396,21 +14396,36 @@
     return all;
   }
 
+  const TROPHIES_SHOWN = 4;
+
+  /** One of the rarest unlocks, as a trophy in its rarity's colour. */
+  function makeTrophy(item) {
+    const tier = rarity(item.percent);
+    const row = make("li");
+    const link = makeNavLink(`trophy tier--${tier.id}`, { u: player.input, app: item.game.appid });
+    const how = make("span", "trophy-rarity", `${format.percent(item.percent)} · ${tier.label}`);
+    how.title = `${item.percent.toFixed(2)}% of players have this`;
+    link.append(makeFramedPicture("trophy-icon", item.game.appid, item, item.game.icon),
+      make("span", "trophy-name", item.name), make("span", "trophy-game", item.game.name), how);
+    row.appendChild(link);
+    return row;
+  }
+
   function renderHighlights(box, profile) {
     const all = unlockedAchievements(profile);
     if (!all.length) return box.replaceChildren();
-    const rarest = all.filter((item) => item.percent != null).sort((a, b) => a.percent - b.percent || b.time - a.time).slice(0, 8);
+    const rarest = all.filter((item) => item.percent != null).sort((a, b) => a.percent - b.percent || b.time - a.time).slice(0, TROPHIES_SHOWN);
     const recent = all.filter((item) => item.time).sort((a, b) => b.time - a.time).slice(0, 8);
 
-    const column = (title, items, showWhen) => {
-      const part = make("section", "highlight");
-      part.appendChild(make("h2", "section-title", title));
-      const list = make("ol", "mini-list");
-      for (const item of items) list.appendChild(makeMiniAchievement(item, showWhen));
-      part.appendChild(list);
-      return part;
+    const part = (title, className, rows) => {
+      const section = make("section", "highlight");
+      const list = make("ol", className);
+      list.append(...rows);
+      section.append(make("h2", "section-title", title), list);
+      return section;
     };
-    box.replaceChildren(column("Rarest unlocks", rarest, false), column("Recent unlocks", recent, true));
+    box.replaceChildren(...(rarest.length ? [part("Rarest unlocks", "trophies", rarest.map(makeTrophy))] : []),
+      ...(recent.length ? [part("Recent unlocks", "mini-list mini-list--two", recent.map((item) => makeMiniAchievement(item, true)))] : []));
   }
 
   // --- Player: since your last visit -------------------------------------------------------------------
@@ -16243,7 +16258,7 @@
     const achievements = mine.map((item) => ({ ...item, ...pick(icons.get(item.id)), description: describe(item, icons.get(item.id)) }));
     const summary = summarize(game);
     const list = makeAchievementsSection(achievements);
-    app.replaceChildren(makeBack(), makeGameHeader(profile, summary), makeHuntNotes(profile, summary, achievements, list), list);
+    app.replaceChildren(makeBack(), makeGameHeader(profile, summary), makeHuntNotes(profile, summary, achievements, list), list, makeBackdrop(appid));
     showFastest(appid);
     showLinkedAchievement();
   }
@@ -16326,7 +16341,7 @@
         : `Not in ${profile.name || "this player"}'s Steam library · no achievements`,
     });
     const list = makeAchievementsSection(achievements);
-    app.replaceChildren(makeBack(), header, makeHuntNotes(profile, { appid, name, total: 0, unlocked: 0 }, achievements, list), list);
+    app.replaceChildren(makeBack(), header, makeHuntNotes(profile, { appid, name, total: 0, unlocked: 0 }, achievements, list), list, makeBackdrop(appid));
     showFastest(appid);
     showLinkedAchievement();
   }
@@ -16440,6 +16455,19 @@
     info.appendChild(links);
     header.appendChild(info);
     return header;
+  }
+
+  /** The game's wide art from Steam's library, faded, behind the top of its page. Not every game has it: then nothing. */
+  function makeBackdrop(appid) {
+    const box = make("div", "game-backdrop");
+    box.setAttribute("aria-hidden", "true");
+    const image = make("img");
+    image.alt = "";
+    image.addEventListener("load", () => box.classList.add("game-backdrop--in"));
+    image.addEventListener("error", () => box.remove());
+    image.src = headerImage(appid).replace("header.jpg", "library_hero.jpg");
+    box.appendChild(image);
+    return box;
   }
 
   const ACHIEVEMENTS_SHOWN = 100;   // rows of a game's list before "Show more"
@@ -17177,10 +17205,10 @@
 
   function makeAchievementRow(item) {
     const secret = isSecret(item);
-    const row = make("li", `achievement${item.achieved ? " achievement--unlocked" : ""}${secret ? " achievement--secret" : ""}`);
-    row.dataset.id = item.id;
-    // Framed in its rarity's colour (css: .achievement-icon--legendary …).
+    // In its rarity's colour (css: .tier--legendary …), the picture framed in it (.achievement-icon--legendary …).
     const tier = rarity(item.percent);
+    const row = make("li", `achievement${item.achieved ? " achievement--unlocked" : ""}${secret ? " achievement--secret" : ""}${tier ? ` tier--${tier.id}` : ""}`);
+    row.dataset.id = item.id;
     row.appendChild(makeImage(`achievement-icon${tier ? ` achievement-icon--${tier.id}` : ""}`,
       item.achieved ? item.icon : (item.iconGray || item.icon)));
 
