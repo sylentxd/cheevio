@@ -12999,8 +12999,8 @@
       const left = next.score - mine + 1;
       const bar = makeProgressBar(Math.max(2, Math.min(100, (mine / next.score) * 100)), "score-bar");
       item.appendChild(bar);
-      if (left > 0) line.append(make("strong", "", format.number(left)), ` to pass ${next.name || "the next hunter"}`);
-      else line.append(`Enough to pass ${next.name || "the next hunter"}`);
+      if (left > 0) line.append(make("strong", "", format.number(left)), ` to reach #${format.number(next.rank)}`);
+      else line.append(`Enough to reach #${format.number(next.rank)}`);
     } else return;
     item.appendChild(line);
   }
