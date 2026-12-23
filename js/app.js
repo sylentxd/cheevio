@@ -286,6 +286,7 @@
   const topMenu = document.querySelector(".topbar-more");
   const topMenuButton = topMenu.querySelector(".topbar-more-button");
   function openTopMenu(open) {
+    if (open !== topMenu.classList.contains("is-open")) motion.turnMenu(topMenu, open);
     topMenu.classList.toggle("is-open", open);
     topMenuButton.setAttribute("aria-expanded", String(open));
   }
@@ -2488,10 +2489,12 @@
 
   // The bell's list as last asked for, on this device: shown at once while the new one is on its way. { me, items }
   const ALERTS_KEY = "cheevio.alerts";
+  const BELL_KEY = "cheevio.bellRung";   // how many were new when the bell last swung (sayHere)
   /** Your notifications, asked for anew. (That marks them all seen.) */
   async function loadAlerts() {
     const answer = noteEarned(await api.account("alerts"));
     alertCount = 0;
+    memory.set(BELL_KEY, 0);
     renderAlertDot();
     memory.set(ALERTS_KEY, { me: myHunter(), items: answer.items, watch: answer.watch });
     return answer;
@@ -12341,11 +12344,22 @@
       alertCount = answer.alerts;
       renderAlertDot();
       appBridgeAlerts(before, alertCount);
+      // The bell swings when there are more than the last time it did (kept: not again on every page load).
+      if (!document.hidden) {
+        if (alertCount > (Number(memory.get(BELL_KEY, 0)) || 0)) motion.ring(document.querySelector("[data-bell]"));
+        memory.set(BELL_KEY, alertCount);
+      }
     }
     if (answer?.gg && !document.hidden) {
       const { who, at, item, text } = answer.gg;
       const what = item.startsWith("feat:") ? featShown(item.slice(5))?.name : text || "a perfect game";
       if (what) flameLife.bringGg(at, who.name, what);
+    }
+    if (answer?.mail && !document.hidden) {   // (a GG on its way: the next minute, then)
+      const { who, at, text } = answer.mail;
+      const link = makeNavLink("corner-read", hunterTo(myHunter(), { tab: "guestbook" }));
+      link.textContent = "Read it →";
+      flameLife.bringMail(at, who.name, makeCommentText(text, "corner-quote"), link);
     }
   }
 

@@ -2,8 +2,8 @@
    How things on the page move: cards and progress bars as they come into view, the podium, a list put in another
    order, the small answers of the Play pages and the tier list, rare achievements that shimmer, a climb on the
    scoreboard, two profiles that clash, numbers that changed, a profile that burns off the home page's shelf, a cheevo
-   that unlocks, a level up, a finished group of cheevos, a new best, the hunting calendar, Wrapped and a
-   hunter's tabs.
+   that unlocks, a level up, a finished group of cheevos, a new best, the hunting calendar, Wrapped, a
+   hunter's tabs and number, the bell and the top bar's menu.
    js/app.js calls the ones in window.cheevio.motion; the rest watch what it draws. For visitors whose device asks
    for less movement, nothing here moves. */
 
@@ -105,6 +105,38 @@
     });
   }
 
+  /** A hunter's big number: a light passes over it, once a visit; after that it follows the mouse over the banner. */
+  function lightNumber(mark) {
+    const banner = mark.parentElement;
+    const lit = mark.cloneNode(true);
+    lit.classList.add("hunter-watermark--lit");
+    mark.after(lit);
+    const light = (x, y) => {
+      const place = lit.getBoundingClientRect();
+      lit.style.setProperty("--x", `${x - place.x}px`);
+      lit.style.setProperty("--y", `${y - place.y}px`);
+      lit.style.opacity = 1;
+    };
+    let byHand = false;
+    banner.addEventListener("pointermove", (event) => {
+      if (event.pointerType !== "mouse" || reduced.matches) return;
+      byHand = true;
+      light(event.clientX, event.clientY);
+    });
+    banner.addEventListener("pointerleave", () => { lit.style.opacity = 0; });
+    const key = `number ${mark.textContent}`;
+    if (shown.has(key)) return;
+    shown.add(key);
+    const began = performance.now() + 600;
+    requestAnimationFrame(function pass(now) {
+      if (byHand || !lit.isConnected) return;
+      const gone = (now - began) / 1500;
+      const place = lit.getBoundingClientRect();
+      if (gone >= 0) light(place.x - 60 + (place.width + 120) * gone, place.y + place.height * (0.3 + 0.4 * gone));
+      if (gone < 1) requestAnimationFrame(pass); else lit.style.opacity = 0;
+    });
+  }
+
   // (An observer is told before the page is painted: nothing shows for a moment and then hides.)
   new MutationObserver((changes) => {
     if (reduced.matches) return;
@@ -115,6 +147,7 @@
       each(".bar", (bar) => { if (!waiting.has(bar) && parseFloat(bar.firstElementChild?.style.width)) hold(bar, barKey(bar), "to-fill", watchBars); });
       each(".board-podium", raisePodium);
       each(".social-tabs", raiseTabs);
+      each(".hunter-watermark:not(.hunter-watermark--lit)", lightNumber);
       each(".calendar-grid", (grid) => {
         const key = `calendar ${page()}`;
         const gone = performance.now() - (calendars.get(key) ?? -Infinity);
@@ -597,5 +630,33 @@
       .finished.then(() => { if (!panel.getAnimations().length) root.classList.remove("is-clashing"); });   // (not while a quicker click still slides)
   }
 
-  window.cheevio.motion = { glide, flip, shake, land, spark, burst, climb, clash, roll, burn, unlock, levelUp, finishGroup, ablaze, unwrap, switchTab };
+  /** Something new came in: the bell swings, its clapper a little behind, and rings out. */
+  function ring(bell) {
+    if (reduced.matches || !bell || bell.hidden) return;
+    bell.querySelectorAll("path").forEach((part, i) => {   // (the bell; its clapper and top)
+      Object.assign(part.style, { transformBox: "view-box", transformOrigin: "12px 4px" });
+      part.animate([0, 1, -0.85, 0.65, -0.45, 0.25, -0.1, 0].map((swing) => ({ transform: `rotate(${swing * (i ? 34 : 24)}deg)` })), { duration: 1150, delay: i * 70, easing: "ease-in-out" });
+    });
+    bell.querySelector(".bell-count").animate([{ transform: "scale(0)" }, { transform: "scale(1.6)", offset: 0.5 }, { transform: "none" }], { duration: 480, easing: "ease-out" });
+    for (const delay of [0, 230]) {
+      const wave = make("i", "bell-wave");
+      bell.appendChild(wave);
+      wave.animate([{ transform: "none", opacity: 0.9 }, { transform: "scale(2.3)", opacity: 0 }], { duration: 800, delay, easing: "ease-out", fill: "both" }).finished.then(() => wave.remove());
+    }
+  }
+
+  /** The top bar's menu opens (its lines come in one after another) or closes; its button turns. */
+  function turnMenu(menu, open) {
+    if (reduced.matches) return;
+    menu.querySelector(".topbar-more-button svg").animate([{ transform: "none" }, { transform: `rotate(${open ? 90 : -90}deg) scale(.7)` }, { transform: "none" }], { duration: 320, easing: "ease-out" });
+    if (!open) return;
+    requestAnimationFrame(() => {   // (once it's shown)
+      const panel = menu.querySelector(".topbar-more-panel");
+      panel.animate([{ transform: "scale(.7, .35)", opacity: 0 }, { transform: "scale(1.02)", opacity: 1, offset: 0.7 }, { transform: "none" }], { duration: 300, easing: "ease-out" });
+      [...panel.children].filter((line) => line.offsetParent).forEach((line, i) => line.animate([{ transform: "translateX(46px) rotate(7deg)", opacity: 0 }, { transform: "translateX(-5px)", opacity: 1, offset: 0.7 }, { transform: "none", opacity: 1 }],
+        { duration: 400, delay: 90 + i * 60, easing: "ease-out", fill: "backwards" }));
+    });
+  }
+
+  window.cheevio.motion = { glide, flip, shake, land, spark, burst, climb, clash, roll, burn, unlock, levelUp, finishGroup, ablaze, unwrap, switchTab, ring, turnMenu };
 })();

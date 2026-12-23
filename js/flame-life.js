@@ -1,6 +1,6 @@
 /* Cheevio: flame-life.js
    The flame (js/flame.js) as somebody who lives here: it naps in the corner (and can be poked, picked up and thrown),
-   drops by, says hello, celebrates, reads along, brings you a GG, waits along, gets nervous in Higher or lower, and looks out of the logo.
+   drops by, plays hide and seek, says hello, celebrates, reads along, brings you a GG or your mail, waits along, gets nervous in Higher or lower, and looks out of the logo.
    Most of it is left to chance, so it stays a surprise: `lucky()`. Settings turns all of it off: `on()`.
    One of it in the corner at a time. For visitors whose device asks for less movement, only the word about the
    internet connection shows, and the days in a row on a profile, still. */
@@ -285,15 +285,87 @@
     return { stays };
   }
 
+  const busy = () => document.hidden || document.querySelector("dialog[open]") || document.activeElement?.matches("input, textarea");
   /** It drops by, to be picked up. */
   function dropBy() {
-    if (document.hidden || document.querySelector("dialog[open]") || document.activeElement?.matches("input, textarea") || !lucky(1 / 3)) return;
+    if (busy() || !lucky(1 / 3)) return;
     const box = comeUp("awake", { words: "Go on, pick me up." });
     if (!box) return;
     tell("visit");
     grabbable(box).stays(12000);
   }
   setTimeout(dropBy, (1 + Math.random() * 5) * 60 * 1000);   // once a visit at most, 1 to 6 minutes in
+
+  // --- Hide and seek --------------------------------------------------------------------------------------
+
+  // The boxes it hides behind.
+  const HIDEOUTS = ".stat, .playtime, .spotlight-list > li, .hunt-card, .achievement, .social-score, .social-card, .board-strip, .board-card, .board-list, .feat, .settings-list, .live-col";
+  const FOUND = ["Found me!", "Again!", "You're good at this."];
+  const HIDER_PX = 92;    // (css: .flame-hider)
+  const PEEKS = 4;        // not found after this many: it gives up
+
+  function hideout(last) {
+    const top = Math.max(0, document.querySelector(".topbar").getBoundingClientRect().bottom) + 185;   // (room for it and its words)
+    const boxes = [...app.querySelectorAll(HIDEOUTS)].filter((box) => {
+      const place = box.getBoundingClientRect();
+      return box !== last && place.width > HIDER_PX + 30 && place.height > 50 && place.top > top && place.top < innerHeight - 40;
+    });
+    return boxes[Math.floor(Math.random() * boxes.length)];
+  }
+
+  /** It peeks out from behind a box on the page; click it, and it hides again. Three times. */
+  async function hide(found = 0, last = null) {
+    const box = hideout(last);
+    if (!box || corner) return;
+    seen();
+    const place = box.getBoundingClientRect();
+    const hider = make("button", "flame-hider");
+    hider.type = "button";
+    hider.setAttribute("aria-label", "The flame, hiding");
+    const body = make("span", "flame-hider-body");
+    body.innerHTML = flame("awake");   // our own SVG
+    hider.appendChild(body);
+    // (Its words are wider than it is: not off the page's sides.)
+    const left = Math.min(innerWidth - 145, Math.max(50, place.left + 14 + Math.random() * (place.width - HIDER_PX - 28)));
+    Object.assign(hider.style, { left: `${left + scrollX}px`, top: `${place.top + scrollY}px` });
+    document.body.appendChild(hider);
+    let at = 102;   // how far down it is, in %
+    const go = (to, duration) => {
+      const move = body.animate([{ transform: `translateY(${at}%)` }, { transform: `translateY(${to}%)` }], { duration, fill: "forwards", easing: "ease-out" });
+      at = to;
+      return move.finished;
+    };
+    let caught = false;
+    hider.addEventListener("click", async () => {
+      if (caught) return;
+      caught = true;
+      const word = make("span", "corner-words", FOUND[found]);
+      word.setAttribute("role", "status");
+      hider.classList.add("is-found");
+      hider.prepend(word);
+      motion.burst(hider, 18, 100, ["#ff5c86", "#f5c542", "#fff"]);
+      at = 4;
+      await body.animate([{ transform: "translateY(45%)" }, { transform: "translateY(-32%) rotate(10deg)" }, { transform: "translateY(4%)" }], { duration: 520, easing: "ease-out", fill: "forwards" }).finished;
+      await wait(1300);
+      word.remove();
+      hider.classList.remove("is-found");
+      await go(102, 300);
+      const stays = hider.isConnected && box.isConnected;   // (not turned off, nor on another page, meanwhile)
+      hider.remove();
+      await wait(900);
+      if (stays && found + 1 < FOUND.length && on()) hide(found + 1, box);
+    });
+    const stop = () => caught || !hider.isConnected || !box.isConnected;
+    for (let i = 0; i < PEEKS && !stop(); i++) {
+      for (const [to, duration, stay] of [[50, 420, 1500], [80, 260, 700], [42, 200, 1700], [102, 260, 1100]]) {
+        await go(to, duration);
+        await wait(stay);
+        if (stop()) break;
+      }
+    }
+    if (!caught) hider.remove();
+  }
+  setTimeout(() => { if (!busy() && !corner && lucky(1 / 3)) hide(); }, (3 + Math.random() * 9) * 60 * 1000);   // once a visit at most, 3 to 12 minutes in
 
   // --- Hello, and good night --------------------------------------------------------------------------
 
@@ -591,6 +663,52 @@
     leave(box);
   }
 
+  // --- A message in your guestbook (js/app.js: sayHere) ---------------------------------------------------
+
+  const MAIL_KEY = "cheevio.mailBrought";   // when the last one it brought was written (Unix seconds)
+  const PLANE = '<svg viewBox="0 0 60 44" aria-hidden="true"><path d="M2 20L58 2L38 42L26 28Z" fill="#fff"/><path d="M58 2L20 25L23 40L26 28Z" fill="#cfd3da"/><path d="M2 20L58 2L20 25Z" fill="#eceef2"/></svg>';
+  const PLANE_MS = 2600;
+
+  /** A paper plane sails in and opens: `who` wrote `words` (an element) in your guestbook, `at` (Unix seconds); `link` goes there. Each once. */
+  async function bringMail(at, who, words, link) {
+    if (reduced.matches || at <= (Number(memory.get(MAIL_KEY, 0)) || 0) || document.querySelector("dialog[open]")) return;
+    const box = comeUp("awake", { className: "corner--mail" });
+    if (!box) return;   // (the next minute, then)
+    memory.set(MAIL_KEY, at);
+    await wait(1200);
+    if (corner !== box) return;
+    say(box, "Oh! Mail!");
+    const body = box.querySelector(".corner-flame");
+    const place = body.getBoundingClientRect();
+    const plane = make("div", "mail-plane");
+    plane.innerHTML = PLANE;   // our own SVG
+    document.body.appendChild(plane);
+    // In from the right, around, and to the flame: one curve.
+    const way = [[innerWidth + 60, innerHeight * 0.22], [innerWidth * 0.55, innerHeight * 0.12], [innerWidth * 0.62, innerHeight * 0.72], [place.right + 18, place.top + 34]];
+    const spot = (k) => [0, 1].map((i) => (1 - k) ** 3 * way[0][i] + 3 * (1 - k) ** 2 * k * way[1][i] + 3 * (1 - k) * k * k * way[2][i] + k ** 3 * way[3][i]);
+    let turn = 180;
+    const steps = Array.from({ length: 41 }, (_, i) => {
+      const k = Math.min(0.99, 1 - (1 - i / 40) ** 1.5);
+      const [[x, y], [nextX, nextY]] = [spot(k), spot(k + 0.01)];
+      const angle = (Math.atan2(nextY - y, nextX - x) * 180) / Math.PI;
+      turn = angle + 360 * Math.round((turn - angle) / 360);   // (the short way there: the angle jumps from -180 to 180)
+      return { transform: `translate(${x - 30}px, ${y - 22}px) rotate(${turn + 18}deg)` };   // (18: the plane's own tilt)
+    });
+    await plane.animate(steps, { duration: PLANE_MS, fill: "forwards" }).finished;
+    if (corner !== box) return plane.remove();
+    box.querySelector(".corner-words")?.remove();
+    hop(box, 20);
+    await plane.animate([{ opacity: 1, scale: "1" }, { opacity: 0, scale: "1.6 .5" }], { duration: 260, fill: "forwards" }).finished;
+    plane.remove();
+    if (corner !== box) return;
+    const note = make("div", "corner-note");
+    note.append(make("strong", "", `${who} wrote in your guestbook`), words, link);
+    body.appendChild(note);
+    note.animate([{ transform: "perspective(500px) rotateX(-90deg) scale(.4)", opacity: 0 }, { transform: "perspective(500px) rotateX(12deg)", opacity: 1, offset: 0.7 }, { transform: "none", opacity: 1 }], { duration: 550, easing: "ease-out" });
+    link.addEventListener("click", () => goDown(box));
+    await goDown(box, 9000);
+  }
+
   // --- While a page loads -------------------------------------------------------------------------------
 
   const LOADING = ":scope > :is(.loading, .skeleton, .profile-loading), :scope > * > .loading";
@@ -799,9 +917,9 @@
   function away() {
     if (corner) leave(corner);
     sleeper = wet = null;
-    document.querySelector(".flame-peek")?.remove();
+    document.querySelectorAll(".flame-peek, .flame-hider, .mail-plane").forEach((it) => it.remove());
     logo?.svg.classList.remove("is-awake", "is-filling");
   }
 
-  window.cheevio.flameLife = { KEY, on, away, party, wink, noteBorn, nerves, streak, bringGg };
+  window.cheevio.flameLife = { KEY, on, away, party, wink, noteBorn, nerves, streak, bringGg, bringMail };
 })();

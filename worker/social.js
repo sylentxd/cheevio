@@ -1061,7 +1061,7 @@ export const socialMethods = {
       WHERE x.been_read = 1 AND x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1)`, me.id, since).toArray()[0].n;
   },
 
-  /** How many are new (`alerts`), and the last new GG (`gg`). Asked every minute by each open page: kept in memory until something changes (social). */
+  /** How many are new (`alerts`), the last new GG (`gg`) and guestbook message (`mail`). Asked every minute by each open page: kept in memory until something changes (social). */
   newAlerts(me, now) {
     const counts = this.alertCounts ??= new Map();
     if (!counts.has(me.id)) {
@@ -1071,9 +1071,12 @@ export const socialMethods = {
         + this.count("SELECT COUNT(*) AS n FROM owner_notes WHERE account = ? AND created > ?", me.id, since)
         + this.count("SELECT COUNT(*) AS n FROM warnings WHERE account = ? AND created > ?", me.id, since)
         + (this.isOwner(me) ? this.watchOf(me.alerts_seen ?? 0).total : 0);
-      const gg = mutedOf(me).includes("reactions") ? null : this.sql.exec(`SELECT x.at, x.item, p.id, p.name, p.number FROM (${ALERTS.gg}) x JOIN accounts p ON p.id = x.who
-        WHERE x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1) ORDER BY x.at DESC LIMIT 1`, me.id, since).toArray()[0];
-      counts.set(me.id, { alerts, ...(gg ? { gg: { who: this.card(gg), at: gg.at, item: gg.item } } : {}) });
+      const last = (kind, group) => (mutedOf(me).includes(group) ? null : this.sql.exec(`SELECT x.at, x.item, x.text, p.id, p.name, p.number FROM (${ALERTS[kind]}) x JOIN accounts p ON p.id = x.who
+        WHERE x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1) ORDER BY x.at DESC LIMIT 1`, me.id, since).toArray()[0]);
+      const gg = last("gg", "reactions");
+      const mail = last("comment", "guestbook");
+      counts.set(me.id, { alerts, ...(gg ? { gg: { who: this.card(gg), at: gg.at, item: gg.item } } : {}),
+        ...(mail ? { mail: { who: this.card(mail), at: mail.at, text: mail.text } } : {}) });
     }
     return counts.get(me.id);
   },

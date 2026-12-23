@@ -5856,3 +5856,27 @@ html.is-clashing { overflow-x: clip; }
 .is-sliding .social-tab[aria-pressed="true"] { background: none; }
 .is-sliding .social-tab[aria-pressed="true"]::after { content: none; }
 .social-tabs-light { position: absolute; border-radius: 10px; background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 20%, transparent), color-mix(in srgb, var(--brand) 42%, transparent)); }
+
+/* A hunter's number, lit where the light is (motion.lightNumber). */
+.hunter-watermark--lit { --x: 0px; --y: 0px; opacity: 0; transition: opacity 0.35s; color: color-mix(in srgb, var(--number-b) 22%, transparent); -webkit-text-stroke-color: color-mix(in srgb, var(--number-b) 85%, #fff);
+  filter: drop-shadow(0 0 8px var(--number-b)); -webkit-mask: radial-gradient(circle 5rem at var(--x) var(--y), #000 15%, transparent); mask: radial-gradient(circle 5rem at var(--x) var(--y), #000 15%, transparent); }
+
+/* The bell rings (motion.ring); the menu under the top bar opens from its button (motion.turnMenu). */
+.bell-wave { position: absolute; inset: -1px; border: 2px solid #ff5c86; border-radius: 50%; pointer-events: none; }
+.topbar-more-panel { transform-origin: 100% 0; }
+@media (max-width: 1060px) { .topbar-more.is-open .topbar-more-panel { overflow-x: hidden; } }
+
+/* The flame plays hide and seek, and brings your mail (js/flame-life.js). */
+.flame-hider { position: absolute; z-index: 5; width: 92px; height: 96px; margin-top: -96px; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; clip-path: inset(0); }
+.flame-hider.is-found { clip-path: inset(-200px -200px 0); }
+.flame-hider-body { display: block; transform: translateY(102%); }
+.flame-hider .flame { width: 100%; margin: 0; }
+.flame-hider .fl-shade { display: none; }
+.flame-hider .corner-words { position: absolute; left: 50%; bottom: 100%; width: max-content; margin-bottom: 1.8rem; translate: -50% 0; }
+.mail-plane { position: fixed; z-index: 48; left: 0; top: 0; width: 60px; pointer-events: none; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.7)); }
+.corner-note { position: absolute; left: 88%; bottom: 3.2rem; display: grid; gap: 0.25rem; box-sizing: border-box; width: min(15rem, calc(100vw - 9rem)); padding: 0.8rem 1rem; border-radius: 0.4rem; background: #f6f1e7; color: #26171c; font-size: 0.85rem; pointer-events: auto; transform-origin: 0 100%; box-shadow: 0 10px 30px #000; }
+.corner-quote { max-height: 4.2em; overflow: hidden; overflow-wrap: anywhere; line-height: 1.4; }
+.corner-quote > * { margin: 0; }
+.corner-note a { color: #aa0030; }
+.corner-read { font-weight: 600; text-decoration: none; }
+.corner-read:hover, .corner-read:focus-visible { text-decoration: underline; }
