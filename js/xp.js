@@ -8,7 +8,7 @@
        owned games       250 each
        perfect games     the higher of the size tier and the rarity tier (worker/cheevio.js: xpOfGame)
        finished sets     500 each (DLC, the developer's extras)
-       playtime          2 XP a minute since the level existed, 5 in the Steam group
+       playtime          2.5 XP a minute since the level existed, 5 in the Steam group
        site cheevos      500 each, +1,000 rare, +2,000 hidden (they add up)
        GGs given         50, the first each day
        visit streak      day one nothing, then +10 more each day in a row; a missed day or a new
@@ -53,7 +53,7 @@
     add("Owned games", `${number(xp.owned)} × ${OWNED}`, (Number(xp.owned) || 0) * OWNED);
     add("Perfect games", xp.perfectN ? `${number(xp.perfectN)} games · size or rarity tier` : "size or rarity tier", xp.perfect);
     add("Finished DLC sets", xp.setsN ? `${number(xp.setsN)} × 500` : "500 each", xp.sets);
-    add("Playtime", "2 XP a minute · 5 in the Steam group", xp.play);
+    add("Playtime", "2.5 XP a minute · 5 in the Steam group", xp.play);
     const feats = (xp.feats ?? []).reduce((total, id) => {
       const mark = featMarks.get(id);
       return mark ? total + FEAT.base + (mark.rare ? FEAT.rare : 0) + (mark.hidden ? FEAT.hidden : 0) : total;

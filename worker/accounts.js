@@ -1142,7 +1142,7 @@ export class Accounts extends DurableObject {
 
   /**
    * The playtime a fresh /profile look listed (cheevio.js: noteOwned), for the level: the minutes since
-   * the last look, at 2 XP a minute, 5 for a Steam group member. The first look only sets the baseline:
+   * the last look, at 2.5 XP a minute, 5 for a Steam group member (halves are kept; the page rounds). The first look only sets the baseline:
    * no XP for minutes played before the level existed. Called by RPC, never over HTTP.
    */
   async xpPlaytime(steamid, total, member) {
@@ -1155,7 +1155,7 @@ export class Accounts extends DurableObject {
     const delta = first ? 0 : Math.max(0, minutes - Number(row.xp_last));
     // (xp_last only ever grows: a game leaving and re-entering the library isn't counted twice.)
     this.sql.exec("UPDATE accounts SET xp_last = MAX(COALESCE(xp_last, 0), ?), xp_play = COALESCE(xp_play, 0) + ? WHERE id = ?",
-      minutes, delta * (member ? 5 : 2), row.id);
+      minutes, delta * (member ? 5 : 2.5), row.id);
   }
 
   /** Where an account is signed in, the latest used first. `id`: the start of its token's hash (enough to name it, not to use it). */
