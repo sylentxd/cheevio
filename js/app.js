@@ -9395,8 +9395,9 @@
     add.type = "submit";
     form.append(input, add);
     const list = make("ul", "vip-list loader-list");
-    section.append(make("p", "vip-panel-text", "Each night, in the hour from 23:00 UTC, the helper loads profiles that nobody opened, when the day left "
-      + "Steam calls to spare. The ones you add go first."), tonight, counts, form, status, list);
+    section.append(make("p", "vip-panel-text", "Each night, in the hour from 23:00 UTC, the helper loads active achievement hunters that nobody opened, when the day left "
+      + "Steam calls to spare. Active means: played in the last 30 days, 10 hours of play or more, Steam level 10 or more, and 100 achievements or more. "
+      + "The ones you add go first, active or not."), tonight, counts, form, status, list);
 
     const draw = (answer) => {
       const today = answer.today;
@@ -9413,7 +9414,7 @@
       tonight.appendChild(choices);
       tonight.appendChild(make("span", "admin-tile-note", `The rule: on when the day used under ${format.number(answer.onWhenUnder ?? 0)} Steam calls by 23:00.`));
       const s = answer.states ?? {};
-      counts.textContent = `Waiting ${format.number(s.new ?? 0)} · loading ${format.number(s.loading ?? 0)} · done ${format.number(s.done ?? 0)} · skipped ${format.number(s.skip ?? 0)} (private, or over 1,000 games).`;
+      counts.textContent = `Waiting ${format.number(s.new ?? 0)} · loading ${format.number(s.loading ?? 0)} · done ${format.number(s.done ?? 0)} · skipped ${format.number(s.skip ?? 0)} (private, over 1,000 games, or not an active hunter).`;
       list.replaceChildren(...(answer.queue ?? []).map((row) => {
         const item = make("li", "vip-row");
         const who = makeNavLink("vip-who", { u: row.steamid });

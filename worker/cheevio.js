@@ -2338,16 +2338,16 @@ export class Scoreboard extends DurableObject {
   }
 
   /**
-   * Up to `limit` profiles to preload now ({ steamid, state }): lowest tier first, then the longest
+   * Up to `limit` profiles to preload now ({ steamid, state, tier }): lowest tier first, then the longest
    * listed; not one a run took in the last 2 minutes (still under way), nor one who opened Cheevio since.
    */
   preloadNext(limit) {
     const now = Date.now();
-    const rows = this.sql.exec(`SELECT steamid, state FROM preload WHERE state IN ('new', 'loading')
+    const rows = this.sql.exec(`SELECT steamid, state, tier FROM preload WHERE state IN ('new', 'loading')
       AND (ran IS NULL OR ran < ?) AND steamid NOT IN (SELECT steamid FROM expeditions)
       ORDER BY tier ASC, added ASC LIMIT ?`, now - 2 * 60 * 1000, limit).toArray();
     for (const row of rows) this.sql.exec("UPDATE preload SET ran = ? WHERE steamid = ?", now, row.steamid);
-    return rows.map((row) => ({ steamid: row.steamid, state: row.state }));
+    return rows.map((row) => ({ steamid: row.steamid, state: row.state, tier: row.tier }));
   }
 
   /** The preload for /guard: its last days ({ day, callsAtHour, on, listMade }) and how many profiles are in each state. */
@@ -3193,7 +3193,7 @@ async function chartPlayer(env, ctx, steamid, { cap, bigGuard = BIG_GUARD, quiet
 // fast the day they do: Cheevio's Steam group members, then the owner's Steam friends, then the friends
 // of people who opened Cheevio lately (PRELOAD_FRIENDS_OF of them a day). Only public profiles of up to
 // PRELOAD_MAX_LIBRARY games: every run first checks that everyone may see the games (preloadCheck; the owner's
-// friends' friends-only ones can't be). A preloaded profile goes on the scoreboard once all its games are counted
+// friends' friends-only ones can't be). And only active hunters (activeHunter), but for the owner's own picks (tier 0). A preloaded profile goes on the scoreboard once all its games are counted
 // (since 2026-12-16; before, only when its owner opened it), but not the weekly challenge (quiet). The burst: a cron every minute of that hour (wrangler.toml)
 // starts PRELOAD_RUNS runs at once, each its own invocation (the SELF service binding: an invocation may
 // only use the Cache API about 1,000 times, ~5 a game), PRELOAD_RUN_GAMES games each.
@@ -3206,6 +3206,11 @@ const PRELOAD_RUNS = 8;
 const PRELOAD_RUN_GAMES = 150;           // 8 runs × 150 games × 60 minutes: up to ~72,000 calls in the hour
 const PRELOAD_FRIENDS_OF = 50;
 const PRELOAD_KEEP_DAYS = 30;            // a preloaded profile isn't preloaded again for this long
+// An active hunter, for the preload only (the owner's rules; the page tells them too: js/app.js, makePreloadAdmin).
+const HUNTER_PLAYED_DAYS = 30;           // played something this lately
+const HUNTER_MINUTES = 10 * 60;          // in all, in games with achievements
+const HUNTER_LEVEL = 10;                 // Steam level
+const HUNTER_UNLOCKS = 100;
 
 /** The minute's preload: decide whether today has one (once, at the hour's first run), then start the runs. */
 async function preloadHour(env, ctx) {
@@ -3223,7 +3228,7 @@ async function preloadHour(env, ctx) {
   const fresh = queued.length < PRELOAD_RUNS ? await board(env, (it) => it.preloadNext(PRELOAD_RUNS - queued.length)) ?? [] : [];
   const jobs = [
     ...queued.map((steamid) => ({ steamid, kind: "queue" })),
-    ...fresh.map(({ steamid, state }) => ({ steamid, kind: state === "new" ? "new" : "preload" })),
+    ...fresh.map(({ steamid, state, tier }) => ({ steamid, kind: state === "new" ? "new" : "preload", ...(tier === 0 ? { picked: "1" } : {}) })),
   ];
   const token = await internalToken(env);
   await Promise.allSettled(jobs.map((job) => {
@@ -3301,10 +3306,31 @@ async function preloadCheck(env, ctx, steamid) {
 }
 
 /**
+ * Whether a player is an active achievement hunter (HUNTER_*), from their `games` (listedGames): what costs no
+ * call first, then their level, then their unlocks (one call for them all). null when Steam won't say their level
+ * now; throws when Steam stumbles (either way they're asked again later).
+ */
+async function activeHunter(env, ctx, steamid, games) {
+  const since = Date.now() / 1000 - HUNTER_PLAYED_DAYS * DAY;
+  // (`recent` too: some profiles hide when they last played.)
+  if (!games.some((item) => item.lastPlayed >= since || item.recent > 0)) return false;
+  if (games.reduce((sum, item) => sum + item.playtime, 0) < HUNTER_MINUTES) return false;
+  const level = await steamLevel(steamid, env, ctx);
+  if (level === null) return null;
+  if (level < HUNTER_LEVEL) return false;
+  // shortcut: only their 100 most played games are counted, the call's address has no room for many more (400 over ~200)
+  const most = games.filter((item) => item.playtime > 0).sort((a, b) => b.playtime - a.playtime).slice(0, 100);
+  const data = await steam("IPlayerService/GetTopAchievementsForGames/v1", { key: env.STEAM_API_KEY, steamid, language: "english",
+    max_achievements: 1000, ...Object.fromEntries(most.map((item, i) => [`appids[${i}]`, item.appid])) });
+  return (data?.response?.games ?? []).reduce((sum, item) => sum + (item.achievements?.length ?? 0), 0) >= HUNTER_UNLOCKS;
+}
+
+/**
  * One preload run (its own invocation, from preloadHour): one player's next PRELOAD_RUN_GAMES games, once
  * their games turn out to be public (preloadCheck).
  * kind "queue": a profile someone opened (the loading queue's rules); "new": a preload not looked at
- * yet (small enough? its games listed); "preload": one under way.
+ * yet (small enough? an active hunter? its games listed); "preload": one under way. picked: the owner's own
+ * pick, loaded active or not.
  */
 async function preloadRun(params, env, ctx) {
   const steamid = params.get("steamid") ?? "";
@@ -3329,6 +3355,14 @@ async function preloadRun(params, env, ctx) {
       if (!queue && games.length > PRELOAD_MAX_LIBRARY) {
         await board(env, (it) => it.preloadMark(steamid, "skip", games.length));
         return reply({ skipped: true }, 200, {});
+      }
+      if (!queue && params.get("picked") !== "1") {
+        const active = await activeHunter(env, ctx, steamid, games);
+        if (active === null) return reply({ later: true }, 200, {});
+        if (!active) {
+          await board(env, (it) => it.preloadMark(steamid, "skip", games.length));
+          return reply({ skipped: true }, 200, {});
+        }
       }
       await noteOwned(env, ctx, steamid, games);
       if (kind === "new") await board(env, (it) => it.preloadMark(steamid, "loading", games.length));
