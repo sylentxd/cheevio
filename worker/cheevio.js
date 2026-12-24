@@ -2043,6 +2043,7 @@ async function hidePlayer(url, env, cors, owner) {
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
   const undo = url.searchParams.get("undo") === "1";
   await env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).hide(steamid, !undo);
+  await dropKeptLists();
   return reply(undo ? { shown: steamid } : { hidden: steamid }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
@@ -3008,7 +3009,8 @@ export class Scoreboard extends DurableObject {
     const winner = one(`SELECT h.week, h.steamid, h.points, p.name, p.avatar FROM honours h JOIN players p ON p.steamid = h.steamid
       WHERE h.place = 1 AND p.${SHOWN} ORDER BY h.week DESC LIMIT 1`);
     let group = this.setting("group-newest");
-    if (group?.steamid) {
+    // (hidden, by the owner or by themselves: no row until someone new joins)
+    if (group?.steamid && !one("SELECT 1 FROM hidden WHERE steamid = ? UNION SELECT 1 FROM veiled WHERE steamid = ?", group.steamid, group.steamid)) {
       const player = one("SELECT name, avatar FROM players WHERE steamid = ?", group.steamid);
       if (player) group = { ...group, name: player.name, avatar: player.avatar };
     } else group = null;
@@ -4942,6 +4944,18 @@ async function cached(ctx, key, make, seconds, fresh = false) {
   return value;
 }
 
+/**
+ * After the owner hid a player or put one back: the lists kept longer than a minute are made anew (the home page's,
+ * this week's and last week's challenge, the honours). In this data centre only: elsewhere they run out by themselves.
+ */
+async function dropKeptLists() {
+  const week = challengeWeek();
+  const before = challengeWeek(week.start - 1);
+  await Promise.allSettled([`home/${SCORE_RULES}/${week.key}`, `challenge/${week.key}/${week.challenge.id}`,
+    `challenge/${before.key}/${before.challenge.id}`, "honours", `total/${SCORE_RULES}`, `countries/${SCORE_RULES}`]
+    .map((key) => caches.default.delete(new Request(`https://cheevio.cache/${key}`))));
+}
+
 /** Keep `value` in the Worker's cache for `seconds`. */
 function cachePut(key, value, seconds) {
   return caches.default.put(new Request(`https://cheevio.cache/${key}`), new Response(JSON.stringify(value), {
@@ -5075,7 +5089,7 @@ async function vipsAdmin(url, env, ctx, cors, owner, request) {
     let added = "";
     // (Straight from the scoreboard, not through board(), which keeps a failure quiet: the owner must hear of one.)
     const hide = async (...asked) => {
-      try { await env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).hide(...asked); return true; } catch (error) { trouble("hide:", error); return false; }
+      try { await env.SCOREBOARD.get(env.SCOREBOARD.idFromName("global")).hide(...asked); await dropKeptLists(); return true; } catch (error) { trouble("hide:", error); return false; }
     };
     const failed = () => reply({ error: "That didn't work. Try again in a moment." }, 502, cors);
     if (url.pathname === "/vips/hidden/add") {
