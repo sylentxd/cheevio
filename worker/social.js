@@ -308,7 +308,7 @@ export function socialTables(sql) {
     // The Cheevio level's own parts (cheevio.js works out the Steam-side ones): playtime since the level
     // existed (xp_last: the library's minutes at the last look, the baseline), the visit streak, GGs given.
     ["xp_play", "INTEGER"], ["xp_last", "INTEGER"], ["xp_visit", "INTEGER"], ["xp_visit_day", "INTEGER"],
-    ["xp_streak", "INTEGER"], ["xp_gg", "INTEGER"], ["xp_gg_day", "INTEGER"], ["lights_off", "INTEGER"]]) {
+    ["xp_streak", "INTEGER"], ["xp_gg", "INTEGER"], ["xp_gg_day", "INTEGER"], ["lights_off", "INTEGER"], ["xp_all", "INTEGER"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
       sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
     }

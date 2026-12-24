@@ -951,8 +951,9 @@ async function friendsOnly(steamid, games, env, ctx, usage = null) {
 }
 
 async function listedGames(steamid, env) {
+  // skip_unvetted_apps 0: the games Steam calls "Profile Features Limited" too. On Cheevio they count like any other.
   const data = await steam("IPlayerService/GetOwnedGames/v1", {
-    key: env.STEAM_API_KEY, steamid, include_appinfo: 1, include_played_free_games: 1,
+    key: env.STEAM_API_KEY, steamid, include_appinfo: 1, include_played_free_games: 1, skip_unvetted_apps: 0,
   });
   return (data?.response?.games ?? [])
     .filter((item) => item.has_community_visible_stats)

@@ -1147,14 +1147,15 @@ export class Accounts extends DurableObject {
    */
   async xpPlaytime(steamid, total, member) {
     if (!/^7656\d{13}$/.test(String(steamid))) return;
-    const row = this.sql.exec("SELECT id, xp_last FROM accounts WHERE steamid = ?", String(steamid)).toArray()[0];
+    const row = this.sql.exec("SELECT id, xp_last, xp_all FROM accounts WHERE steamid = ?", String(steamid)).toArray()[0];
     if (!row) return;   // (no Cheevio account proven to this Steam profile)
     const minutes = Math.max(0, Math.round(Number(total) || 0));
     const first = row.xp_last == null;
-    if (first && !minutes) return;   // (playtime hidden on Steam: no start to count from yet)
-    const delta = first ? 0 : Math.max(0, minutes - Number(row.xp_last));
+    if (!minutes) return;   // (playtime hidden on Steam: no start to count from yet, and nothing to add)
+    // (xp_all: whether xp_last has the games Steam limits in it, listed since 2026-12-24. The first look with them is a new start: their old minutes earn nothing.)
+    const delta = first || !row.xp_all ? 0 : Math.max(0, minutes - Number(row.xp_last));
     // (xp_last only ever grows: a game leaving and re-entering the library isn't counted twice.)
-    this.sql.exec("UPDATE accounts SET xp_last = MAX(COALESCE(xp_last, 0), ?), xp_play = COALESCE(xp_play, 0) + ? WHERE id = ?",
+    this.sql.exec("UPDATE accounts SET xp_all = 1, xp_last = MAX(COALESCE(xp_last, 0), ?), xp_play = COALESCE(xp_play, 0) + ? WHERE id = ?",
       minutes, delta * (member ? 5 : 2.5), row.id);
   }
 

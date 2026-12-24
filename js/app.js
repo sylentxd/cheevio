@@ -225,7 +225,8 @@
     const input = params.get("u")?.trim();   // (an address with only spaces: the home page, not an empty lookup)
     const appid = Number(params.get("app"));
     // A link from the Companion app (&from=app): Second Screen, and the address without it.
-    if (params.get("from") === "app") {
+    fromCompanion = params.get("from") === "app";
+    if (fromCompanion) {
       params.delete("from");
       history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
       unlockSite("second-screen");
@@ -17354,14 +17355,20 @@
       + '<path d="M6.6 7.6A12.4 12.4 0 0 0 2.5 12c1 2 4.5 6 9.5 6a9.7 9.7 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>')],
   ];
 
+  let fromCompanion = false;   // this page was opened from the Companion app (see route)
   async function showGame(input, appid) {
     countSite("games", appid, "detective", 25);
     const turn = routeTurn;
+    const playing = fromCompanion;
     app.replaceChildren(makeGameSkeleton());
 
     let profile;
     try {
       profile = await loadPlayer(input);
+      // From the Companion app: a game being played, so the saved copy is likely behind. Refreshed first, when it may be.
+      if (playing && turn === routeTurn && player.savedAt && !refreshWait() && !lookupWaitsFor(profile.steamid)) {
+        profile = await loadPlayer(input, { fresh: true });
+      }
     } catch (error) {
       if (turn !== routeTurn) return;   // moved on meanwhile
       showProfileError(error, input);
@@ -17376,16 +17383,18 @@
     if (myProfile()?.steamid === profile.steamid && game.lastPlayed > 0 && Date.now() / 1000 - game.lastPlayed >= 5 * 365 * 86400) unlockSite("time-traveller");
 
     // This game first, even when the background load hasn't reached it yet.
+    // (Still to check in a refresh: what's there is from before it, shown only if Steam doesn't answer.)
+    const before = player.progress.get(appid);
     const [mine, info] = await Promise.all([
-      player.progress.has(appid)
-        ? player.progress.get(appid)
+      before && !player.todo.has(appid)
+        ? before
         // (Not in the answer: it failed or was held back, not "no achievements": "Couldn't load", and nothing kept.)
-        : api.progress(profile.steamid, [appid], { played: [game.lastPlayed], playtime: [game.playtime] }).then(({ games }) => games[0]?.achievements ?? null).catch(() => null),
+        : api.progress(profile.steamid, [appid], { played: [game.lastPlayed], playtime: [game.playtime] }).then(({ games }) => games[0]?.achievements ?? before ?? null).catch(() => before ?? null),
       gameList(appid).catch(() => ({ achievements: [] })),
     ]);
     const schema = info.achievements;
     if (Number(new URLSearchParams(location.search).get("app")) !== appid) return;   // moved on meanwhile
-    if (mine && !player.progress.has(appid)) player.progress.set(appid, mine);
+    if (mine && mine !== before) player.progress.set(appid, mine);
 
     if (!mine) {
       app.replaceChildren(makeBack(), makeMessage("Couldn't load this game", "Steam did not answer. Try again in a minute."));
