@@ -5,6 +5,7 @@
 
 window.cheevio.news = [
   ["2026-12-24", [
+    ["Fixed", "Hunt Score counts up smoothly", "The number no longer gets stuck halfway.", "mine:"],
     ["Better", "Every game counts", "Small games that Steam keeps off your profile now show on Cheevio, with points for their achievements. Press Refresh on your profile.", "mine:"],
     ["Better", "Fresh from the Companion app", "Open a game from the app and its page gets your latest unlocks from Steam first.", "?companion"],
     ["New", "Xmas 2026", "Joined Cheevio in December 2026? Your profile has a badge, Christmas lights and a moving banner nobody else can get. Look under Edit.", ""],

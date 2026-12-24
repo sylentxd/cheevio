@@ -13918,7 +13918,12 @@
       refresh.update();
     };
     render();
-    onProgress = throttled(render);
+    const redraw = throttled(render);
+    onProgress = () => {
+      const wait = countingTill - performance.now();
+      if (wait <= 0) redraw();
+      else setTimeout(() => { if (stats.isConnected) redraw(); }, wait);
+    };
     const starsCame = () => {
       if (!starred.isConnected) document.removeEventListener("companion-hunts", starsCame);
       else renderStarred(starred, profile, profile.games.map(summarize));
@@ -14806,6 +14811,7 @@
 
   const COUNT_UP_MS = 1300;
   const countsUp = new Map();   // "steamid label" → when that number began to roll
+  let countingTill = 0;         // when the last of them is done (a big redraw meanwhile would freeze them: see showLoadedProfile)
   /**
    * The numbers at the top of a profile roll up from 0, the first time they're shown in this visit. The tiles are
    * drawn again when more is known (the library's value): a number still rolling then goes on from where it was.
@@ -14832,6 +14838,7 @@
       }
       const began = countsUp.get(key) ?? performance.now() + 110 * place++;
       countsUp.set(key, began);
+      countingTill = Math.max(countingTill, began + COUNT_UP_MS);
       if (performance.now() - began >= COUNT_UP_MS) {
         if (roll?.more > 0) motion.roll(value, roll.from, roll.text, format.number(roll.more), performance.now() - roll.at);
         continue;
