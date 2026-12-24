@@ -5839,8 +5839,9 @@ html.is-clashing { overflow-x: clip; }
 .stat:has(.stat-plus) { position: relative; }
 .stat-plus { position: absolute; top: 0.8rem; right: 0.9rem; color: #3ddc97; font-weight: 700; pointer-events: none; }
 .stat--score .stat-plus { top: auto; bottom: 0.55rem; }
-.rolling { display: inline-flex; overflow: hidden; height: 1.2em; line-height: 1.2em; vertical-align: bottom; }
+.rolling { display: inline-flex; align-items: flex-start; overflow: hidden; height: 1.2em; line-height: 1.2em; vertical-align: bottom; }
 .rolling > span > span { display: block; }
+.rolling > span > span:not(:last-child) { width: 0; }   /* (as wide as the digit it ends on: no gap to close at the end) */
 .stat--perfect .rolling span { color: #ff5c86; -webkit-text-fill-color: #ff5c86; }   /* (its colours are cut out of a background, which doesn't move along) */
 .shelf-burn { position: absolute; z-index: 5; pointer-events: none; }
 .shelf-person.is-burning { pointer-events: none; }
