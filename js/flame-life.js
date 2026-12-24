@@ -20,7 +20,8 @@
   const PAUSE_MS = 10 * 60 * 1000;        // it leaves people alone at least this long after that
   const on = () => memory.get(KEY) !== "off";
   /** Whether it shows itself now: `chance` in 1, and never soon after the last time. */
-  const lucky = (chance) => on() && !reduced.matches && Date.now() - (Number(memory.get(SEEN_KEY, 0)) || 0) > PAUSE_MS && Math.random() < chance;
+  const lucky = (chance) => on() && !reduced.matches && !new URLSearchParams(location.search).has("campfire")   // (it's already there: js/campfire.js)
+     && Date.now() - (Number(memory.get(SEEN_KEY, 0)) || 0) > PAUSE_MS && Math.random() < chance;
   const seen = () => memory.set(SEEN_KEY, Date.now());
   /** Something happened with it, for the cheevos (js/app.js: FLAME_FEATS, FLAME_WAYS). */
   const tell = (what) => document.dispatchEvent(new CustomEvent("cheevio-flame", { detail: what }));

@@ -12,6 +12,7 @@
      ./?board&among=challenge  the weekly challenge: the Steam group's members by Hunt Score gained this week (any game)
      ./?board&among=friends    only your Steam friends (of the ♡ profile); &among=group: Cheevio's Steam group
      ./?features               Cheevio's features, and what it does differently from other achievement sites (?why: the old address)
+     ./?news                   what's new on Cheevio (js/news.js); ?about: who made it; ?campfire: a calm page to leave open
      ./?hunt-score             the Hunt Score explained: how many points an achievement is worth
 
    A player's games are checked in the background, 25 at a time (most recently played first), and
@@ -23,7 +24,7 @@
 (() => {
   "use strict";
   const {
-    make, safeUrl, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share, score, store, flame, sound, motion, flameLife,
+    make, safeUrl, makeLink, makeNavLink, makeImage, memory, format, RARITIES, rarity, headerImage, api, share, score, store, flame, sound, motion, flameLife, news, makeCampfire,
   } = window.cheevio;
 
   const app = document.getElementById("app");
@@ -63,8 +64,13 @@
   const CLAIM_MIN = 5;                          // cheevos before the first one
   const CLAIM_EVERY_MS = 3 * 24 * 3600 * 1000;  // and at most this often, only once there are more than last time
   const GROUP_URL = "https://steamcommunity.com/groups/cheevio";
+  const NEWS_KEY = "cheevio.news";   // how many lines of news.js were there when you last looked (older ones are never taken out)
+  const newsCount = news.reduce((sum, [, lines]) => sum + lines.length, 0);
   try {
-    if (!Object.keys(localStorage).some((key) => key.startsWith("cheevio."))) memory.set(BOOKMARK_KEY, "due");
+    if (!Object.keys(localStorage).some((key) => key.startsWith("cheevio."))) {
+      memory.set(BOOKMARK_KEY, "due");
+      memory.set(NEWS_KEY, newsCount);   // (someone new: it's all new to them, no dot for it)
+    }
   } catch { /* storage unavailable: no offer */ }
   // Seconds between refreshes of one profile, by library size: a big one costs many more Steam calls.
   // The helper keeps its answers for the shortest of these (PLAYER_SECONDS in worker/cheevio.js).
@@ -265,6 +271,9 @@
     if (params.has("account")) return showAccountPage();
     if (params.has("hunt-score")) return showHuntScore();
     if (params.has("privacy")) return showPrivacy();
+    if (params.has("news")) return showNews();
+    if (params.has("about")) return showAbout();
+    if (params.has("campfire")) return showCampfire();
     if (params.has("settings")) return showSettings();
     if (params.has("journal")) return showJournal();
     if (params.has("ranks")) {   // the old address, from when there were ranks
@@ -279,6 +288,17 @@
     if (params.has("journey")) return showJourney(input);
     if (params.has("library")) return showLibrary(input, params.get("library"));
     return showProfile(input);
+  }
+
+  /** The lines of What's new not seen yet: how many. (Never looked: the latest day's.) */
+  const newsUnseen = () => Math.max(0, newsCount - (memory.get(NEWS_KEY) ?? newsCount - news[0][1].length));
+  /** The dot on the links to it, in the menu, the footer and the app's sidebar. */
+  function renderNewsDot() {
+    const unseen = newsUnseen() > 0;
+    for (const link of document.querySelectorAll("[data-news]")) {
+      link.classList.toggle("has-news", unseen);
+      link.title = unseen ? "Something changed since you last looked" : "The latest changes on Cheevio";
+    }
   }
 
   // The top bar's menu: the counts and pills there's no room for beside the search, on phones the page links
@@ -11405,6 +11425,90 @@
     round(first, next(first), false);
   }
 
+  /** ?news: what changed on Cheevio, by day. Opening it is having seen it. */
+  function showNews() {
+    setTitle("What's new");
+    let unseen = newsUnseen();
+    memory.set(NEWS_KEY, newsCount);
+    renderNewsDot();
+    const mine = myProfile();
+    const page = make("article", "news");
+    page.append(make("h1", "news-title", "What's new"), make("p", "news-lead", "The latest changes on Cheevio, newest first."));
+    const dayFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long", year: "numeric" });
+    for (const [day, lines] of news) {
+      const block = make("section", `news-day${unseen > 0 ? " news-day--new" : ""}`);
+      const head = make("h2", "news-date", dayFormat.format(new Date(`${day}T12:00:00`)));
+      if (unseen > 0) head.appendChild(make("span", "news-fresh", "New for you"));
+      const list = make("ul", "news-list");
+      for (const [kind, name, about, where] of lines) {
+        const item = make("li", `news-item${unseen-- > 0 ? " news-item--new" : ""}`);
+        const words = make("div", "news-words");
+        words.append(make("strong", "", name), make("span", "", about));
+        item.append(make("span", `news-kind news-kind--${kind.toLowerCase()}`, kind), words);
+        const own = where.startsWith("mine:") && where.slice(5);
+        const to = own === false ? where && Object.fromEntries(new URL(where, location.href).searchParams)
+          : mine && { u: mine.input, ...(own ? { [own]: "" } : {}) };   // (no ♡ profile: no link)
+        if (to) {
+          const link = makeNavLink("news-open", to);
+          link.textContent = "Open →";
+          link.setAttribute("aria-label", `Open: ${name}`);
+          item.appendChild(link);
+        }
+        list.appendChild(item);
+      }
+      block.append(head, list);
+      page.appendChild(block);
+    }
+    app.replaceChildren(page);
+    fadeIn(app);
+  }
+
+  /** ?about: who made Cheevio. */
+  function showAbout() {
+    setTitle("Who made this");
+    const page = make("article", "about");
+    const top = make("header", "about-top");
+    const face = make("div", "about-flame");
+    face.innerHTML = flame("awake", '<path class="fl-arm" d="M3330 -230q90 -20 120 -120" fill="none" stroke="#aa0030" stroke-width="44" stroke-linecap="round"/>');   // our own SVG
+    face.addEventListener("pointerenter", () => {   // (pointed at: it waves again)
+      const wave = face.querySelector(".fl-arm").getAnimations()[0];
+      if (wave?.playState === "finished") wave.play();
+    });
+    const hello = make("div");
+    hello.append(make("h1", "about-title", "Hi, I'm Sylent."), make("p", "", "I make Cheevio, alone. No company, no team. Just me and a small flame."));
+    top.append(face, hello);
+    const facts = make("ul", "about-facts");
+    for (const [title, text] of [["Free", "All of it, for everyone. No paid tier."], ["No ads", "And no trackers that follow you around."], ["No sign-in needed", "An account is there if you want one."]]) {
+      const item = make("li");
+      item.append(make("strong", "", title), make("span", "", text));
+      facts.appendChild(item);
+    }
+    const links = make("p", "about-links");
+    links.append(makeLink("button button--primary", "https://www.sylent.eu/?site=Cheevio#contact", "Send me a message"),
+      makeLink("button", "https://www.sylent.eu/", "sylent.eu ↗"), makeLink("button", `${DEALIUM}/`, "Dealium ↗"));
+    const thanks = make("p", "about-thanks", "Thank you for being here. ");
+    thanks.appendChild(make("b", "", "♥ Sylent"));
+    page.append(top, facts,
+      make("h2", "", "Why I started Cheevio"),   // (Sylent's own story: change it only with their OK)
+      make("p", "", "Remember when games were just fun? I feel like gaming, and achievement hunting with it, has been losing that for years."),
+      make("p", "", "I was treated badly in achievement hunting. It was unfair, and it made me feel awful. All because some people take this hobby far too seriously. They're just games. I don't want that for anyone else."),
+      make("p", "", "I looked for a more chill site and couldn't find one. I had already coded some Discord bots and a few websites, so I decided to make it myself."),
+      make("p", "", "On Cheevio, you don't have to explain yourself. You bought the game, you played it, you had fun. That's enough. Only obvious cheaters have something to worry about."),
+      make("p", "", "I can't bring back the days when games were just fun. But I can make one small place that feels like it. Get comfortable."),
+      make("h2", "", "It's never quite finished"),
+      make("p", "", "Cheevio is new, and it changes almost every day. Now and then something breaks or looks a little off. If you see it, tell me."),
+      make("h2", "", "Say hello, or see what else I make"), links, thanks);
+    app.replaceChildren(page);
+    fadeIn(app);
+  }
+
+  /** ?campfire: js/campfire.js. */
+  function showCampfire() {
+    setTitle("Campfire");
+    app.replaceChildren(make("h1", "sr-only", "Campfire"), makeCampfire());
+    fadeIn(app);
+  }
+
   function showPrivacy() {
     setTitle("Privacy");
     const page = make("article", "privacy");
@@ -11422,7 +11526,7 @@
     };
     section("In your browser",
       "The stats of the profiles you open, so they open instantly next time.",
-      "Your cheevos, ♡ profile, pins, recent profiles and games, hunt plans, shelf favorites, tier list, Play results, when you were last here, your last places on the scoreboard, your Steam birthday, and settings.",
+      "Your cheevos, ♡ profile, pins, recent profiles and games, hunt plans, shelf favorites, tier list, Play results, when you were last here, your last places on the scoreboard, your Steam birthday, your personal records and the news you've seen, and settings.",
       "Your sign-in, when you have an account (a session key), and a Friends of Cheevio link if you were given one.",
       "It stays on your device. Clearing this site's data in your browser removes all of it.",
       "One cookie, sylent_feats on sylent.eu: only the names of cheevos earned on sylent.eu (sending a report, for one).");
@@ -12067,6 +12171,8 @@
       play: '<path d="M7 7h10a5 5 0 0 1 4.9 6l-.6 3a2.5 2.5 0 0 1-4.3 1.200L15 15H9l-2 2.2A2.5 2.5 0 0 1 2.7 16l-.6-3A5 5 0 0 1 7 7Z"/><path d="M8 9.5v3M6.5 11h3M16 11h.01"/>',
       features: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
       journal: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3Z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>',
+      news: '<path d="M4 10v4h3l8 4V6l-8 4Z"/><path d="M18.500 9.500a4 4 0 0 1 0 5M8 14.500V19h2.500"/>',
+      campfire: '<path d="M12 3c.5 3 4 4.500 4 8a4 4 0 0 1-8 0c0-1.500.8-2.500 1.600-3.200C10.500 8.500 11.800 6 12 3Z"/><path d="M5 21l14-4M5 17l14 4"/>',
       achievements: '<circle cx="12" cy="9" r="5"/><path d="m9 14-2 7 5-3 5 3-2-7"/>',
       settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
     };
@@ -12114,11 +12220,14 @@
       ["Companion app", "companion", { companion: "" }],
       ["Hunt journal", "journal", { journal: "" }],
       ["Achievements", "achievements", { achievements: "" }],
+      ["What's new", "news", { news: "" }],
+      ["Campfire", "campfire", { campfire: "" }],
       ["Settings", "settings", { settings: "" }],
     ];
     for (const [label, icon, params, home] of PAGES) {
       const link = makeNavLink("app-side-link", params);
       if (home) link.dataset.appHome = "";
+      if (icon === "news") link.dataset.news = "";
       link.title = label;   // (the word itself when the sidebar is collapsed to icons)
       link.innerHTML = svg(ICONS[icon]);
       link.appendChild(make("span", "app-side-label", label));
@@ -20674,6 +20783,7 @@
   startPulse();
   noteSiteVisit();
   renderProfileNav();
+  renderNewsDot();
   syncAccount();   // signed in: the latest from the account's other devices
   greetNetrunner();
   fetchVipIds();

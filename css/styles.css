@@ -211,8 +211,9 @@ html:not(.in-app) { scroll-padding-top: 6rem; }   /* (what a link jumps to stops
 }
 .footer-report:hover, .footer-report:focus-visible { color: #fff; border-color: #e0204f; background: rgba(224, 32, 79, 0.14); }
 .footer-report-icon { flex: none; color: #ff4d6d; }
-.footer-privacy { grid-row: 3; grid-column: 1 / -1; justify-self: center; margin-top: 0.7rem; color: var(--footer-credit); font-size: 0.75rem; text-decoration: none; }
-.footer-privacy:hover, .footer-privacy:focus-visible { color: var(--text); text-decoration: underline; text-underline-offset: 0.2em; }
+.footer-links { grid-row: 3; grid-column: 1 / -1; justify-self: center; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3rem 1.1rem; margin-top: 0.7rem; }
+.footer-links a { color: var(--footer-credit); font-size: 0.75rem; text-decoration: none; }
+.footer-links a:hover, .footer-links a:focus-visible { color: var(--text); text-decoration: underline; text-underline-offset: 0.2em; }
 /* The create form (makeAccountBox): the Steam-login line (calm, not a warning sign), Suggest one, why it's safe to try. */
 .account-steam-warning { margin: 0 0 0.9rem; padding: 0.55rem 0.75rem; border: 1px solid color-mix(in srgb, var(--progress) 22%, transparent); border-radius: 9px;
   background: color-mix(in srgb, var(--progress) 8%, transparent); color: var(--text-soft); font-size: 0.78rem; line-height: 1.45; }
@@ -3120,7 +3121,11 @@ a.challenge-name:hover { color: var(--perfect); }
 /* The menu (index.html, .topbar-more). On a wide window it isn't one: its pills are simply in the bar.
    Narrower, they're in a panel under the button, so the bar is one row on every page. */
 .topbar-more, .topbar-more-panel { display: contents; }
-.topbar-more-button, .topbar-menu-link { display: none; }
+.topbar-more-button, .topbar-menu-link, .news-pill { display: none; }
+.news-pill.has-news { display: inline-block; }
+.news-pill { padding: 0.35rem 0.8rem; border: 1px solid var(--line); border-radius: 999px; color: var(--text-soft); font-size: 0.8rem; text-decoration: none; white-space: nowrap; }
+.news-pill:hover, .news-pill:focus-visible { border-color: var(--line-hover); color: var(--text); }
+.has-news::after { content: ""; display: inline-block; width: 0.45rem; height: 0.45rem; margin-left: 0.4rem; border-radius: 50%; background: #ff5c86; vertical-align: 0.08em; }
 @media (max-width: 1600px) {
   .topbar-more { position: relative; display: block; flex: none; }
   .topbar-more-button {
@@ -3131,6 +3136,11 @@ a.challenge-name:hover { color: var(--perfect); }
   .topbar-more-button svg { width: 1.05rem; height: 1.05rem; }
   .topbar-more-button:hover, .topbar-more-button:focus-visible, .topbar-more.is-open .topbar-more-button { border-color: var(--line-hover); color: var(--text); }
   /* A cheevo not seen yet: the pill's dot, on the button while the pill is out of sight. */
+  .news-pill { display: inline-block; }
+  .topbar-more:has(.has-news) .topbar-more-button::before {   /* (news: the other corner) */
+    content: ""; position: absolute; top: 0; left: 0; width: 8px; height: 8px; border-radius: 50%;
+    background: #ff5c86; box-shadow: 0 0 0 2px var(--bg, #000);
+  }
   .topbar-more:has(.feats-pill--new) .topbar-more-button::after {
     content: ""; position: absolute; top: 0; right: 0; width: 8px; height: 8px; border-radius: 50%;
     background: #6fe3b5; box-shadow: 0 0 0 2px var(--bg, #000);
@@ -5908,3 +5918,80 @@ html.is-clashing { overflow-x: clip; }
 .corner-note a { color: #aa0030; }
 .corner-read { font-weight: 600; text-decoration: none; }
 .corner-read:hover, .corner-read:focus-visible { text-decoration: underline; }
+
+/* ?news: what changed, by day (js/news.js). */
+.news { width: min(100%, 46rem); margin: 1rem auto 0; }
+.news-title { margin: 0 0 0.3rem; font-size: 1.9rem; }
+.news-lead { margin: 0 0 2rem; color: var(--text-soft); }
+.news-day { position: relative; margin-left: 0.4rem; padding: 0 0 1.8rem 1.6rem; border-left: 2px solid var(--line); }
+.news-day::before { content: ""; position: absolute; left: -0.45rem; top: 0.25rem; width: 0.78rem; height: 0.78rem; border-radius: 50%; background: #3a3a3a; }
+.news-day--new::before { background: var(--perfect); box-shadow: 0 0 12px var(--perfect); }
+.news-date { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.7rem; font-size: 1rem; }
+.news-fresh { padding: 0.1rem 0.55rem; border-radius: 999px; background: var(--brand); font-size: 0.68rem; font-weight: 600; }
+.news-list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.news-item { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: center; gap: 0.9rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 0.7rem; background: var(--panel); }
+.news-item--new { border-color: rgba(255, 92, 134, 0.4); }
+.news-words strong { display: block; font-weight: 600; }
+.news-words span { color: var(--text-soft); font-size: 0.84rem; line-height: 1.45; }
+.news-kind { padding: 0.15rem 0; border-radius: 999px; background: rgba(9, 188, 138, 0.15); color: #6ee0c0; font-size: 0.7rem; font-weight: 600; text-align: center; }
+.news-kind--better { background: rgba(96, 165, 250, 0.15); color: #93c1ff; }
+.news-kind--fixed { background: #1d1d1d; color: var(--text-soft); }
+.news-open { color: #ff8aa8; font-size: 0.82rem; text-decoration: none; white-space: nowrap; }
+.news-open:hover, .news-open:focus-visible { text-decoration: underline; }
+@media (max-width: 560px) {
+  .news-day { padding-left: 1.1rem; }
+  .news-item { grid-template-columns: 4rem minmax(0, 1fr); align-items: start; }
+  .news-open { grid-column: 2; }
+}
+
+/* ?about: who made this. */
+.about { width: min(100%, 44rem); margin: 1rem auto 0; }
+.about p { color: #cfcfcf; line-height: 1.65; }
+.about h2 { margin: 1.8rem 0 0.4rem; font-size: 1.1rem; }
+.about-top { display: flex; align-items: center; gap: 1.6rem; margin-bottom: 1.8rem; }
+.about-top p { margin: 0; color: var(--text-soft); }
+.about-flame { flex: none; width: 7.5rem; }
+.about-flame .flame { width: 100%; margin: 0; }
+.about-flame .fl-body { animation: none; }   /* (still: the arm's waving would pull its middle along) */
+@media (prefers-reduced-motion: no-preference) {
+  .about-flame .fl-arm { animation: about-wave 2.6s ease-in-out 0.5s both; }   /* one hello, then the arm goes down */
+}
+@keyframes about-wave {
+  0%, 100% { transform: rotate(70deg) scale(0); }
+  14%, 42%, 70% { transform: rotate(-14deg); }
+  28%, 56% { transform: rotate(24deg); }
+  84% { transform: rotate(10deg); }
+}
+.about-title { margin: 0 0 0.4rem; font-size: 2rem; }
+.about-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
+.about-facts li { padding: 1rem; border: 1px solid var(--line); border-radius: 0.7rem; background: var(--panel); }
+.about-facts strong { display: block; margin-bottom: 0.2rem; }
+.about-facts span { color: var(--text-soft); font-size: 0.82rem; line-height: 1.4; }
+.about-links { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.about .about-thanks { margin-top: 1.8rem; color: var(--text); font-size: 1.2rem; }
+.about-thanks b { color: var(--perfect); }
+@media (max-width: 560px) {
+  .about-top { flex-direction: column; text-align: center; }
+  .about-facts { grid-template-columns: 1fr; }
+}
+
+/* ?campfire (js/campfire.js). */
+.campfire { position: relative; height: max(26rem, min(44rem, 100vh - 9rem)); overflow: hidden; border: 1px solid var(--line); border-radius: 0.9rem; background: #04060c; user-select: none; }
+.campfire:fullscreen { height: 100vh; border: 0; border-radius: 0; }
+.campfire canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.campfire-clock { position: absolute; left: 0; right: 0; top: 11%; margin: 0; color: rgba(255, 255, 255, 0.8); font-size: 3.4rem; font-weight: 300; font-variant-numeric: tabular-nums; text-align: center; text-shadow: 0 0 24px #000; pointer-events: none; }
+.campfire-tools { position: absolute; z-index: 2; left: 0; right: 0; top: 1rem; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; padding: 0 0.5rem; transition: opacity 0.6s; }
+.campfire-tools button { padding: 0.4rem 0.85rem; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 999px; background: rgba(0, 0, 0, 0.5); color: #ddd; font: inherit; font-size: 0.8rem; cursor: pointer; }
+.campfire-tools button:hover { border-color: rgba(255, 255, 255, 0.6); }
+.campfire-tools button[aria-pressed="true"] { border-color: #ff9a4a; background: rgba(120, 50, 0, 0.45); color: #ffc58f; }
+.campfire--still { cursor: none; }
+.campfire--still .campfire-tools:not(:focus-within) { opacity: 0; }
+.campfire-flame { position: absolute; z-index: 1; left: calc(50% - 15rem); bottom: 8.5%; width: 8rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.campfire-flame .flame { width: 100%; margin: 0; }
+.campfire-words { position: absolute; left: 50%; bottom: 104%; width: max-content; max-width: 15rem; padding: 0.45rem 0.9rem; border-radius: 1rem; background: #f2f2f2; color: #111; font-size: 0.88rem; font-weight: 500; translate: -50% 0; }
+.campfire-words:empty { display: none; }
+@media (max-width: 560px) {
+  .campfire-clock { top: 24%; font-size: 2.4rem; }
+  .campfire-flame { left: 0.6rem; width: 6rem; }
+  .campfire-words { left: 0; translate: none; }
+}

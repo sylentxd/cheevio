@@ -1,0 +1,26 @@
+/* Cheevio: news.js
+   What's new (?news, js/app.js: showNews), written by hand in plain words, the newest day first and its newest line first:
+   [day, [[kind ("New" | "Better" | "Fixed"), name, about it, where it is (an address; "mine:journey": that page of your ♡ profile)]]].
+   New lines go at the top and old ones are never taken out: what a visitor has seen is remembered as how many there were. */
+
+window.cheevio.news = [
+  ["2026-12-24", [
+    ["New", "Campfire", "A calm page to leave open: a fire, rain or snow, and a sleeping flame. Turn the sound on.", "?campfire"],
+    ["New", "What's new", "This page. A dot in the menu tells you when something changed.", ""],
+    ["New", "Who made this", "Hello from the person behind Cheevio.", "?about"],
+    ["New", "Personal records", "Your best day, longest streak, rarest unlock and fastest 100%. Beat one and watch what happens to the old number.", "mine:journey"],
+    ["New", "The flame knows your week", "On your own profile it sleeps, smiles or goes wild, by what you unlocked in the last 7 days.", "mine:"],
+  ]],
+  ["2026-12-23", [
+    ["New", "Play", "Guess the game, a new one every day, and Higher or lower.", "?play"],
+    ["New", "Shelf, Tier list and Time machine", "Your games on a shelf, ranked by you, or by the year they came out.", "mine:library"],
+    ["New", "Journey", "Every perfect game by year, and what kinds of games you finish.", "mine:journey"],
+    ["New", "Find an achievement", "Type its name in the search box at the top.", ""],
+    ["New", "Soft sounds", "Quiet clicks and pops. They're off until you turn them on.", "?settings"],
+    ["Better", "The flame lives here now", "It naps, plays hide and seek, and celebrates with you. You can turn it off in Settings.", "?settings"],
+    ["Better", "333 cheevos", "New ones for the Play page, the Shelf and the flame.", "?achievements"],
+  ]],
+  ["2026-12-22", [
+    ["Better", "A new logo", "The “o” in Cheevio is a flame now. Click it on the home page.", "./"],
+  ]],
+];
