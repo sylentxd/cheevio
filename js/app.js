@@ -4,7 +4,7 @@
      ./?u=<profile>            a player: overview, rarest and recent unlocks, every game with achievements
      ./?u=<profile>&app=<id>   one game: every achievement, unlocked or not, with how rare it is
      ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
-     ./?u=<profile>&journey      every perfect game by year, and what kinds of games get finished ("Journey")
+     ./?u=<profile>&journey      personal records, every perfect game by year, and what kinds of games get finished ("Journey")
      ./?u=<profile>&library    the games as a shelf; =tiers: your own tier list; =years: by the year they came out
      ./?play                   Guess the game (one a day); ?play=higher: Higher or lower
      ./?u=<profile>&on-this-day  the player's unlocks on this date in past years ("On this day")
@@ -13641,7 +13641,7 @@
     const journey = makeNavLink("player-action player-action--on-this-day", { u: player.input, journey: "" });
     journey.innerHTML = JOURNEY_ICON;   // our own constant SVG
     journey.append("Journey");
-    journey.title = "Every perfect game by year, and the kinds of games that get finished";
+    journey.title = "Personal records, every perfect game by year, and the kinds of games that get finished";
     const library = makeNavLink("player-action player-action--on-this-day", { u: player.input, library: "" });
     library.innerHTML = LIBRARY_ICON;   // our own constant SVG
     library.append("Shelf");
@@ -13668,7 +13668,13 @@
     }
     const compare = makeCompareAction(input, profile);
     const header = makePlayerHeader(profile, wrapped, onThisDay, journey, library, ...(myProfile()?.steamid === profile.steamid ? [tiers] : []), years, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
-    const burning = flameLife.streak(currentStreak(new Set(unlockedAchievements(profile).filter((item) => item.time).map((item) => dayKey(item.time)))));
+    const dated = unlockedAchievements(profile).filter((item) => item.time);
+    const inARow = currentStreak(new Set(dated.map((item) => dayKey(item.time))));
+    const weekAgo = Date.now() / 1000 - 7 * DAY;
+    // Your own: how your week was, with the days in a row. (No dates at all: a hidden profile, or a new one.)
+    const burning = own && dated.length
+      ? flameLife.mood(dated.filter((item) => item.time >= weekAgo).length, profile.games.map(summarize).filter((game) => perfectedAt(game) >= weekAgo).length, inARow)
+      : flameLife.streak(inARow);
     if (burning) header.appendChild(burning);
     if (own) flameLife.noteBorn(profile.steamid, profile.created);
     // Opened from someone's challenge link (?u=…&vs=): the compare form, open, with a note on who's asking.
@@ -14622,12 +14628,13 @@
    * drawn again when more is known (the library's value): a number still rolling then goes on from where it was.
    */
   const statsSeen = new Map();   // "steamid label" → { text, from, more, at }: the number last shown, and what it rolled from
+  const COUNTED = ".stat-value, .playtime-value, .record-value";
   const ROLLS = /^(Hunt Score|Perfect game|Achievement|Game started)$/;
   function countUp(box) {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let place = 0;
-    for (const value of box.querySelectorAll(".stat-value, .playtime-value")) {
-      const label = value.closest(".stat, .playtime-part")?.querySelector(".stat-label, .playtime-label")?.textContent.split(" · ")[0];
+    for (const value of box.querySelectorAll(COUNTED)) {
+      const label = value.closest(".stat, .playtime-part, .record")?.querySelector(".stat-label, .playtime-label, .record-label")?.textContent.split(" · ")[0];
       const node = [...value.childNodes].find((one) => one.nodeType === Node.TEXT_NODE && /\d/.test(one.data));
       if (!label || !node) continue;
       const name = label.replace(/s\b/g, "");   // ("1 Perfect game", "2 Perfect games")
@@ -20454,7 +20461,80 @@
     return section;
   }
 
-  /** ?u=…&journey: the completion DNA and the timeline. */
+  const RECORD_NEW = 7 * DAY;       // a record set this lately is a new one
+  const RECORD_FAST_FROM = 10;      // "Fastest 100%": only games with at least this many achievements
+
+  /** The best day, longest streak, rarest unlock and fastest 100%: { label, value, game, text, at }, without those there's no data for. */
+  function personalRecords(profile, perfect) {
+    const all = unlockedAchievements(profile);
+    const days = new Map();   // dayKey → its unlocks, the first day first (by this device's days, as the Hunting calendar)
+    for (const item of all.filter((one) => one.time).sort((a, b) => a.time - b.time)) {
+      const key = dayKey(item.time);
+      if (days.has(key)) days.get(key).push(item); else days.set(key, [item]);
+    }
+    const noon = (key) => new Date(`${key}T12:00:00`);
+    // (Only more beats it: the first to get there keeps the record.)
+    let best = [];
+    let longest = [];
+    let run = [];
+    for (const [key, items] of days) {
+      if (items.length > best.length) best = items;
+      run = run.length && Math.round((noon(key) - noon(run.at(-1))) / (DAY * 1000)) === 1 ? [...run, key] : [key];
+      if (run.length > longest.length) longest = run;
+    }
+    /** The game with the most of these unlocks, and how many games they're from. */
+    const mostly = (items) => {
+      const counts = new Map();
+      for (const { game } of items) counts.set(game, (counts.get(game) ?? 0) + 1);
+      return { game: [...counts].sort((a, b) => b[1] - a[1])[0][0], others: counts.size - 1 };
+    };
+    const records = [];
+    if (best.length) {
+      const { game, others } = mostly(best);
+      records.push({ label: "Best day", value: counted(best.length, "unlock"), game, at: best.at(-1).time,
+        text: `${game.name}${others ? ` and ${counted(others, "other game")}` : ""} · ${format.date(best[0].time)}` });
+    }
+    if (longest.length > 1) {
+      const items = longest.flatMap((key) => days.get(key));
+      records.push({ label: "Longest streak", value: counted(longest.length, "day"), game: mostly(items).game, at: items.at(-1).time,
+        text: `An unlock every day · ${new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" }).formatRange(noon(longest[0]), noon(longest.at(-1)))}` });
+    }
+    const [rarest] = all.filter((item) => item.percent != null).sort((a, b) => a.percent - b.percent || b.time - a.time);   // (as "Rarest unlocks")
+    if (rarest) {
+      records.push({ label: "Rarest unlock", value: format.percent(rarest.percent), game: rarest.game, at: rarest.time,
+        text: `${rarest.name}, ${rarest.game.name}${rarest.time ? ` · ${format.date(rarest.time)}` : ""}` });
+    }
+    const [fastest] = perfect.filter((game) => game.playtime > 0 && game.total >= RECORD_FAST_FROM).sort((a, b) => a.playtime - b.playtime);
+    if (fastest) {
+      records.push({ label: "Fastest 100%", value: format.playtime(fastest.playtime), game: fastest, at: perfectedAt(fastest),
+        text: `${fastest.name} · ${format.date(perfectedAt(fastest))}`,
+        title: `All the time played in it, also after 100%. Games with ${RECORD_FAST_FROM} or more achievements count.` });
+    }
+    return records;
+  }
+
+  /** null when there's nothing yet. */
+  function makeRecords(profile, perfect) {
+    const records = personalRecords(profile, perfect);
+    if (!records.length) return null;
+    const section = make("section", "records");
+    const list = make("ul", "record-list");
+    for (const { label, value, game, text, at, title } of records) {
+      const link = makeNavLink("record", { u: player.input, app: game.appid });
+      if (title) link.title = title;
+      const words = make("span", "record-words");
+      words.append(make("span", "record-label", label), make("strong", "record-value", value), make("span", "record-text", text));
+      if (at > Date.now() / 1000 - RECORD_NEW) words.appendChild(make("span", "record-new", "New record!"));
+      link.append(makeArt("record-art", game.appid), words);
+      const item = make("li");
+      item.appendChild(link);
+      list.appendChild(item);
+    }
+    section.append(make("h2", "section-title", "Personal records"), list);
+    return section;
+  }
+
+  /** ?u=…&journey: the personal records, the completion DNA and the timeline. */
   async function showJourney(input) {
     const turn = routeTurn;
     app.replaceChildren(makeLoading("Looking up the profile…"));
@@ -20481,7 +20561,9 @@
     const status = make("div", "status");
     const dna = make("section", "dna");
     dna.append(make("h2", "section-title", "Completion DNA"), makeLoading("Asking the Steam store about the games…"));
-    app.replaceChildren(makeBack(), make("h1", "journey-title", `${profile.name || "Steam player"}'s journey`), status, dna, makeTimeline(perfect));
+    const records = makeRecords(profile, perfect);
+    app.replaceChildren(makeBack(), make("h1", "journey-title", `${profile.name || "Steam player"}'s journey`), status, ...(records ? [records] : []), dna, makeTimeline(perfect));
+    if (records) countUp(records);
     renderStatus(status, profile);
     await countLibraryValue(profile);
     if (turn !== routeTurn) return;

@@ -5474,6 +5474,15 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 /* Journey (js/app.js: showJourney): the completion DNA, and every perfect game by year. */
 .journey-title { margin: 1rem 0 0; font-size: 1.6rem; }
 .dna, .timeline { margin-top: 2rem; }
+.record-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 0.7rem; margin: 0; padding: 0; list-style: none; }
+.record { position: relative; display: block; height: 100%; min-height: 9.5rem; overflow: hidden; border: 1px solid var(--line); border-radius: 0.8rem; background: var(--panel); text-decoration: none; transition: border-color 0.2s; }
+.record:hover, .record:focus-visible { border-color: var(--perfect); }
+.record-art { position: absolute; top: 0; right: 0; width: 65%; height: 100%; object-fit: cover; opacity: 0.5; -webkit-mask-image: linear-gradient(90deg, transparent, #000); mask-image: linear-gradient(90deg, transparent, #000); }
+.record-words { position: relative; display: grid; justify-items: start; gap: 0.25rem; padding: 1.1rem; text-shadow: 0 1px 6px #000; }
+.record-label { color: var(--text-soft); font-size: 0.82rem; }
+.record-value { font-size: 2.1rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.record-text { max-width: 22rem; color: var(--text-soft); font-size: 0.82rem; line-height: 1.4; overflow-wrap: anywhere; }
+.record-new { margin-top: 0.3rem; padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--brand); color: #fff; font-size: 0.72rem; font-weight: 600; text-shadow: none; }
 .dna-line { margin: 0 0 1rem; color: var(--text-soft); }
 .dna-line strong { color: var(--text); }
 .dna-line .dna-best { color: var(--perfect); }
@@ -5775,6 +5784,17 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 .streak--blaze .fl-body > path:first-child { fill: #ff7a1a; }
 .streak-words { margin: 0 0 0.3rem; color: var(--text-muted); font-size: 0.85rem; }
 .streak-words strong { display: block; color: var(--text); font-size: 1.5rem; line-height: 1.1; white-space: nowrap; }
+/* Your own: how your last 7 days were. */
+.mood--quiet .flame { width: 4rem; }
+.mood--calm .flame { width: 4.4rem; }
+.mood--busy .flame { width: 5.4rem; }
+.mood--wild .flame { width: 6.6rem; }
+.mood--quiet .fl-body { animation-duration: 6s; }
+.mood--busy .fl-body { animation-duration: 1.7s; }
+.mood--wild .fl-body { animation-duration: 0.7s; }
+.mood .streak-words { max-width: 11rem; }
+.mood .streak-words strong { font-size: 1.2rem; }
+.mood-days { display: block; color: #ff8aa8; }
 
 @media (max-width: 40rem) {
   .corner { left: 0.5rem; }
@@ -5784,9 +5804,11 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
   .player:has(> .streak) { flex-wrap: wrap; }
   .player > .streak { flex-basis: 100%; align-items: center; margin: -0.4rem 0 0; }
   .player > .streak .flame { width: 2.4rem; }
-  .player > .streak--blaze .flame, .player > .streak--hot .flame { width: 3rem; }
+  .player > .streak--blaze .flame, .player > .streak--hot .flame, .player > .mood--busy .flame, .player > .mood--wild .flame { width: 3rem; }
   .streak-words { margin: 0; }
   .streak-words strong { display: inline; font-size: 1.05rem; }
+  .mood .streak-words { max-width: none; }
+  .mood .streak-words strong { display: block; font-size: 1.05rem; }
 }
 
 /* --- More movement (js/motion.js) --- */

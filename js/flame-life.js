@@ -7,7 +7,7 @@
 
 (() => {
   "use strict";
-  const { make, memory, flame, motion } = window.cheevio;
+  const { make, memory, format, flame, motion } = window.cheevio;
   const app = document.getElementById("app");
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -796,6 +796,37 @@
     return box;
   }
 
+  // --- Your own last 7 days (js/app.js: showLoadedProfile): the more you unlocked, the wilder it burns -----
+
+  const BLANKET = '<path d="M2806 -262Q2950 -215 3084 -216Q3220 -215 3362 -262Q3400 -60 3370 26Q3084 62 2798 26Q2768 -60 2806 -262Z" fill="#4a6cd4"/>'
+    + '<path d="M2806 -262Q2950 -215 3084 -216Q3220 -215 3362 -262L3364 -212Q3220 -165 3084 -166Q2950 -165 2802 -212Z" fill="#c9d6ff"/>'
+    + '<path d="M2880 -120l40 40M3010 -90l40 40M3140 -100l40 40M3260 -130l40 40" stroke="#c9d6ff" stroke-width="14" stroke-linecap="round"/>';
+  const GRIN = '<path d="M3036 -196q48 14 96 0q-8 62 -48 62t-48 -62Z" fill="#fff"/>';
+  const sparks = (count) => Array.from({ length: count }, (_, i) => `<circle class="fl-spark fl-spark--${i % 4}" cx="${2860 + (i * 97) % 440}" cy="${-430 + (i * 53) % 160}" r="${13 + i % 3 * 5}"/>`).join("");
+  const MOODS = [   // [from this many unlocks, its name, face, what's on it]
+    [50, "wild", "awake", GRIN + sparks(9)],
+    [15, "busy", "awake", sparks(4)],
+    [1, "calm", "awake", ""],
+    [0, "quiet", "sleep", BLANKET],
+  ];
+
+  /** Next to your own name, in place of streak(): the days in a row are in its words. null when it's turned off. */
+  function mood(unlocks, perfect, days) {
+    if (!on()) return null;
+    const [, name, face, extra] = MOODS.find(([from]) => unlocks >= from);
+    const burns = days >= 20 ? ` streak--${STREAKS.find(([from]) => days >= from)[1]}` : "";   // (a long streak keeps its color)
+    const box = make("div", `streak${burns} mood mood--${name}`);
+    box.title = "Your last 7 days";
+    box.innerHTML = flame(face, extra);   // our own SVG
+    const count = (number, one) => `${format.number(number)} ${one}${number === 1 ? "" : "s"}`;
+    const words = make("p", "streak-words");
+    words.append(make("strong", "", `A ${name} week`),
+      make("span", "", unlocks ? `${count(unlocks, "achievement")}${perfect ? ` and ${count(perfect, "perfect game")}` : ""} in 7 days` : "Nothing new in 7 days"));
+    if (days >= 3) words.appendChild(make("span", "mood-days", `${days} days in a row`));
+    box.appendChild(words);
+    return box;
+  }
+
   // --- The logo in the top bar: its flame fills up while a page loads, then opens its eyes --------------
 
   let logo = null;   // the drawing, once it's in: { svg, eyes, hole, link }
@@ -921,5 +952,5 @@
     logo?.svg.classList.remove("is-awake", "is-filling");
   }
 
-  window.cheevio.flameLife = { KEY, on, away, party, wink, noteBorn, nerves, streak, bringGg, bringMail };
+  window.cheevio.flameLife = { KEY, on, away, party, wink, noteBorn, nerves, streak, mood, bringGg, bringMail };
 })();
