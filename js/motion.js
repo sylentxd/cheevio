@@ -219,6 +219,35 @@
     row?.animate([{ opacity: 0, transform: "translateY(-10px)" }, { opacity: 1, transform: "none" }], { duration: 280, easing: "ease-out" });
   }
 
+  /** Guess the game: a new screenshot clears up from dark and blurry, like an instant photo. Dark until it's in. */
+  function develop(image) {
+    if (reduced.matches || !image) return;
+    const photo = image.animate([
+      { filter: "blur(26px) brightness(.12) saturate(0)" },
+      { filter: "blur(12px) brightness(.55) saturate(.3)", offset: 0.45 },
+      { filter: "blur(0) brightness(1) saturate(1)" },
+    ], { duration: 2200, easing: "ease-in-out" });
+    if (image.complete) return;
+    photo.pause();
+    image.addEventListener("load", () => photo.play(), { once: true });
+  }
+
+  /** "Live on Cheevio": rows with something new slide in and glow for a moment. */
+  function arrive(rows) {
+    if (reduced.matches) return;
+    for (const row of rows) {
+      if (!row.offsetHeight) continue;   // (left out, or nobody to count yet)
+      row.animate([
+        { height: "0px", paddingBlock: "0px", opacity: 0, transform: "translateX(-40px)", overflow: "hidden" },
+        { height: `${row.offsetHeight}px`, opacity: 1, transform: "none", overflow: "hidden" },
+      ], { duration: 520, easing: EASE });
+      row.animate([
+        { backgroundColor: "rgba(170, 0, 48, .6)", boxShadow: "inset 3px 0 0 #ff5c86" },
+        { backgroundColor: "rgba(170, 0, 48, 0)", boxShadow: "inset 3px 0 0 transparent" },
+      ], { duration: 1700, delay: 350, easing: "ease-out", fill: "backwards" });
+    }
+  }
+
   /** The tier list: a game lands in its row, bounces, and the row's letter lights up. */
   function land(tile) {
     if (reduced.matches) return;
@@ -736,5 +765,5 @@
       { duration: 420, delay: 330 + i * 80 }));
   }
 
-  window.cheevio.motion = { heartbeat, smash, glide, flip, shake, land, spark, burst, climb, clash, roll, burn, unlock, levelUp, finishGroup, ablaze, unwrap, switchTab, ring, turnMenu };
+  window.cheevio.motion = { develop, arrive, heartbeat, smash, glide, flip, shake, land, spark, burst, climb, clash, roll, burn, unlock, levelUp, finishGroup, ablaze, unwrap, switchTab, ring, turnMenu };
 })();

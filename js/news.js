@@ -5,6 +5,10 @@
 
 window.cheevio.news = [
   ["2026-12-24", [
+    ["Better", "A calmer scoreboard", "Each hunter shows one badge. Point at a row, or tap its + number, to see the rest.", "?board"],
+    ["Better", "Easier to read", "The small grey text is lighter everywhere, and bigger on the home page.", "./"],
+    ["Better", "Live on Cheevio", "When something new happens, it slides in and glows for a moment.", "./"],
+    ["Better", "Play has picture cards", "Pick a game at the top of the page. In Guess the game, each new screenshot now develops like an instant photo.", "?play"],
     ["Fixed", "Hunt Score counts up smoothly", "The number no longer gets stuck halfway.", "mine:"],
     ["Better", "Every game counts", "Small games that Steam keeps off your profile now show on Cheevio, with points for their achievements. Press Refresh on your profile.", "mine:"],
     ["Better", "Fresh from the Companion app", "Open a game from the app and its page gets your latest unlocks from Steam first.", "?companion"],

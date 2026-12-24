@@ -7720,6 +7720,8 @@
     if (meta) text.appendChild(make("span", "live-meta", meta));
     if (extra) text.appendChild(extra);
     row.append(box, text);
+    // What the row is about, without its times (fillLive: a row with another one is new).
+    row.dataset.about = [typeof label === "string" ? label : "", row.href ?? "", mainLine.textContent].join("|");
     return row;
   }
   const liveEmoji = (emoji) => make("span", "live-emoji", emoji);
@@ -7751,6 +7753,15 @@
       ? `${format.number(members)} ${members === 1 ? "member" : "members"} · ${format.number(guests)} ${guests === 1 ? "guest" : "guests"}`
       : "Right now";
     row.hidden = count < LIVE_ONLINE_MIN;
+    evenLive(row.closest(".live-cols"));
+  }
+
+  const LIVE_ROWS_MIN = 3;   // a short list never cuts the others below this
+  /** The lists side by side get the same number of rows: the last ones of a longer list are left out (not on a phone: the CSS). */
+  function evenLive(cols) {
+    const lists = [...cols.querySelectorAll(".live-col")].map((col) => [...col.querySelectorAll(".live-row:not([hidden])")]);
+    const most = Math.max(LIVE_ROWS_MIN, Math.min(...lists.map((rows) => rows.length)));
+    for (const rows of lists) rows.forEach((row, i) => row.classList.toggle("live-row--over", i >= most));
   }
 
   // (A row with nothing in it yet isn't shown, so the lists never say "nobody".)
@@ -7858,9 +7869,11 @@
     const heading = make("h2", "live-title");
     heading.append(make("i", "online-dot"), "Live on Cheevio");
     head.append(heading, make("span", "live-note", "Updates every few minutes"));
+    const before = new Set([...live.querySelectorAll(".live-row")].map((row) => row.dataset.about));
     live.replaceChildren(head, cols);
     live.hidden = !cols.childElementCount;
     renderLiveOnline();
+    if (before.size) motion.arrive([...live.querySelectorAll(".live-row")].filter((row) => !before.has(row.dataset.about)));
   }
 
   function makeTagline() {
@@ -11210,11 +11223,16 @@
   /** A Play page's top: the two games' links, the title and what to do. */
   function makePlayPage(current, title, text) {
     const page = make("section", `play play--${current}`);
-    const links = make("nav", "segmented play-links");
+    const links = make("nav", "play-links");
     links.setAttribute("aria-label", "Games");
-    for (const [id, label, params] of [["guess", "Guess the game", { play: "" }], ["higher", "Higher or lower", { play: "higher" }]]) {
-      const link = makeNavLink("segmented-button", params);
-      link.textContent = label;
+    for (const [id, label, params, mark, appids] of [["guess", "Guess the game", { play: "" }, "?", [620]],
+      ["higher", "Higher or lower", { play: "higher" }, "▲ ▼", [730, 570]]]) {
+      const link = makeNavLink(`play-card play-card--${id}`, params);
+      const art = make("span", "play-card-art");
+      art.append(...appids.map((appid) => makeArt("", appid)));
+      const sign = make("span", "play-card-mark", mark);
+      sign.setAttribute("aria-hidden", "true");
+      link.append(art, sign, make("span", "play-card-name", label));
       if (id === current) link.setAttribute("aria-current", "page");
       links.appendChild(link);
     }
@@ -11302,6 +11320,7 @@
       input.value = "";
       choices.replaceChildren();
       draw();
+      if (!isOver()) motion.develop(picture.querySelector("img"));
       if (appid !== answer) motion.shake(form, input, list.lastElementChild);
       if (!form.hidden) input.focus();
     };
@@ -11389,6 +11408,7 @@
     };
     page.append(picture, steps, list, form, choices, status, end);
     draw();
+    if (!guesses.length) motion.develop(picture.querySelector("img"));
   }
 
   /** ?play=higher: which of two games has more people in it right now. */
@@ -14381,9 +14401,9 @@
   const FIT_STEPS = 5;   // smaller, the flag alone, icons instead of words, no empty rosettes, no country (css: .fit-1 …)
   /** Keeps tags on one line: each of `boxes()` gets smaller, step by step, while `tooWide(box)`. Again when `root`'s width changes. */
   function keepOnOneLine(root, boxes, tooWide) {
-    const fit = () => {
+    const fit = (which = boxes()) => {
       if (!root.isConnected) return;
-      let left = boxes();
+      let left = which;
       for (let step = 1; step <= FIT_STEPS; step += 1) left.forEach((box) => box.classList.remove(`fit-${step}`));
       for (let step = 1; step <= FIT_STEPS && left.length; step += 1) {
         left = left.filter(tooWide);   // (all measured, then all changed: one layout a step)
@@ -14392,7 +14412,7 @@
     };
     let width = -1;
     new ResizeObserver(() => { if (root.clientWidth !== width) { width = root.clientWidth; fit(); } }).observe(root);
-    document.fonts?.ready.then(fit);
+    document.fonts?.ready.then(() => fit());
     return fit;
   }
 
@@ -14474,7 +14494,7 @@
       const middles = [...title.querySelectorAll(".country-badge, .level-badge, .flair, .medals")].map((tag) => tag.offsetTop + tag.offsetHeight / 2);
       return Math.max(...middles) - Math.min(...middles) > 8;
     });
-    new MutationObserver(refit).observe(title, { childList: true });
+    new MutationObserver(() => refit()).observe(title, { childList: true });
     honour(profile);
     if (api.enabled && profile.steamid) showCheevioOwner(header, profile.steamid);
     // (Only on the typed profile's own page: on a compare, ?u= may be the other side; not over an error either.)
@@ -19743,7 +19763,7 @@
     const board = make("div", "board");
     if (podium.children.length) board.appendChild(podium);
     if (list.children.length || near.length) board.appendChild(table);
-    keepOnOneLine(board, () => [...board.querySelectorAll(".board-line, .board-tags")], (box) => {
+    const refit = keepOnOneLine(board, () => [...board.querySelectorAll(".board-line, .board-tags")], (box) => {
       if (box.scrollWidth > box.clientWidth) return true;
       const name = box.querySelector(".board-name");
       const pills = box.querySelector(".board-pills");
@@ -19751,7 +19771,34 @@
       if (!box.clientWidth) return pills.scrollWidth > pills.clientWidth;   // (a phone: the tags have their own line)
       return name.clientWidth < Math.min(name.scrollWidth, 144);   // a long name is cut, but not to nothing
     });
+    for (const more of board.querySelectorAll(".board-more")) openTags(more, refit);
     return board;
+  }
+
+  /** A row's other tags (calmTags): there while it's pointed at or has the keyboard's focus, and after a tap on "+3". */
+  function openTags(more, refit) {
+    const row = more.closest(".board-row");
+    const open = (on) => {
+      if (row.classList.contains("is-open") === on) return;
+      row.classList.toggle("is-open", on);
+      refit([row.querySelector(".board-line")]);
+    };
+    row.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse") open(true); });
+    row.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse") open(false); });
+    row.addEventListener("focus", () => { if (row.matches(":focus-visible")) open(true); });
+    row.addEventListener("blur", () => open(false));
+    more.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); open(true); });
+  }
+
+  /** A row's tags, calmer: the country, one flair (the champion's first) and "You"; the rest behind "+3" (never behind "+1"). */
+  function calmTags(pills) {
+    const main = pills.querySelector(".flair--champion") ?? pills.querySelector(".flair");
+    const rest = [...pills.children].filter((tag) => tag !== main && !tag.matches(".country-badge, .board-you"));
+    if (rest.length < 2) return;
+    for (const tag of rest) tag.classList.add("board-extra");
+    const more = make("span", "board-more", `+${rest.length}`);
+    more.setAttribute("aria-hidden", "true");   // (screen readers get the tags themselves)
+    pills.appendChild(more);
   }
 
   /** What the podium and the table both show of a player: the link to the profile, picture, name and tags. */
@@ -19813,6 +19860,7 @@
     const line = make("span", "board-line");
     const pills = make("span", "board-pills");
     pills.append(...tags);
+    calmTags(pills);
     line.append(name, pills);
     link.append(place, avatar, line, ...[0, 1, 2].map((column) => makeBoardCell(kind, column, entry)));
     const row = make("li");
