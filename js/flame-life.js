@@ -798,11 +798,12 @@
 
   // --- Your own last 7 days (js/app.js: showLoadedProfile): the more you unlocked, the wilder it burns -----
 
-  const BLANKET = '<path d="M2806 -262Q2950 -215 3084 -216Q3220 -215 3362 -262Q3400 -60 3370 26Q3084 62 2798 26Q2768 -60 2806 -262Z" fill="#4a6cd4"/>'
+  const BLANKET = '<g class="fl-blanket"><path d="M2806 -262Q2950 -215 3084 -216Q3220 -215 3362 -262Q3400 -60 3370 26Q3084 62 2798 26Q2768 -60 2806 -262Z" fill="#4a6cd4"/>'
     + '<path d="M2806 -262Q2950 -215 3084 -216Q3220 -215 3362 -262L3364 -212Q3220 -165 3084 -166Q2950 -165 2802 -212Z" fill="#c9d6ff"/>'
-    + '<path d="M2880 -120l40 40M3010 -90l40 40M3140 -100l40 40M3260 -130l40 40" stroke="#c9d6ff" stroke-width="14" stroke-linecap="round"/>';
+    + '<path d="M2880 -120l40 40M3010 -90l40 40M3140 -100l40 40M3260 -130l40 40" stroke="#c9d6ff" stroke-width="14" stroke-linecap="round"/></g>';
   const GRIN = '<path d="M3036 -196q48 14 96 0q-8 62 -48 62t-48 -62Z" fill="#fff"/>';
   const sparks = (count) => Array.from({ length: count }, (_, i) => `<circle class="fl-spark fl-spark--${i % 4}" cx="${2860 + (i * 97) % 440}" cy="${-430 + (i * 53) % 160}" r="${13 + i % 3 * 5}"/>`).join("");
+  const MOOD_KEY = "cheevio.mood";   // the last one seen: { steamid, name }
   const MOODS = [   // [from this many unlocks, its name, face, what's on it]
     [50, "wild", "awake", GRIN + sparks(9)],
     [15, "busy", "awake", sparks(4)],
@@ -811,7 +812,7 @@
   ];
 
   /** Next to your own name, in place of streak(): the days in a row are in its words. null when it's turned off. */
-  function mood(unlocks, perfect, days) {
+  function mood(steamid, unlocks, perfect, days) {
     if (!on()) return null;
     const [, name, face, extra] = MOODS.find(([from]) => unlocks >= from);
     const burns = days >= 20 ? ` streak--${STREAKS.find(([from]) => days >= from)[1]}` : "";   // (a long streak keeps its color)
@@ -824,7 +825,42 @@
       make("span", "", unlocks ? `${count(unlocks, "achievement")}${perfect ? ` and ${count(perfect, "perfect game")}` : ""} in 7 days` : "Nothing new in 7 days"));
     if (days >= 3) words.appendChild(make("span", "mood-days", `${days} days in a row`));
     box.appendChild(words);
+    const last = memory.get(MOOD_KEY);
+    if (!reduced.matches && name !== "quiet" && last?.steamid === steamid && last.name === "quiet") throwOff(box, steamid, name);
+    else memory.set(MOOD_KEY, { steamid, name });
     return box;
+  }
+
+  /** A quiet week is over: it wakes up, throws off its blanket and jumps up. Once: then this mood is the last one seen. */
+  async function throwOff(box, steamid, name) {
+    const drawing = box.querySelector(".flame");
+    const words = [...box.querySelector(".streak-words").childNodes];
+    const now = box.className;
+    const put = (face, extra) => { box.querySelector(".flame").outerHTML = flame(face, extra); return box.querySelector(".flame"); };   // our own SVG
+    box.className = "streak mood mood--quiet";
+    put("sleep", BLANKET);
+    box.querySelector(".streak-words").replaceChildren(make("strong", "", "A quiet week"), make("span", "", "Nothing new in 7 days"));
+    await wait(1300);
+    if (!box.isConnected) return;   // (gone before it began: the next time)
+    memory.set(MOOD_KEY, { steamid, name });
+    for (let i = 0; i < 2; i++) {
+      await box.querySelector(".flame").animate([{ transform: "none" }, { transform: "translateX(-3px) rotate(-4deg)" }, { transform: "translateX(3px) rotate(4deg)" }, { transform: "none" }], 260).finished;
+      await wait(180);
+    }
+    const awake = put("awake", BLANKET);
+    await wait(450);
+    awake.querySelector(".fl-blanket").animate([{ transform: "none", opacity: 1 }, { transform: "translate(-500px, -650px) rotate(-14deg)", opacity: 1, offset: 0.5 }, { transform: "translate(-1000px, 250px) rotate(-30deg)", opacity: 0 }],
+      { duration: 900, easing: "ease-out", fill: "forwards" });
+    const from = awake.getBoundingClientRect().width;
+    box.className = now;
+    const to = awake.getBoundingClientRect().width;
+    awake.animate([{ width: `${from}px` }, { width: `${to}px` }], { duration: 800, easing: "ease-out" });
+    await awake.animate([{ transform: "none" }, { transform: "scale(1.15, .8)", offset: 0.2 }, { transform: "translateY(-34px) scale(.92, 1.15)", offset: 0.55 }, { transform: "scale(1.12, .88)", offset: 0.85 }, { transform: "none" }], 800).finished;
+    awake.replaceWith(drawing);
+    const said = box.querySelector(".streak-words");
+    said.replaceChildren(...words);
+    said.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 350);
+    motion.burst(drawing, 14, 60, ["#ffc46b", "#ff7a1a"]);
   }
 
   // --- The logo in the top bar: its flame fills up while a page loads, then opens its eyes --------------

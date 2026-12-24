@@ -5481,6 +5481,10 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 .record-words { position: relative; display: grid; justify-items: start; gap: 0.25rem; padding: 1.1rem; text-shadow: 0 1px 6px #000; }
 .record-label { color: var(--text-soft); font-size: 0.82rem; }
 .record-value { font-size: 2.1rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.record-value { position: relative; }
+.record-whole { visibility: hidden; }
+.record-piece { position: absolute; top: 0; left: 0; white-space: nowrap; }
+.record--beaten .record-new { visibility: hidden; }
 .record-text { max-width: 22rem; color: var(--text-soft); font-size: 0.82rem; line-height: 1.4; overflow-wrap: anywhere; }
 .record-new { margin-top: 0.3rem; padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--brand); color: #fff; font-size: 0.72rem; font-weight: 600; text-shadow: none; }
 .dna-line { margin: 0 0 1rem; color: var(--text-soft); }
@@ -5812,6 +5816,8 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 }
 
 /* --- More movement (js/motion.js) --- */
+.heart-sea { position: fixed; z-index: 60; inset: 0; overflow: hidden; pointer-events: none; }
+.heart-wave { position: absolute; border: 1.5px solid #ff5c86; border-radius: 50%; box-shadow: 0 0 6px #ff5c86, inset 0 0 6px var(--brand); }
 .spark { position: fixed; z-index: 60; border-radius: 50%; pointer-events: none; }
 .shimmer { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
 .shimmer-beam { position: absolute; top: -20%; bottom: -20%; left: 0; width: 9rem; }

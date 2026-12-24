@@ -3,7 +3,7 @@
    order, the small answers of the Play pages and the tier list, rare achievements that shimmer, a climb on the
    scoreboard, two profiles that clash, numbers that changed, a profile that burns off the home page's shelf, a cheevo
    that unlocks, a level up, a finished group of cheevos, a new best, the hunting calendar, Wrapped, a
-   hunter's tabs and number, the bell and the top bar's menu.
+   hunter's tabs and number, the bell and the top bar's menu, the Journey page's DNA, a beaten record, the heart.
    js/app.js calls the ones in window.cheevio.motion; the rest watch what it draws. For visitors whose device asks
    for less movement, nothing here moves. */
 
@@ -64,6 +64,19 @@
     days.at(-1).animate([{ transform: "none", boxShadow: "0 0 0 0 #ff5c86" }, { transform: "scale(1.9)", boxShadow: "0 0 1rem .2rem #ff5c86", offset: 0.35 }, { transform: "none", boxShadow: "0 0 0 0 transparent" }],
       { duration: 1000, delay: CALENDAR_MS + 350 }).currentTime = gone;
   }
+
+  // (Most of it in view first, or on a phone, where it can be taller than the screen, half a screen of it.)
+  const watchStrands = new IntersectionObserver((entries) => entries.filter((entry) => entry.intersectionRatio >= 0.7 || entry.intersectionRect.height > window.innerHeight / 2).forEach(({ target }) => {
+    watchStrands.unobserve(target);
+    shown.add(waiting.get(target));
+    target.classList.remove("to-come");
+    // The strand draws itself, from its first genre to the last, and their numbers come in along with it.
+    const from = target.classList.contains("dna-strand--down") ? "inset(-1rem -1rem 100% -1rem)" : "inset(-1rem 100% -1rem -1rem)";
+    target.animate([{ clipPath: from }, { clipPath: "inset(-1rem)" }], { duration: 1800, easing: "cubic-bezier(.3, .1, .3, 1)", fill: "backwards" });
+    const genres = target.parentElement.querySelectorAll(".dna-genre");
+    genres.forEach((genre, i) => genre.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }],
+      { duration: 350, delay: 150 + 1300 * i / genres.length, easing: EASE, fill: "backwards" }));
+  }), { threshold: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7] });
 
   /** Kept back until it comes into view (css: .to-come, .to-fill), unless it did before. */
   function hold(element, key, className, watcher) {
@@ -146,6 +159,7 @@
       each(CARDS, (card) => { if (!waiting.has(card)) hold(card, cardKey(card), "to-come", watchCards); });
       each(".bar", (bar) => { if (!waiting.has(bar) && parseFloat(bar.firstElementChild?.style.width)) hold(bar, barKey(bar), "to-fill", watchBars); });
       each(".board-podium", raisePodium);
+      each(".dna-strand", (strand) => { if (strand.offsetParent) hold(strand, `dna ${page()}`, "to-come", watchStrands); });   // (the other one is for another screen size)
       each(".social-tabs", raiseTabs);
       each(".hunter-watermark:not(.hunter-watermark--lit)", lightNumber);
       each(".calendar-grid", (grid) => {
@@ -658,5 +672,69 @@
     });
   }
 
-  window.cheevio.motion = { glide, flip, shake, land, spark, burst, climb, clash, roll, burn, unlock, levelUp, finishGroup, ablaze, unwrap, switchTab, ring, turnMenu };
+  // --- A personal record beaten (js/app.js: showJourney) ----------------------------------------------
+
+  const CRACKS = ["0 0, 18% 0, 11% 55%, 0 40%", "18% 0, 42% 0, 35% 60%, 11% 55%", "42% 0, 68% 0, 74% 45%, 35% 60%", "68% 0, 100% 0, 100% 60%, 74% 45%",
+    "0 40%, 11% 55%, 20% 100%, 0 100%", "11% 55%, 35% 60%, 48% 100%, 20% 100%", "35% 60%, 74% 45%, 80% 100%, 48% 100%", "74% 45%, 100% 60%, 100% 100%, 80% 100%"];
+
+  /** The old number (the card's data-was) shakes, cracks and falls apart; the new one drops in. `after`: ms until it begins. */
+  async function smash(card, after) {
+    const value = card.querySelector(".record-value");
+    const mark = card.querySelector(".record-new");
+    const text = value.textContent;
+    const done = () => { value.textContent = text; card.classList.remove("record--beaten"); };   // (the class hides the "New record!" meanwhile)
+    if (reduced.matches) return done();
+    const wait = (ms) => new Promise((then) => setTimeout(then, ms));
+    value.textContent = card.dataset.was;
+    await wait(after);
+    for (const far of [2, 5]) {
+      value.animate([{ transform: "none" }, { transform: `translate(${far}px, -1px)` }, { transform: `translate(${-far}px, 1px)` }, { transform: "none" }], { duration: 90, iterations: 4 });
+      await wait(520);
+    }
+    const pieces = CRACKS.map((shape) => {
+      const piece = make("span", "record-piece", card.dataset.was);
+      piece.style.clipPath = `polygon(${shape})`;
+      return piece;
+    });
+    const whole = make("span", "record-whole", card.dataset.was);   // (unseen: it keeps the room)
+    value.replaceChildren(whole, ...pieces);
+    const apart = (i) => `translate(${(i % 4 - 1.5) * 4}px, ${i < 4 ? -2 : 3}px)`;
+    pieces.forEach((piece, i) => piece.animate([{ transform: "none" }, { transform: apart(i) }], { duration: 220, fill: "forwards" }));
+    await wait(420);
+    pieces.forEach((piece, i) => piece.animate([{ transform: apart(i), opacity: 1 },
+      { transform: `translate(${(i % 4 - 1.5) * 34}px, ${110 + Math.random() * 60}px) rotate(${Math.random() * 160 - 80}deg)`, opacity: 0 }],
+      { duration: 650 + Math.random() * 300, easing: "cubic-bezier(.5, 0, .9, .6)", fill: "forwards" }));
+    await wait(700);
+    done();
+    value.animate([{ transform: "translateY(-120px) scale(1.5)", opacity: 0 }, { transform: "scale(1.08, .8)", opacity: 1, offset: 0.55 }, { transform: "translateY(-10px)", offset: 0.75 }, { transform: "none" }], { duration: 650, easing: "ease-in" });
+    mark?.animate([{ transform: "scale(0)" }, { transform: "scale(0)", offset: 0.7 }, { transform: "scale(1.25)", offset: 0.88 }, { transform: "none" }], 1100);
+    await wait(360);
+    card.animate([{ transform: "none" }, { transform: "translateY(4px)" }, { transform: "translateY(-2px)" }, { transform: "none" }], 200);
+    if (value.isConnected) burst(value, 18, 70, ["#aaaaaa", "#ffffff", "#ff5c86"]);
+  }
+
+  // --- "This is me" (js/app.js: makeMineHeart) ----------------------------------------------------------
+
+  /** The heart beats twice, and a soft wave runs over the page from it. */
+  function heartbeat(heart) {
+    if (reduced.matches) return;
+    heart.animate([{ transform: "none" }, { transform: "scale(1.5)", offset: 0.14 }, { transform: "scale(.95)", offset: 0.3 }, { transform: "scale(1.65)", offset: 0.46 }, { transform: "scale(.96)", offset: 0.68 }, { transform: "none" }],
+      { duration: 900, easing: "ease-out" });
+    const place = heart.getBoundingClientRect();
+    const far = 2 * Math.hypot(window.innerWidth, window.innerHeight);
+    const size = (wide) => ({ width: `${wide}px`, height: `${wide}px`, margin: `${-wide / 2}px` });   // (not scaled: its line stays thin)
+    const sea = make("div", "heart-sea");
+    for (const delay of [120, 420]) {
+      const wave = make("i", "heart-wave");
+      Object.assign(wave.style, { left: `${place.x + place.width / 2}px`, top: `${place.y + place.height / 2}px` });
+      sea.appendChild(wave);
+      wave.animate([{ ...size(16), opacity: 0 }, { ...size(50), opacity: 0.9, offset: 0.06 }, { ...size(far), opacity: 0 }], { duration: 1600, delay, easing: "cubic-bezier(.2, .6, .5, 1)", fill: "both" });
+    }
+    document.body.appendChild(sea);
+    setTimeout(() => sea.remove(), 2100);
+    app.querySelectorAll(".stats > .stat").forEach((card, i) => card.animate([{ transform: "none" }, { transform: "translateY(5px)", borderColor: "#ff5c86" }, { transform: "none" }],
+      { duration: 420, delay: 330 + i * 80 }));
+  }
+
+  window.cheevio.motion = { heartbeat, smash, glide, flip, shake, land, spark, burst, climb, clash, roll, burn, unlock, levelUp, finishGroup, ablaze, unwrap, switchTab, ring, turnMenu };
 })();
