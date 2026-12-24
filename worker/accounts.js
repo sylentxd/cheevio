@@ -1178,7 +1178,7 @@ export class Accounts extends DurableObject {
     return {
       exported: now,
       account: { name: account.name, number: account.number ?? null, created: account.created, password: Boolean(account.password),
-        renamed: account.renamed || null, badge: account.badge || "", banner: account.banner || "", steamShow: account.steam_show || "friends",
+        renamed: account.renamed || null, badge: account.badge || "", banner: account.banner || "", xmasLightsOff: Boolean(account.lights_off), steamShow: account.steam_show || "friends",
         showOnline: !account.hide_online, notificationsOff: mutedOf(account), steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "" } : null,
         showcase: parse(account.showcase, []), favorites: parse(account.favorites, []), hunts: parse(account.hunts, []),
         perfectsShow: parse(account.perfects_show, null), layout: parse(account.layout, null) },

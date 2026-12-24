@@ -4696,12 +4696,33 @@
     ["sunset", "Sunset", "#4a1a10", "#2a0a2e", "#ff7a3d", "#ff9fe0"], ["steel", "Steel", "#2a2f36", "#0b0c0e", "#a9b3c2", "#f1f4f8"],
     ["sakura", "Sakura", "#3e1a2e", "#120810", "#ff8cc6", "#ffe0f0"], ["deep-sea", "Deep sea", "#04283a", "#01060d", "#1aa0c8", "#9ff0ff"],
     ["mint", "Mint", "#0d3a2e", "#04110d", "#3ee6b0", "#c8ffee"], ["mono", "Mono", "#1d1d1f", "#050506", "#d8d8d8", "#ffffff"],
+    ["frost", "Frost: only for people who joined in December 2026", "#0f4a7d", "#071a38", "#3b82c4", "#bfe6ff"],   // (moves, with an icy name: css)
   ];
+  /** Joined in December 2026 (UTC): the "Xmas 2026" badge, the Frost banner and the Xmas lights (worker/social.js checks it too). */
+  const xmasHunter = (created) => created >= Date.UTC(2026, 11, 1) / 1000 && created < Date.UTC(2027, 0, 1) / 1000;
+  const SNOWFLAKE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">'
+    + '<path d="M12 2v20M3.300 7l17.400 10M20.700 7 3.300 17M9 3.500l3 3 3-3M9 20.500l3-3 3 3"/></svg>';
+
+  /** Snow over a banner for a few seconds (the "Xmas 2026" badge, clicked). */
+  function snowOver(banner) {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || banner.querySelector(".banner-flake")) return;
+    for (let i = 0; i < 46; i++) {
+      const flake = make("span", "banner-flake", "❄•❅•"[i % 4]);
+      flake.setAttribute("aria-hidden", "true");
+      flake.style.left = `${Math.random() * 100}%`;
+      flake.style.fontSize = `${0.45 + Math.random() * 0.8}rem`;
+      banner.appendChild(flake);
+      flake.animate([{ transform: "none", opacity: 0 }, { opacity: 0.9, offset: 0.15 }, { opacity: 0.9, offset: 0.8 },
+        { transform: `translate(${Math.random() * 90 - 45}px, ${banner.offsetHeight + 30}px) rotate(${Math.random() * 300}deg)`, opacity: 0 }],
+      { duration: 2200 + Math.random() * 2000, delay: Math.random() * 900, fill: "both" }).onfinish = () => flake.remove();
+    }
+  }
 
   /** Colour a banner with one of BANNERS (black when it's none of them). */
   function paintBanner(banner, id) {
     const found = BANNERS.find(([key]) => key === (id || "")) ?? BANNERS[0];
     banner.classList.add("social-banner--colour");
+    banner.classList.toggle("social-banner--frost", found[0] === "frost");
     banner.style.setProperty("--banner-a", found[2]);   // (our own colours)
     banner.style.setProperty("--banner-b", found[3]);
     banner.style.setProperty("--number-a", found[4]);
@@ -4720,6 +4741,7 @@
       button.style.setProperty("--banner-a", from);   // (the banner's own colours, ringed in its number's)
       button.style.setProperty("--banner-b", to);
       button.style.setProperty("--ring", accent);
+      if (id === "frost") { button.classList.add("banner-swatch--frost"); button.innerHTML = SNOWFLAKE; }   // our own SVG
       button.addEventListener("click", async () => {
         const before = profile.banner || "";
         paintBanner(banner, id);
@@ -4735,7 +4757,45 @@
       });
       return button;
     };
-    row.append(...BANNERS.map(swatch), status);
+    const theirs = BANNERS.filter(([id]) => id !== "frost");
+    if (xmasHunter(profile.created)) theirs.unshift(BANNERS.find(([id]) => id === "frost"));
+    row.append(...theirs.map(swatch), status);
+    return row;
+  }
+
+  /** The things on a banner to turn on or off, each a tile (the Xmas lights, so far): seen at once, kept with your account. */
+  function makeBannerElements(banner, profile) {
+    const row = make("div", "banner-elements");
+    const status = make("span", "hunter-edit-status");
+    status.setAttribute("role", "status");
+    const NOTE = "Only for people who joined in December 2026.";
+    const tile = make("button", "banner-element");
+    tile.type = "button";
+    const state = make("b", "");
+    const words = make("span", "", "Xmas lights ");
+    words.appendChild(state);
+    tile.append(make("i", "banner-element-lights"), words);
+    const draw = () => {
+      tile.setAttribute("aria-pressed", String(profile.lights));
+      state.textContent = profile.lights ? "On" : "Off";
+      banner.classList.toggle("social-banner--lights", profile.lights);
+    };
+    tile.addEventListener("click", async () => {
+      const before = profile.lights;
+      profile.lights = !before;
+      draw();
+      tile.disabled = true;
+      status.textContent = NOTE;
+      try { profile.lights = (await api.account("lights", { on: !before })).lights; } catch (error) {
+        profile.lights = before;
+        status.textContent = error.message;
+      }
+      tile.disabled = false;
+      draw();
+    });
+    status.textContent = NOTE;
+    draw();
+    row.append(tile, status);
     return row;
   }
 
@@ -5361,6 +5421,7 @@
     // the top right; behind it all their number (the order they joined in), huge and outlined, like on a jersey's back.
     const banner = make("header", "social-banner");
     paintBanner(banner, profile.banner);
+    banner.classList.toggle("social-banner--lights", Boolean(profile.lights));
     const digits = String(profile.number).length;
     const watermark = make("span", `hunter-watermark${digits === 1 ? " hunter-watermark--one" : ""}`, String(profile.number));
     watermark.setAttribute("aria-hidden", "true");
@@ -5396,6 +5457,15 @@
         const og = make("span", "social-badge social-badge--og", "OG Hunter");
         og.title = `One of Cheevio's first ${format.number(OG_LAST)} hunters`;
         badges.appendChild(og);
+      }
+      if (xmasHunter(profile.created)) {
+        const xmas = make("button", "social-badge social-badge--xmas");
+        xmas.type = "button";
+        xmas.innerHTML = SNOWFLAKE;   // our own SVG
+        xmas.append("Xmas 2026");
+        xmas.title = "Joined Cheevio in December 2026. Click for snow";
+        xmas.addEventListener("click", () => snowOver(banner));
+        badges.appendChild(xmas);
       }
       if (profile.badge === "vip") {
         const vip = make("span", "social-badge social-badge--vip", "★ Friend of Cheevio");
@@ -5620,6 +5690,7 @@
       part("Name", "div", nameForm, nameStatus);
 
       part("Banner", "div", makeBannerSwatches(banner, profile));
+      if (typeof profile.lights === "boolean") part("Elements", "div", makeBannerElements(banner, profile));   // (an xmasHunter's)
 
       if (steam) {
         const row = make("div", "hunter-edit-choices");

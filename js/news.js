@@ -5,6 +5,7 @@
 
 window.cheevio.news = [
   ["2026-12-24", [
+    ["New", "Xmas 2026", "Joined Cheevio in December 2026? Your profile has a badge, Christmas lights and a moving banner nobody else can get. Look under Edit.", ""],
     ["New", "Campfire", "A calm page to leave open: a fire, rain or snow, and a sleeping flame. Turn the sound on.", "?campfire"],
     ["New", "What's new", "This page. A dot in the menu tells you when something changed.", ""],
     ["New", "Who made this", "Hello from the person behind Cheevio.", "?about"],

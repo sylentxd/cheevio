@@ -5995,3 +5995,41 @@ html.is-clashing { overflow-x: clip; }
   .campfire-flame { left: 0.6rem; width: 6rem; }
   .campfire-words { left: 0; translate: none; }
 }
+
+/* For people who joined in December 2026 (js/app.js: xmasHunter): the badge, the lights and the Frost banner. */
+.social-badge--xmas { border-color: rgba(150, 210, 255, 0.55); background: linear-gradient(100deg, rgba(80, 150, 255, 0.22), rgba(200, 235, 255, 0.12));
+  color: #cfeaff; font-family: inherit; font-weight: 600; cursor: pointer; }
+.social-badge--xmas:hover, .social-badge--xmas:focus-visible { border-color: #cfeaff; }
+.social-badge--xmas svg { width: 0.95em; height: 0.95em; }
+.banner-flake { position: absolute; z-index: 2; top: -1rem; color: #e6f4ff; line-height: 1; pointer-events: none; }
+.social-banner--lights::before { content: ""; position: absolute; z-index: 1; inset: 0 0 auto; height: 28px;
+  background: url("../assets/christmas/lights.svg") 0 -3px / 140px 28px repeat-x; pointer-events: none; }
+.social-banner--lights .hunter-head { padding-top: 2.5rem; }
+.social-banner.social-banner--frost { border-color: rgba(140, 205, 255, 0.45); background: #061226; box-shadow: 0 0 28px rgba(90, 170, 255, 0.14); }
+.social-banner.social-banner--frost::after { inset: 0 auto 0 0; width: 300%; opacity: 0.62; animation: banner-frost 24s linear infinite;
+  background: linear-gradient(100deg, #071a38 0%, #0f4a7d 14%, #1b8aa6 25%, #1a3f86 38%, #071a38 50%, #0f4a7d 64%, #1b8aa6 75%, #1a3f86 88%, #071a38 100%); }
+@keyframes banner-frost { to { transform: translateX(-50%); } }
+.social-banner--frost .social-name { background: linear-gradient(180deg, #fff 20%, #bfe4ff 60%, #7dbdf2); -webkit-background-clip: text; background-clip: text;
+  color: transparent; text-shadow: none; filter: drop-shadow(0 0 12px rgba(120, 190, 255, 0.35)); }
+.social-banner--frost :is(.social-meta, .social-meta span, .social-number) { color: #d5e8fa; }
+.social-banner--frost .social-number strong { color: #fff; }
+.social-banner--frost .social-meta .social-meta-number strong { color: #a9dcff; }
+.social-banner--frost .social-badge:not(.social-badge--xmas) { background: rgba(3, 10, 24, 0.7); }
+.banner-swatch--frost { display: inline-grid; place-items: center; color: #eaf6ff; animation: swatch-frost 6s linear infinite;
+  background: linear-gradient(100deg, #0f4a7d, #1b8aa6, #1a3f86, #0f4a7d) 0 0 / 300% 100%; }
+.banner-swatch--frost svg { width: 60%; height: 60%; }
+@keyframes swatch-frost { to { background-position: 150% 0; } }
+.banner-elements { display: grid; justify-items: start; gap: 0.5rem; }
+.banner-element { display: grid; gap: 0.35rem; width: 10.5rem; padding: 0.4rem 0.4rem 0.5rem; border: 1px solid var(--line); border-radius: 0.8rem;
+  background: #0b0b0d; color: var(--text-soft); font: inherit; font-size: 0.8rem; text-align: left; cursor: pointer; }
+.banner-element:hover { border-color: var(--line-hover); }
+.banner-element span { display: flex; justify-content: space-between; padding: 0 0.25rem; }
+.banner-element b { color: var(--text-muted); font-weight: 600; }
+.banner-element-lights { height: 2.6rem; border-radius: 0.5rem; opacity: 0.35; transition: opacity 0.2s;
+  background: url("../assets/christmas/lights.svg") 0 -3px / 140px 28px repeat-x, linear-gradient(120deg, #161618, #030304); }
+.banner-element[aria-pressed="true"] { border-color: #7dbdf2; color: var(--text); }
+.banner-element[aria-pressed="true"] b { color: #a9dcff; }
+.banner-element[aria-pressed="true"] .banner-element-lights { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .social-banner.social-banner--frost::after, .banner-swatch--frost { animation: none; }
+}

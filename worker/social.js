@@ -73,7 +73,8 @@
      alerts-mute { muted }          → { muted }   the kinds of notification you don't want (ALERT_GROUPS): not listed, not counted
      here     {}                    → { alerts }   how many new notifications; they have Cheevio open, on any page (asked once a minute): their online status
      online   { show }              → { online }   show their online status on their profile, or not (nothing is kept then)
-     banner   { id }                → { banner }   the profile banner's colours (one of BANNERS; "": black)
+     banner   { id }                → { banner }   the profile banner's colours (one of BANNERS, or "frost" for an xmasHunter; "": black)
+     lights   { on }                → { lights }   the Xmas lights on the profile's banner (on unless turned off; an xmasHunter's only)
      steam-code { steamid }         → { code, steamid }   (cheevio.js turns the profile link into the steamid)
      steam-verify {}                → { steam }           the code found in that profile's summary
      steam-unlink {}                → {}
@@ -157,6 +158,8 @@ export const SHOWCASE = 6;
 // The banner colours an account can pick (js/app.js: BANNERS has the colours themselves).
 const BANNERS = ["crimson", "ember", "gold", "forest", "teal", "ocean", "violet", "plum", "slate", "midnight", "aurora", "dusk",
   "rose", "copper", "lime", "ice", "blood-moon", "toxic", "sunset", "steel", "sakura", "deep-sea", "mint", "mono"];
+/** Joined in December 2026 (UTC): the "Xmas 2026" badge, the Frost banner and the Xmas lights are theirs only (js/app.js has it too). */
+const xmasHunter = (created) => created >= Date.UTC(2026, 11, 1) / 1000 && created < Date.UTC(2027, 0, 1) / 1000;
 const COMMENT_MAX = 280;              // characters, in a guestbook (js/app.js has both)
 const ACH_COMMENT_MAX = 600;          // characters, under an achievement (tips take more words)
 const MENTIONS_MAX = 5;               // @names told in one comment
@@ -305,7 +308,7 @@ export function socialTables(sql) {
     // The Cheevio level's own parts (cheevio.js works out the Steam-side ones): playtime since the level
     // existed (xp_last: the library's minutes at the last look, the baseline), the visit streak, GGs given.
     ["xp_play", "INTEGER"], ["xp_last", "INTEGER"], ["xp_visit", "INTEGER"], ["xp_visit_day", "INTEGER"],
-    ["xp_streak", "INTEGER"], ["xp_gg", "INTEGER"], ["xp_gg_day", "INTEGER"]]) {
+    ["xp_streak", "INTEGER"], ["xp_gg", "INTEGER"], ["xp_gg_day", "INTEGER"], ["lights_off", "INTEGER"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
       sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
     }
@@ -473,7 +476,7 @@ const gameId = (value) => { const id = Number(value); return Number.isInteger(id
 
 const PUBLIC_ACTIONS = ["profile", "people", "by-steam", "gg-list", "who-online", "ach-comments", "ach-counts", "comments-older", "hunt-notes"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
-  "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "here", "online",
+  "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "lights", "here", "online",
   "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show",
   "board-hide", "hunt-add", "hunt-remove", "hunt-wants", "perfects-show",
   "ach-comment", "ach-comment-edit", "ach-comment-delete", "ach-comment-react", "comment-report",
@@ -560,9 +563,15 @@ export const socialMethods = {
       case "comment-react": return this.reactComment(me, body, now);
       case "showcase": return this.setShowcase(me, body);
       case "banner": {
-        const banner = BANNERS.includes(String(body.id)) ? String(body.id) : "";
+        const id = String(body.id);
+        const banner = BANNERS.includes(id) || (id === "frost" && xmasHunter(me.created)) ? id : "";
         this.sql.exec("UPDATE accounts SET banner = ? WHERE id = ?", banner, me.id);
         return { body: { banner } };
+      }
+      case "lights": {
+        if (!xmasHunter(me.created)) return { status: 403, body: { error: "The Xmas lights are only for people who joined in December 2026." } };
+        this.sql.exec("UPDATE accounts SET lights_off = ? WHERE id = ?", body.on ? 0 : 1, me.id);
+        return { body: { lights: Boolean(body.on) } };
       }
       case "here": return this.noteHere(me, now);
       case "online": {
@@ -1191,7 +1200,7 @@ export const socialMethods = {
     const hidden = (id) => me?.id !== row.id && Boolean(layout?.off.includes(id));
     return { body: {
       profile: { ...this.card(row, me), ...(me?.id === row.id ? { steamShow: row.steam_show || "friends" } : {}), created: row.created, layout, unlocked, showcase: JSON.parse(row.showcase || "[]"),
-        badge: row.badge || "", banner: row.banner || "", online: this.onlineOf(row, me, now),
+        badge: row.badge || "", banner: row.banner || "", ...(xmasHunter(row.created) ? { lights: !row.lights_off } : {}), online: this.onlineOf(row, me, now),
         steam: row.steamid && steamShown ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
         // (The Cheevio level only where their Steam side shows: its parts count Steam things.)
         ...(steamShown ? { xp: this.xpOf(row, unlocked) } : {}),
