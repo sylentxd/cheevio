@@ -1032,13 +1032,53 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .player-links > *:first-child:focus-visible .action-label { transform: translateY(0); }
 .player-links .refresh { gap: 0.6rem; }
 @media (hover: none), (pointer: coarse) { .player-links > *:is(:hover, :focus-visible) .action-label { transform: none; } }   /* (a tapped one keeps its words where they are) */
-/* Phones: three links, the rest under "More" (js/app.js: makePlayerHeader). */
-.player-links > .player-more { display: none; }
-@media (max-width: 700px) {
-  .player-links > .player-more { display: inline-flex; min-width: 1.6rem; justify-content: center; color: var(--text); font-size: 1.1rem; line-height: 1; }
-  .player-links:not(.player-links--open) .wrapped-year { display: none; }
-  .player-links:has(> .player-more):not(.player-links--open) > :not(.player-more, .refresh, .player-action--wrapped, .player-action--share, .player-action--compare) { display: none; }
+/* "Show more" (js/app.js: makePlayerHeader): the other links in a box under it, with their words. */
+.player-more-button::after { content: ""; width: 0.36em; height: 0.36em; margin: -0.2em 0.1em 0 0.45em; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform 0.2s; }
+.player-more-button { display: inline-flex; align-items: center; }
+.player-more-button[aria-expanded="true"] { color: var(--text); }
+.player-more-button[aria-expanded="true"]::after { margin-top: 0.15em; transform: rotate(225deg); }
+.player-menu {
+  position: absolute; left: -0.6rem; top: calc(100% + 0.6rem); z-index: 35; display: grid; min-width: 12.5rem; padding: 0.35rem;
+  border: 1px solid var(--line-hover); border-radius: 12px; background: #0d0d0d; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
 }
+.player-menu[hidden] { display: none; }
+.player-links .player-menu > * { display: flex; align-items: center; gap: 0.7rem; padding: 0.5rem 0.7rem; border-radius: 8px; color: var(--text-soft); font-size: 0.86rem; text-align: left; }
+.player-links .player-menu > *:is(:hover, :focus-visible) { background: #1b1b1b; color: var(--text); }
+.player-links .player-menu .player-action--wrapped { color: #ff5c86; }
+.player-menu > .player-action--wrapped::before { width: 1.1em; text-align: center; content: "\2605"; }
+.player-links .player-menu svg { flex: none; width: 1.1em; height: 1.1em; }
+.player-links .player-menu .action-label, .player-links .player-menu > *:is(:hover, :focus-visible) .action-label { position: static; max-width: none; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font-size: inherit; opacity: 1; transform: none; pointer-events: auto; }
+.player-links .player-menu .action-hint { display: none; }
+@media (max-width: 700px) { .player-links { position: relative; } .player-links > .player-more { position: static; } .player-menu { left: 0; } }
+/* A profile's row of jumps (js/app.js: makeJumps): it stays under the top bar. */
+.jumps { position: sticky; top: var(--strip, 0px); z-index: 30; margin: 1rem 0 0; padding: 0.5rem 0; background: #000; box-shadow: 0 0 0 100vmax #000; clip-path: inset(0 -100vmax); }
+.jumps[hidden] { display: none; }
+.jumps-line { display: flex; gap: 0.3rem; overflow-x: auto; scrollbar-width: none; position: relative; }
+.jumps-line::-webkit-scrollbar { display: none; }
+.jump { flex: none; padding: 0.4rem 0.85rem; border: 0; border-radius: 999px; background: none; color: var(--text-muted); font: inherit; font-size: 0.84rem; white-space: nowrap; cursor: pointer; transition: color 0.2s, background-color 0.2s; }
+.jump[hidden] { display: none; }
+.jump:is(:hover, :focus-visible) { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+.jump[aria-current] { color: #fff; background: #222225; }
+.in-app .jumps { top: var(--app-title-h); }
+@media (max-width: 1060px) {
+  html:not(.in-app) .jumps { top: 6.5rem; transition: top 0.25s ease; }
+  html:not(.in-app):has(.topbar--away) .jumps { top: 0; }
+}
+/* "Where do I find my link?" on the home page. */
+.link-help { margin-top: 0.9rem; font-size: 0.88rem; }
+.link-help summary { display: inline-block; color: var(--text-soft); text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; list-style: none; }
+.link-help summary::-webkit-details-marker { display: none; }
+.link-help summary:hover { color: var(--text); }
+.link-help-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; margin: 0.8rem 0 0; padding: 0; list-style: none; counter-reset: step; text-align: left; }
+.link-help-steps li { counter-increment: step; padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.link-help-steps li::before { content: counter(step); display: grid; place-items: center; width: 1.5rem; height: 1.5rem; margin-bottom: 0.55rem; border-radius: 50%; background: rgba(224, 36, 94, 0.18); color: #ff5c86; font-size: 0.8rem; font-weight: 600; }
+.link-help-steps strong { display: block; margin-bottom: 0.15rem; }
+.link-help-steps span { color: var(--text-soft); font-size: 0.82rem; line-height: 1.45; }
+.link-help-phone { margin: 0.7rem 0 0; color: var(--text-muted); font-size: 0.82rem; }
+.link-help-phone a { color: var(--text-soft); }
+.link-help-phone { display: none; }
+@media (max-width: 700px) { .link-help-steps { display: none; } .link-help-phone { display: block; line-height: 1.5; } }   /* (no Steam app or right-click there) */
+@media (prefers-reduced-motion: reduce) { html .jumps, .jump, .player-more-button::after { transition: none !important; } }
 @media (hover: none), (pointer: coarse) {
   .player-links .action-label { position: static; transform: none; opacity: 1; pointer-events: auto;
     background: none; border: 0; border-radius: 0; padding: 0; box-shadow: none; font-size: inherit; color: inherit; }

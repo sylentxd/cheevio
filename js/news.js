@@ -5,6 +5,10 @@
 
 window.cheevio.news = [
   ["2026-12-25", [
+    ["Fixed", "The menu works for everyone", "Without a ♡ profile, a click in the side menu didn't open the page. Now it does.", "./"],
+    ["New", "Jump around a profile", "A row that stays at the top of a profile takes you to each part: unlocks, calendar, all games and more.", "mine:"],
+    ["Better", "Fewer icons on a profile", "Under the name are only the links you use most. The rest is under Show more, with words.", "mine:"],
+    ["Better", "Easier to start", "New here? The main page shows you where to find your Steam profile link.", "./"],
     ["Better", "A smaller footer", "The bottom of the page is one line now, with a round button to report an issue. Made by Sylent opens a page about me, with a new look.", "?about"],
     ["New", "Friends online", "Sign in and the button by the bell shows which of your Cheevio friends are online. Press + in it to add one by name.", "./"],
     ["New", "A side menu", "On a computer the menu is now on the left, with the search on top. The three lines make it small.", "./"],

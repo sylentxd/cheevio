@@ -7588,22 +7588,24 @@
 
   // --- The home page's extras -------------------------------------------------------------------------------
 
-  // The search box's placeholder, a different example every few seconds while it's empty: the three ways in.
-  const PLACEHOLDERS = ["Profile link, id/name or SteamID64", "steamcommunity.com/id/yourname", "76561198012345678",
-    "steamcommunity.com/profiles/76561198…", "custom name"];
-  function rotatePlaceholder(input) {
-    let at = 0;
-    const timer = setInterval(() => {
-      if (!input.isConnected) return clearInterval(timer);
-      if (input.value) return;
-      at = (at + 1) % PLACEHOLDERS.length;
-      input.placeholder = PLACEHOLDERS[at];
-    }, 3500);
-  }
-
   /** A Steam profile in some text: a profile link (id or profiles, or s.team), or a SteamID64. */
   const looksLikeProfile = (text) => /^(https?:\/\/)?(www\.)?(steamcommunity\.com\/(id|profiles)\/[^\s/]+|s\.team\/p\/\S+)/i.test(text)
     || /^7656119\d{10}$/.test(text);
+
+  /** "Where do I find my link?" under the search box: three steps, opened by a click. */
+  function makeLinkHelp() {
+    const help = make("details", "link-help"), steps = make("ol", "link-help-steps");
+    for (const [title, text] of [["Open your Steam profile", "In Steam, point at your name at the top and click Profile."],
+      ["Copy its link", "Right-click an empty spot on the page and pick Copy Page URL."], ["Paste it here", "Put it in the box above and press Hunt!"]]) {
+      const step = make("li");
+      step.append(make("strong", "", title), make("span", "", text));
+      steps.appendChild(step);
+    }
+    const phone = make("p", "link-help-phone", "Open your profile on steamcommunity.com, copy the address at the top of the browser, and paste it in the box above. ");
+    phone.appendChild(makeLink("", "https://steamcommunity.com/my/profile", "Open my Steam profile ↗"));
+    help.append(make("summary", "", "Where do I find my link?"), steps, phone);
+    return help;
+  }
 
   /**
    * Under the search box while it's in use and empty: "Paste a Steam link", which reads the clipboard (the browser
@@ -7900,7 +7902,7 @@
     form.innerHTML = `
       <label class="sr-only" for="home-profile">Steam profile link or custom name</label>
       <input id="home-profile" name="profile" type="text" autocomplete="off" spellcheck="false"
-             placeholder="Profile link, id/name or SteamID64">
+             placeholder="Paste your Steam profile link">
       <button class="button button--hunt" type="submit" title="Show their achievements">
         <span class="hunt-go-text">Hunt!</span>
         <span class="hunt-go-spark hunt-go-spark--1" aria-hidden="true">✦</span>
@@ -7914,7 +7916,7 @@
     hero.appendChild(searchRow);
     const paste = makePasteHint(form);
     if (paste) hero.appendChild(paste);
-    rotatePlaceholder(form.elements.profile);
+    if (!myProfile()) hero.appendChild(makeLinkHelp());   // (with a ♡ profile you know where it is)
     hero.appendChild(makeLookups("lookups--home"));
 
     const recent = makeRecent();
@@ -10544,7 +10546,7 @@
     form.innerHTML = `
       <label class="sr-only" for="why-profile">Steam profile link or custom name</label>
       <input id="why-profile" name="profile" type="text" autocomplete="off" spellcheck="false"
-             placeholder="Profile link, id/name or SteamID64">
+             placeholder="Paste your Steam profile link">
       <button class="button why-go-button" type="submit" title="Show their achievements">Start hunting</button>`;
     wireSearch(form);
     start.classList.add("why-go--start");
@@ -13965,7 +13967,9 @@
     const hunt = makeHuntSection();
     const games = makeGamesSection(profile);
     const isMine = makeMineQuestion(profile, header);
-    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, status, added, askVote, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, games.section);
+    const jumps = makeJumps([[header, "Top"], [playing, "Most played"], [spotlight, "Perfect games"], [highlights, "Unlocks"], [calendar, "Calendar"],
+      [nearly, "Closest to perfect"], [hunt.section, "Hunt next"], [games.section, "All games"]]);
+    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, jumps.row, status, added, askVote, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, games.section);
     fadeIn(app);
 
     const render = () => {
@@ -13998,6 +14002,7 @@
       games.render(summaries);
       updateShareButton(shareButton, profile);
       refresh.update();
+      jumps.update();
     };
     render();
     const redraw = throttled(render);
@@ -14013,6 +14018,53 @@
     document.addEventListener("companion-hunts", starsCame);
     viewTimer = setInterval(refresh.update, 1000);   // the countdown and "Updated … ago"
     wishlistDeal(profile).then((deal) => { if (deal && onPlayerPage()) hunt.setWish({ ...deal, steamid: profile.steamid, name: profile.name }); });
+  }
+
+  /**
+   * A row that stays at the top of a profile: a jump to each of its parts [[element, name]] that has something in it, the one
+   * you're at lit up. update(): the parts filled in again.
+   */
+  function makeJumps(parts) {
+    const row = make("nav", "jumps"), line = make("div", "jumps-line");
+    row.setAttribute("aria-label", "Parts of this page");
+    row.appendChild(line);
+    const buttons = parts.map(([part, name]) => {
+      const button = make("button", "jump", name);
+      button.type = "button";
+      button.addEventListener("click", () => {
+        const top = part.getBoundingClientRect().top, small = window.matchMedia("(max-width: 1060px)").matches && !document.documentElement.classList.contains("in-app");
+        // (Under what will be there: on phones the top bar slides away on the way down, and comes back on the way up.)
+        const bar = !small ? parseFloat(getComputedStyle(row).top) || 0 : top > row.getBoundingClientRect().bottom + 40 ? 0 : document.querySelector(".topbar").offsetHeight;
+        const y = part === parts[0][0] ? 0 : top + window.scrollY - row.offsetHeight - bar - 16;
+        window.scrollTo({ top: y, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      });
+      return button;
+    });
+    line.append(...buttons);
+    let at = null;
+    const light = () => {
+      const from = row.getBoundingClientRect().bottom + 40;
+      const shown = parts.map(([part], i) => [part, buttons[i]]).filter(([, button]) => !button.hidden);
+      const end = window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      const now = (end ? shown.at(-1) : shown.filter(([part], i) => !i || part.getBoundingClientRect().top <= from).at(-1))?.[1];
+      if (now === at) return;
+      at?.removeAttribute("aria-current");
+      at = now;
+      at?.setAttribute("aria-current", "true");
+      if (at) line.scrollTo({ left: at.offsetLeft - (line.clientWidth - at.offsetWidth) / 2, behavior: "smooth" });   // (phones: the row slides along)
+    };
+    let waiting = false;
+    const onScroll = () => {
+      if (!row.isConnected) return window.removeEventListener("scroll", onScroll);
+      if (!waiting) { waiting = true; requestAnimationFrame(() => { waiting = false; light(); }); }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    const update = () => {
+      parts.forEach(([part], i) => { buttons[i].hidden = !part.isConnected || !part.offsetHeight; });
+      row.hidden = buttons.filter((button) => !button.hidden).length < 4;
+      if (!row.hidden) light();
+    };
+    return { row, update };
   }
 
   // --- Wishlist deal (from Dealium) -------------------------------------------------------------------
@@ -14499,18 +14551,29 @@
     steamLink.title = "Steam profile";
     links.append(steamLink, ...actions);
     [...links.children].forEach(iconizeAction);
-    // Phones: Wrapped, Share, Compare and Refresh stay, the rest is under "More" (css).
-    if (actions.length > 1) {
-      const more = make("button", "player-action player-more", "⋯");
+    // Steam, Cheevio (showCheevioOwner), Copy link, Share, Compare, Challenge and Refresh stay; the rest, with its words, is under "Show more".
+    const rest = [...links.children].filter((link) => !link.matches(".player-steam, .refresh, .player-action--share, .player-action--compare, .player-action--copy"));
+    const copy = links.querySelector(":scope > .player-action--copy:not(.player-action--challenge)");
+    if (copy) steamLink.after(copy);
+    if (rest.length) {
+      const box = make("span", "player-more"), more = make("button", "player-action player-more-button", "Show more"), menu = make("span", "player-menu");
       more.type = "button";
-      more.setAttribute("aria-label", "More links");
       more.setAttribute("aria-expanded", "false");
-      more.addEventListener("click", () => {
-        const open = links.classList.toggle("player-links--open");
-        more.setAttribute("aria-expanded", String(open));
-      });
+      menu.hidden = true;
+      menu.append(...rest);
+      box.append(more, menu);
+      const show = (open) => { menu.hidden = !open; more.setAttribute("aria-expanded", String(open)); };
+      more.addEventListener("click", () => show(menu.hidden));
+      menu.addEventListener("click", (event) => { if (event.target.closest("a, button")) show(false); });
+      box.addEventListener("focusout", (event) => { if (event.relatedTarget && !box.contains(event.relatedTarget)) show(false); });
+      box.addEventListener("keydown", (event) => { if (event.key === "Escape" && !menu.hidden) { show(false); more.focus(); } });
+      const outside = (event) => {
+        if (!box.isConnected) document.removeEventListener("pointerdown", outside);
+        else if (!box.contains(event.target)) show(false);
+      };
+      document.addEventListener("pointerdown", outside);
       const refresh = links.querySelector(".refresh");
-      if (refresh) refresh.before(more); else links.appendChild(more);
+      if (refresh) refresh.before(box); else links.appendChild(box);
     }
     text.appendChild(links);
     header.appendChild(text);

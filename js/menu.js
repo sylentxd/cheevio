@@ -30,7 +30,8 @@
     new ResizeObserver(() => root.style.setProperty("--pill", `${pill.offsetWidth / parseFloat(getComputedStyle(root).fontSize)}rem`)).observe(pill);
 
     const mineLink = el("a", "topbar-nav side-mine"), face = el("img", "side-mine-face"), box = el("section", "side-close");
-    face.alt = ""; mineLink.dataset.nav = ""; mineLink.append(face, "My stats"); mineLink.hidden = box.hidden = true;
+    face.alt = ""; mineLink.href = "./"; mineLink.dataset.nav = "";   // (an address from the start: app.js reads every menu link's)
+    mineLink.append(face, "My stats"); mineLink.hidden = box.hidden = true;
     box.setAttribute("aria-label", "Closest to perfect");
     bar.querySelector(".logo").after(mineLink); bar.append(box); say();
 
