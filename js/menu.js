@@ -1,6 +1,6 @@
 /* Cheevio: menu.js
    The side menu's own parts (css/menu.css): the button that shrinks it, "My stats", the games closest to perfect, your
-   Cheevio friends, your people, the dot on Play; and on the main page "Keep hunting" and "Show all". All from what this
+   people, the dot on Play; the Friends button in the top bar; and on the main page "Keep hunting" and "Show all". All from what this
    browser has saved, but the friends: signed in, asked every FRIENDS_SECONDS while the page is in view. In the head, so a small menu starts small. */
 
 (() => {
@@ -87,10 +87,11 @@
     }
     /**
      * Your Cheevio friends: requests waiting on you first, then who's online (a green dot), then the others with when they
-     * were last here (nothing for one who hides it). "+" asks someone by their Cheevio name. Signed out: a link to sign in.
+     * were last here (nothing for one who hides it). "+" asks someone by their Cheevio name. In a box under the top bar's
+     * Friends button (signed in only), which has how many are online on it.
      */
     const FRIENDS_SECONDS = 120, OLD_SECONDS = 20;   // (OLD: coming back to the tab asks again only when the list is older than this)
-    const friends = el("section", "side-close side-friends"), friendsHead = el("div", "side-friends-head"), friendsName = el("a", "side-close-title", "Friends"),
+    const friends = el("section", "friends-box"), friendsHead = el("div", "side-friends-head"), friendsName = el("a", "side-close-title", "Friends"),
       friendsOnline = el("span", "side-friends-online"), adding = el("button", "side-friends-add"), form = el("form", "side-friends-form"), field = el("input", "side-friends-field"),
       ask = el("button", "side-friends-ask", "Ask"), said = el("p", "side-people-none side-friends-said"), rows = el("ul", "side-friends-list");
     friends.setAttribute("aria-label", "Friends");
@@ -101,12 +102,17 @@
     Object.assign(field, { type: "text", placeholder: "Their Cheevio name", maxLength: 40, autocomplete: "off", spellcheck: false });
     field.setAttribute("aria-label", "Their Cheevio name");
     ask.type = "submit"; form.hidden = said.hidden = true; said.setAttribute("role", "status");
-    form.append(field, ask); friendsHead.append(friendsName, friendsOnline, adding); friends.append(friendsHead, form, said, rows); bar.append(friends);
-    // The small menu: how many are online, as its other counts at the foot.
-    const friendsMini = el("a", "side-friends-mini"), miniCount = el("span", "side-friends-count");
-    friendsMini.dataset.nav = "";
+    form.append(field, ask); friendsHead.append(friendsName, friendsOnline, adding); friends.append(friendsHead, form, said, rows);
+    const friendsMini = el("button", "friends-button"), miniCount = el("span", "friends-count");
+    friendsMini.type = "button"; friendsMini.title = "Friends"; friendsMini.setAttribute("aria-label", "Friends"); friendsMini.setAttribute("aria-expanded", "false");
     friendsMini.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500a6.500 6.500 0 0 1 3.500 5.500"/></svg>';
-    friendsMini.append(miniCount); friendsMini.hidden = true; bar.append(friendsMini);
+    friendsMini.append(miniCount); friendsMini.hidden = friends.hidden = miniCount.hidden = true;
+    document.querySelector("[data-bell]").before(friendsMini, friends);
+    const openFriends = (open) => { friends.hidden = !open; friendsMini.setAttribute("aria-expanded", String(open)); if (open) loadFriends(); };
+    friendsMini.addEventListener("click", () => openFriends(friends.hidden));
+    document.addEventListener("pointerdown", (event) => { if (!friends.hidden && !friends.contains(event.target) && !friendsMini.contains(event.target)) openFriends(false); }, true);
+    document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !friends.hidden && form.hidden) { openFriends(false); friendsMini.focus(); } });
+    friends.addEventListener("click", (event) => { if (event.target.closest("a")) setTimeout(() => openFriends(false), 0); });
 
     let friendsAt = 0, friendsBusy = false, friendsFor = null;
     const myName = () => (api.enabled && api.signedIn() ? String(memory.get("cheevio.accountName", "") || "") : "");
@@ -135,7 +141,7 @@
       const online = list.filter((person) => person.online?.now).length;
       const order = [...list].sort((a, b) => Boolean(b.online?.now) - Boolean(a.online?.now) || (b.online?.last ?? 0) - (a.online?.last ?? 0) || a.name.localeCompare(b.name));
       friendsOnline.textContent = online ? `${online} online` : "";
-      miniCount.textContent = online; friendsMini.title = `${online} ${online === 1 ? "friend" : "friends"} online`; friendsMini.setAttribute("aria-label", friendsMini.title);
+      miniCount.textContent = online; miniCount.hidden = !online; friendsMini.title = `${online} ${online === 1 ? "friend" : "friends"} online`; friendsMini.setAttribute("aria-label", friendsMini.title);
       rows.replaceChildren(...incoming.map((person) => friendRow(person, (row, link) => {
         row.classList.add("side-friend--asks"); link.title = `${person.name} wants to be your friend`;
         const yes = el("button", "side-friend-yes", "✓"), no = el("button", "side-friend-no", "×");
@@ -157,10 +163,8 @@
       const name = myName();
       if (name !== friendsFor) {   // signed in or out since
         friendsFor = name; friendsAt = 0; rows.replaceChildren(); friendsOnline.textContent = ""; say2("");
-        friendsMini.hidden = adding.hidden = !name; form.hidden = true;
-        friendsName.href = name ? `${hunterPage(name)}&tab=people` : "?account"; friendsMini.href = friendsName.href;
-        if (!name && api.enabled) { const link = el("a", "side-people-none side-friends-in", "Sign in to see who's online."); link.href = "?account"; link.dataset.nav = ""; const row = el("li", ""); row.append(link); rows.append(row); }
-        drawPeople();
+        friendsMini.hidden = !name; form.hidden = miniCount.hidden = true; adding.setAttribute("aria-expanded", "false");
+        if (name) friendsName.href = `${hunterPage(name)}&tab=people`; else openFriends(false);
       }
       if (!name || (friendsBusy && !now) || (!now && Date.now() - friendsAt < OLD_SECONDS * 1000)) return;
       friendsBusy = true;
@@ -198,11 +202,11 @@
       const mine = memory.get("cheevio.mine"), same = (a, b) => Boolean(a && b) && (a.steamid && b.steamid ? a.steamid === b.steamid : a.input === b.input);
       const pinned = memory.get("cheevio.saved", []).filter((item) => item?.input && !same(item, mine));
       const recent = memory.get("cheevio.recent", []).filter((item) => item?.input && !same(item, mine) && !pinned.some((other) => same(other, item)));
-      const signed = Boolean(myName()), list = (signed ? pinned : [...pinned, ...recent]).slice(0, 5), at = new URLSearchParams(location.search).get("u"), key = JSON.stringify([list, pinned.length, at, signed]);
+      const list = [...pinned, ...recent].slice(0, 5), at = new URLSearchParams(location.search).get("u"), key = JSON.stringify([list, pinned.length, at]);
       if (key === peopleDrawn) return;
       peopleDrawn = key;
-      people.hidden = signed && !list.length;
-      people.replaceChildren(el("p", "side-close-title", signed ? "Pinned" : "Your people"), ...(list.length ? [] : [el("p", "side-people-none", "Look someone up and they show here.")]), ...list.map((item, i) => {
+      people.hidden = false;
+      people.replaceChildren(el("p", "side-close-title", "Your people"), ...(list.length ? [] : [el("p", "side-people-none", "Look someone up and they show here.")]), ...list.map((item, i) => {
         const link = el("a", "side-person"), name = String(item.name || item.input), letter = () => el("span", "side-person-face", name.trim().charAt(0).toUpperCase() || "?");
         link.href = `?${new URLSearchParams({ u: item.input })}`; link.dataset.nav = "";
         if (item.input === at) link.setAttribute("aria-current", "page");

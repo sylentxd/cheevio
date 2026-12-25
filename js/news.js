@@ -5,7 +5,7 @@
 
 window.cheevio.news = [
   ["2026-12-25", [
-    ["New", "Friends in the menu", "Sign in and the side menu shows which of your Cheevio friends are online. Press + to add one by name.", "./"],
+    ["New", "Friends online", "Sign in and the button by the bell shows which of your Cheevio friends are online. Press + in it to add one by name.", "./"],
     ["New", "A side menu", "On a computer the menu is now on the left, with the search on top. The three lines make it small.", "./"],
     ["New", "Closer at hand", "The menu shows the games you're closest to perfecting and the people you look up.", "./"],
     ["Better", "A new main page", "The search and your last games on the left, Live on Cheevio on the right.", "./"],
