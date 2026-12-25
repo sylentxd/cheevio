@@ -93,7 +93,7 @@ html.christmas .topbar::after {
   right: 0;
   top: calc(100% - 3px);
   height: 28px;
-  z-index: 1;
+  z-index: -1;   /* (behind the bar's own boxes: search results, menus) */
   pointer-events: none;
   background: url("../assets/christmas/lights.svg") 0 0 / 140px 28px repeat-x;
 }

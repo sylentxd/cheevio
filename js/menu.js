@@ -9,7 +9,7 @@
   if (window.cheevioApp) return addEventListener("DOMContentLoaded", () => document.querySelector('link[href*="css/menu.css"]')?.remove());   // (the desktop app has its own sidebar)
   try { root.classList.toggle("side-slim", localStorage.getItem(SLIM) === "1"); } catch {}
   addEventListener("DOMContentLoaded", () => {
-    const { memory, store, api } = window.cheevio, bar = document.querySelector(".topbar");
+    const { memory, store, api } = window.cheevio, bar = document.querySelector(".topbar"), phone = matchMedia("(max-width: 1060px)");
     const el = (tag, name, text = "") => { const x = document.createElement(tag); x.className = name; x.textContent = text; return x; };
 
     const toggle = el("button", "side-toggle");
@@ -107,10 +107,10 @@
     const friendsMini = el("button", "friends-button"), miniCount = el("span", "friends-count");
     friendsMini.type = "button"; friendsMini.title = "Friends"; friendsMini.setAttribute("aria-label", "Friends"); friendsMini.setAttribute("aria-expanded", "false");
     friendsMini.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500a6.500 6.500 0 0 1 3.500 5.500"/></svg>';
-    friendsMini.append(miniCount); friendsMini.hidden = friends.hidden = miniCount.hidden = true;
+    friendsMini.append(el("span", "friends-word", "Friends"), miniCount); friendsMini.hidden = friends.hidden = miniCount.hidden = true;
     document.querySelector("[data-bell]").before(friendsMini, friends);
     const openFriends = (open) => { friends.hidden = !open; friendsMini.setAttribute("aria-expanded", String(open)); if (open) loadFriends(); };
-    friendsMini.addEventListener("click", () => openFriends(friends.hidden));
+    friendsMini.addEventListener("click", () => { openFriends(friends.hidden); document.querySelector(".bottom-bar .topbar-more.is-open .topbar-more-button")?.click(); });   // (phones: it's in that menu, which makes room)
     document.addEventListener("pointerdown", (event) => { if (!friends.hidden && !friends.contains(event.target) && !friendsMini.contains(event.target)) openFriends(false); }, true);
     document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !friends.hidden && form.hidden) { openFriends(false); friendsMini.focus(); } });
     friends.addEventListener("click", (event) => { if (event.target.closest("a")) setTimeout(() => openFriends(false), 0); });
@@ -189,10 +189,29 @@
       say2(viewer.friend === "friends" ? `You and ${name} are friends.` : `Asked ${name}. They see it in their notifications.`);
     });
     form.addEventListener("keydown", (event) => { if (event.key === "Escape") { form.hidden = true; adding.setAttribute("aria-expanded", "false"); adding.focus(); } });
-    const wideMenu = matchMedia("(min-width: 1061px)"), friendsTurn = () => { if (!document.hidden && wideMenu.matches) loadFriends(); };
+    const friendsTurn = () => { if (!document.hidden) loadFriends(); };
     setInterval(friendsTurn, FRIENDS_SECONDS * 1000);
     document.addEventListener("visibilitychange", friendsTurn);
-    wideMenu.addEventListener("change", friendsTurn);
+
+    // Phones and small windows: a bar at the bottom with the main pages. "More" is the top bar's own menu, moved here with Friends in it.
+    const low = el("nav", "bottom-bar"), more = document.querySelector(".topbar-more"), moreSpot = document.createComment(""), friendsSpot = document.createComment("");
+    const icon = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+    const lowLink = (href, name, art) => { const link = el("a", "bottom-link"); link.href = href; link.dataset.nav = ""; link.innerHTML = art; link.append(el("span", "", name)); return link; };
+    const lowHome = lowLink("./", "Home", icon('<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z"/>')),
+      lowMine = lowLink("./", "My stats", icon('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>')),
+      lowBoard = lowLink("?board", "Scoreboard", bar.querySelector('.topbar-nav[href="?board"] svg').outerHTML),
+      lowPlay = lowLink("?play", "Play", bar.querySelector('.topbar-nav[href="?play"] svg').outerHTML);
+    low.setAttribute("aria-label", "Main pages");
+    low.append(lowHome, lowMine, lowBoard, lowPlay);
+    more.querySelector(".topbar-more-button").append(el("span", "bottom-word", "More"));
+    more.before(moreSpot); friendsMini.before(friendsSpot);
+    document.body.append(low);
+    function placeMenu() {
+      if (phone.matches) { low.append(more, friends); more.querySelector(".topbar-more-panel").prepend(friendsMini); }
+      else { moreSpot.after(more); friendsSpot.after(friendsMini, friends); }
+    }
+    phone.addEventListener("change", placeMenu);
+    placeMenu();
 
     /** Your people: the pinned, then the recent profiles, as on the home page's shelf. */
     const people = el("section", "side-close side-people");
@@ -222,22 +241,23 @@
     /** Lights the button of the page you're on, for the pages that aren't in the menu's list; and the dot on Play until you've guessed today. */
     function mark() {
       const at = new URLSearchParams(location.search), on = (link, yes) => { if (yes) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current"); };
-      on(bar.querySelector('.news-pill[href="?news"]'), at.has("news"));
-      on(bar.querySelector("[data-feats]"), at.has("achievements"));
+      on(document.querySelector('.news-pill[href="?news"]'), at.has("news"));
+      on(document.querySelector("[data-feats]"), at.has("achievements"));
+      on(lowHome, ![...at.keys()].length); on(lowBoard, at.has("board")); on(lowPlay, at.has("play"));
       on(pill, at.has("account") || at.has("settings") || at.has("p"));
       const play = bar.querySelector('.topbar-nav[href="?play"]'), saved = memory.get("cheevio.guess", null), now = new Date();
-      play.classList.toggle("has-game", !(saved?.day === Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000 && saved.guesses?.length));
+      for (const link of [play, lowPlay]) link.classList.toggle("has-game", !(saved?.day === Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000 && saved.guesses?.length));
     }
     document.addEventListener("click", () => setTimeout(() => { drawPeople(); mark(); }, 60));   // (a pin or a guess changes them without a new page)
     async function draw() {
       friendsTurn(); drawPeople(); mark();
       const mine = memory.get("cheevio.mine"), input = mine && String(mine.input ?? mine.steamid), at = new URLSearchParams(location.search);
-      mineLink.hidden = !input;
+      mineLink.hidden = lowMine.hidden = !input;
       if (!input) { box.hidden = true; drawn = ""; return; }
-      mineLink.href = `?${new URLSearchParams({ u: input })}`;
+      mineLink.href = lowMine.href = `?${new URLSearchParams({ u: input })}`;
       if (mine.avatar && face.getAttribute("src") !== mine.avatar) face.src = mine.avatar;
       const here = at.get("u") === input;
-      if (here && !at.has("app")) mineLink.setAttribute("aria-current", "page"); else mineLink.removeAttribute("aria-current");
+      for (const link of [mineLink, lowMine]) if (here && !at.has("app")) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
       if (drawn === input && !here) return;   // (only your own page can have changed it)
       drawn = input;
       const close = closest(await games(input).catch(() => []));
@@ -270,17 +290,14 @@
       if (more.hidden !== hidden) more.hidden = hidden;
       if (more !== live.lastElementChild) live.append(more);
     }
-    // Main page on a wide window: its logo (the one with the secrets: clicks, the flame's wink) stands in the top
-    // strip in place of the small one, not in the welcome. Back in the welcome on a phone.
-    const wide = matchMedia("(min-width: 1061px)");
+    // Main page: its logo (the one with the secrets: clicks, the flame's wink) stands in the top bar in place of the
+    // small one, not in the welcome.
     function placeLogo() {
       const title = document.querySelector("#app > .hero .hero-title"), up = bar.querySelector(".hero-logo");
       if (!title) return up?.remove();
       const own = title.querySelector(".hero-logo");
-      if (own && wide.matches) { up?.remove(); title.append(el("span", "hero-title-words", "Cheevio")); bar.append(own); }
-      else if (up && !wide.matches) title.replaceChildren(up);
+      if (own) { up?.remove(); title.append(el("span", "hero-title-words", "Cheevio")); bar.append(own); }
     }
-    wide.addEventListener("change", placeLogo);
     // The small menu shows bare numbers: "1 member" is 1, "172/333" is 172 (css: data-n).
     const numbers = () => { for (const x of bar.querySelectorAll(".online-count, .feats-count, .energy-value")) x.dataset.n = x.matches(".energy-value") ? x.textContent.trim().slice(0, 3) : x.textContent.match(/[\d.,\s]*\d/)?.[0].trim() ?? ""; };
     new MutationObserver(numbers).observe(bar, { childList: true, subtree: true, characterData: true });

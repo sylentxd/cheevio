@@ -14202,14 +14202,16 @@
     const box = make("span", "refresh");
     const when = make("span", "refresh-when");
     const icon = make("span", "refresh-icon");
-    const whenText = make("span");   // "Updated … ago" always shows in full, like Refresh
-    when.append(icon, whenText);
+    const whenWord = make("span", "refresh-word", "Updated "), whenText = make("span");   // (phones: the time alone, css)
+    const whenWords = make("span");
+    whenWords.append(whenWord, whenText);
+    when.append(icon, whenWords);
     let shownIcon = "";
     const button = make("button", "player-action player-action--refresh");
     button.type = "button";
     const buttonIcon = make("span", "refresh-icon");
     buttonIcon.innerHTML = REFRESH_ICON;   // our own SVG
-    const buttonLabel = make("span");   // always in full: "Refresh", or the countdown
+    const buttonLabel = make("span", "refresh-label");   // always in full: "Refresh", or the countdown
     button.append(buttonIcon, buttonLabel);
     box.append(when, button);
     button.addEventListener("click", () => {
@@ -14222,7 +14224,8 @@
       const loading = !player.savedAt;
       const wait = refreshWait();
       const justNow = !loading && Date.now() / 1000 - player.savedAt < JUST_NOW_SECONDS;
-      whenText.textContent = loading ? "Updating…" : justNow ? "Updated just now" : `Updated ${format.ago(player.savedAt)}`;
+      whenWord.hidden = loading;
+      whenText.textContent = loading ? "Updating…" : justNow ? "just now" : format.ago(player.savedAt);
       const iconNow = justNow ? CLOCK_DONE_ICON : CLOCK_ICON;
       if (shownIcon !== iconNow) icon.innerHTML = shownIcon = iconNow;   // our own SVG; only when it changes
       const out = lookupWaitsFor(player.profile?.steamid);
@@ -17299,7 +17302,7 @@
     return pointsLeftOf.get(list);
   }
 
-  const GAMES_PAGE = 100;   // games list rows shown at first, and added by "Show more"
+  const GAMES_PAGE = 30;   // games list rows shown at first, and added by "Show more"
   // How far "Show more" went on each profile's list this visit (steamid → rows), so Back from a game finds its row again.
   const gamesShown = new Map();
 
@@ -17307,6 +17310,7 @@
     const settings = { filter: "all", sort: "completion", ...memory.get(LIST_KEY, {}), search: "" };
     if (!SORTERS[settings.sort]) settings.sort = "completion";
     if (!FILTERS.some(([id]) => id === settings.filter)) settings.filter = "all";
+    settings.look = settings.look === "covers" ? "covers" : "rows";
     let latest = [];
 
     const section = make("section", "games");
@@ -17342,9 +17346,29 @@
     sort.value = settings.sort;
     sort.addEventListener("change", () => { settings.sort = sort.value; limit = GAMES_PAGE; save(); redraw(); });
 
-    controls.append(filterGroup, search, sort);
+    // Rows, or a wall of covers (css: .game-list--covers).
+    const looks = make("div", "segmented games-looks");
+    looks.setAttribute("role", "group");
+    looks.setAttribute("aria-label", "Show games as");
+    const lookButtons = [["rows", "Rows", '<path d="M4 6h16M4 12h16M4 18h16"/>'], ["covers", "Covers", '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>']].map(([id, label, body]) => {
+      const button = make("button", "segmented-button");
+      button.type = "button";
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${body}</svg>`;   // our own SVG
+      button.addEventListener("click", () => { settings.look = id; save(); showLook(); });
+      looks.appendChild(button);
+      return [id, button];
+    });
+    function showLook() {
+      list.classList.toggle("game-list--covers", settings.look === "covers");
+      for (const [id, button] of lookButtons) button.setAttribute("aria-pressed", String(id === settings.look));
+    }
+
+    controls.append(filterGroup, search, sort, looks);
     head.append(title, controls);
     const list = make("ol", "game-list");
+    showLook();
     const empty = make("div", "games-empty");
     // Big libraries: the first GAMES_PAGE rows, then more on request (thousands of rows at once is slow).
     const shownKey = player.profile?.steamid ?? player.input;
@@ -17360,7 +17384,7 @@
     }
 
     function save() {
-      setSetting(LIST_KEY, { filter: settings.filter, sort: settings.sort });
+      setSetting(LIST_KEY, { filter: settings.filter, sort: settings.sort, look: settings.look });
     }
 
     function render(summaries) {

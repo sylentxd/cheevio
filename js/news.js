@@ -5,6 +5,13 @@
 
 window.cheevio.news = [
   ["2026-12-25", [
+    ["New", "A bar at the bottom on phones", "Home, My stats, Scoreboard and Play are always under your thumb. Friends and the rest are under More.", "./"],
+    ["New", "Your games as covers", "The two small buttons next to the sort box turn the games list into a wall of covers.", "mine:"],
+    ["Better", "A calmer main page on phones", "A short headline, then the search. Your last games are there too.", "./"],
+    ["Better", "Profiles on phones", "The photo is next to the name, and all the buttons fit in one row.", "mine:"],
+    ["Better", "Shorter games list", "It starts with 30 games. Show more brings the next 30.", "mine:"],
+    ["Fixed", "Hunt next", "Long game names have more room, and the progress line is back.", "mine:"],
+    ["Fixed", "Christmas lights", "They no longer shine through the search results.", "./"],
     ["Fixed", "The menu works for everyone", "Without a ♡ profile, a click in the side menu didn't open the page. Now it does.", "./"],
     ["New", "Jump around a profile", "A row that stays at the top of a profile takes you to each part: unlocks, calendar, all games and more.", "mine:"],
     ["Better", "Fewer icons on a profile", "Under the name are only the links you use most. The rest is under Show more, with words.", "mine:"],

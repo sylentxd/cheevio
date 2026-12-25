@@ -1431,9 +1431,9 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .hunt-head { display: grid; grid-template-columns: 2rem minmax(0, 1fr); align-items: center; gap: 0.6rem; }
 .hunt-icon { width: 2rem; height: 2rem; border-radius: 0.3rem; background: #111; }
 .hunt-text { display: grid; gap: 0.05rem; min-width: 0; }
-/* The name, then its tag, always on one line: the tag keeps its size and a long name is cut short with "…". */
-.hunt-title { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
-.hunt-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; }
+/* The name, up to two lines of it, and its tag under it. */
+.hunt-title { display: grid; justify-items: start; gap: 0.35rem; min-width: 0; }
+.hunt-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 0.875rem; font-weight: 500; line-height: 1.3; }
 /* The tag after the name: "Not hunted yet" (mint) or "Blast from the past" (amber). */
 .hunt-tag {
   flex: none;
@@ -6109,3 +6109,46 @@ html.is-clashing { overflow-x: clip; }
 /* a game's page: "Your plan" as one slim row while it only asks; on a big screen the achievements two to a row */
 @media(min-width:1061px){.hunt-notes>.hunt-card--plan:first-child:not(:has(~.hunt-card)):has(>.hunt-form){display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.2rem;padding:.75rem 1.1rem}.hunt-notes>.hunt-card--plan:first-child:not(:has(~.hunt-card)):has(>.hunt-form)>.hunt-form{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:.5rem 1.2rem;width:auto}.hunt-notes>.hunt-card--plan:first-child:not(:has(~.hunt-card)):has(>.hunt-form) .hunt-buttons{margin-left:auto}}
 @media(min-width:1760px){.achievements>.achievement-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}}
+
+.hunt-card > .bar { width: 100%; }   /* (.hunt-card is a column further down, so it had no width) */
+
+/* The games list as a wall of covers (js/app.js: makeGamesSection): the same rows, only the picture, the name, how far, and a thin line. */
+.games-looks .segmented-button { display: inline-grid; place-items: center; padding-inline: 0.6rem; }
+.games-search { width: 8.5rem; box-sizing: border-box; }   /* (one line with the title) */
+.games-looks svg { width: 1rem; height: 1rem; }
+@media (max-width: 1060px) { .games-search { width: 7rem; box-sizing: border-box; } .games-sort { width: 9rem; } }
+@media (max-width: 700px) { .games-controls > :is(.games-search, .games-sort) { flex: 1 1 6rem; min-width: 0; } }
+main .game-list--covers { grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 1.1rem 0.9rem; }
+.game-list--covers .game-row { display: flex; flex-direction: column; align-items: stretch; gap: 0; height: 100%; box-sizing: border-box; padding: 0; overflow: hidden; border-radius: 0.8rem; }
+.game-list--covers .game-row-art:not(.is-broken) { display: block; width: 100%; height: auto; aspect-ratio: 460 / 215; object-fit: cover; -webkit-mask-image: none; mask-image: none; }
+.game-list--covers .game-row-art:not(.is-broken) + .game-row-icon { display: none; }
+.game-list--covers .game-row-icon { align-self: center; width: 3.4rem; height: 3.4rem; margin: 1.2rem 0; }
+.game-list--covers .game-row-main { display: contents; }
+.game-list--covers .game-row-main > :not(.game-row-top) { order: 1; border-radius: 0; }
+.game-list--covers .game-row-top { order: 2; padding: 0.6rem 0.75rem 0; }
+.game-list--covers :is(.game-row-points, .game-row-playtime) { display: none; }
+.game-list--covers .game-row-side { order: 3; display: flex; justify-content: space-between; align-items: baseline; padding: 0.15rem 0.75rem 0.65rem; }
+.game-list--covers .game-row-percent { font-size: 0.85rem; }
+@media (max-width: 600px) { main .game-list--covers { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; padding-right: 0; } }
+
+/* Phones: a profile's top. The photo beside the name and tags; under them one row of icons with the time and Refresh. */
+@media (max-width: 700px) {
+  .player { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.8rem 0.9rem; }
+  .player .player-avatar { width: 4.2rem; height: 4.2rem; border-radius: 18px; }
+  .player-text { display: contents; }
+  .player-name { font-size: 1.45rem; line-height: 1.15; }
+  .player-title { gap: 0.4rem 0.5rem; }
+  .player > .player-text > .player-links, .player > .streak { grid-column: 1 / -1; }
+  .player > .streak { margin: 0; }
+  .player-links { gap: 0.1rem; margin: 0; padding: 0; }
+  .player-links > :is(a, button), .player-more-button { justify-content: center; min-width: 1.85rem; height: 2.2rem; box-sizing: border-box; }
+  .player-links > :is(a, button) svg { width: 1.15rem; height: 1.15rem; }
+  .player-links > * > .action-label, .refresh-label, .refresh-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }   /* (still read out) */
+  .player-more-button { padding: 0; font-size: 0; }
+  .player-more-button::after, .player-more-button[aria-expanded="true"]::after { content: "•••"; width: auto; height: auto; margin: 0; border: 0; transform: none; font-size: 0.72rem; letter-spacing: 0.08em; }
+  .player-links .refresh { gap: 0.1rem; margin-left: auto; }
+  .refresh-when::after { content: none; }
+  .refresh-when > .refresh-icon { display: none; }
+  .player-action--refresh { justify-content: center; width: 1.9rem; height: 2.2rem; }
+  .player-action--refresh svg { width: 1.05rem; height: 1.05rem; }
+}
