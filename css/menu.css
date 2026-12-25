@@ -183,3 +183,26 @@ html .topbar :is(.topbar-menu-link,.news-pill) svg{width:1.25rem;height:1.25rem;
 .side-people-none{margin:0 .7rem;color:var(--text-muted);font-size:.78rem;line-height:1.4;white-space:normal}
 /* (the main page has the same people under its search) */
 .is-home .side-people.side-people{display:none}
+/* Friends (signed in): who's online first; in the small menu only how many, at the foot */
+.side-friends-mini{display:none}
+@media(min-width:1061px){
+.side-friends-head{display:flex;align-items:center;gap:.5rem;height:1.7rem;margin:0 .5rem .15rem .7rem}.side-friends-head .side-close-title{margin:0;text-decoration:none}a.side-close-title:is(:hover,:focus-visible){color:#fff}
+.side-friends-online{color:#4ade80;font-size:.74rem;font-weight:500}.side-friends-add{display:grid;place-items:center;width:1.7rem;height:1.7rem;margin-left:auto;padding:0;border:0;border-radius:50%;background:none;color:var(--text-soft);cursor:pointer}.side-friends-add[hidden]{display:none}.side-friends-add:is(:hover,:focus-visible,[aria-expanded="true"]){background:rgba(255,255,255,.1);color:#fff}.side-friends-add svg{width:1rem;height:1rem;transition:transform .15s}.side-friends-add[aria-expanded="true"] svg{transform:rotate(45deg)}
+.side-friends-form{display:flex;gap:.35rem;margin:.1rem .5rem .4rem}.side-friends-form[hidden],.side-friends-said[hidden]{display:none}.side-friends-field{flex:1;min-width:0;box-sizing:border-box;height:2.1rem;padding:0 .7rem;border:1px solid var(--line);border-radius:10px;background:#141416;color:var(--text);font:inherit;font-size:.8rem}.side-friends-field:focus{outline:none;border-color:#4a4e54}
+.side-friends-ask{height:2.1rem;padding:0 .8rem;border:0;border-radius:10px;background:linear-gradient(135deg,#aa0030,#e0245e);color:#fff;font:inherit;font-size:.8rem;font-weight:500;cursor:pointer}.side-friends-ask:disabled{opacity:.5}.side-friends-said{margin-bottom:.4rem}
+.side-friends-list{margin:0;padding:0;list-style:none}.side-friend{display:flex;align-items:center}.side-friend .side-person{flex:1;min-width:0;color:var(--text-muted)}.side-friend:is(.is-online,.side-friend--asks) .side-person{color:var(--text)}
+.side-friend-ring{position:relative;flex:none;margin:0 -.2rem}.side-friend-ring .side-person-face{margin:0}.side-friend:not(.is-online,.side-friend--asks) .side-person-face{opacity:.6}.side-friend-dot{position:absolute;right:-.1rem;bottom:-.05rem;box-sizing:content-box;width:.5rem;height:.5rem;border:2px solid var(--side-bg);border-radius:50%;background:#22c55e}
+.side-friend-when{flex:none;color:var(--text-muted);font-size:.72rem}.is-online .side-friend-when{color:#4ade80}
+.side-friend--asks{margin:0 .3rem .15rem;border-radius:11px;background:rgba(224,36,94,.12)}.side-friend--asks .side-person{padding:0 .4rem}.side-friend :is(.side-friend-yes,.side-friend-no){flex:none;width:1.7rem;height:1.7rem;margin-right:.25rem;padding:0;border:0;border-radius:50%;background:rgba(255,255,255,.08);color:var(--text);font:inherit;font-size:.85rem;line-height:1;cursor:pointer}.side-friend .side-friend-yes{background:#e0245e;color:#fff}.side-friend button:is(:hover,:focus-visible){filter:brightness(1.25)}.side-friend button:disabled{opacity:.4}
+.side-friends-in{display:block;padding:.2rem 0;text-decoration:underline}
+.side-friends-mini{order:5;box-sizing:border-box;width:calc(100% + .7rem);height:2rem;align-items:center;gap:.15rem;padding:0 0 0 .7rem;border-radius:11px;color:var(--text-soft);text-decoration:none}.side-friends-mini svg{flex:none;width:1rem;height:1rem;margin:0 .1rem;color:#4ade80}.side-friends-count{font-size:.7rem}.side-friends-mini:is(:hover,:focus-visible){background:rgba(255,255,255,.06);color:#fff}
+.side-slim :is(.side-friends-form,.side-friends-said){display:none}
+.side-slim .side-friends-mini:not([hidden]){display:flex}
+}
+/* (as many as fit: a tall window five of them, a lower one four, then two) */
+@media(min-width:1061px){.side-friend:nth-child(n+6){display:none}}
+@media(min-width:1061px) and (max-height:900px){.side-friend:nth-child(n+5){display:none}}
+@media(min-width:1061px) and (max-height:1020px){.topbar:has(.side-friend) .side-people:not([hidden]){display:none}}
+@media(min-width:1061px) and (max-height:800px){.side-friends:not([hidden]){display:block}.side-people:not([hidden]){display:none}}
+@media(min-width:1061px) and (max-height:660px){.side-friend:nth-child(n+3){display:none}}
+@media(min-width:1061px) and (max-height:560px){.side-friends:not([hidden]){display:none}}

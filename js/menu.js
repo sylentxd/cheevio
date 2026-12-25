@@ -1,7 +1,7 @@
 /* Cheevio: menu.js
    The side menu's own parts (css/menu.css): the button that shrinks it, "My stats", the games closest to perfect, your
-   people, the dot on Play; and on the main page "Keep hunting" and "Show all". All from what this browser has saved: it
-   asks Cheevio's helper nothing (only a missing game picture's address). In the head, so a small menu starts small. */
+   Cheevio friends, your people, the dot on Play; and on the main page "Keep hunting" and "Show all". All from what this
+   browser has saved, but the friends: signed in, asked every FRIENDS_SECONDS while the page is in view. In the head, so a small menu starts small. */
 
 (() => {
   "use strict";
@@ -85,6 +85,110 @@
       keep.append(el("h2", "keep-title", "Keep hunting"), row);
       hero.append(keep);
     }
+    /**
+     * Your Cheevio friends: requests waiting on you first, then who's online (a green dot), then the others with when they
+     * were last here (nothing for one who hides it). "+" asks someone by their Cheevio name. Signed out: a link to sign in.
+     */
+    const FRIENDS_SECONDS = 120, OLD_SECONDS = 20;   // (OLD: coming back to the tab asks again only when the list is older than this)
+    const friends = el("section", "side-close side-friends"), friendsHead = el("div", "side-friends-head"), friendsName = el("a", "side-close-title", "Friends"),
+      friendsOnline = el("span", "side-friends-online"), adding = el("button", "side-friends-add"), form = el("form", "side-friends-form"), field = el("input", "side-friends-field"),
+      ask = el("button", "side-friends-ask", "Ask"), said = el("p", "side-people-none side-friends-said"), rows = el("ul", "side-friends-list");
+    friends.setAttribute("aria-label", "Friends");
+    friendsName.dataset.nav = "";
+    adding.type = "button"; adding.title = "Add a friend";
+    adding.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+    adding.setAttribute("aria-label", "Add a friend"); adding.setAttribute("aria-expanded", "false");
+    Object.assign(field, { type: "text", placeholder: "Their Cheevio name", maxLength: 40, autocomplete: "off", spellcheck: false });
+    field.setAttribute("aria-label", "Their Cheevio name");
+    ask.type = "submit"; form.hidden = said.hidden = true; said.setAttribute("role", "status");
+    form.append(field, ask); friendsHead.append(friendsName, friendsOnline, adding); friends.append(friendsHead, form, said, rows); bar.append(friends);
+    // The small menu: how many are online, as its other counts at the foot.
+    const friendsMini = el("a", "side-friends-mini"), miniCount = el("span", "side-friends-count");
+    friendsMini.dataset.nav = "";
+    friendsMini.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500a6.500 6.500 0 0 1 3.500 5.500"/></svg>';
+    friendsMini.append(miniCount); friendsMini.hidden = true; bar.append(friendsMini);
+
+    let friendsAt = 0, friendsBusy = false, friendsFor = null;
+    const myName = () => (api.enabled && api.signedIn() ? String(memory.get("cheevio.accountName", "") || "") : "");
+    const say2 = (text) => { said.textContent = text; said.hidden = !text; };
+    const since = (at) => { const m = Math.max(1, Math.round((Date.now() / 1000 - at) / 60)); return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : m < 10080 ? `${Math.round(m / 1440)}d` : m < 525600 ? `${Math.round(m / 10080)}w` : `${Math.round(m / 525600)}y`; };
+    const hunterPage = (name) => { const number = /#(\d+)$/.exec(name)?.[1]; return `?${new URLSearchParams(number ? { hunter: number } : { p: name })}`; };   // (as hunterTo in app.js)
+    /** Asks for something and shows the list again; what went wrong is said under the title. */
+    async function friendDo(action, name, buttons = []) {
+      for (const button of buttons) button.disabled = true;
+      say2("");
+      try { const { viewer } = await api.account(action, { name }); await loadFriends(true); return viewer ?? {}; }
+      catch (error) { say2(error.message); for (const button of buttons) button.disabled = false; return null; }
+    }
+    function friendRow(person, extra) {
+      const row = el("li", "side-friend"), link = el("a", "side-person"), name = String(person.name), ring = el("span", "side-friend-ring");
+      const letter = () => el("span", "side-person-face", name.replace(/^Hunter #/, "").charAt(0).toUpperCase() || "?");
+      let art = letter();
+      if (person.avatar) { art = el("img", "side-person-face"); art.alt = ""; art.addEventListener("error", () => art.replaceWith(letter()), { once: true }); art.src = person.avatar; }
+      ring.append(art);
+      link.href = hunterPage(name); link.dataset.nav = "";
+      link.append(ring, el("span", "side-game-name", name));
+      row.append(link); extra(row, link, ring);
+      return row;
+    }
+    function drawFriends(incoming, list) {
+      const online = list.filter((person) => person.online?.now).length;
+      const order = [...list].sort((a, b) => Boolean(b.online?.now) - Boolean(a.online?.now) || (b.online?.last ?? 0) - (a.online?.last ?? 0) || a.name.localeCompare(b.name));
+      friendsOnline.textContent = online ? `${online} online` : "";
+      miniCount.textContent = online; friendsMini.title = `${online} ${online === 1 ? "friend" : "friends"} online`; friendsMini.setAttribute("aria-label", friendsMini.title);
+      rows.replaceChildren(...incoming.map((person) => friendRow(person, (row, link) => {
+        row.classList.add("side-friend--asks"); link.title = `${person.name} wants to be your friend`;
+        const yes = el("button", "side-friend-yes", "✓"), no = el("button", "side-friend-no", "×");
+        for (const [button, label, action] of [[yes, "Accept", "friend-add"], [no, "Decline", "friend-remove"]]) {
+          button.type = "button"; button.title = label; button.setAttribute("aria-label", `${label} ${person.name}`);
+          button.addEventListener("click", () => friendDo(action, person.name, [yes, no]));
+        }
+        row.append(yes, no);
+      })), ...order.map((person) => friendRow(person, (row, link, ring) => {
+        const now = Boolean(person.online?.now), last = person.online?.last;
+        row.classList.toggle("is-online", now);
+        if (now) ring.append(el("i", "side-friend-dot"));
+        link.title = now ? `${person.name} is online` : last ? `${person.name}, last online ${window.cheevio.format.ago(last)}` : person.name;
+        if (now) link.append(el("span", "side-friend-when", "Online")); else if (last) link.append(el("span", "side-friend-when", since(last)));
+      })));
+      if (!incoming.length && !list.length) rows.append(el("li", "side-people-none", "No friends yet. Press + and type their Cheevio name."));
+    }
+    async function loadFriends(now = false) {
+      const name = myName();
+      if (name !== friendsFor) {   // signed in or out since
+        friendsFor = name; friendsAt = 0; rows.replaceChildren(); friendsOnline.textContent = ""; say2("");
+        friendsMini.hidden = adding.hidden = !name; form.hidden = true;
+        friendsName.href = name ? `${hunterPage(name)}&tab=people` : "?account"; friendsMini.href = friendsName.href;
+        if (!name && api.enabled) { const link = el("a", "side-people-none side-friends-in", "Sign in to see who's online."); link.href = "?account"; link.dataset.nav = ""; const row = el("li", ""); row.append(link); rows.append(row); }
+        drawPeople();
+      }
+      if (!name || (friendsBusy && !now) || (!now && Date.now() - friendsAt < OLD_SECONDS * 1000)) return;
+      friendsBusy = true;
+      try {
+        const [{ incoming }, { people: list }] = await Promise.all([api.account("friends"), api.account("people", { name, kind: "friends" })]);
+        if (name !== myName()) return;
+        friendsAt = Date.now();
+        drawFriends(incoming, list);
+      } catch { if (!friendsAt) rows.replaceChildren(el("li", "side-people-none", "Your friends didn't load. It tries again in a moment.")); }   // (else: the list as it was)
+      finally { friendsBusy = false; }
+    }
+    adding.addEventListener("click", () => { form.hidden = !form.hidden; adding.setAttribute("aria-expanded", String(!form.hidden)); say2(""); if (!form.hidden) field.focus(); });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const name = field.value.trim();
+      if (!name) return;
+      const viewer = await friendDo("friend-add", name, [ask]);
+      ask.disabled = false;
+      if (!viewer) return field.focus();
+      field.value = ""; form.hidden = true; adding.setAttribute("aria-expanded", "false");
+      say2(viewer.friend === "friends" ? `You and ${name} are friends.` : `Asked ${name}. They see it in their notifications.`);
+    });
+    form.addEventListener("keydown", (event) => { if (event.key === "Escape") { form.hidden = true; adding.setAttribute("aria-expanded", "false"); adding.focus(); } });
+    const wideMenu = matchMedia("(min-width: 1061px)"), friendsTurn = () => { if (!document.hidden && wideMenu.matches) loadFriends(); };
+    setInterval(friendsTurn, FRIENDS_SECONDS * 1000);
+    document.addEventListener("visibilitychange", friendsTurn);
+    wideMenu.addEventListener("change", friendsTurn);
+
     /** Your people: the pinned, then the recent profiles, as on the home page's shelf. */
     const people = el("section", "side-close side-people");
     people.setAttribute("aria-label", "Your people");
@@ -94,11 +198,11 @@
       const mine = memory.get("cheevio.mine"), same = (a, b) => Boolean(a && b) && (a.steamid && b.steamid ? a.steamid === b.steamid : a.input === b.input);
       const pinned = memory.get("cheevio.saved", []).filter((item) => item?.input && !same(item, mine));
       const recent = memory.get("cheevio.recent", []).filter((item) => item?.input && !same(item, mine) && !pinned.some((other) => same(other, item)));
-      const list = [...pinned, ...recent].slice(0, 5), at = new URLSearchParams(location.search).get("u"), key = JSON.stringify([list, pinned.length, at]);
+      const signed = Boolean(myName()), list = (signed ? pinned : [...pinned, ...recent]).slice(0, 5), at = new URLSearchParams(location.search).get("u"), key = JSON.stringify([list, pinned.length, at, signed]);
       if (key === peopleDrawn) return;
       peopleDrawn = key;
-      people.hidden = false;
-      people.replaceChildren(el("p", "side-close-title", "Your people"), ...(list.length ? [] : [el("p", "side-people-none", "Look someone up and they show here.")]), ...list.map((item, i) => {
+      people.hidden = signed && !list.length;
+      people.replaceChildren(el("p", "side-close-title", signed ? "Pinned" : "Your people"), ...(list.length ? [] : [el("p", "side-people-none", "Look someone up and they show here.")]), ...list.map((item, i) => {
         const link = el("a", "side-person"), name = String(item.name || item.input), letter = () => el("span", "side-person-face", name.trim().charAt(0).toUpperCase() || "?");
         link.href = `?${new URLSearchParams({ u: item.input })}`; link.dataset.nav = "";
         if (item.input === at) link.setAttribute("aria-current", "page");
@@ -121,7 +225,7 @@
     }
     document.addEventListener("click", () => setTimeout(() => { drawPeople(); mark(); }, 60));   // (a pin or a guess changes them without a new page)
     async function draw() {
-      drawPeople(); mark();
+      friendsTurn(); drawPeople(); mark();
       const mine = memory.get("cheevio.mine"), input = mine && String(mine.input ?? mine.steamid), at = new URLSearchParams(location.search);
       mineLink.hidden = !input;
       if (!input) { box.hidden = true; drawn = ""; return; }
