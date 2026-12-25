@@ -10545,19 +10545,32 @@
       <label class="sr-only" for="why-profile">Steam profile link or custom name</label>
       <input id="why-profile" name="profile" type="text" autocomplete="off" spellcheck="false"
              placeholder="Profile link, id/name or SteamID64">
-      <button class="button button--hunt why-go-button" type="submit" title="Show their achievements">
-        <span class="hunt-go-text">Start hunting →</span>
-        <span class="hunt-go-spark hunt-go-spark--1" aria-hidden="true">✦</span>
-        <span class="hunt-go-spark hunt-go-spark--2" aria-hidden="true">✦</span>
-        <span class="hunt-go-spark hunt-go-spark--3" aria-hidden="true">✦</span>
-      </button>`;
+      <button class="button why-go-button" type="submit" title="Show their achievements">Start hunting</button>`;
     wireSearch(form);
-    start.append(
+    start.classList.add("why-go--start");
+    const words = make("div", "why-go-words");
+    words.append(
       make("h2", "why-go-title", "Your hunt is waiting."),
-      make("p", "why-go-text", "Paste your Steam profile and see your Hunt Score in seconds. Free, no sign-up."),
+      make("p", "why-go-text", "See your Hunt Score in seconds. Free, no sign-up."),
       form,
       makeLookups("lookups--home"),
     );
+    const mine = memory.get(MINE_KEY);   // (someone with a ♡ profile needn't paste it again)
+    if (mine?.input) {
+      const own = makeNavLink("why-go-mine", { u: mine.input });
+      if (mine.avatar) own.appendChild(makeImage("why-go-face", mine.avatar));
+      own.append(make("span", "", `Open ${mine.name || "your profile"}`), make("span", "why-go-arrow", "→"));
+      words.appendChild(own);
+    }
+    const steps = make("ol", "why-go-steps");
+    for (const [title, text] of [["Paste your profile", "A link, an id or a name. It has to be public on Steam."],
+      ["See your Hunt Score", "Every achievement counts, and rare ones count more."],
+      ["Pick your next one", "Cheevio shows the games you're closest to finishing."]]) {
+      const step = make("li", "why-go-step");
+      step.append(make("strong", "", title), make("span", "", text));
+      steps.appendChild(step);
+    }
+    start.append(words, steps);
 
     const folds = make("div", "why-folds");
     folds.append(foldWhy(compare), foldWhy(honest));
@@ -11214,9 +11227,10 @@
 
   // --- ?play: Guess the game (one a day) and Higher or lower ---------------------------------------
 
-  const GUESS_KEY = "cheevio.guess";         // today's: { day, guesses: [appid] }
+  const GUESS_KEY = "cheevio.guess";         // today's: { day, guesses: [appid], games: [[appid, name, year, genre]] }
   const GUESS_TRIES = 6;
-  const GUESS_SHOWN = 6;                     // games suggested under the box
+  const GUESS_KNOWN = 5000;                  // the most reviewed games: the well-known ones
+  const GUESS_SHOWN = 8;                     // games suggested under the box
   const GUESS_FIRST_DAY = Date.UTC(2026, 11, 23) / 86400000;   // game #1
   const HIGHER_KEY = "cheevio.higherBest";   // the best streak
 
@@ -11245,6 +11259,26 @@
   /** A game's name as it's compared: "NieR:Automata™" → "nier automata". */
   const plainName = (name) => name.normalize("NFD").replace(/[\u0300-\u036f'’™®]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
+  /**
+   * Every game on Steam to guess from, the most reviewed first (js/guess-all.txt: a line of genres, then a line a game:
+   * appid, year, genre's number, name): { games: [[appid, name, year, genre]], plain: [their plainName] }. Fetched once.
+   */
+  let guessList = null;
+  function loadGuessList() {
+    guessList ??= fetch("js/guess-all.txt").then(async (response) => {
+      if (!response.ok) throw new Error("No list");
+      const [kinds, ...lines] = (await response.text()).split("\n");
+      const genres = kinds.split("\t");
+      const ours = new Map(window.cheevio.guessGames.map((game) => [game[0], game]));   // (the mystery games' own names and years)
+      const games = lines.filter(Boolean).map((line) => {
+        const [appid, itsYear, kind, name] = line.split("\t");
+        return ours.get(Number(appid)) ?? [Number(appid), name, Number(itsYear), genres[kind]];
+      });
+      return { games, plain: games.map(([, name]) => plainName(name) || name.toLowerCase()) };
+    }).catch((error) => { guessList = null; throw error; });
+    return guessList;
+  }
+
   /** ?play: one mystery game a day, one more player's screenshot of it with every wrong guess. */
   async function showGuess() {
     const routed = routeTurn;
@@ -11254,15 +11288,17 @@
     const turn = day - GUESS_FIRST_DAY;   // (under 0: a clock set back)
     const [answer, answerName, year, genre] = games[((turn % games.length) + games.length) % games.length];
     const saved = memory.get(GUESS_KEY, null);
+    const known = new Map([...games, ...(Array.isArray(saved?.games) ? saved.games : [])].map((game) => [game[0], game]));   // those guessed, by appid
     const guesses = saved?.day === day && Array.isArray(saved.guesses)
-      ? saved.guesses.filter((appid) => games.some((game) => game[0] === appid)).slice(0, GUESS_TRIES) : [];
+      ? saved.guesses.filter((appid) => known.has(appid)).slice(0, GUESS_TRIES) : [];
+    let all = null;   // every game to guess from, once it's here (undefined: it didn't load, then only the mystery games)
 
     const page = makePlayPage("guess", "Guess the game", "One mystery game a day. Every wrong guess shows another screenshot, taken by a real player.");
     page.appendChild(makeLoading("Getting the screenshots…"));
     app.replaceChildren(page);
     let shots;   // [[its number on Steam, its picture]]: six, and a spare or two for ones the player took down since
     try {
-      shots = (await (await fetch("js/guess-shots.json")).json())[answer].slice();
+      shots = (await (await fetch(`js/guess-shots/${Math.floor(answer / 10) % 20}.json`)).json())[answer].slice();
     } catch {
       if (routed !== routeTurn) return;
       const again = make("button", "button", "Try again");
@@ -11297,26 +11333,42 @@
     const end = make("div", "guess-end");
     end.setAttribute("role", "status");
 
+    const typedName = () => plainName(input.value) || input.value.trim().toLowerCase();
+    /** The games that fit what's typed: a well-known one of that very name, then those starting with it, then a word in them
+     *  that does, then the rest. Little-known ones of that very name ("Dead") come last of those shown, not first. */
     const matches = () => {
-      const text = plainName(input.value);
-      if (!text) return [];
-      const left = games.filter(([appid, name]) => !guesses.includes(appid) && plainName(name).includes(text));
-      const exact = left.find(([, name]) => plainName(name) === text);
-      return exact ? [exact, ...left.filter((game) => game !== exact)] : left;
+      const text = typedName();
+      const found = [[], [], [], []];
+      const unknown = [];
+      if (!text) return { exact: [], list: [] };
+      const list = all?.games ?? games;
+      list.forEach((game, i) => {
+        const name = all?.plain[i] ?? plainName(game[1]);
+        const at = name.indexOf(text);
+        if (at < 0 || guesses.includes(game[0])) return;
+        if (name === text && i >= GUESS_KNOWN) return unknown.push(game);
+        found[name === text ? 0 : at === 0 ? 1 : name.includes(` ${text}`) ? 2 : 3].push(game);
+      });
+      const sorted = found.flat();
+      sorted.splice(Math.max(1, GUESS_SHOWN - unknown.length), 0, ...unknown);
+      return { exact: [...found[0], ...unknown], list: sorted };
     };
     const suggest = () => {
       status.textContent = "";
-      choices.replaceChildren(...matches().slice(0, GUESS_SHOWN).map(([appid, name]) => {
-        const button = make("button", "guess-choice", name);
+      choices.replaceChildren(...matches().list.slice(0, GUESS_SHOWN).map((game) => {
+        const button = make("button", "guess-choice", game[1]);
         button.type = "button";
-        button.addEventListener("click", () => guess(appid));
+        if (game[2]) button.appendChild(make("small", "guess-choice-year", String(game[2])));   // (two games can share a name)
+        button.addEventListener("click", () => guess(game));
         return button;
       }));
     };
-    const guess = (appid) => {
+    const guess = (game) => {
       if (localDay() !== day) return showGuess();   // (left open past midnight: the new day's game)
+      const [appid] = game;
+      known.set(appid, game);
       guesses.push(appid);
-      memory.set(GUESS_KEY, { day, guesses });
+      memory.set(GUESS_KEY, { day, guesses, games: guesses.map((id) => known.get(id)) });
       input.value = "";
       choices.replaceChildren();
       draw();
@@ -11327,11 +11379,13 @@
     input.addEventListener("input", suggest);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const found = matches();
-      if (found.length === 1 || (found.length && plainName(found[0][1]) === plainName(input.value))) return guess(found[0][0]);
       if (!input.value.trim()) return;
-      const again = games.find(([appid, name]) => guesses.includes(appid) && plainName(name) === plainName(input.value));
-      status.textContent = found.length ? "Pick one from the list." : again ? "You tried that one already." : "That game isn't one of the mystery games.";
+      const { exact, list: found } = matches();
+      if (exact.length === 1) return guess(exact[0]);
+      const again = guesses.some((appid) => (plainName(known.get(appid)[1]) || known.get(appid)[1].toLowerCase()) === typedName());
+      if (found.length === 1 && !again) return guess(found[0]);
+      status.textContent = again ? "You tried that one already." : found.length ? "Pick one from the list."
+        : all === null ? "One moment, the list of games is still loading." : "No game with that name on Steam.";
     });
 
     const isOver = () => guesses.at(-1) === answer || guesses.length >= GUESS_TRIES;
@@ -11373,13 +11427,13 @@
       shown = won ? guesses.length - 1 : guesses.length;   // (drawShots stops at the last one)
       drawShots();
       list.replaceChildren(...guesses.map((appid) => {
-        const [, name, itsYear, itsGenre] = games.find((game) => game[0] === appid);
+        const [, name, itsYear, itsGenre] = known.get(appid);
         const right = appid === answer;
         const row = make("li", `guess-row${right ? " guess-row--right" : ""}`);
         const mark = make("b", "", right ? "✓" : "✕");
         mark.setAttribute("aria-hidden", "true");
         row.append(mark, make("span", "guess-row-name", name), make("span", "guess-row-hint", right ? "That's it!"
-          : `${itsGenre === genre ? "Right" : "Wrong"} genre, ${itsYear === year ? "right year" : itsYear < year ? "the answer is newer" : "the answer is older"}`));
+          : `${itsGenre === genre ? "Right" : "Wrong"} genre${!itsYear ? "" : itsYear === year ? ", right year" : itsYear < year ? ", the answer is newer" : ", the answer is older"}`));
         return row;
       }));
       form.hidden = over;
@@ -11408,6 +11462,7 @@
     };
     page.append(picture, steps, list, form, choices, status, end);
     draw();
+    if (!isOver()) loadGuessList().then((it) => { all = it; if (input.value && page.isConnected) suggest(); }, () => { all = undefined; });
     if (!guesses.length) motion.develop(picture.querySelector("img"));
   }
 

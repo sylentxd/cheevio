@@ -4,6 +4,14 @@
    New lines go at the top and old ones are never taken out: what a visitor has seen is remembered as how many there were. */
 
 window.cheevio.news = [
+  ["2026-12-25", [
+    ["New", "A side menu", "On a computer the menu is now on the left, with the search on top. The three lines make it small.", "./"],
+    ["New", "Closer at hand", "The menu shows the games you're closest to perfecting and the people you look up.", "./"],
+    ["Better", "A new main page", "The search and your last games on the left, Live on Cheevio on the right.", "./"],
+    ["Better", "Guess from every game", "Guess the game now knows about 135,000 games, and there are 1,239 mystery games.", "?play"],
+    ["Better", "Roomier pages", "Rounder cards and more room. On a big screen, a game's achievements are in two columns.", "mine:"],
+    ["Fixed", "Game pictures", "The big picture behind a game fills the whole page again.", "mine:"],
+  ]],
   ["2026-12-24", [
     ["Better", "A calmer scoreboard", "Each hunter shows one badge. Point at a row, or tap its + number, to see the rest.", "?board"],
     ["Better", "Easier to read", "The small grey text is lighter everywhere, and bigger on the home page.", "./"],

@@ -39,7 +39,9 @@
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/flame.css">
   <link rel="stylesheet" href="css/christmas.css">
+  <link rel="stylesheet" href="css/menu.css">
   <script src="js/season.js"></script>
+  <script src="js/menu.js"></script>
 </head>
 
 <body>
@@ -72,10 +74,10 @@
     <a class="topbar-menu-link" href="?features" data-nav>Features</a>
     <a class="topbar-menu-link" href="?play" data-nav>Play</a>
     <a class="topbar-menu-link" href="?companion" data-nav>Companion app</a>
-    <a class="topbar-menu-link" href="?settings" data-nav>Settings</a>
+    <a class="topbar-menu-link" href="?settings" data-nav><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>Settings</a>
     <!-- What's new (js/news.js): with a dot while there's news (js/app.js: renderNewsDot); on a wide screen only then. -->
-    <a class="news-pill" href="?news" data-nav data-news>What's new</a>
-    <a class="news-pill" href="?campfire" data-nav>Campfire</a>
+    <a class="news-pill" href="?news" data-nav data-news><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h3l8 4V6l-8 4Z"/><path d="M18.5 9.5a4 4 0 0 1 0 5M8 14.5V19h2.5"/></svg>What's new</a>
+    <a class="news-pill" href="?campfire" data-nav><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.5 3 4 4.5 4 8a4 4 0 0 1-8 0c0-1.5.8-2.5 1.6-3.2C10.5 8.500 11.8 6 12 3Z"/><path d="M5 21l14-4M5 17l14 4"/></svg>Campfire</a>
     <!-- Profile lookups left today (filled by js/app.js; hidden when there's no limit). -->
     <p class="lookups lookups--top" data-lookups hidden></p>
     <!-- Server load: how much of today's Steam allowance is left, for everyone (filled by js/app.js). -->
