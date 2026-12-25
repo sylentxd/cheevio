@@ -5,6 +5,7 @@
 
 window.cheevio.news = [
   ["2026-12-25", [
+    ["Better", "A smaller footer", "The bottom of the page is one line now, with a round button to report an issue. Made by Sylent opens a page about me, with a new look.", "?about"],
     ["New", "Friends online", "Sign in and the button by the bell shows which of your Cheevio friends are online. Press + in it to add one by name.", "./"],
     ["New", "A side menu", "On a computer the menu is now on the left, with the search on top. The three lines make it small.", "./"],
     ["New", "Closer at hand", "The menu shows the games you're closest to perfecting and the people you look up.", "./"],

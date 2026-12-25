@@ -19,10 +19,10 @@
 
   function show(text) {
     if (!VERSION.test(text)) return;
-    const version = document.createElement("div");
+    const version = document.createElement("span");
     version.className = "site-version";
     version.textContent = `v${text}`;
-    (document.querySelector(".site-footer") ?? document.body).appendChild(version);
+    (document.querySelector(".footer-links") ?? document.body).appendChild(version);
   }
 
   // Stamped when deployed.

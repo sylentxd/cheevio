@@ -11627,25 +11627,32 @@
     top.append(face, hello);
     const facts = make("ul", "about-facts");
     for (const [title, text] of [["Free", "All of it, for everyone. No paid tier."], ["No ads", "And no trackers that follow you around."], ["No sign-in needed", "An account is there if you want one."]]) {
-      const item = make("li");
-      item.append(make("strong", "", title), make("span", "", text));
+      const item = make("li", "", title);
+      item.title = text;
       facts.appendChild(item);
     }
+    hello.appendChild(facts);
     const links = make("p", "about-links");
     links.append(makeLink("button button--primary", "https://www.sylent.eu/?site=Cheevio#contact", "Send me a message"),
       makeLink("button", "https://www.sylent.eu/", "sylent.eu ↗"), makeLink("button", `${DEALIUM}/`, "Dealium ↗"));
     const thanks = make("p", "about-thanks", "Thank you for being here. ");
     thanks.appendChild(make("b", "", "♥ Sylent"));
-    page.append(top, facts,
-      make("h2", "", "Why I started Cheevio"),   // (Sylent's own story: change it only with their OK)
-      make("p", "", "Remember when games were just fun? I feel like gaming, and achievement hunting with it, has been losing that for years."),
+    // A letter, signed. (Sylent's own story: change it only with their OK)
+    const letter = make("section", "about-letter");
+    letter.append(make("h2", "", "Why I started Cheevio"),
+      make("p", "about-first", "Remember when games were just fun?"),
+      make("p", "", "I feel like gaming, and achievement hunting with it, has been losing that for years."),
       make("p", "", "I was treated badly in achievement hunting. It was unfair, and it made me feel awful. All because some people take this hobby far too seriously. They're just games. I don't want that for anyone else."),
       make("p", "", "I looked for a more chill site and couldn't find one. I had already coded some Discord bots and a few websites, so I decided to make it myself."),
       make("p", "", "On Cheevio, you don't have to explain yourself. You bought the game, you played it, you had fun. That's enough. Only obvious cheaters have something to worry about."),
       make("p", "", "I can't bring back the days when games were just fun. But I can make one small place that feels like it. Get comfortable."),
-      make("h2", "", "It's never quite finished"),
-      make("p", "", "Cheevio is new, and it changes almost every day. Now and then something breaks or looks a little off. If you see it, tell me."),
-      make("h2", "", "Say hello, or see what else I make"), links, thanks);
+      thanks);
+    const more = make("div", "about-more"), unfinished = make("section"), contact = make("section");
+    unfinished.append(make("h2", "", "It's never quite finished"),
+      make("p", "", "Cheevio is new, and it changes almost every day. Now and then something breaks or looks a little off. If you see it, tell me."));
+    contact.append(make("h2", "", "Say hello, or see what else I make"), links);
+    more.append(unfinished, contact);
+    page.append(top, letter, more);
     app.replaceChildren(page);
     fadeIn(app);
   }

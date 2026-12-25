@@ -177,43 +177,27 @@ html:not(.in-app) { scroll-padding-top: 6rem; }   /* (what a link jumps to stops
 /* The logo: "cheevio" with its flame "o" (assets/logo/cheevio-lowercase-for-dark-bg.svg), sized by the .logo's font size. */
 .wordmark { display: block; height: 0.95em; width: auto; }
 
-/* Footer bar, as on Dealium: "Made by Sylent with ♥" exactly in the middle, "Report an issue" under it. */
-.site-footer {
-  width: min(100%, var(--content-width));
-  margin-top: 2rem;
-  padding: 1rem 0 1.5rem;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  column-gap: 1.5rem;
-  white-space: nowrap;
-}
-.footer-credit {
-  padding-bottom: 0.35rem;
-  color: var(--footer-credit);
-  font-size: 0.8125rem;
-  text-decoration: none;
-  transition: color 0.3s;
-}
-.footer-credit:hover,
-.footer-credit:focus-visible { color: var(--text); text-decoration: underline; text-underline-offset: 0.2em; }
-/* The version (js/version.js): the footer's last line. */
-.site-version { grid-row: 4; grid-column: 1 / -1; justify-self: center; margin-top: 0.7rem; color: var(--text-muted); font-size: 0.6875rem; font-variant-numeric: tabular-nums; line-height: 1.4; }
-/* "Report an issue": a pill centred under "Made by Sylent" (the same on every site). */
-.footer-credit { grid-row: 1; grid-column: 2; }   /* in the middle column, whatever else the footer has */
+/* Footer: "Report an issue", and one line under it: Made by Sylent (?about) | Your data | the version (js/version.js). */
+.site-footer { width: min(100%, var(--content-width)); margin-top: 2rem; padding: 1rem 0 1.1rem; display: grid; justify-items: center; gap: 0.7rem; white-space: nowrap; }
 .footer-report {
-  grid-row: 2; grid-column: 1 / -1; justify-self: center;
-  display: inline-flex; align-items: center; gap: 0.45rem;
-  margin-top: 0.6rem; padding: 0.42rem 0.95rem 0.42rem 0.8rem;
-  border: 1px solid #333; border-radius: 999px; background: rgba(255, 255, 255, 0.03);
-  color: #c4c4c4; font-size: 0.875rem; font-weight: 500; text-decoration: none; white-space: nowrap;
-  transition: color 0.25s, border-color 0.25s, background 0.25s;
+  display: inline-flex; align-items: center; box-sizing: border-box; height: 2.25rem; padding: 0 0.95rem 0 0.6rem;
+  border: 1px solid #333; border-radius: 999px; background: #101012;
+  color: #c4c4c4; font-size: 0.875rem; font-weight: 500; text-decoration: none;
+  transition: color 0.25s, border-color 0.25s, background 0.25s, padding 0.3s;
 }
-.footer-report:hover, .footer-report:focus-visible { color: #fff; border-color: #e0204f; background: rgba(224, 32, 79, 0.14); }
+.footer-report:hover, .footer-report:focus-visible { color: #fff; border-color: #e0204f; background: #240a12; }
 .footer-report-icon { flex: none; color: #ff4d6d; }
-.footer-links { grid-row: 3; grid-column: 1 / -1; justify-self: center; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3rem 1.1rem; margin-top: 0.7rem; }
-.footer-links a { color: var(--footer-credit); font-size: 0.75rem; text-decoration: none; }
+.footer-report span { overflow: hidden; max-width: 8rem; margin-left: 0.45rem; transition: max-width 0.3s ease-out, margin 0.3s, opacity 0.2s; }
+/* (with a mouse: only the circle, until it's pointed at or reached with the keyboard) */
+@media (hover: hover) {
+  .footer-report:not(:hover, :focus-visible) { padding: 0 0.56rem; }
+  .footer-report:not(:hover, :focus-visible) span { max-width: 0; margin-left: 0; opacity: 0; }
+}
+.footer-links { display: flex; align-items: center; margin: 0; color: var(--footer-credit); font-size: 0.72rem; line-height: 1.4; }
+.footer-links > * { padding: 0 0.7rem; color: inherit; text-decoration: none; }
+.footer-links > * + * { border-left: 1px solid #34363a; }
 .footer-links a:hover, .footer-links a:focus-visible { color: var(--text); text-decoration: underline; text-underline-offset: 0.2em; }
+.site-version { font-variant-numeric: tabular-nums; }
 /* The create form (makeAccountBox): the Steam-login line (calm, not a warning sign), Suggest one, why it's safe to try. */
 .account-steam-warning { margin: 0 0 0.9rem; padding: 0.55rem 0.75rem; border: 1px solid color-mix(in srgb, var(--progress) 22%, transparent); border-radius: 9px;
   background: color-mix(in srgb, var(--progress) 8%, transparent); color: var(--text-soft); font-size: 0.78rem; line-height: 1.45; }
@@ -283,6 +267,7 @@ html:not(.in-app) { scroll-padding-top: 6rem; }   /* (what a link jumps to stops
 }
 @media (prefers-reduced-motion: reduce) {
   .footer-report::after, .footer-report-icon { animation: none; }
+  .footer-report, .footer-report span { transition: none; }
 }
 
 
@@ -3167,10 +3152,6 @@ a.challenge-name:hover { color: var(--perfect); }
 
 /* 9. Small screens --------------------------------------------------------- */
 
-@media (max-width: 760px) {
-  .site-footer { column-gap: 0.9rem; }
-  .footer-credit { font-size: 0.6875rem; }
-}
 
 @media (max-width: 860px) {
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -5964,7 +5945,7 @@ html.is-clashing { overflow-x: clip; }
 /* ?about: who made this. */
 .about { width: min(100%, 44rem); margin: 1rem auto 0; }
 .about p { color: #cfcfcf; line-height: 1.65; }
-.about h2 { margin: 1.8rem 0 0.4rem; font-size: 1.1rem; }
+.about h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
 .about-top { display: flex; align-items: center; gap: 1.6rem; margin-bottom: 1.8rem; }
 .about-top p { margin: 0; color: var(--text-soft); }
 .about-flame { flex: none; width: 7.5rem; }
@@ -5980,16 +5961,26 @@ html.is-clashing { overflow-x: clip; }
   84% { transform: rotate(10deg); }
 }
 .about-title { margin: 0 0 0.4rem; font-size: 2rem; }
-.about-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
-.about-facts li { padding: 1rem; border: 1px solid var(--line); border-radius: 0.7rem; background: var(--panel); }
-.about-facts strong { display: block; margin-bottom: 0.2rem; }
-.about-facts span { color: var(--text-soft); font-size: 0.82rem; line-height: 1.4; }
+.about-facts { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.9rem 0 0; padding: 0; list-style: none; }
+.about-facts li { padding: 0.25rem 0.75rem; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text-soft); font-size: 0.8rem; }
+.about-letter { padding: 1.8rem 2rem; border: 1px solid var(--line); border-radius: 1.1rem; background: var(--panel); }
+.about-letter h2 { color: var(--perfect); font-size: 0.85rem; font-weight: 500; }
+.about .about-first { margin: 0 0 0.6rem; color: #fff; font-size: 1.6rem; font-weight: 700; line-height: 1.25; }
+.about-letter p:not(.about-first) { margin: 0 0 1rem; }
+.about-more { display: grid; grid-template-columns: 5fr 6fr; gap: 0.8rem; margin-top: 0.8rem; }
+.about-more section { padding: 1.3rem 1.4rem; border: 1px solid var(--line); border-radius: 1.1rem; background: var(--panel); }
+.about-more p { margin: 0; font-size: 0.92rem; }
+.about-more .about-links { gap: 0.4rem; margin-top: 0.8rem; }
+.about-more .button { padding: 0.5rem 0.55rem; font-size: 0.78rem; }
 .about-links { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.about .about-thanks { margin-top: 1.8rem; color: var(--text); font-size: 1.2rem; }
+.about .about-letter .about-thanks { margin: 1.6rem 0 0; color: var(--text); font-size: 1.15rem; }
 .about-thanks b { color: var(--perfect); }
 @media (max-width: 560px) {
   .about-top { flex-direction: column; text-align: center; }
-  .about-facts { grid-template-columns: 1fr; }
+  .about-facts { justify-content: center; }
+  .about-letter { padding: 1.4rem 1.2rem; }
+  .about .about-first { font-size: 1.35rem; }
+  .about-more { grid-template-columns: 1fr; }
 }
 
 /* ?campfire (js/campfire.js). */
