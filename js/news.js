@@ -8,7 +8,6 @@ window.cheevio.news = [
     ["New", "This week, together", "One weekly goal for all hunters with a verified Steam profile. The main page shows how far we are, and how much you added.", "./"],
     ["New", "A living sky", "The background follows your time of day: a glow in the morning and evening, stars and a moon at night. You can turn it off in Settings.", "?settings"],
     ["New", "Seasons", "Petals in spring, fireflies in summer, leaves in autumn. The snow stays for Christmas.", "?settings"],
-    ["New", "Your favorite song", "Put a song from YouTube or Spotify on your Cheevio profile, under Edit. It gets its own card and never plays by itself.", "./"],
     ["New", "A hello on the main page", "With your ♡ profile set, Cheevio greets you with something about your hunt.", "./"],
     ["Better", "Room for more games", "Your Cheevio profile now fits 21 favorite games, 13 perfect games of your choice and 7 you're hunting.", "./"],
     ["New", "Guess the year", "Five games, up to 100 points each. When did they come out?", "?play=year"],

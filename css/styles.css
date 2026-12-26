@@ -4838,17 +4838,6 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .perfect-wall-more:hover, .perfect-wall-more:focus-visible { color: var(--text); border-color: var(--text-soft); }
 /* The "+" place after your own favorites or hunts (makeAddTile). */
 .game-tile-add { align-self: start; width: 100%; padding: 0; background: none; font-family: inherit; cursor: pointer; }
-/* The song on a hunter's profile (makeSong): a badge with a little record that turns when pointed at. */
-.song { display: flex; align-items: center; gap: 0.85rem; color: var(--text-soft); text-decoration: none; }
-.song-words { flex: 1; display: grid; min-width: 0; line-height: 1.3; overflow-wrap: anywhere; }
-.song-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text); }
-.song-artist { font-size: 0.82rem; }
-.song:is(:hover, :focus-visible) .song-name { text-decoration: underline; }
-.song-disc { flex: none; width: 2.9rem; height: 2.9rem; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
-  background: radial-gradient(circle, #111 0 12%, #ff5c86 13% 34%, #1b1b1f 35% 58%, #2c2c33 59% 64%, #1b1b1f 65%); }
-.song:is(:hover, :focus-visible) .song-disc { animation: song-turn 2.4s linear infinite; }
-@keyframes song-turn { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { .song .song-disc { animation: none !important; } }
 /* The main page: its hello (makeHello), and the week's shared goal on top of "Live on Cheevio" (makeTogether). */
 .hello { margin: 0 0 0.7rem; color: var(--text-soft); font-size: 1.05rem; line-height: 1.4; overflow-wrap: anywhere; }
 .hello b { color: var(--text); font-weight: 600; }

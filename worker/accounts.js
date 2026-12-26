@@ -166,15 +166,6 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
           text: String(item.description ?? "").slice(0, 240), icon: /^https:\/\//.test(item.icon) ? item.icon : "", percent: item.percent ?? null }));
       }
     }
-    // The profile's song: its address made plain, its title from YouTube or Spotify (never the page's word for it).
-    if (action === "song") {
-      body.song = null;
-      if (String(body.url ?? "").trim()) {
-        const { song, error } = await songOf(body.url);
-        if (!song) return json({ error }, 400, headers);
-        body.song = song;
-      }
-    }
     // A comment on an achievement: only on one the game really has.
     if (action === "ach-comment") {
       const appid = Number(body.appid);
@@ -298,36 +289,6 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
   }
 }
 
-/** A YouTube or Spotify link to one song: { song: { url, title, artist } }, or { error }. Only these sites are ever asked. */
-export async function songOf(link) {
-  let url;
-  try { url = new URL(String(link).trim().slice(0, 500).replace(/^(?!https?:)/i, "https://")); } catch { url = null; }
-  const host = url?.hostname.replace(/^(www|m|music)\./, "");
-  const video = host === "youtube.com" ? url.searchParams.get("v") ?? /^\/shorts\/([^/]+)/.exec(url.pathname)?.[1] : host === "youtu.be" ? url.pathname.slice(1) : "";
-  const track = host === "open.spotify.com" ? /^\/(?:intl-[a-z]+\/)?track\/([A-Za-z0-9]{22})/.exec(url.pathname)?.[1] : "";
-  const plain = /^[\w-]{11}$/.test(video ?? "") ? `https://www.youtube.com/watch?v=${video}` : track ? `https://open.spotify.com/track/${track}` : "";
-  if (!plain) return { error: "Paste a link to one song on YouTube or Spotify." };
-  const site = track ? "https://open.spotify.com/oembed" : "https://www.youtube.com/oembed";
-  const response = await fetch(`${site}?format=json&url=${encodeURIComponent(plain)}`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
-  const data = response?.ok ? await response.json().catch(() => null) : null;
-  const clean = (text, max) => String(text ?? "").replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, max);
-  // ("(Official Video)", "[Lyrics]" and the like: left out.)
-  const title = clean(clean(data?.title, 200).replace(/\s*[([][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|4k|hd)\b[^)\]]*[)\]]/gi, ""), 100) || clean(data?.title, 100);
-  if (!title) return { error: response && response.status < 500 && response.status !== 429 ? "That song can't be found, or it's private." : "Couldn't look that song up right now. Try again in a minute." };
-  // (Not read from Spotify: the title alone, and the next look at the profile asks again: freshenProfile.)
-  const artist = clean(track ? await spotifyArtist(plain) : data.author_name, 60).replace(/ - Topic$/, "");
-  return { song: { url: plain, title, artist: title.toLowerCase().includes(artist.toLowerCase()) ? "" : artist } };
-}
-
-/** Who a Spotify song (its plain address) is by, from its player page (oEmbed doesn't say): "A, B", or null when it can't be read. */
-async function spotifyArtist(url) {
-  try {
-    const page = await fetch(url.replace("/track/", "/embed/track/"), { signal: AbortSignal.timeout(3000) });
-    const data = page.ok ? /<script id="__NEXT_DATA__"[^>]*>(.*?)<\/script>/s.exec(await page.text())?.[1] : null;
-    return JSON.parse(data).props.pageProps.state.data.entity.artists.map((artist) => artist.name).join(", ").replace(/[\p{Cc}\p{Cf}]/gu, " ").trim().slice(0, 60) || null;
-  } catch { return null; }
-}
-
 const HAS_IT_WRITERS = 40;   // writers looked up for one achievement's comments
 /**
  * "Has it" on an achievement's comments: `has` on those whose writer unlocked that achievement, as Cheevio last loaded
@@ -348,14 +309,8 @@ async function markUnlocked(body, { appid, id, steamids }, helpers) {
  * A profile looked at, by its linked Steam profile (even one hidden from the viewer, which shows nothing of it):
  * a Friend of Cheevio given in the owner's panel gets the badge however the account was made; and the Steam
  * name and photo kept with the account (shown on comments and lists) brought up to date with the scoreboard's.
- * And a Spotify song saved without its artist gets it (asked once it could be read: `asked`).
  */
 async function freshenProfile(store, profile, helpers) {
-  const song = profile.song;
-  if (song && !song.artist && !song.asked && song.url.startsWith("https://open.spotify.com/")) {
-    const artist = await spotifyArtist(song.url);
-    if (artist) profile.song = await Promise.resolve(store.songArtist(profile.name, song.url, artist)).catch(() => null) ?? song;
-  }
   const steamid = await Promise.resolve(store.steamOf(profile.name)).catch(() => "");
   if (!steamid) return;
   const [vips, facts] = await Promise.all([
@@ -809,17 +764,6 @@ export class Accounts extends DurableObject {
       WHERE steamid = ?1 AND (steam_avatar IS NOT ?2 OR (?3 != '' AND steam_name IS NOT ?3))`, steamid, avatar, String(name).slice(0, 64));
   }
 
-  /** The artist of a profile's song, found after it was saved (freshenProfile): the song as kept now, or null when it's another one by now. */
-  songArtist(name, url, artist) {
-    const account = this.findAccount(name);
-    const song = JSON.parse(account?.song || "null");
-    if (song?.url !== url) return null;
-    const told = song.title.toLowerCase().includes(artist.toLowerCase()) || this.stoppedWord(artist);
-    const kept = { ...song, artist: told ? "" : artist, asked: true };
-    this.sql.exec("UPDATE accounts SET song = ? WHERE id = ?", JSON.stringify(kept), account.id);
-    return kept;
-  }
-
   // --- The one-time XP backfill (cheevio.js: xpBackfill, on the 15-minute cron) ---------------------------
   // The games kept before a game's XP was worked out as it is kept still miss theirs. This hands out the
   // accounts with a Steam profile a few at a time, by their rowid, and keeps the place reached, so a stopped
@@ -1240,7 +1184,7 @@ export class Accounts extends DurableObject {
     return {
       exported: now,
       account: { name: account.name, number: account.number ?? null, created: account.created, password: Boolean(account.password),
-        renamed: account.renamed || null, badge: account.badge || "", banner: account.banner || "", song: parse(account.song, null), xmasLightsOff: Boolean(account.lights_off), steamShow: account.steam_show || "friends",
+        renamed: account.renamed || null, badge: account.badge || "", banner: account.banner || "", xmasLightsOff: Boolean(account.lights_off), steamShow: account.steam_show || "friends",
         showOnline: !account.hide_online, notificationsOff: mutedOf(account), steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "" } : null,
         showcase: parse(account.showcase, []), favorites: parse(account.favorites, []), hunts: parse(account.hunts, []),
         perfectsShow: parse(account.perfects_show, null), layout: parse(account.layout, null) },

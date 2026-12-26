@@ -4987,47 +4987,6 @@
     return row;
   }
 
-  /** The song on a hunter's Overview: opens it on YouTube or Spotify, in a new tab. It never plays here. */
-  function makeSong({ url, title, artist }) {
-    const link = makeLink("song", url);
-    const words = make("span", "song-words");
-    words.appendChild(make("strong", "song-name", title));
-    if (artist) words.appendChild(make("span", "song-artist", artist));
-    link.append(make("i", "song-disc"), words, "↗");
-    link.title = `${artist ? `${title} · ${artist}` : title}: open on ${url.includes("spotify") ? "Spotify" : "YouTube"}`;
-    return link;
-  }
-  /** Yours, behind Edit: a link to a song, saved, changed or taken off (left empty). */
-  function makeSongEdit(profile, redraw) {
-    const form = make("form", "hunter-edit-name");
-    const input = make("input", "account-input");
-    Object.assign(input, { type: "text", maxLength: 500, value: profile.song?.url ?? "", autocomplete: "off", spellcheck: false, placeholder: "Paste a YouTube or Spotify link" });
-    input.setAttribute("aria-label", "Favorite song");
-    const save = make("button", "button button--small", "Save");
-    save.type = "submit";
-    const status = make("span", "hunter-edit-status", "It never plays by itself: visitors click it to open it.");
-    status.setAttribute("role", "status");
-    const draw = () => { save.hidden = input.value.trim() === (profile.song?.url ?? ""); save.textContent = input.value.trim() || !profile.song ? "Save" : "Take it off"; };
-    input.addEventListener("input", draw);
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      if (save.hidden) return;
-      save.disabled = true;
-      status.textContent = "Saving…";
-      try {
-        profile.song = (await api.account("song", { url: input.value.trim() })).song;
-        input.value = profile.song?.url ?? "";
-        status.textContent = profile.song ? "Saved. It's on your Overview now." : "Taken off.";
-        redraw();
-      } catch (error) { status.textContent = error.message; }
-      save.disabled = false;
-      draw();
-    });
-    draw();
-    form.append(input, save);
-    return [form, status];
-  }
-
   // Our own emojis (assets/emojis/<name>.svg: 15×15 pixel art), written as ":name:".
   const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "love", "blush", "cry", "sad", "angry",
     "surprised", "sleepy", "think", "dead", "skull", "party", "zip", "gg", "fire", "trophy", "medal", "diamond", "perfect",
@@ -5922,8 +5881,6 @@
       part("Banner", "div", makeBannerSwatches(banner, profile));
       if (typeof profile.lights === "boolean") part("Elements", "div", makeBannerElements(banner, profile));   // (an xmasHunter's)
 
-      if ("song" in profile) part("Favorite song", "div", ...makeSongEdit(profile, () => { if (!new URLSearchParams(location.search).has("tab")) drawOverview(); }));   // (an older helper: not yet)
-
       if (steam) {
         const row = make("div", "hunter-edit-choices");
         const showStatus = status();
@@ -6047,9 +6004,8 @@
       parts.main.set("guestbook", card("Guestbook", profile.comments.length ? messages : make("p", "social-empty", "No messages yet."),
         makeMore(canReact && !viewer.blocked ? "Write something →" : "Open the guestbook →", "guestbook")));
 
-      // Side: their favorite song, what kind of hunter they are (Steam), who joined the same week, the friends you have in common, how
+      // Side: what kind of hunter they are (Steam), who joined the same week, the friends you have in common, how
       // far they are in each group of cheevos, friends, and Steam in short.
-      if (profile.song) parts.side.set("song", card("Favorite song", makeSong(profile.song)));
       if (totals) parts.side.set("type", makeHunterType());
       if (profile.neighbours?.count) parts.side.set("neighbours", makeFaces("Joined the same week", profile.neighbours,
         `Class of ${new Date(profile.created * 1000).toLocaleDateString(undefined, { month: "short", year: "numeric" })}`));
@@ -6101,9 +6057,9 @@
      */
     function arrangeOverview(parts) {
       const usual = { main: ["perfects", "hunting", "favorites", "showcase", "latest", "guestbook"],
-        side: ["song", "type", "neighbours", "mutual", "help", "progress", "friends", "steam"], off: [] };
+        side: ["type", "neighbours", "mutual", "help", "progress", "friends", "steam"], off: [] };
       const names = { perfects: "Perfect games", hunting: "Hunting right now", favorites: "Favorite games", showcase: "Cheevo showcase",
-        latest: "Latest cheevos", guestbook: "Guestbook", song: "Favorite song", type: "Hunter type", neighbours: "Joined the same week", mutual: "Friends in common",
+        latest: "Latest cheevos", guestbook: "Guestbook", type: "Hunter type", neighbours: "Joined the same week", mutual: "Friends in common",
         help: "Needs help with", progress: "Cheevo progress", friends: "Friends", steam: "Steam" };
       const copy = (from) => ({ main: [...from.main], side: [...from.side], off: [...from.off] });
       let layout = copy(profile.layout ?? usual);
@@ -12153,7 +12109,7 @@
       "A hash of your password (salted, 100,000 rounds of PBKDF2), never the password itself; your passkeys' public keys; a hash of your recovery code.",
       "The devices you're signed in on: the browser and system (\"Chrome on Windows\") and when each was last used.",
       `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, so they follow you to every device.`,
-      "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase, banner and song, which notifications you turned off, and the Steam profile you linked, if you did.",
+      "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase and banner, which notifications you turned off, and the Steam profile you linked, if you did.",
       "Your votes on how hard a game is and how long it took, and the achievements you warned others about (can be missed, needs other players, can't be unlocked anymore), with your Steam ID so each profile votes once. Others only see the totals, never who voted. You can take them back, and they go when the account is deleted.",
       "Help chats: what you and a friend write to each other about a game one of you asked help with. Only you two can read it, and it's deleted 30 days after the last message, or with either account. If one of you reports the chat, Cheevio's owner can read it up to then, until they've dealt with the report. It isn't in the backups.",
       "Who thanked you for helping: your profile shows how many hunters you helped, not who.",
@@ -12168,7 +12124,6 @@
       "GitHub Pages hosts the site and Cloudflare runs the helper: like any host, they see the requests that reach them.",
       "Cloudflare Turnstile, a quick human check, only for connections that look like a bot.",
       "Game pictures and avatars load from Steam's servers. Wishlist deals come from Dealium.",
-      "A song on a Cheevio profile: the helper asks YouTube or Spotify for its title when it's added. Nothing loads from them until you click it.",
       "Reports go through sylent.eu's contact form: your message, the page it was about, and a way to reply if you give one.");
     section("Your choices",
       "Download everything your account keeps, as a file, from your account box. Sign out of any device from there too.",
