@@ -397,7 +397,7 @@
     memory.set(NIGHT_KEY, night);   // (one try a night)
     if (!lucky(1 / 2)) return;
     if (Math.random() < 0.5) return void campfire();
-    const time = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const time = window.cheevio.format.time(now);
     const box = comeUp("sleep", { extra: HATS.night, words: `It's ${time}. One more game?` });
     if (!box) return;
     tell("night");

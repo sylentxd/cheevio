@@ -1,0 +1,120 @@
+/* Cheevio: comfort.css
+   Colorblind mode (js/comfort.js), and the small helpers: undo, offline, shortcuts, the tour, pull to refresh, bigger tap areas. */
+
+/* Colorblind mode: colors that stay apart with every kind of color blindness (after Okabe and Ito), and a shape for each rarity. */
+html.colorblind {
+  --legendary: #f0e442; --epic: #e69f00; --rare: #56b4e9; --uncommon: #c9d6df; --common: #8a8a8a;
+  --progress: #56b4e9; --progress-gradient: linear-gradient(90deg, #0072b2, #56b4e9);
+  --perfect: #f5a742; --perfect-gradient: linear-gradient(90deg, #d55e00, #ffb84d);
+}
+html.colorblind :is(.rarity, .legend-item)::before { margin-right: 0.3em; font-size: 0.85em; }
+html.colorblind .rarity--legendary::before { content: "★"; }
+html.colorblind .rarity--epic::before { content: "◆"; }
+html.colorblind .rarity--rare::before { content: "▲"; }
+html.colorblind .rarity--uncommon::before { content: "■"; }
+html.colorblind .rarity--common::before { content: "○"; }
+html.colorblind .calendar-day--1 { background: #12324a; }
+html.colorblind .calendar-day--2 { background: #0b5a8c; }
+html.colorblind .calendar-day--3 { background: #56b4e9; }
+html.colorblind .calendar-day--4 { background: #f0e442; }
+html.colorblind :is(.side-game, .keep) progress::-webkit-progress-value { background: linear-gradient(90deg, #0072b2, #56b4e9); }
+html.colorblind :is(.side-game, .keep) progress::-moz-progress-bar { background: #56b4e9; }
+
+/* Straight to the page's content, for the keyboard. */
+.skip-link { position: fixed; z-index: 200; top: 0.6rem; left: 0.6rem; padding: 0.7rem 1.1rem; border-radius: 10px; background: #f2f2f2; color: #000; font-weight: 600; text-decoration: none; transform: translateY(-200%); }
+.skip-link:focus { transform: none; }
+#app:focus { outline: none; }
+
+/* The search box: what was searched lately, and all the results. */
+.finder-top { display: flex; align-items: center; justify-content: space-between; }
+.finder-clear, .finder-forget { border: 0; background: none; color: var(--text-muted); font: inherit; cursor: pointer; }
+.finder-clear { padding: 0.3rem 0.6rem; font-size: 0.74rem; }
+.finder-forget { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.5rem; font-size: 1.1rem; }
+:is(.finder-clear, .finder-forget):is(:hover, :focus-visible) { color: var(--text); }
+button.finder-link { border: 0; background: none; color: var(--text); font: inherit; font-size: 0.88rem; text-align: left; cursor: pointer; }
+.finder-again svg { flex: none; width: 1.1rem; height: 1.1rem; margin: 0.35rem 0.2rem; color: var(--text-muted); }
+.finder-link.finder-all { justify-content: center; margin: 0.3rem 0.1rem 0; padding: 0.6rem; border-radius: 0.6rem; background: rgba(255, 255, 255, 0.05); color: var(--text-soft); }
+.finder-link.finder-all:is(:hover, :focus-visible) { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+.find-title { margin: 0; font-size: 1.7rem; font-weight: 600; overflow-wrap: anywhere; }
+.find-note { margin: 0.3rem 0 1.8rem; color: var(--text-muted); font-size: 0.88rem; }
+.find-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); gap: 0.3rem 1rem; margin: 0 0 1.2rem; padding: 0; list-style: none; }
+.find-part + .find-part { margin-top: 2rem; }
+
+/* A game's page: the way back, and the games before and after it. */
+.game-nav { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.9rem; }
+.game-nav .back { flex: none; margin: 0 auto 0 0; }
+.game-step { display: inline-flex; align-items: center; gap: 0.45rem; max-width: 15rem; padding: 0.45rem 0.8rem; border: 1px solid var(--line); border-radius: 10px; background: rgba(15, 15, 17, 0.7); color: var(--text-soft); font-size: 0.82rem; text-decoration: none; }
+.game-step:is(:hover, :focus-visible) { border-color: var(--line-hover); color: var(--text); }
+.game-step span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-step svg { flex: none; width: 0.95rem; height: 0.95rem; }
+@media (max-width: 700px) { .game-step { max-width: none; padding: 0.55rem 0.7rem; } .game-step span { display: none; } }
+@media (hover: none) and (pointer: coarse) { .game-play { display: none; } }   /* (no Steam to start there) */
+
+/* The games list: the covers' size, and a guess at what's left. */
+.games-sizes .segmented-button { min-width: 2.1rem; padding-inline: 0.5rem; text-align: center; }
+main .game-list--covers.game-list--s { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.8rem 0.7rem; }
+main .game-list--covers.game-list--l { grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); }
+.game-list--s .game-row-name { font-size: 0.78rem; }
+.game-list--s .game-row-count { display: none; }
+@media (max-width: 600px) {
+  main .game-list--covers.game-list--s { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+  main .game-list--covers.game-list--l { grid-template-columns: minmax(0, 1fr); }
+}
+.game-row-togo { color: var(--progress); }
+
+/* A profile: the total hours are a button, and so is a day with unlocks. */
+button.playtime-value { padding: 0; border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+button.playtime-value:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.18em; }
+button.calendar-day { padding: 0; border: 0; cursor: pointer; }
+.calendar-grid .calendar-day[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: 1px; }
+.calendar-picked { margin: 1rem 0 0; padding: 0.9rem 1rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.calendar-picked-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 0 0.6rem; }
+.calendar-picked-head strong { font-size: 0.98rem; font-weight: 600; }
+.calendar-picked-head small { margin-left: 0.5rem; color: var(--text-muted); font-size: 0.82rem; font-weight: 400; }
+.calendar-hint { margin: 0.5rem 0 0; color: var(--text-muted); font-size: 0.78rem; }
+
+/* Pull down to refresh (phones). */
+@media (pointer: coarse) { html:has(.stats--profile) { overscroll-behavior-y: contain; } }
+.pull { position: fixed; z-index: 45; top: 0; left: 50%; display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.95rem; border: 1px solid var(--line-hover); border-radius: 999px; background: #17171a; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6); color: var(--text-soft); font-size: 0.84rem; white-space: nowrap; pointer-events: none; }
+.pull svg { width: 1.05rem; height: 1.05rem; color: #ff5c86; }
+.pull.is-ready { border-color: #ff5c86; color: var(--text); }
+
+/* A line at the bottom: undo, and no connection. */
+.note-bar { position: fixed; z-index: 120; left: 50%; bottom: calc(var(--low, 0px) + 1.2rem); display: flex; align-items: center; gap: 0.9rem; box-sizing: border-box; max-width: calc(100vw - 1.5rem); padding: 0.65rem 0.8rem 0.65rem 1.1rem; border: 1px solid var(--line-hover); border-radius: 13px; background: #1b1b1f; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7); color: var(--text); font-size: 0.9rem; transform: translateX(-50%); }
+.note-bar button { flex: none; padding: 0.4rem 0.8rem; border: 0; border-radius: 8px; background: rgba(255, 92, 134, 0.16); color: #ff8aa8; font: inherit; font-weight: 600; cursor: pointer; }
+.note-bar button:is(:hover, :focus-visible) { background: rgba(255, 92, 134, 0.28); color: #fff; }
+.note-bar--offline { bottom: auto; top: calc(var(--strip, 0px) + 0.8rem); padding-right: 1.1rem; }
+.note-bar--offline::before { content: ""; flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #f5c542; }
+.note-bar--offline.is-back::before { background: #4ade80; }
+@media (max-width: 1060px) { .note-bar--offline { top: 7rem; } }
+
+/* Keyboard shortcuts. */
+.shortcuts { box-sizing: border-box; width: min(27rem, calc(100vw - 2rem)); padding: 1.4rem 1.5rem 1.5rem; border: 1px solid var(--line-hover); border-radius: 18px; background: #111113; color: var(--text); }
+.shortcuts::backdrop { background: rgba(0, 0, 0, 0.7); }
+.shortcuts h2 { margin: 0 0 0.8rem; font-size: 1.2rem; }
+.shortcuts dl { display: grid; grid-template-columns: auto 1fr; gap: 0.7rem 1.1rem; align-items: center; margin: 0 0 1.3rem; font-size: 0.9rem; }
+.shortcuts dt { display: flex; gap: 0.3rem; }
+.shortcuts dd { margin: 0; color: var(--text-soft); }
+.shortcuts kbd { min-width: 1.7rem; box-sizing: border-box; padding: 0.2rem 0.5rem; border: 1px solid var(--line-hover); border-bottom-width: 2px; border-radius: 6px; background: #1d1d20; font: inherit; font-size: 0.8rem; text-align: center; }
+
+.settings-select { flex: none; width: auto; min-width: 9rem; }
+
+/* The tour: one thing lit up at a time, with a few words beside it. */
+.tour-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 1rem 0 0; font-size: 0.88rem; color: var(--text-soft); }
+.tour { position: fixed; z-index: 150; inset: 0; }
+.tour-light { position: absolute; border: 2px solid #ff5c86; border-radius: 16px; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.76); transition: all 0.28s ease; }
+.tour-card { position: absolute; box-sizing: border-box; width: min(21rem, calc(100vw - 2rem)); padding: 1.1rem 1.2rem 1.2rem; border: 1px solid var(--line-hover); border-radius: 16px; background: #141417; transition: top 0.28s ease, left 0.28s ease; }
+.tour-card small { color: var(--text-muted); font-size: 0.76rem; }
+.tour-card h2 { margin: 0.25rem 0 0.35rem; font-size: 1.1rem; }
+.tour-card p { margin: 0 0 1rem; color: var(--text-soft); font-size: 0.9rem; line-height: 1.5; }
+.tour-buttons { display: flex; justify-content: space-between; gap: 0.6rem; }
+@media (prefers-reduced-motion: reduce) { .tour-light, .tour-card { transition: none; } }
+
+/* Fingers: small buttons get a bigger area to tap. */
+@media (pointer: coarse) {
+  .segmented-button, .jump, .shelf-edit, .button--small, .games-sort, .games-search, .finder-clear { min-height: 2.6rem; }
+  .nearly-guide { display: inline-grid; place-items: center; min-height: 2.4rem; }
+  .achievement-link, .ach-comment-btn, .ach-miss-btn { min-width: 2.5rem; min-height: 2.5rem; justify-content: center; }
+  .achievement-tools .achievement-link { width: 2.5rem; height: 2.5rem; }
+  .finder-forget { width: 2.75rem; height: 2.75rem; }
+}

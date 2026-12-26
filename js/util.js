@@ -75,7 +75,8 @@ window.cheevio = {};
 
   const numberFormat = new Intl.NumberFormat("en-US");
   const dateFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
-  const dateTimeFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+  // The clock picked in Settings: 12 or 24 hours (undefined: as the device has it).
+  const clock = () => ({ hour: "numeric", minute: "2-digit", hourCycle: { 12: "h12", 24: "h23" }[memory.get("cheevio.clock")] });
   const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
   const format = {
@@ -100,7 +101,10 @@ window.cheevio = {};
     date: (seconds) => (seconds > 0 ? dateFormat.format(new Date(seconds * 1000)) : ""),
 
     /** Unix seconds → "Dec 16, 2026, 7:47 PM" (the same style as date, with the time: for tooltips); "" when unknown. */
-    dateTime: (seconds) => (seconds > 0 ? dateTimeFormat.format(new Date(seconds * 1000)) : ""),
+    dateTime: (seconds) => (seconds > 0 ? new Date(seconds * 1000).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", ...clock() }) : ""),
+
+    /** A Date → "7:47 PM" or "19:47". */
+    time: (date) => date.toLocaleTimeString(undefined, clock()),
 
     /** Unix seconds → "3 days ago", "2 years ago". */
     ago(seconds) {

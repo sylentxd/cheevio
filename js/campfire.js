@@ -274,7 +274,7 @@
     for (const kind of ["pointermove", "pointerdown", "keydown"]) stage.addEventListener(kind, stir);
     stir();
 
-    const tick = () => { clock.textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+    const tick = () => { clock.textContent = window.cheevio.format.time(new Date()); };
     tick();
     let then = 0;
     const frame = (t) => {
