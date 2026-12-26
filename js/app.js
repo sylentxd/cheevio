@@ -1005,6 +1005,27 @@
     box.insertAdjacentHTML("afterbegin", flame(face));   // our own SVG
     return box;
   }
+  /** A private profile: three steps to make it public. The picture in the second is drawn after Steam's own settings. */
+  function makePrivacySteps(again) {
+    const steps = make("ol", "link-help-steps privacy-steps");
+    const step = (title, text, extra) => {
+      const item = make("li");
+      item.append(make("strong", "", title), make("span", "", text), extra);
+      steps.appendChild(item);
+    };
+    const picture = make("div", "privacy-picture");
+    picture.setAttribute("aria-hidden", "true");
+    for (const name of ["My profile", "Game details"]) {
+      const row = make("p");
+      row.append(`${name}: `, make("b", "", "Public ▾"));
+      picture.appendChild(row);
+    }
+    step("Open your settings", "This opens Steam's privacy page. Sign in there if it asks.", makeButtonLink("Open Steam ↗", STEAM_PRIVACY_URL, true));
+    step("Set both to Public", "My profile and Game details. Steam saves it by itself.", picture);
+    step("Come back here", "It can take up to 10 minutes to show.", again);
+    return steps;
+  }
+
   /** makeEmpty() for a page of a profile Cheevio can't see into: on your own, the way to Steam's privacy settings. */
   function makeHiddenPage(profile, title) {
     const own = myProfile()?.steamid === profile.steamid;
@@ -1227,7 +1248,7 @@
       .sort((a, b) => starts(b) - starts(a));
   }
 
-  /** The top bar's box also finds people opened before, and achievements: in the profile on screen, else in your own saved one. */
+  /** The top bar's box also finds games, people opened before, and achievements: in the profile on screen, else in your own saved one. */
   function wireFinder(form) {
     const field = form.elements.profile;
     const panel = make("div", "finder");
@@ -1250,6 +1271,10 @@
       if (typed.length < 2 || /[/:]|^\d{17}$/.test(typed)) return close();
       const from = await source();
       if (mineTurn !== turn) return;
+      // Games by name: names starting with it first, then the most played.
+      const starts = (game) => game.name.toLowerCase().startsWith(typed.toLowerCase());
+      const games = (from?.profile.games ?? []).filter((game) => words.every((word) => game.name.toLowerCase().includes(word)))
+        .sort((a, b) => starts(b) - starts(a) || (b.playtime || 0) - (a.playtime || 0));
       const found = [];
       for (const game of from?.profile.games ?? []) for (const item of from.progress.get(game.appid) ?? []) {
         const text = `${item.name} ${item.description ?? ""} ${game.name}`.toLowerCase();
@@ -1271,10 +1296,10 @@
         if (!secret) row.appendChild(makeGuideLink(game.appid, item.name));
         list.appendChild(row);
       }
-      const label = make("p", "finder-label", !from ? "Open your profile once to search its achievements" : !found.length ? "No achievements match"
+      const label = make("p", "finder-label", !from ? "Open your profile once to search its games and achievements" : !found.length ? "No achievements match"
         : found.length > 6 ? `Achievements · 6 of ${format.number(found.length)}` : "Achievements");
       label.setAttribute("role", "status");
-      panel.replaceChildren(label, list);
+      panel.replaceChildren(...(games.length && !found.length ? [] : [label, list]));
       const people = knownPeople(typed).slice(0, 3);
       if (people.length) {
         const known = make("ul", "finder-list");
@@ -1289,6 +1314,23 @@
         }
         panel.prepend(make("p", "finder-label", "Hunters"), known);
       }
+      if (games.length) {
+        const rows = make("ul", "finder-list");
+        for (const game of games.slice(0, 3)) {
+          const row = make("li", "finder-row");
+          const link = makeNavLink("finder-link", { u: from.input, app: game.appid });
+          link.addEventListener("click", close);
+          const { loaded, total, unlocked, completion, perfect } = summarizeFrom(from.progress, game);
+          const text = make("span", "finder-text");
+          text.append(make("span", "finder-name", game.name), make("span", "finder-about",
+            !loaded ? "Not loaded yet" : !total ? "No achievements" : perfect ? `Perfect · ${unlocked}/${total}` : `${unlocked}/${total} achievements`));
+          link.append(makeImage("finder-cover", headerImage(game.appid)), text);
+          if (total) link.append(makeProgressBar(completion, "finder-bar", perfect), make("span", "finder-percent", `${Math.floor(completion)}%`));
+          row.appendChild(link);
+          rows.appendChild(row);
+        }
+        panel.prepend(make("p", "finder-label", games.length > 3 ? `Games · 3 of ${format.number(games.length)}` : "Games"), rows);
+      }
       if (words.length === 1) {
         const open = make("button", "finder-profile");
         open.type = "submit";   // the same as Go
@@ -1297,6 +1339,23 @@
       }
       panel.hidden = false;
     };
+    // Down and Up go through the results, and Enter opens the one you're on. A name with a space can't be a Steam profile's: Enter opens the first result.
+    form.addEventListener("keydown", (event) => {
+      if (panel.hidden || event.isComposing) return;
+      const stops = [...panel.querySelectorAll(".finder-link, .finder-profile")];
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        const at = stops.indexOf(document.activeElement.closest(".finder-row")?.querySelector(".finder-link") ?? document.activeElement);
+        const to = at + (event.key === "ArrowDown" ? 1 : -1);
+        if (!stops.length || to >= stops.length || (at < 0 && to < 0)) return;
+        event.preventDefault();
+        turn++;
+        clearTimeout(timer);   // (a redraw now would take the row away)
+        (stops[to] ?? field).focus();
+      } else if (event.key === "Enter" && event.target === field && /\s/.test(field.value.trim()) && stops.length) {
+        event.preventDefault();
+        stops[0].click();
+      }
+    });
     field.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(render, 120); });
     field.addEventListener("focus", () => { kept = null; render(); });
     form.addEventListener("keydown", (event) => { if (event.key === "Escape" && !panel.hidden) { field.focus(); close(); } });
@@ -13616,9 +13675,9 @@
       const message = subMessage(
         !profile.public ? "This profile is private" : "No games to show",
         !profile.public
-          ? "Cheevio can only see public Steam profiles. If it's yours, set your profile to Public in Steam's privacy settings."
-          : "Either the profile's game details are private, or it owns no games with achievements. Set \"Game details\" to Public in Steam's privacy settings.",
-        makeButtonLink("Steam privacy settings ↗", STEAM_PRIVACY_URL, true), again,
+          ? "Cheevio can only see public Steam profiles. Is it yours? Three steps and you're in."
+          : "The game details are private, or there are no games with achievements. Is it yours? Try these three steps.",
+        makePrivacySteps(again),
       );
       message.classList.add("message--again");
       if (checked) {

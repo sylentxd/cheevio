@@ -355,7 +355,15 @@ a.segmented-button { text-decoration: none; }
 .rarity--common { color: var(--common); }
 
 .message { max-width: 34rem; margin: 3rem auto; text-align: center; }
+.message--again { max-width: 52rem; }
 .message--again .button { margin: 0.25rem; }
+/* The three steps to a public profile (js/app.js: makePrivacySteps): under each other on phones, unlike the home page's. */
+.privacy-steps li { display: flex; flex-direction: column; align-items: flex-start; }
+.privacy-steps .button, .privacy-picture { margin: auto 0 0; }
+.privacy-steps span { margin-bottom: 0.9rem; }
+.privacy-picture { box-sizing: border-box; width: 100%; padding: 0.55rem 0.75rem; border-radius: 8px; background: #1b2838; color: #c6d4df; font-size: 0.78rem; }
+.privacy-picture p { margin: 0.15rem 0; }
+.privacy-picture b { color: #66c0f4; font-weight: 500; }
 .message--again .message-note { margin-top: 1rem; }
 .message-title { margin: 0 0 0.75rem; font-size: 1.4rem; font-weight: 600; }
 /* The icon above a limit page's title (a short wait, the daily limit): grey, in a soft ring. */
@@ -1077,7 +1085,7 @@ a.live-row:hover, a.live-row:focus-visible { background: var(--panel-hover); }
 .link-help-phone { margin: 0.7rem 0 0; color: var(--text-muted); font-size: 0.82rem; }
 .link-help-phone a { color: var(--text-soft); }
 .link-help-phone { display: none; }
-@media (max-width: 700px) { .link-help-steps { display: none; } .link-help-phone { display: block; line-height: 1.5; } }   /* (no Steam app or right-click there) */
+@media (max-width: 700px) { .link-help-steps { display: none; } .privacy-steps { display: grid; grid-template-columns: 1fr; } .link-help-phone { display: block; line-height: 1.5; } }   /* (no Steam app or right-click there) */
 @media (prefers-reduced-motion: reduce) { html .jumps, .jump, .player-more-button::after { transition: none !important; } }
 @media (hover: none), (pointer: coarse) {
   .player-links .action-label { position: static; transform: none; opacity: 1; pointer-events: auto;
@@ -3112,6 +3120,13 @@ a.challenge-name:hover { color: var(--perfect); }
 .finder-link { display: flex; flex: 1; align-items: center; gap: 0.7rem; min-width: 0; padding: 0.5rem 0 0.5rem 0.6rem; font-size: 0.78rem; text-decoration: none; }
 .finder-icon { width: 2.4rem; height: 2.4rem; flex: none; border-radius: 0.3rem; background: #111; }
 .finder-avatar { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; flex: none; border-radius: 50%; background: #242428; object-fit: cover; font-size: 0.95rem; }
+.finder-cover { width: 5.1rem; height: 2.4rem; flex: none; border-radius: 0.35rem; background: #1b1d1f; object-fit: cover; }
+.finder-row:has(.finder-cover) { padding-right: 0; }
+.finder-row:has(.finder-cover) .finder-link { padding-right: 0.6rem; }
+.finder-bar { width: 4.5rem; flex: none; }
+.finder-percent { width: 2.4rem; flex: none; color: var(--text-soft); text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) { .finder-bar { display: none; } }   /* (the name needs the room) */
+.finder-link:focus-visible { border-radius: 0.6rem; outline: 2px solid rgba(255, 92, 134, 0.55); outline-offset: -2px; }
 .finder-text { display: grid; flex: 1; min-width: 0; }
 .finder-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .finder-name { font-size: 0.88rem; }

@@ -4,6 +4,11 @@
    New lines go at the top and old ones are never taken out: what a visitor has seen is remembered as how many there were. */
 
 window.cheevio.news = [
+  ["2026-12-26", [
+    ["New", "Find your games in the search", "Type a game's name in the box at the top, and the game comes first, with how far you are.", "mine:"],
+    ["New", "Search with the arrow keys", "Press down and up to pick a result, and Enter to open it.", "./"],
+    ["Better", "Help for private profiles", "If Cheevio can't see your games, three short steps show how to fix it.", "./"],
+  ]],
   ["2026-12-25", [
     ["New", "A bar at the bottom on phones", "Home, My stats, Scoreboard and Play are always under your thumb. Friends and the rest are under More.", "./"],
     ["New", "Your games as covers", "The two small buttons next to the sort box turn the games list into a wall of covers.", "mine:"],
