@@ -4987,12 +4987,14 @@
     return row;
   }
 
-  /** The song on a hunter's profile: a badge that opens it on YouTube or Spotify, in a new tab. It never plays here. */
+  /** The song on a hunter's Overview: opens it on YouTube or Spotify, in a new tab. It never plays here. */
   function makeSong({ url, title, artist }) {
-    const link = makeLink("social-badge song", url);
-    const name = artist ? `${title} · ${artist}` : title;
-    link.append(make("i", "song-disc"), make("span", "song-name", name), "↗");
-    link.title = `${name}: open on ${url.includes("spotify") ? "Spotify" : "YouTube"}`;
+    const link = makeLink("song", url);
+    const words = make("span", "song-words");
+    words.appendChild(make("strong", "song-name", title));
+    if (artist) words.appendChild(make("span", "song-artist", artist));
+    link.append(make("i", "song-disc"), words, "↗");
+    link.title = `${artist ? `${title} · ${artist}` : title}: open on ${url.includes("spotify") ? "Spotify" : "YouTube"}`;
     return link;
   }
   /** Yours, behind Edit: a link to a song, saved, changed or taken off (left empty). */
@@ -5000,7 +5002,7 @@
     const form = make("form", "hunter-edit-name");
     const input = make("input", "account-input");
     Object.assign(input, { type: "text", maxLength: 500, value: profile.song?.url ?? "", autocomplete: "off", spellcheck: false, placeholder: "Paste a YouTube or Spotify link" });
-    input.setAttribute("aria-label", "Profile song");
+    input.setAttribute("aria-label", "Favorite song");
     const save = make("button", "button button--small", "Save");
     save.type = "submit";
     const status = make("span", "hunter-edit-status", "It never plays by itself: visitors click it to open it.");
@@ -5015,7 +5017,7 @@
       try {
         profile.song = (await api.account("song", { url: input.value.trim() })).song;
         input.value = profile.song?.url ?? "";
-        status.textContent = profile.song ? "Saved. It's in your banner now." : "Taken off.";
+        status.textContent = profile.song ? "Saved. It's on your Overview now." : "Taken off.";
         redraw();
       } catch (error) { status.textContent = error.message; }
       save.disabled = false;
@@ -5706,7 +5708,6 @@
         badges.appendChild(where);
       }
       if (steam?.level != null) badges.appendChild(make("span", "social-badge", `Level ${steam.level}`));
-      if (profile.song) badges.appendChild(makeSong(profile.song));
       if (viewer?.followsYou && !self) badges.appendChild(make("span", "social-badge social-badge--soft", "Follows you"));
       // Under the name, one line: their number ("Hunter #7", the order they joined in), how long they've been hunting
       // here, then their friends, followers and following (each on to its list).
@@ -5921,7 +5922,7 @@
       part("Banner", "div", makeBannerSwatches(banner, profile));
       if (typeof profile.lights === "boolean") part("Elements", "div", makeBannerElements(banner, profile));   // (an xmasHunter's)
 
-      if ("song" in profile) part("Profile song", "div", ...makeSongEdit(profile, drawAbout));   // (an older helper: not yet)
+      if ("song" in profile) part("Favorite song", "div", ...makeSongEdit(profile, () => { if (!new URLSearchParams(location.search).has("tab")) drawOverview(); }));   // (an older helper: not yet)
 
       if (steam) {
         const row = make("div", "hunter-edit-choices");
@@ -6046,8 +6047,9 @@
       parts.main.set("guestbook", card("Guestbook", profile.comments.length ? messages : make("p", "social-empty", "No messages yet."),
         makeMore(canReact && !viewer.blocked ? "Write something →" : "Open the guestbook →", "guestbook")));
 
-      // Side: what kind of hunter they are (Steam), who joined the same week, the friends you have in common, how
+      // Side: their favorite song, what kind of hunter they are (Steam), who joined the same week, the friends you have in common, how
       // far they are in each group of cheevos, friends, and Steam in short.
+      if (profile.song) parts.side.set("song", card("Favorite song", makeSong(profile.song)));
       if (totals) parts.side.set("type", makeHunterType());
       if (profile.neighbours?.count) parts.side.set("neighbours", makeFaces("Joined the same week", profile.neighbours,
         `Class of ${new Date(profile.created * 1000).toLocaleDateString(undefined, { month: "short", year: "numeric" })}`));
@@ -6099,9 +6101,9 @@
      */
     function arrangeOverview(parts) {
       const usual = { main: ["perfects", "hunting", "favorites", "showcase", "latest", "guestbook"],
-        side: ["type", "neighbours", "mutual", "help", "progress", "friends", "steam"], off: [] };
+        side: ["song", "type", "neighbours", "mutual", "help", "progress", "friends", "steam"], off: [] };
       const names = { perfects: "Perfect games", hunting: "Hunting right now", favorites: "Favorite games", showcase: "Cheevo showcase",
-        latest: "Latest cheevos", guestbook: "Guestbook", type: "Hunter type", neighbours: "Joined the same week", mutual: "Friends in common",
+        latest: "Latest cheevos", guestbook: "Guestbook", song: "Favorite song", type: "Hunter type", neighbours: "Joined the same week", mutual: "Friends in common",
         help: "Needs help with", progress: "Cheevo progress", friends: "Friends", steam: "Steam" };
       const copy = (from) => ({ main: [...from.main], side: [...from.side], off: [...from.off] });
       let layout = copy(profile.layout ?? usual);
@@ -8118,7 +8120,7 @@
     if (before.size) motion.arrive([...live.querySelectorAll(".live-row")].filter((row) => !before.has(row.dataset.about)));
   }
 
-  /** Everyone's shared goal this week (worker: togetherFacts), on top of "Live on Cheevio", with what your ♡ profile added. */
+  /** The week's shared goal (worker: togetherFacts), on top of "Live on Cheevio": of everyone verified, with what you added, or how to join in. */
   function makeTogether({ together: { unlocks, hunters, goal, most }, me, challenge }) {
     const done = unlocks >= goal;
     const box = make("section", `together${done ? " together--done" : ""}`);
@@ -8134,10 +8136,17 @@
     row.insertAdjacentHTML("beforeend", window.cheevio.flame(done ? "awake" : "look"));   // our own SVG
     const words = make("p", "together-words");
     words.append(make("b", "", `${format.number(unlocks)} of ${format.number(goal)} achievements`),
-      hunters ? ` from ${counted(hunters, "hunter")}.` : ". Who gets the first one?");
+      hunters ? ` from ${counted(hunters, "verified hunter")}.` : ". Who gets the first one?");
     if (me?.week) words.append(" You added ", make("b", "", format.number(me.week)), ".");
     box.append(top, row, words);
-    if (most) box.append(make("p", "together-note", `Up to ${format.number(most)} per hunter count.`));
+    const note = make("p", "together-note", most ? `Up to ${format.number(most)} per hunter count. ` : "");
+    if (!steamProven()) {
+      const name = api.signedIn() ? memory.get(ACCOUNT_NAME_KEY) : "";
+      const join = makeNavLink("", name ? { p: name, tab: "steam" } : { account: "" });
+      join.textContent = name ? "Verify your Steam to join in\u00a0→" : "Make an account and verify your Steam to join in\u00a0→";
+      note.appendChild(join);
+    }
+    if (note.childNodes.length) box.append(note);
     return box;
   }
 

@@ -176,7 +176,7 @@
      GET /home?ids=<steamid,…>&me=<steamid>
        200 { "players", "games", "latest": { steamid, name, avatar, appid, at } | null, "challenge": { name, emblem, end },
              "scores": { steamid: score }, "me": { score, rank } | null,
-             "together": { unlocks, hunters, goal, most } (everyone's shared goal this week),
+             "together": { unlocks, hunters, goal, most } (the shared goal this week, of the hunters with a proven Steam profile),
              "live": { account, og, group, newest, rarest, hunted, climber, winner, feat } (each null when none) }
            The home page in one ask (see home; "live": its "Live on Cheevio", see liveExtras and Scoreboard.liveFacts).
      GET /libraries
@@ -2965,7 +2965,7 @@ export class Scoreboard extends DurableObject {
    * between them, and the latest game someone on it perfected (this week or last: { steamid, name, avatar,
    * appid, at }), or null.
    */
-  homeFacts(weekKey) {
+  homeFacts(weekKey, verified) {
     const { players, games } = this.sql.exec(`SELECT COUNT(*) AS players, COALESCE(SUM(games), 0) AS games FROM players
       WHERE rules = ? AND score > 0 AND ${SHOWN}`, SCORE_RULES).one();
     const lastWeek = new Date(Date.parse(weekKey) - 7 * DAY * 1000).toISOString().slice(0, 10);
@@ -2973,7 +2973,7 @@ export class Scoreboard extends DurableObject {
       JOIN players p ON p.steamid = g.steamid WHERE g.week IN (?, ?) AND g.perfect = 1 AND p.rules = ? AND p.score > 0 AND p.${SHOWN}
       ORDER BY g.last DESC LIMIT 1`, weekKey, lastWeek, SCORE_RULES).toArray()[0] ?? null;
     // "Live on Cheevio": the rest of the home page's facts (see liveFacts).
-    return { players, games, latest, together: this.togetherFacts(weekKey), ...this.liveFacts(weekKey) };
+    return { players, games, latest, together: verified ? this.togetherFacts(weekKey, verified) : null, ...this.liveFacts(weekKey) };
   }
 
   /** A small setting (a JSON value) by key, or null. */
@@ -3021,17 +3021,19 @@ export class Scoreboard extends DurableObject {
   }
 
   /**
-   * Everyone's shared goal this week: { unlocks, hunters, goal, most }. Only `most` unlocks a hunter count (TOGETHER_MOST: some games
+   * The shared goal this week, of the hunters with an account and a proven Steam profile (`verified`: their Steam IDs):
+   * { unlocks, hunters, goal, most }. Only `most` unlocks a hunter count (TOGETHER_MOST: some games
    * give thousands for nothing, and one player would fill it alone). The goal: a tenth more than all unlocked the week before
    * (TOGETHER_LEAST at least), worked out once a week and kept, so it doesn't move while they're at it.
    */
-  togetherFacts(weekKey) {
+  togetherFacts(weekKey, verified) {
     const all = (week) => this.sql.exec(`SELECT COALESCE(SUM(MIN(n, ${TOGETHER_MOST})), 0) AS unlocks, COUNT(*) AS hunters FROM (SELECT SUM(g.unlocks) AS n FROM gains g
-      JOIN players p ON p.steamid = g.steamid WHERE g.week = ? AND g.unlocks > 0 AND p.rules = ${SCORE_RULES} AND p.score > 0 AND p.${SHOWN} GROUP BY g.steamid)`, week).one();
+      JOIN players p ON p.steamid = g.steamid WHERE g.week = ? AND g.unlocks > 0 AND p.rules = ${SCORE_RULES} AND p.score > 0 AND p.${SHOWN}
+      AND g.steamid IN (SELECT value FROM json_each(?)) GROUP BY g.steamid)`, week, JSON.stringify(verified)).one();
     let kept = this.setting("together");
-    if (kept?.week !== weekKey || kept.most !== TOGETHER_MOST) {
+    if (kept?.week !== weekKey || kept.most !== TOGETHER_MOST || !kept.verified) {
       const before = all(new Date(Date.parse(weekKey) - 7 * DAY * 1000).toISOString().slice(0, 10)).unlocks;
-      kept = { week: weekKey, most: TOGETHER_MOST, goal: Math.max(TOGETHER_LEAST, Math.ceil(before * 1.1 / 50) * 50) };
+      kept = { week: weekKey, most: TOGETHER_MOST, verified: true, goal: Math.max(TOGETHER_LEAST, Math.ceil(before * 1.1 / 50) * 50) };
       this.setSetting("together", kept);
     }
     return { ...all(weekKey), goal: kept.goal, most: TOGETHER_MOST };
@@ -3457,10 +3459,14 @@ async function home(url, env, ctx, cors) {
   const ids = [...new Set(String(url.searchParams.get("ids") ?? "").split(",").filter(steamid))].slice(0, HOME_IDS);
   const me = String(url.searchParams.get("me") ?? "");
   const week = challengeWeek();
+  // (The accounts not answering: null, and the page leaves the shared goal out this time.)
+  const accounts = env.ACCOUNTS ? env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts")) : null;
+  const verified = accounts ? await cached(ctx, "home/verified", () => accounts.verifiedSteam(), HOME_SECONDS).catch(() => null) : null;
   const [shared, mine] = await Promise.all([
-    cached(ctx, `home/${SCORE_RULES}/${week.key}`, () => board(env, (it) => it.homeFacts(week.key)), HOME_SECONDS),
+    cached(ctx, `home/${SCORE_RULES}/${week.key}`, () => board(env, (it) => it.homeFacts(week.key, verified)), HOME_SECONDS),
     ids.length || steamid(me) ? board(env, (it) => it.homeScores(ids, steamid(me) ? me : "", week.key)) : null,
   ]);
+  if (mine?.me && !verified?.includes(me)) mine.me.week = null;   // (not in the shared goal)
   const { name, emblem } = week.challenge;
   return reply({ players: shared?.players ?? null, games: shared?.games ?? null, latest: shared?.latest ?? null,
     challenge: { name, emblem, end: week.end }, scores: mine?.scores ?? {}, me: mine?.me ?? null,

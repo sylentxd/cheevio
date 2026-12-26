@@ -314,7 +314,11 @@ export async function songOf(link) {
   // ("(Official Video)", "[Lyrics]" and the like: left out.)
   const title = clean(clean(data?.title, 200).replace(/\s*[([][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|4k|hd)\b[^)\]]*[)\]]/gi, ""), 100) || clean(data?.title, 100);
   if (!title) return { error: response && response.status < 500 && response.status !== 429 ? "That song can't be found, or it's private." : "Couldn't look that song up right now. Try again in a minute." };
-  const artist = clean(data.author_name, 60).replace(/ - Topic$/, "");
+  // (Spotify's answer has no artist: it's on the song's own page. Can't be read: the title alone.)
+  const page = track ? await fetch(plain, { signal: AbortSignal.timeout(5000) }).then((answer) => (answer.ok ? answer.text() : ""), () => "").catch(() => "") : "";
+  const onPage = /<meta name="music:musician_description" content="([^"]*)"/.exec(page)?.[1]
+    .replace(/&quot;/g, '"').replace(/&#(?:0?39|x27);|&apos;/gi, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") ?? "";
+  const artist = clean(track ? onPage : data.author_name, 60).replace(/ - Topic$/, "");
   return { song: { url: plain, title, artist: title.toLowerCase().includes(artist.toLowerCase()) ? "" : artist } };
 }
 
@@ -774,6 +778,11 @@ export class Accounts extends DurableObject {
       .toArray()[0] ?? null;
     const last = this.sql.exec("SELECT last FROM hunter_numbers").toArray()[0]?.last ?? 0;
     return { newest, ogLeft: Math.max(0, OG_LAST - last), ogTotal: OG_LAST };
+  }
+
+  /** Every Steam profile proven by an account (the home page's shared goal counts only these; frozen accounts left out). */
+  verifiedSteam() {
+    return this.sql.exec("SELECT steamid FROM accounts WHERE steamid IS NOT NULL AND steamid != '' AND COALESCE(frozen, 0) = 0").toArray().map((row) => row.steamid);
   }
 
   /** The Steam profile linked to the account of this name (for a GG on one of its perfect games), or "". */

@@ -198,7 +198,7 @@ const REPLIES_MAX = 50;               // under one guestbook entry
 // The cards on a profile's Overview, by column, in their usual order (js/app.js: drawOverview makes them).
 const LAYOUT = {
   main: ["perfects", "hunting", "favorites", "showcase", "latest", "guestbook"],
-  side: ["type", "neighbours", "mutual", "help", "progress", "friends", "steam"],
+  side: ["song", "type", "neighbours", "mutual", "help", "progress", "friends", "steam"],
 };
 const NEIGHBOURS = 8;                 // hunters shown who joined the same week as a profile's (neighboursOf)
 const MUTUAL_SHOWN = 12;              // friends in common shown (mutualOf)
