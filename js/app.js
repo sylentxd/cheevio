@@ -1888,7 +1888,7 @@
     ["player-2", "Player 2", "A friend offered to help you with a game.", false, false],
     ["better-together", "Better Together", "One of you asked for help, the other offered, and now you've both perfected the game.", false, true],
     ["identity-crisis", "Identity Crisis", "Changed your banner colours 5 times in a single day. Who are you, really?", true, false],
-    ["top-5", "I Like This", "Filled all 12 favorite games.", false, false],
+    ["top-5", "I Like This", "Picked 12 favorite games.", false, false],
     ["left-on-read", "Left on Read", "Answered a friend request that had been waiting for 30 days or more.", true, false],
     ["emoji-movie", "Emoji Movie", "Wrote a guestbook message with nothing but emojis.", true, false],
     ["full-set", "Full Set", "Used every Cheevoticon on your profile, in guestbooks or as a reaction.", false, false],
@@ -5402,10 +5402,11 @@
     return row;
   }
 
-  const FAVORITES = 12;   // favorite games on a profile, at most (worker/social.js: FAVORITES is the same)
-  const HUNTS = 4;        // games pinned as "Hunting right now", at most (worker/social.js: HUNTS is the same)
+  const FAVORITES = 21;   // favorite games on a profile, at most (worker/social.js: FAVORITES is the same)
+  const FAVORITES_CHEEVO = 12;   // that many favorite games: "I Like This"
+  const HUNTS = 7;        // games pinned as "Hunting right now", at most (worker/social.js: HUNTS is the same)
   const HUNT_WANTS = 4;   // achievements picked under one of them, at most (worker/social.js: HUNT_WANTS is the same)
-  const PERFECT_PICKS = 7;   // perfect games picked for a profile's wall, at most (worker/social.js: PERFECT_PICKS is the same)
+  const PERFECT_PICKS = 13;   // perfect games picked for a profile's wall, at most (worker/social.js: PERFECT_PICKS is the same)
   // The pictures beside some of a profile's card titles: our own SVG.
   const CARD_ICONS = {
     favorites: '<path d="M12 20.5 4.2 12.800a4.900 4.900 0 0 1 0-7 4.900 4.900 0 0 1 7 0l.8.8.8-.8a4.900 4.900 0 0 1 7 7Z"/>',
@@ -5586,7 +5587,7 @@
     if (profile.steam?.steamid === OWNER_STEAMID) profile.badge = "owner";   // the owner's own Steam profile linked
     setTitle(profile.name);
     const self = Boolean(viewer?.self);
-    if (self && profile.favorites?.length >= FAVORITES) unlockSite("top-5");
+    if (self && profile.favorites?.length >= FAVORITES_CHEEVO) unlockSite("top-5");
     if (viewer?.friend === "friends" && profile.online?.now) unlockSite("caught-you");
     const canReact = Boolean(viewer && !self && !viewer.blockedBy);
     const redraw = () => showSocialProfile(profile.name);
@@ -6464,6 +6465,14 @@
       return row;
     }
 
+    /** Your own favorites or hunts, not full yet: a "+" place after the last game, that opens Edit. */
+    const makeAddTile = (label, open) => {
+      const add = make("button", "perfect-wall-more game-tile-add", label);
+      add.type = "button";
+      add.addEventListener("click", open);
+      return add;
+    };
+
     /** "Hunting right now": up to HUNTS games they pinned, each with how far they are in it (as Cheevio last loaded it). */
     function makeHunting() {
       const box = card("");
@@ -6497,6 +6506,7 @@
           }
           grid.appendChild(cell);
         }
+        if (self && !editing && games.length && games.length < HUNTS) grid.appendChild(makeAddTile("+ Pin a game", () => { editing = true; draw(); }));
         const head = make("div", "social-card-head");
         head.appendChild(makeCardTitle("hunting", "Hunting right now"));
         if (self) {
@@ -6579,6 +6589,7 @@
           if (editing) cell.appendChild(makeTakeOut(game, "favorite-remove", (answer) => { profile.favorites = answer.favorites; draw(); }));
           grid.appendChild(cell);
         }
+        if (self && !editing && games.length && games.length < FAVORITES) grid.appendChild(makeAddTile("+ Add a game", () => { editing = true; draw(); }));
         const head = make("div", "social-card-head");
         head.appendChild(makeCardTitle("favorites", "Favorite games"));
         if (self) {
@@ -6592,7 +6603,7 @@
         if (editing && games.length < FAVORITES) {
           box.appendChild(makeGamePicker(library?.games ?? [], async (appid) => {
             profile.favorites = (await api.account("favorite-add", { appid })).favorites;
-            if (profile.favorites.length >= FAVORITES) unlockSite("top-5");
+            if (profile.favorites.length >= FAVORITES_CHEEVO) unlockSite("top-5");
             draw();
           }, games));
         }

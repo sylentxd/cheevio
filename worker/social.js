@@ -188,10 +188,10 @@ const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "
 // The old set's (until 2026-12-16), on guestbook entries: as the new one nearest (js/app.js: OLD_EMOJIS too).
 const OLD_EMOJIS = { rage: "angry", shock: "surprised", champ: "trophy" };
 const LEFT_ON_READ = 30 * 86400;      // seconds a friend request waited (Left on Read)
-const FAVORITES = 12;                 // (js/app.js: FAVORITES is the same)
-const HUNTS = 4;                      // games pinned as "Hunting right now" (js/app.js: HUNTS is the same)
+const FAVORITES = 21;                 // (js/app.js: FAVORITES is the same)
+const HUNTS = 7;                      // games pinned as "Hunting right now" (js/app.js: HUNTS is the same)
 export const HUNT_WANTS = 4;          // achievements picked under one of them (js/app.js: HUNT_WANTS is the same)
-const PERFECT_PICKS = 7;              // perfect games picked for the Overview's wall (js/app.js: PERFECT_PICKS is the same)
+const PERFECT_PICKS = 13;             // perfect games picked for the Overview's wall (js/app.js: PERFECT_PICKS is the same)
 const PERFECTS_MODES = ["recent", "oldest", "chosen"];
 const REPLIES_MAX = 50;               // under one guestbook entry
 // The cards on a profile's Overview, by column, in their usual order (js/app.js: drawOverview makes them).

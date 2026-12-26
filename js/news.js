@@ -5,6 +5,7 @@
 
 window.cheevio.news = [
   ["2026-12-26", [
+    ["Better", "Room for more games", "Your Cheevio profile now fits 21 favorite games, 13 perfect games of your choice and 7 you're hunting.", "./"],
     ["New", "Guess the year", "Five games, up to 100 points each. When did they come out?", "?play=year"],
     ["New", "Earlier games", "Missed a day of Guess the game? The days before are under it now.", "?play"],
     ["New", "Hunting clock", "On your Journey page: the hours and days you hunt the most.", "mine:journey"],

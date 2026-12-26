@@ -3686,7 +3686,7 @@ async function noteOwned(env, ctx, steamid, games) {
 // latest perfect games. RATE_BATCH: kept games rated at most at once (see rateKept).
 const RARE_UNDER = 10;
 const HUNTING_DAYS = 30;
-const PERFECT_WALL = 8;
+const PERFECT_WALL = 14;
 const RATE_BATCH = 40;
 const rating = new Set();   // the players rateKept is busy with, in this copy of the Worker
 
@@ -4211,7 +4211,7 @@ export class AchievementStore extends DurableObject {
   /** Their progress in these games, as kept: { <appid>: { got, total, have: [the ids they have] } } (a game not kept: left out). */
   async progressOf(appids) {
     const out = {};
-    for (const appid of appids.slice(0, 30)) {   // (a profile's hunts, favorites and help: 21 at most)
+    for (const appid of appids.slice(0, 40)) {   // (a profile's hunts, favorites and help: 33 at most)
       const row = this.sql.exec(`SELECT json_array_length(data) AS total,
           (SELECT json_group_array(json_extract(value, '$.id')) FROM json_each(games.data) WHERE json_extract(value, '$.achieved')) AS have
         FROM games WHERE appid = ?`, appid).toArray()[0];

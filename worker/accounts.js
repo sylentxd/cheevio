@@ -94,7 +94,7 @@ const APP_UNLOCKS_AN_HOUR = 60;     // one account's, at most (a game that hands
 const APP_FRIENDS = 40;             // people looked at for app-friends, at most
 const LIVE_UNLOCKS = 5;             // the home page's "Just unlocked", at most
 const HUNT_NEXT = 4;            // locked achievements shown under a pinned game when none are picked ("Hunting right now")
-const PERFECT_WALL_SHOWN = 8;   // perfect games on an Overview's wall (cheevio.js: PERFECT_WALL; the last place: "+N more")
+const PERFECT_WALL_SHOWN = 14;   // perfect games on an Overview's wall (cheevio.js: PERFECT_WALL; the last place: "+N more")
 const OLD_NAME_SECONDS = 30 * 86400;   // a name given up (renamed, or the account deleted) stays held this long: old ?p= links don't open a stranger
 const FEATS_SINCE = Date.UTC(2026, 11, 1) / 1000;   // no cheevo was unlocked before Cheevio had them
 const CLOCK_AHEAD = 300;         // a device's clock may run this far ahead (a cheevo's time past that: not kept)
