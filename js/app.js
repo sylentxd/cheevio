@@ -14344,7 +14344,6 @@
     }
     const stats = make("section", "stats");
     const rounds = make("section", "rounds");
-    const common = make("section", "common");
     const status = make("div", "status");
     const added = make("section", "added");
     const askVote = make("section", "added");
@@ -14361,7 +14360,7 @@
     const isMine = makeMineQuestion(profile, header);
     const jumps = makeJumps([[header, "Top"], [playing, "Most played"], [spotlight, "Perfect games"], [highlights, "Unlocks"], [calendar, "Calendar"],
       [nearly, "Closest to perfect"], [hunt.section, "Hunt next"], [games.section, "All games"]]);
-    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, rounds, jumps.row, status, added, askVote, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, common, games.section);
+    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, rounds, jumps.row, status, added, askVote, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, games.section);
     fadeIn(app);
 
     const render = () => {
@@ -14391,7 +14390,6 @@
       renderStarred(starred, profile, summaries);
       renderNearlyPerfect(nearly, summaries);
       renderRounds(rounds, profile, summaries);
-      renderCommon(common, profile, summaries);
       hunt.render(summaries);
       games.render(summaries);
       updateShareButton(shareButton, profile);
@@ -16774,32 +16772,6 @@
       line.append(words, makeProgressBar(((count - from) / (to - from)) * 100, "", i === 1));
       return line;
     }));
-  }
-
-  // --- Player: what most players have, and this one doesn't -------------------------------------------
-
-  const COMMON_SHOWN = 6;
-  const COMMON_FROM = 20;   // % of players that have it
-
-  /** The most common achievements still locked in the games they started, one a game. */
-  function renderCommon(box, profile, summaries) {
-    const found = summaries.filter((game) => game.loaded && game.unlocked && !game.perfect)
-      .map((game) => ({ game, item: missingOf(game).find((one) => !one.archived) }))
-      .filter(({ item }) => item?.percent >= COMMON_FROM)
-      .sort((a, b) => b.item.percent - a.item.percent).slice(0, COMMON_SHOWN);
-    if (found.length < 2) return box.replaceChildren();
-    const own = myProfile()?.steamid === profile.steamid;
-    const list = make("ol", "common-list");
-    for (const { game, item } of found) {
-      const row = make("li", "common-row");
-      const link = makeNavLink("common-link", { u: player.input, app: game.appid, ach: item.id });
-      const words = make("span", "common-words");
-      words.append(make("span", "common-name", item.name), make("span", "common-game", game.name));
-      link.append(makeFramedPicture("common-icon", game.appid, item, game.icon), words, make("span", "common-share", `${Math.round(item.percent)}% have it`));
-      row.append(link, makeGuideLink(game.appid, item.name));
-      list.appendChild(row);
-    }
-    box.replaceChildren(make("h2", "section-title", own ? "Everyone has it but you" : "Most players have these"), list);
   }
 
   // --- Player: what to hunt next --------------------------------------------------------------------

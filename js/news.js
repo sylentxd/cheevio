@@ -9,7 +9,6 @@ window.cheevio.news = [
     ["New", "Earlier games", "Missed a day of Guess the game? The days before are under it now.", "?play"],
     ["New", "Hunting clock", "On your Journey page: the hours and days you hunt the most.", "mine:journey"],
     ["New", "Longest road to 100%", "A new personal record: the perfect game that took you the most time from first unlock to last.", "mine:journey"],
-    ["New", "Everyone has it but you", "Common achievements you still miss, in games you've started.", "mine:"],
     ["New", "The next round number", "How many more to your next big number of achievements and perfect games.", "mine:"],
     ["New", "Pick a genre", "The games list can show one genre only.", "mine:"],
     ["New", "A button for Steam pages", "Drag it from Settings to your bookmarks bar. On someone's Steam profile, one click opens them on Cheevio.", "?settings"],

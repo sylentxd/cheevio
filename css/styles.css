@@ -6168,24 +6168,13 @@ main .game-list--covers { grid-template-columns: repeat(auto-fill, minmax(12.5re
   .player-action--refresh svg { width: 1.05rem; height: 1.05rem; }
 }
 
-/* 14. Next round numbers, common ones, hunting clock, Guess the year, earlier games, what works (checkup) -------------------------------------------------------- */
+/* 14. Next round numbers, hunting clock, Guess the year, earlier games, what works (checkup) -------------------------------------------------------- */
 
 .rounds { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem 2rem; margin-top: 1rem; }
 .rounds:empty { display: none; }
 .round { display: grid; gap: 0.45rem; margin: 0; color: var(--text-muted); font-size: 0.85rem; }
 .round strong { color: var(--text); font-weight: 600; }
 .round .bar { width: 100%; height: 0.25rem; }
-
-.common-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 0.8rem; margin: 0; padding: 0; list-style: none; }
-.common-row { display: flex; align-items: center; gap: 0.7rem; min-width: 0; padding: 0.6rem 0.8rem; border: 1px solid var(--line); border-radius: var(--r, 0.8rem); background: var(--panel); }
-.common-row:hover { border-color: var(--line-hover); }
-.common-link { display: flex; flex: 1; align-items: center; gap: 0.8rem; min-width: 0; text-decoration: none; }
-.common-icon { flex: none; width: 2.4rem; height: 2.4rem; border-radius: 0.35rem; }
-.common-words { display: grid; flex: 1; gap: 0.1rem; min-width: 0; }
-.common-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.common-name { font-size: 0.9rem; }
-.common-game { color: var(--text-muted); font-size: 0.78rem; }
-.common-share { flex: none; color: var(--text-soft); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 
 .record-list > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 
@@ -6237,8 +6226,7 @@ main .game-list--covers { grid-template-columns: repeat(auto-fill, minmax(12.5re
 @media (hover: none) { .settings-row--drag { display: none; } }
 
 @media (max-width: 640px) {
-  .rounds, .common-list, .clock-box { grid-template-columns: minmax(0, 1fr); }
-  .common-row .nearly-guide { display: none; }
+  .rounds, .clock-box { grid-template-columns: minmax(0, 1fr); }
   .play-links { gap: 0.5rem; }
   .play-card-name { padding-inline: 0.5rem; font-size: 0.78rem; }
 }
