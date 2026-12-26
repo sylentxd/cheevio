@@ -176,6 +176,7 @@
      GET /home?ids=<steamid,…>&me=<steamid>
        200 { "players", "games", "latest": { steamid, name, avatar, appid, at } | null, "challenge": { name, emblem, end },
              "scores": { steamid: score }, "me": { score, rank } | null,
+             "together": { unlocks, hunters, goal } (everyone's shared goal this week),
              "live": { account, og, group, newest, rarest, hunted, climber, winner, feat } (each null when none) }
            The home page in one ask (see home; "live": its "Live on Cheevio", see liveExtras and Scoreboard.liveFacts).
      GET /libraries
@@ -2972,7 +2973,7 @@ export class Scoreboard extends DurableObject {
       JOIN players p ON p.steamid = g.steamid WHERE g.week IN (?, ?) AND g.perfect = 1 AND p.rules = ? AND p.score > 0 AND p.${SHOWN}
       ORDER BY g.last DESC LIMIT 1`, weekKey, lastWeek, SCORE_RULES).toArray()[0] ?? null;
     // "Live on Cheevio": the rest of the home page's facts (see liveFacts).
-    return { players, games, latest, ...this.liveFacts(weekKey) };
+    return { players, games, latest, together: this.togetherFacts(weekKey), ...this.liveFacts(weekKey) };
   }
 
   /** A small setting (a JSON value) by key, or null. */
@@ -3019,8 +3020,24 @@ export class Scoreboard extends DurableObject {
     return { newest, climber, rarest, hunted, winner, group, feat: feat?.id ? feat : null };
   }
 
-  /** Hunt Scores now for these profiles ({ steamid: score }, the ones on the scoreboard), and `me`'s { score, rank }. */
-  homeScores(ids, me) {
+  /**
+   * Everyone's shared goal this week: { unlocks, hunters, goal }. The goal: a tenth more than all unlocked the week before
+   * (TOGETHER_LEAST at least), worked out once a week and kept, so it doesn't move while they're at it.
+   */
+  togetherFacts(weekKey) {
+    const all = (week) => this.sql.exec(`SELECT COALESCE(SUM(g.unlocks), 0) AS unlocks, COUNT(DISTINCT g.steamid) AS hunters FROM gains g
+      JOIN players p ON p.steamid = g.steamid WHERE g.week = ? AND g.unlocks > 0 AND p.rules = ${SCORE_RULES} AND p.score > 0 AND p.${SHOWN}`, week).one();
+    let kept = this.setting("together");
+    if (kept?.week !== weekKey) {
+      const before = all(new Date(Date.parse(weekKey) - 7 * DAY * 1000).toISOString().slice(0, 10)).unlocks;
+      kept = { week: weekKey, goal: Math.max(TOGETHER_LEAST, Math.ceil(before * 1.1 / 50) * 50) };
+      this.setSetting("together", kept);
+    }
+    return { ...all(weekKey), goal: kept.goal };
+  }
+
+  /** Hunt Scores now for these profiles ({ steamid: score }, the ones on the scoreboard), and `me`'s { score, rank, week: its unlocks in that week }. */
+  homeScores(ids, me, weekKey) {
     const scores = {};
     for (const steamid of ids) {
       const row = this.sql.exec("SELECT score FROM players WHERE steamid = ? AND rules = ? AND score > 0", steamid, SCORE_RULES).toArray()[0];
@@ -3028,7 +3045,8 @@ export class Scoreboard extends DurableObject {
     }
     const row = me && !this.veiled(me) ? this.sql.exec("SELECT score FROM players WHERE steamid = ? AND rules = ? AND score > 0", me, SCORE_RULES).toArray()[0] : null;
     const rank = row ? this.sql.exec(`SELECT COUNT(*) AS n FROM players WHERE rules = ? AND score > ? AND ${SHOWN}`, SCORE_RULES, row.score).one().n + 1 : 0;
-    return { scores, me: row ? { score: row.score, rank } : null };
+    const week = row ? this.sql.exec("SELECT COALESCE(SUM(unlocks), 0) AS n FROM gains WHERE week = ? AND steamid = ?", weekKey, me).one().n : 0;
+    return { scores, me: row ? { score: row.score, rank, week } : null };
   }
 
   total() {
@@ -3429,6 +3447,7 @@ async function libraries(env, ctx, cors) {
 const HOME_SECONDS = 300;
 const LIVE_UNLOCKS_SECONDS = 20;   // "Just unlocked" (the Companion app's unlocks): kept only this long, so it stays live
 const HOME_IDS = 24;
+const TOGETHER_LEAST = 100;   // the week's shared goal, at least (see togetherFacts)
 
 async function home(url, env, ctx, cors) {
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
@@ -3438,12 +3457,12 @@ async function home(url, env, ctx, cors) {
   const week = challengeWeek();
   const [shared, mine] = await Promise.all([
     cached(ctx, `home/${SCORE_RULES}/${week.key}`, () => board(env, (it) => it.homeFacts(week.key)), HOME_SECONDS),
-    ids.length || steamid(me) ? board(env, (it) => it.homeScores(ids, steamid(me) ? me : "")) : null,
+    ids.length || steamid(me) ? board(env, (it) => it.homeScores(ids, steamid(me) ? me : "", week.key)) : null,
   ]);
   const { name, emblem } = week.challenge;
   return reply({ players: shared?.players ?? null, games: shared?.games ?? null, latest: shared?.latest ?? null,
     challenge: { name, emblem, end: week.end }, scores: mine?.scores ?? {}, me: mine?.me ?? null,
-    live: await liveExtras(shared, env, ctx) },
+    together: shared?.together ?? null, live: await liveExtras(shared, env, ctx) },
   200, { ...cors, "Cache-Control": "no-store" });
 }
 

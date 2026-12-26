@@ -4838,6 +4838,29 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .perfect-wall-more:hover, .perfect-wall-more:focus-visible { color: var(--text); border-color: var(--text-soft); }
 /* The "+" place after your own favorites or hunts (makeAddTile). */
 .game-tile-add { align-self: start; width: 100%; padding: 0; background: none; font-family: inherit; cursor: pointer; }
+/* The song on a hunter's profile (makeSong): a badge with a little record that turns when pointed at. */
+.song { max-width: 100%; min-width: 0; color: var(--text); text-decoration: none; }
+.song-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song:is(:hover, :focus-visible) .song-name { text-decoration: underline; }
+.song-disc { flex: none; width: 1rem; height: 1rem; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+  background: radial-gradient(circle, #111 0 12%, #ff5c86 13% 34%, #1b1b1f 35% 58%, #2c2c33 59% 64%, #1b1b1f 65%); }
+.song:is(:hover, :focus-visible) .song-disc { animation: song-turn 2.4s linear infinite; }
+@keyframes song-turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .song .song-disc { animation: none !important; } }
+/* The main page: its hello (makeHello), and the week's shared goal on top of "Live on Cheevio" (makeTogether). */
+.hello { margin: 0 0 0.7rem; color: var(--text-soft); font-size: 1.05rem; line-height: 1.4; overflow-wrap: anywhere; }
+.hello b { color: var(--text); font-weight: 600; }
+.together { margin: 0.3rem 0.6rem 0.4rem; padding: 0.85rem 0.9rem 0.9rem; border-radius: 14px; background: linear-gradient(150deg, rgba(255, 92, 134, 0.14), rgba(255, 255, 255, 0.03) 70%); }
+.together-top { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; color: var(--text-soft); font-size: 0.8rem; }
+.together-title { margin: 0; color: var(--text); font-size: 0.98rem; font-weight: 600; }
+.together-row { display: flex; align-items: center; gap: 0.7rem; margin: 0.55rem 0 0.5rem; }
+.together-bar { flex: 1; height: 0.7rem; overflow: hidden; border-radius: 99px; background: rgba(255, 255, 255, 0.08); }
+.together-bar i { display: block; height: 100%; border-radius: inherit; background: var(--perfect-gradient); }
+.together .flame { flex: none; width: 2.6rem; height: auto; }
+.together-words { margin: 0; color: var(--text-soft); font-size: 0.8rem; line-height: 1.5; text-align: left; }
+.together-words b { color: var(--text); font-weight: 600; }
+.together--done { background: linear-gradient(150deg, rgba(245, 197, 66, 0.2), rgba(255, 255, 255, 0.03) 70%); }
+.together--done .together-bar i { background: linear-gradient(90deg, #b8860b, var(--legendary)); }
 /* Hunter type (makeHunterType): the type and its picture, and the three numbers it goes by, as bars. */
 .hunter-type { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.9rem; }
 .hunter-type-icon { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid color-mix(in srgb, var(--perfect) 50%, transparent);

@@ -1,0 +1,89 @@
+/* Cheevio: sky.js
+   Behind every page: a faint sky for the visitor's time of day, and what falls or flies in the season (petals, fireflies,
+   leaves; at Christmas css/christmas.css has the snow). Only a glow at an edge: the page stays black. "cheevio.sky" "off"
+   (Settings: Sky and seasons): none of it. Less movement: no season, and the stars stay still. Styles: css/sky.css. */
+(() => {
+  "use strict";
+  if (window.cheevioApp) return;   // (the desktop app has a look of its own)
+  const PHASES = [[5, "dawn"], [8, "day"], [17, "dusk"], [21, "night"]];
+  const phaseAt = (hour) => PHASES.findLast(([from]) => hour >= from)?.[1] ?? "night";
+  const seasonAt = (month) => (month >= 2 && month <= 4 ? "spring" : month >= 5 && month <= 7 ? "summer" : month >= 8 && month <= 10 ? "autumn" : "none");
+  const isOff = () => { try { return JSON.parse(localStorage.getItem("cheevio.sky")) === "off"; } catch { return false; } };
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const sky = document.createElement("div"), canvas = document.createElement("canvas"), ink = canvas.getContext("2d");
+  sky.className = "sky";
+  sky.setAttribute("aria-hidden", "true");
+  for (const name of ["dawn", "day", "dusk", "night"]) { const layer = document.createElement("i"); layer.className = `sky-${name}`; sky.append(layer); }
+  sky.append(canvas);
+  document.body.prepend(sky);
+  const FRAME = 33;   // ms between drawings: slow things need no more
+
+  const between = (low, high) => low + Math.random() * (high - low);
+  const COLORS = { spring: ["#ffc2d4", "#f79ab8", "#ffdfe8"], summer: ["#ffe58a", "#d9f27c"], autumn: ["#d9772b", "#b8452a", "#e0a83c", "#8f4a24"] };
+  let season = "", bits = [], stars = [], frame = 0, last = 0, wide = 0, high = 0;
+  const bit = (anywhere) => ({ x: between(0, wide), y: anywhere ? between(0, high) : -20, size: season === "summer" ? between(1.4, 2.6) : between(6, 11), fall: between(16, 34),
+    sway: between(12, 34), at: between(0, 6.28), turn: between(-1, 1), angle: between(0, 6.28), color: COLORS[season][Math.floor(Math.random() * COLORS[season].length)] });
+  function size() {
+    const ratio = Math.min(2, devicePixelRatio || 1);
+    wide = innerWidth; high = innerHeight;
+    canvas.width = wide * ratio; canvas.height = high * ratio;
+    ink.setTransform(ratio, 0, 0, ratio, 0, 0);
+    stars = Array.from({ length: Math.round(wide / 14) }, () => ({ x: between(0, wide), y: between(0, high * 0.75), size: between(0.4, 1.3), at: between(0, 6.28) }));
+    bits = COLORS[season] && !calm.matches ? Array.from({ length: wide < 700 ? 7 : 24 }, () => bit(true)) : [];
+  }
+  function draw(now) {
+    if (now - last < FRAME && frame) { frame = requestAnimationFrame(draw); return; }
+    const step = Math.min(0.1, (now - last) / 1000); last = now;
+    ink.clearRect(0, 0, wide, high);
+    if (sky.dataset.phase === "night" && !document.documentElement.classList.contains("christmas")) {   // (snow looks like stars already)
+      ink.fillStyle = "#dfe6ff";
+      for (const star of stars) { ink.globalAlpha = 0.28 + 0.22 * Math.sin(now / 1400 + star.at); ink.beginPath(); ink.arc(star.x, star.y, star.size, 0, 6.28); ink.fill(); }
+    }
+    if (sky.dataset.phase === "night") {   // the moon: a thin one, on the right
+      const r = wide < 700 ? 11 : 17, x = wide * 0.93, y = wide < 700 ? 88 : 175;
+      ink.globalAlpha = 0.8; ink.fillStyle = "#dfe4fb"; ink.beginPath(); ink.arc(x, y, r, -1.9, 1.24); ink.arc(x - r * 0.42, y + r * 0.14, r * 0.92, 1.0, -1.66, true); ink.fill();
+    }
+    for (const one of bits) {
+      one.at += step;
+      if (season === "summer") {
+        one.x += Math.cos(one.at * 0.5 + one.angle) * 14 * step; one.y += Math.sin(one.at * 0.7) * 12 * step;
+        const glow = Math.max(0, Math.sin(one.at * 1.1 + one.angle));
+        const halo = ink.createRadialGradient(one.x, one.y, 0, one.x, one.y, one.size * 9);
+        halo.addColorStop(0, one.color); halo.addColorStop(1, "transparent");
+        ink.globalAlpha = 0.28 * glow; ink.fillStyle = halo; ink.beginPath(); ink.arc(one.x, one.y, one.size * 9, 0, 6.28); ink.fill();
+        ink.fillStyle = one.color;
+        ink.globalAlpha = 0.85 * glow; ink.beginPath(); ink.arc(one.x, one.y, one.size, 0, 6.28); ink.fill();
+        continue;
+      }
+      one.y += one.fall * step; one.angle += one.turn * step;
+      if (one.y > high + 20) Object.assign(one, bit(false));
+      ink.save(); ink.translate(one.x + Math.sin(one.at) * one.sway, one.y); ink.rotate(one.angle); ink.scale(1, 0.55 + 0.45 * Math.abs(Math.sin(one.at * 0.9)));
+      ink.globalAlpha = season === "spring" ? 0.6 : 0.7; ink.fillStyle = one.color; ink.beginPath();
+      const s = one.size;
+      if (season === "spring") { ink.moveTo(0, s); ink.bezierCurveTo(-s, s * 0.3, -s * 0.7, -s, 0, -s * 0.6); ink.bezierCurveTo(s * 0.7, -s, s, s * 0.3, 0, s); ink.fill(); }
+      else { ink.moveTo(0, -s * 1.2); ink.quadraticCurveTo(s, -s * 0.2, 0, s * 1.1); ink.quadraticCurveTo(-s, -s * 0.2, 0, -s * 1.2); ink.fill();
+        ink.strokeStyle = "rgba(0, 0, 0, 0.35)"; ink.lineWidth = 1; ink.beginPath(); ink.moveTo(0, -s); ink.lineTo(0, s * 1.5); ink.stroke(); }
+      ink.restore();
+    }
+    ink.globalAlpha = 1;
+    frame = !calm.matches && !document.hidden && (bits.length || sky.dataset.phase === "night") ? requestAnimationFrame(draw) : 0;
+  }
+  const go = () => { cancelAnimationFrame(frame); frame = 0; last = performance.now(); draw(last); };
+  /** The sky as it should be now (again when the setting, the hour or the window changes). */
+  function apply() {
+    cancelAnimationFrame(frame);
+    sky.hidden = isOff();
+    if (sky.hidden) return;
+    const now = new Date();
+    sky.dataset.phase = phaseAt(now.getHours());
+    season = seasonAt(now.getMonth());
+    size();
+    go();
+  }
+  addEventListener("resize", apply);
+  const again = () => { if (!sky.hidden && !document.hidden) { if (sky.dataset.phase !== phaseAt(new Date().getHours())) apply(); else go(); } };
+  document.addEventListener("visibilitychange", again);
+  setInterval(again, 5 * 60 * 1000);
+  apply();
+  (window.cheevio ??= {}).sky = { apply };
+})();

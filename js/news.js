@@ -5,6 +5,11 @@
 
 window.cheevio.news = [
   ["2026-12-26", [
+    ["New", "This week, together", "One goal for everyone on Cheevio. The main page shows how far we are, and how much you added.", "./"],
+    ["New", "A living sky", "The background follows your time of day: a glow in the morning and evening, stars and a moon at night. You can turn it off in Settings.", "?settings"],
+    ["New", "Seasons", "Petals in spring, fireflies in summer, leaves in autumn. The snow stays for Christmas.", "?settings"],
+    ["New", "Your song", "Put a song from YouTube or Spotify on your Cheevio profile, under Edit. It never plays by itself.", "./"],
+    ["New", "A hello on the main page", "With your ♡ profile set, Cheevio greets you with something about your hunt.", "./"],
     ["Better", "Room for more games", "Your Cheevio profile now fits 21 favorite games, 13 perfect games of your choice and 7 you're hunting.", "./"],
     ["New", "Guess the year", "Five games, up to 100 points each. When did they come out?", "?play=year"],
     ["New", "Earlier games", "Missed a day of Guess the game? The days before are under it now.", "?play"],

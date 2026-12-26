@@ -166,6 +166,15 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
           text: String(item.description ?? "").slice(0, 240), icon: /^https:\/\//.test(item.icon) ? item.icon : "", percent: item.percent ?? null }));
       }
     }
+    // The profile's song: its address made plain, its title from YouTube or Spotify (never the page's word for it).
+    if (action === "song") {
+      body.song = null;
+      if (String(body.url ?? "").trim()) {
+        const { song, error } = await songOf(body.url);
+        if (!song) return json({ error }, 400, headers);
+        body.song = song;
+      }
+    }
     // A comment on an achievement: only on one the game really has.
     if (action === "ach-comment") {
       const appid = Number(body.appid);
@@ -287,6 +296,26 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     trouble("accounts:", error);
     return json({ error: "Something went wrong. Try again in a minute." }, 500, headers);
   }
+}
+
+/** A YouTube or Spotify link to one song: { song: { url, title, artist } }, or { error }. Only these sites are ever asked. */
+export async function songOf(link) {
+  let url;
+  try { url = new URL(String(link).trim().slice(0, 500).replace(/^(?!https?:)/i, "https://")); } catch { url = null; }
+  const host = url?.hostname.replace(/^(www|m|music)\./, "");
+  const video = host === "youtube.com" ? url.searchParams.get("v") ?? /^\/shorts\/([^/]+)/.exec(url.pathname)?.[1] : host === "youtu.be" ? url.pathname.slice(1) : "";
+  const track = host === "open.spotify.com" ? /^\/(?:intl-[a-z]+\/)?track\/([A-Za-z0-9]{22})/.exec(url.pathname)?.[1] : "";
+  const plain = /^[\w-]{11}$/.test(video ?? "") ? `https://www.youtube.com/watch?v=${video}` : track ? `https://open.spotify.com/track/${track}` : "";
+  if (!plain) return { error: "Paste a link to one song on YouTube or Spotify." };
+  const site = track ? "https://open.spotify.com/oembed" : "https://www.youtube.com/oembed";
+  const response = await fetch(`${site}?format=json&url=${encodeURIComponent(plain)}`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+  const data = response?.ok ? await response.json().catch(() => null) : null;
+  const clean = (text, max) => String(text ?? "").replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, max);
+  // ("(Official Video)", "[Lyrics]" and the like: left out.)
+  const title = clean(clean(data?.title, 200).replace(/\s*[([][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|4k|hd)\b[^)\]]*[)\]]/gi, ""), 100) || clean(data?.title, 100);
+  if (!title) return { error: response && response.status < 500 && response.status !== 429 ? "That song can't be found, or it's private." : "Couldn't look that song up right now. Try again in a minute." };
+  const artist = clean(data.author_name, 60).replace(/ - Topic$/, "");
+  return { song: { url: plain, title, artist: title.toLowerCase().includes(artist.toLowerCase()) ? "" : artist } };
 }
 
 const HAS_IT_WRITERS = 40;   // writers looked up for one achievement's comments
@@ -1179,7 +1208,7 @@ export class Accounts extends DurableObject {
     return {
       exported: now,
       account: { name: account.name, number: account.number ?? null, created: account.created, password: Boolean(account.password),
-        renamed: account.renamed || null, badge: account.badge || "", banner: account.banner || "", xmasLightsOff: Boolean(account.lights_off), steamShow: account.steam_show || "friends",
+        renamed: account.renamed || null, badge: account.badge || "", banner: account.banner || "", song: parse(account.song, null), xmasLightsOff: Boolean(account.lights_off), steamShow: account.steam_show || "friends",
         showOnline: !account.hide_online, notificationsOff: mutedOf(account), steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "" } : null,
         showcase: parse(account.showcase, []), favorites: parse(account.favorites, []), hunts: parse(account.hunts, []),
         perfectsShow: parse(account.perfects_show, null), layout: parse(account.layout, null) },

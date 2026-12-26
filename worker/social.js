@@ -75,6 +75,7 @@
      online   { show }              → { online }   show their online status on their profile, or not (nothing is kept then)
      banner   { id }                → { banner }   the profile banner's colours (one of BANNERS, or "frost" for an xmasHunter; "": black)
      lights   { on }                → { lights }   the Xmas lights on the profile's banner (on unless turned off; an xmasHunter's only)
+     song     { url }               → { song }     the profile's song: { url, title, artist } (accounts.js: songOf, never the page's word), or null (url "")
      steam-code { steamid }         → { code, steamid }   (cheevio.js turns the profile link into the steamid)
      steam-verify {}                → { steam }           the code found in that profile's summary
      steam-unlink {}                → {}
@@ -208,7 +209,7 @@ const STEAM_SHOW = ["everyone", "friends", "nobody"];
 const ALERT_DAYS = 30;                // how far back notifications go (friend requests waiting: however old)
 const ALERTS_SHOWN = 60;
 // Actions that can't change anyone's notifications: the counts kept in memory stay (newAlerts).
-const ALERT_READS = ["profile", "people", "by-steam", "who-online", "friends", "feed", "here", "online", "banner", "showcase",
+const ALERT_READS = ["profile", "people", "by-steam", "who-online", "friends", "feed", "here", "online", "banner", "song", "showcase",
   "favorite-add", "favorite-remove", "buddies", "my-games", "gg-list", "comment-pin", "layout", "steam-show", "steam-code", "steam-verify", "steam-unlink", "board-hide",
   "hunt-add", "hunt-remove", "hunt-wants", "perfects-show", "ach-comments", "ach-counts", "comments-older", "comment-report", "ach-comment-helped",
   "hunt-notes", "hunt-vote", "hunt-miss", "chat", "chat-report"];   // (chat, chat-report: they clear what they change)
@@ -308,7 +309,7 @@ export function socialTables(sql) {
     // The Cheevio level's own parts (cheevio.js works out the Steam-side ones): playtime since the level
     // existed (xp_last: the library's minutes at the last look, the baseline), the visit streak, GGs given.
     ["xp_play", "INTEGER"], ["xp_last", "INTEGER"], ["xp_visit", "INTEGER"], ["xp_visit_day", "INTEGER"],
-    ["xp_streak", "INTEGER"], ["xp_gg", "INTEGER"], ["xp_gg_day", "INTEGER"], ["lights_off", "INTEGER"], ["xp_all", "INTEGER"]]) {
+    ["xp_streak", "INTEGER"], ["xp_gg", "INTEGER"], ["xp_gg_day", "INTEGER"], ["lights_off", "INTEGER"], ["xp_all", "INTEGER"], ["song", "TEXT"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
       sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
     }
@@ -476,7 +477,7 @@ const gameId = (value) => { const id = Number(value); return Number.isInteger(id
 
 const PUBLIC_ACTIONS = ["profile", "people", "by-steam", "gg-list", "who-online", "ach-comments", "ach-counts", "comments-older", "hunt-notes"];
 const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", "block", "unblock", "friends", "comment",
-  "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "lights", "here", "online",
+  "comment-delete", "comment-react", "react", "showcase", "steam-code", "steam-verify", "steam-unlink", "feed", "banner", "lights", "song", "here", "online",
   "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show",
   "board-hide", "hunt-add", "hunt-remove", "hunt-wants", "perfects-show",
   "ach-comment", "ach-comment-edit", "ach-comment-delete", "ach-comment-react", "comment-report",
@@ -572,6 +573,13 @@ export const socialMethods = {
         if (!xmasHunter(me.created)) return { status: 403, body: { error: "The Xmas lights are only for people who joined in December 2026." } };
         this.sql.exec("UPDATE accounts SET lights_off = ? WHERE id = ?", body.on ? 0 : 1, me.id);
         return { body: { lights: Boolean(body.on) } };
+      }
+      case "song": {
+        // (Its title is someone else's words on a public page: held to the same rules as a comment. Taking it off: always.)
+        const stopped = body.song && (this.mayNotWrite(me, now) ?? this.stoppedWord(`${body.song.title} ${body.song.artist}`));
+        if (stopped) return stopped;
+        this.sql.exec("UPDATE accounts SET song = ? WHERE id = ?", body.song ? JSON.stringify(body.song) : null, me.id);
+        return { body: { song: body.song } };
       }
       case "here": return this.noteHere(me, now);
       case "online": {
@@ -1200,7 +1208,7 @@ export const socialMethods = {
     const hidden = (id) => me?.id !== row.id && Boolean(layout?.off.includes(id));
     return { body: {
       profile: { ...this.card(row, me), ...(me?.id === row.id ? { steamShow: row.steam_show || "friends" } : {}), created: row.created, layout, unlocked, showcase: JSON.parse(row.showcase || "[]"),
-        badge: row.badge || "", banner: row.banner || "", ...(xmasHunter(row.created) ? { lights: !row.lights_off } : {}), online: this.onlineOf(row, me, now),
+        badge: row.badge || "", banner: row.banner || "", song: row.song ? JSON.parse(row.song) : null, ...(xmasHunter(row.created) ? { lights: !row.lights_off } : {}), online: this.onlineOf(row, me, now),
         steam: row.steamid && steamShown ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
         // (The Cheevio level only where their Steam side shows: its parts count Steam things.)
         ...(steamShown ? { xp: this.xpOf(row, unlocked) } : {}),

@@ -2358,7 +2358,7 @@
   const SYNC_SETTINGS = { list: LIST_KEY, gameSort: GAME_SORT_KEY, featsFilter: "cheevio.featsFilter", featsSort: "cheevio.featsSort",
     toasts: TOASTS_KEY, wheelSources: "cheevio.wheelSources", wheelPrefs: "cheevio.wheelPrefs", wheelSkip: "cheevio.wheelSkip", plans: "cheevio.plans",
     shelf: "cheevio.shelf", sounds: sound.KEY, flame: flameLife.KEY,
-    calm: "cheevio.calm", colorblind: "cheevio.colorblind", clock: "cheevio.clock", start: "cheevio.start" };
+    calm: "cheevio.calm", colorblind: "cheevio.colorblind", clock: "cheevio.clock", start: "cheevio.start", sky: "cheevio.sky" };
   // And two "once done, done everywhere" notes: the Steam group joined, the bookmark tip seen.
   const SYNC_FLAGS = { group: ["cheevio.group", "joined"], bookmark: ["cheevio.bookmark", "shown"] };
   let accountInfo = null;   // the signed-in account ({ name, created, hunter, passkeys, synced, steam, showcase }), once known
@@ -3091,6 +3091,7 @@
     memory.set(RECENT_GONE_KEY, merged.recentGone);
     for (const [name, key] of Object.entries(SYNC_SETTINGS)) if (name in merged.settings) memory.set(key, merged.settings[name]);
     window.cheevioComfort?.apply();
+    window.cheevio.sky?.apply();
     memory.set(SETTINGS_AT_KEY, merged.settingsAt);
     for (const [name, [key, done]] of Object.entries(SYNC_FLAGS)) if (merged.flags[name]) memory.set(key, done);
     applyWheel(merged.wheel);
@@ -4986,6 +4987,45 @@
     return row;
   }
 
+  /** The song on a hunter's profile: a badge that opens it on YouTube or Spotify, in a new tab. It never plays here. */
+  function makeSong({ url, title, artist }) {
+    const link = makeLink("social-badge song", url);
+    const name = artist ? `${title} · ${artist}` : title;
+    link.append(make("i", "song-disc"), make("span", "song-name", name), "↗");
+    link.title = `${name}: open on ${url.includes("spotify") ? "Spotify" : "YouTube"}`;
+    return link;
+  }
+  /** Yours, behind Edit: a link to a song, saved, changed or taken off (left empty). */
+  function makeSongEdit(profile, redraw) {
+    const form = make("form", "hunter-edit-name");
+    const input = make("input", "account-input");
+    Object.assign(input, { type: "text", maxLength: 500, value: profile.song?.url ?? "", autocomplete: "off", spellcheck: false, placeholder: "Paste a YouTube or Spotify link" });
+    input.setAttribute("aria-label", "Profile song");
+    const save = make("button", "button button--small", "Save");
+    save.type = "submit";
+    const status = make("span", "hunter-edit-status", "It never plays by itself: visitors click it to open it.");
+    status.setAttribute("role", "status");
+    const draw = () => { save.hidden = input.value.trim() === (profile.song?.url ?? ""); save.textContent = input.value.trim() || !profile.song ? "Save" : "Take it off"; };
+    input.addEventListener("input", draw);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (save.hidden) return;
+      save.disabled = true;
+      status.textContent = "Saving…";
+      try {
+        profile.song = (await api.account("song", { url: input.value.trim() })).song;
+        input.value = profile.song?.url ?? "";
+        status.textContent = profile.song ? "Saved. It's in your banner now." : "Taken off.";
+        redraw();
+      } catch (error) { status.textContent = error.message; }
+      save.disabled = false;
+      draw();
+    });
+    draw();
+    form.append(input, save);
+    return [form, status];
+  }
+
   // Our own emojis (assets/emojis/<name>.svg: 15×15 pixel art), written as ":name:".
   const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "love", "blush", "cry", "sad", "angry",
     "surprised", "sleepy", "think", "dead", "skull", "party", "zip", "gg", "fire", "trophy", "medal", "diamond", "perfect",
@@ -5666,6 +5706,7 @@
         badges.appendChild(where);
       }
       if (steam?.level != null) badges.appendChild(make("span", "social-badge", `Level ${steam.level}`));
+      if (profile.song) badges.appendChild(makeSong(profile.song));
       if (viewer?.followsYou && !self) badges.appendChild(make("span", "social-badge social-badge--soft", "Follows you"));
       // Under the name, one line: their number ("Hunter #7", the order they joined in), how long they've been hunting
       // here, then their friends, followers and following (each on to its list).
@@ -5879,6 +5920,8 @@
 
       part("Banner", "div", makeBannerSwatches(banner, profile));
       if (typeof profile.lights === "boolean") part("Elements", "div", makeBannerElements(banner, profile));   // (an xmasHunter's)
+
+      if ("song" in profile) part("Profile song", "div", ...makeSongEdit(profile, drawAbout));   // (an older helper: not yet)
 
       if (steam) {
         const row = make("div", "hunter-edit-choices");
@@ -7896,7 +7939,7 @@
     if (!live.isConnected) return clearInterval(viewTimer);
     if (document.hidden || live.matches(":hover, :focus-within")) return;   // (never under your finger: the next time)
     let answer;
-    try { answer = await api.home([], ""); } catch { return; }   // (what's there stays)
+    try { answer = await api.home([], myProfile()?.steamid ?? ""); } catch { return; }   // (what's there stays)
     if (live.isConnected && !live.matches(":hover, :focus-within")) fillLive(live, answer);
   }
 
@@ -8069,10 +8112,64 @@
     heading.append(make("i", "online-dot"), "Live on Cheevio");
     head.append(heading, make("span", "live-note", "Updates every few minutes"));
     const before = new Set([...live.querySelectorAll(".live-row")].map((row) => row.dataset.about));
-    live.replaceChildren(head, cols);
+    live.replaceChildren(head, ...(answer.together?.goal ? [makeTogether(answer)] : []), cols);
     live.hidden = !cols.childElementCount;
     renderLiveOnline();
     if (before.size) motion.arrive([...live.querySelectorAll(".live-row")].filter((row) => !before.has(row.dataset.about)));
+  }
+
+  /** Everyone's shared goal this week (worker: togetherFacts), on top of "Live on Cheevio", with what your ♡ profile added. */
+  function makeTogether({ together: { unlocks, hunters, goal }, me, challenge }) {
+    const done = unlocks >= goal;
+    const box = make("section", `together${done ? " together--done" : ""}`);
+    const top = make("div", "together-top");
+    top.append(make("h3", "together-title", done ? "We did it!" : "This week, together"));
+    if (challenge?.end) top.append(make("span", "", `Ends in ${shortUntil(challenge.end)}`));
+    const row = make("div", "together-row");
+    const bar = make("span", "together-bar");
+    const fill = make("i");
+    fill.style.width = `${Math.min(100, unlocks / goal * 100).toFixed(1)}%`;
+    bar.appendChild(fill);
+    row.appendChild(bar);
+    row.insertAdjacentHTML("beforeend", window.cheevio.flame(done ? "awake" : "look"));   // our own SVG
+    const words = make("p", "together-words");
+    words.append(make("b", "", `${format.number(unlocks)} of ${format.number(goal)} achievements`),
+      hunters ? ` from ${counted(hunters, "hunter")}.` : ". Who gets the first one?");
+    if (me?.week) words.append(" You added ", make("b", "", format.number(me.week)), ".");
+    box.append(top, row, words);
+    return box;
+  }
+
+  /** The main page's hello, for someone with a ♡ profile: by the clock, then something true from what this browser has saved. */
+  function makeHello() {
+    const mine = myProfile();
+    if (!mine) return null;
+    const name = (api.signedIn() && memory.get(ACCOUNT_NAME_KEY)) || mine.name;
+    const hour = new Date().getHours();
+    const late = hour >= 22 || hour < 5;
+    const line = make("p", "hello");
+    line.appendChild(make("b", "", `${late ? "Still up" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening"}${name ? `, ${name}` : ""}${late ? "?" : "."}`));
+    store.get(String(mine.input ?? mine.steamid).toLowerCase()).then((saved) => {
+      const fact = helloFact(saved);
+      if (fact) line.append(` ${fact}`);
+    }).catch(() => {});
+    return line;
+  }
+  /** Unlocks today, or yesterday, or the game closest to perfect, or this week's unlocks; "" when there's none of it. */
+  function helloFact(saved, now = new Date()) {
+    const progress = new Map(saved?.progress ?? []);
+    const midnight = (back) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - back).getTime() / 1000;
+    const times = [...progress.values()].flatMap((all) => (all ?? []).filter((item) => item.achieved && item.time).map((item) => item.time));
+    const between = (from, to = Infinity) => times.filter((time) => time >= from && time < to).length;
+    const today = between(midnight(0));
+    if (today) return `${counted(today, "unlock")} today.`;
+    const yesterday = between(midnight(1), midnight(0));
+    if (yesterday) return `You unlocked ${counted(yesterday, "achievement")} yesterday.`;
+    const [near] = (saved?.profile?.games ?? []).map((game) => ({ game, ...summarizeFrom(progress, game) }))
+      .filter((it) => it.loaded && it.total && !it.perfect && it.unlocked / it.total >= 0.8).sort((a, b) => (a.total - a.unlocked) - (b.total - b.unlocked));
+    if (near) return `${near.game.name} is ${counted(near.total - near.unlocked, "achievement")} from 100%.`;
+    const week = between(midnight(6));
+    return week ? `${counted(week, "unlock")} in the last 7 days.` : "";
   }
 
   function makeTagline() {
@@ -8089,6 +8186,8 @@
   function showHome() {
     setTitle("");
     const hero = make("section", "hero");
+    const hello = makeHello();
+    if (hello) hero.appendChild(hello);
     hero.append(
       makeHeroTitle(),
       makeTagline(),
@@ -10879,12 +10978,18 @@
     flames.checked = flameLife.on();
     flames.setAttribute("aria-label", "The flame");
     flames.addEventListener("change", () => { setSetting(flameLife.KEY, flames.checked ? "on" : "off"); if (!flames.checked) { flameLife.away(); unlockSite("extinguished"); } });
+    const skies = make("input", "settings-switch");
+    skies.type = "checkbox";
+    skies.checked = memory.get("cheevio.sky") !== "off";
+    skies.setAttribute("aria-label", "Sky and seasons");
+    skies.addEventListener("change", () => { setSetting("cheevio.sky", skies.checked ? "on" : "off"); window.cheevio.sky?.apply(); });
     const orders = [LIST_KEY, GAME_SORT_KEY, FEATS_FILTER_KEY, FEATS_SORT_KEY];
     const changed = orders.some((key) => memory.get(key) != null);
     section("Display",
       row("Cheevo pop-ups", "A pop-up when you unlock one of Cheevio's own achievements.", toasts),
       row("Soft sounds", "Quiet clicks and pops as you use Cheevio.", sounds),
       row("The flame", "The flame from the logo drops by now and then: it naps in the corner, waits along, and celebrates with you. Off: it stays away.", flames),
+      ...(appBridge ? [] : [row("Sky and seasons", "A soft sky behind the pages for your time of day, with petals, fireflies or leaves in their season. Off: plain black.", skies)]),
       row("Filters and orders", changed ? "How you sorted and filtered the games list, a game's achievements and the cheevos page."
         : "All as they come: nothing changed yet.",
       button("Reset", () => { for (const key of orders) setSetting(key, null); redraw(); }, { disabled: !changed })));
@@ -10895,7 +11000,7 @@
       box.type = "checkbox";
       box.checked = memory.get(key) === "on";
       box.setAttribute("aria-label", label);
-      box.addEventListener("change", () => { setSetting(key, box.checked ? "on" : "off"); window.cheevioComfort?.apply(); });
+      box.addEventListener("change", () => { setSetting(key, box.checked ? "on" : "off"); window.cheevioComfort?.apply(); window.cheevio.sky?.apply(); });
       return box;
     };
     const choice = (key, label, options) => {
@@ -12038,7 +12143,7 @@
       "A hash of your password (salted, 100,000 rounds of PBKDF2), never the password itself; your passkeys' public keys; a hash of your recovery code.",
       "The devices you're signed in on: the browser and system (\"Chrome on Windows\") and when each was last used.",
       `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, so they follow you to every device.`,
-      "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase and banner, which notifications you turned off, and the Steam profile you linked, if you did.",
+      "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase, banner and song, which notifications you turned off, and the Steam profile you linked, if you did.",
       "Your votes on how hard a game is and how long it took, and the achievements you warned others about (can be missed, needs other players, can't be unlocked anymore), with your Steam ID so each profile votes once. Others only see the totals, never who voted. You can take them back, and they go when the account is deleted.",
       "Help chats: what you and a friend write to each other about a game one of you asked help with. Only you two can read it, and it's deleted 30 days after the last message, or with either account. If one of you reports the chat, Cheevio's owner can read it up to then, until they've dealt with the report. It isn't in the backups.",
       "Who thanked you for helping: your profile shows how many hunters you helped, not who.",
@@ -12053,6 +12158,7 @@
       "GitHub Pages hosts the site and Cloudflare runs the helper: like any host, they see the requests that reach them.",
       "Cloudflare Turnstile, a quick human check, only for connections that look like a bot.",
       "Game pictures and avatars load from Steam's servers. Wishlist deals come from Dealium.",
+      "A song on a Cheevio profile: the helper asks YouTube or Spotify for its title when it's added. Nothing loads from them until you click it.",
       "Reports go through sylent.eu's contact form: your message, the page it was about, and a way to reply if you give one.");
     section("Your choices",
       "Download everything your account keeps, as a file, from your account box. Sign out of any device from there too.",
@@ -12060,7 +12166,7 @@
       "Rather not be on the scoreboard? With a Cheevio account and your Steam profile linked, hide yourself from your profile's Edit panel "
       + "(and put yourself back the same way). Or send a message, and your profile is taken off.");
     const contact = make("p", "privacy-contact");
-    contact.append("Questions about your data: ", makeLink("", "https://www.sylent.eu/?site=Cheevio#contact", "send a message"), ". Last updated December 23, 2026.");
+    contact.append("Questions about your data: ", makeLink("", "https://www.sylent.eu/?site=Cheevio#contact", "send a message"), ". Last updated December 26, 2026.");
     page.appendChild(contact);
     app.replaceChildren(page);
   }
