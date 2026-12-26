@@ -3031,9 +3031,9 @@ export class Scoreboard extends DurableObject {
       JOIN players p ON p.steamid = g.steamid WHERE g.week = ? AND g.unlocks > 0 AND p.rules = ${SCORE_RULES} AND p.score > 0 AND p.${SHOWN}
       AND g.steamid IN (SELECT value FROM json_each(?)) GROUP BY g.steamid)`, week, JSON.stringify(verified)).one();
     let kept = this.setting("together");
-    if (kept?.week !== weekKey || kept.most !== TOGETHER_MOST || !kept.verified) {
+    if (kept?.week !== weekKey || kept.most !== TOGETHER_MOST || kept.least !== TOGETHER_LEAST) {
       const before = all(new Date(Date.parse(weekKey) - 7 * DAY * 1000).toISOString().slice(0, 10)).unlocks;
-      kept = { week: weekKey, most: TOGETHER_MOST, verified: true, goal: Math.max(TOGETHER_LEAST, Math.ceil(before * 1.1 / 50) * 50) };
+      kept = { week: weekKey, most: TOGETHER_MOST, least: TOGETHER_LEAST, goal: Math.max(TOGETHER_LEAST, Math.ceil(before * 1.1 / 50) * 50) };
       this.setSetting("together", kept);
     }
     return { ...all(weekKey), goal: kept.goal, most: TOGETHER_MOST };
@@ -3450,7 +3450,7 @@ async function libraries(env, ctx, cors) {
 const HOME_SECONDS = 300;
 const LIVE_UNLOCKS_SECONDS = 20;   // "Just unlocked" (the Companion app's unlocks): kept only this long, so it stays live
 const HOME_IDS = 24;
-const TOGETHER_LEAST = 100;   // the week's shared goal, at least (see togetherFacts)
+const TOGETHER_LEAST = 1000;  // the week's shared goal, at least (see togetherFacts)
 const TOGETHER_MOST = 200;    // unlocks a hunter that count towards it in a week, at most
 
 async function home(url, env, ctx, cors) {

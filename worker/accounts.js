@@ -314,12 +314,18 @@ export async function songOf(link) {
   // ("(Official Video)", "[Lyrics]" and the like: left out.)
   const title = clean(clean(data?.title, 200).replace(/\s*[([][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|4k|hd)\b[^)\]]*[)\]]/gi, ""), 100) || clean(data?.title, 100);
   if (!title) return { error: response && response.status < 500 && response.status !== 429 ? "That song can't be found, or it's private." : "Couldn't look that song up right now. Try again in a minute." };
-  // (Spotify's answer has no artist: it's on the song's own page. Can't be read: the title alone.)
-  const page = track ? await fetch(plain, { signal: AbortSignal.timeout(5000) }).then((answer) => (answer.ok ? answer.text() : ""), () => "").catch(() => "") : "";
-  const onPage = /<meta name="music:musician_description" content="([^"]*)"/.exec(page)?.[1]
-    .replace(/&quot;/g, '"').replace(/&#(?:0?39|x27);|&apos;/gi, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") ?? "";
-  const artist = clean(track ? onPage : data.author_name, 60).replace(/ - Topic$/, "");
+  // (Not read from Spotify: the title alone, and the next look at the profile asks again: freshenProfile.)
+  const artist = clean(track ? await spotifyArtist(plain) : data.author_name, 60).replace(/ - Topic$/, "");
   return { song: { url: plain, title, artist: title.toLowerCase().includes(artist.toLowerCase()) ? "" : artist } };
+}
+
+/** Who a Spotify song (its plain address) is by, from its player page (oEmbed doesn't say): "A, B", or null when it can't be read. */
+async function spotifyArtist(url) {
+  try {
+    const page = await fetch(url.replace("/track/", "/embed/track/"), { signal: AbortSignal.timeout(3000) });
+    const data = page.ok ? /<script id="__NEXT_DATA__"[^>]*>(.*?)<\/script>/s.exec(await page.text())?.[1] : null;
+    return JSON.parse(data).props.pageProps.state.data.entity.artists.map((artist) => artist.name).join(", ").replace(/[\p{Cc}\p{Cf}]/gu, " ").trim().slice(0, 60) || null;
+  } catch { return null; }
 }
 
 const HAS_IT_WRITERS = 40;   // writers looked up for one achievement's comments
@@ -342,8 +348,14 @@ async function markUnlocked(body, { appid, id, steamids }, helpers) {
  * A profile looked at, by its linked Steam profile (even one hidden from the viewer, which shows nothing of it):
  * a Friend of Cheevio given in the owner's panel gets the badge however the account was made; and the Steam
  * name and photo kept with the account (shown on comments and lists) brought up to date with the scoreboard's.
+ * And a Spotify song saved without its artist gets it (asked once it could be read: `asked`).
  */
 async function freshenProfile(store, profile, helpers) {
+  const song = profile.song;
+  if (song && !song.artist && !song.asked && song.url.startsWith("https://open.spotify.com/")) {
+    const artist = await spotifyArtist(song.url);
+    if (artist) profile.song = await Promise.resolve(store.songArtist(profile.name, song.url, artist)).catch(() => null) ?? song;
+  }
   const steamid = await Promise.resolve(store.steamOf(profile.name)).catch(() => "");
   if (!steamid) return;
   const [vips, facts] = await Promise.all([
@@ -795,6 +807,17 @@ export class Accounts extends DurableObject {
     if (!/^7656\d{13}$/.test(String(steamid)) || !/^https:\/\/[^\s"<>]+$/.test(String(avatar))) return;
     this.sql.exec(`UPDATE accounts SET steam_avatar = ?2, steam_name = COALESCE(NULLIF(?3, ''), steam_name)
       WHERE steamid = ?1 AND (steam_avatar IS NOT ?2 OR (?3 != '' AND steam_name IS NOT ?3))`, steamid, avatar, String(name).slice(0, 64));
+  }
+
+  /** The artist of a profile's song, found after it was saved (freshenProfile): the song as kept now, or null when it's another one by now. */
+  songArtist(name, url, artist) {
+    const account = this.findAccount(name);
+    const song = JSON.parse(account?.song || "null");
+    if (song?.url !== url) return null;
+    const told = song.title.toLowerCase().includes(artist.toLowerCase()) || this.stoppedWord(artist);
+    const kept = { ...song, artist: told ? "" : artist, asked: true };
+    this.sql.exec("UPDATE accounts SET song = ? WHERE id = ?", JSON.stringify(kept), account.id);
+    return kept;
   }
 
   // --- The one-time XP backfill (cheevio.js: xpBackfill, on the 15-minute cron) ---------------------------
