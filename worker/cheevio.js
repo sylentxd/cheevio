@@ -3451,7 +3451,7 @@ const HOME_SECONDS = 300;
 const LIVE_UNLOCKS_SECONDS = 20;   // "Just unlocked" (the Companion app's unlocks): kept only this long, so it stays live
 const HOME_IDS = 24;
 const TOGETHER_LEAST = 1000;  // the week's shared goal, at least (see togetherFacts)
-const TOGETHER_MOST = 200;    // unlocks a hunter that count towards it in a week, at most
+const TOGETHER_MOST = 100;    // unlocks a hunter that count towards it in a week, at most
 
 async function home(url, env, ctx, cors) {
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
