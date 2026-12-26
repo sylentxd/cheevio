@@ -6,7 +6,7 @@
      ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
      ./?u=<profile>&journey      personal records, every perfect game by year, and what kinds of games get finished ("Journey")
      ./?u=<profile>&library    the games as a shelf; =tiers: your own tier list; =years: by the year they came out
-     ./?play                   Guess the game (one a day); ?play=higher: Higher or lower
+     ./?play                   Guess the game (one a day); ?play=higher: Higher or lower; ?play=year: Guess the year; ?play&day=3: an earlier game
      ./?u=<profile>&on-this-day  the player's unlocks on this date in past years ("On this day")
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
      ./?board&among=challenge  the weekly challenge: the Steam group's members by Hunt Score gained this week (any game)
@@ -261,7 +261,7 @@
       return route();
     }
     if (params.has("features")) return showFeatures();
-    if (params.has("play")) return params.get("play") === "higher" ? showHigher() : showGuess();
+    if (params.has("play")) return params.get("play") === "higher" ? showHigher() : params.get("play") === "year" ? showYear() : showGuess();
     if (params.has("companion")) return showCompanion();
     if (params.has("link")) return showAppLink(params.get("link"));
     if (params.has("expedition")) return showExpeditionInfo();
@@ -10895,11 +10895,19 @@
       box.addEventListener("change", () => setSetting(key, box.value || null));
       return box;
     };
+    // A button for the browser's bookmarks bar: on someone's Steam profile, it opens them here. (Dragged there, not clicked here.)
+    const bookmark = make("a", "button button--small bookmark-button", "Open on Cheevio");
+    bookmark.href = `javascript:(()=>{const m=location.href.match(/steamcommunity\\.com\\/(?:id|profiles)\\/([^\\/?#]+)/);m?location.href="https://cheevio.sylent.eu/?u="+m[1]:alert("Open someone's Steam profile first, then click this.")})()`;
+    bookmark.title = "Drag this to your bookmarks bar";
+    bookmark.addEventListener("click", (event) => { event.preventDefault(); bookmark.textContent = "Drag me up there ↑"; setTimeout(() => { bookmark.textContent = "Open on Cheevio"; }, 2500); });
+    const bookmarkRow = row("Button for Steam pages", "Drag it to your browser's bookmarks bar. On someone's Steam profile, one click opens them on Cheevio.", bookmark);
+    bookmarkRow.classList.add("settings-row--drag");
     section("Easier to use",
       row("Less movement", "No sliding, bouncing or falling snow. Pages simply change.", comfortSwitch("cheevio.calm", "Less movement")),
       row("Colorblind mode", "Colors that are easier to tell apart, and a shape for each rarity: ★ ◆ ▲ ■ ○", comfortSwitch("cheevio.colorblind", "Colorblind mode")),
       row("Clock", "How times are written.", choice("cheevio.clock", "Clock", [["", "As my device"], ["24", "24-hour (19:47)"], ["12", "12-hour (7:47 PM)"]])),
       row("Start page", "What opens when you come to Cheevio.", choice("cheevio.start", "Start page", [["", "Home"], ["mine", "My stats"]])),
+      bookmarkRow,
       row("Keyboard shortcuts", "Or press ? on any page.", button("Show", showShortcuts)),
       row("Quick tour", "Four steps through Cheevio.", button("Start", () => { go({}); startTour(); })));
     // Which notifications the bell tells about: kept with the account (worker/social.js: alerts-mute).
@@ -11456,7 +11464,7 @@
     const links = make("nav", "play-links");
     links.setAttribute("aria-label", "Games");
     for (const [id, label, params, mark, appids] of [["guess", "Guess the game", { play: "" }, "?", [620]],
-      ["higher", "Higher or lower", { play: "higher" }, "▲ ▼", [730, 570]]]) {
+      ["higher", "Higher or lower", { play: "higher" }, "▲ ▼", [730, 570]], ["year", "Guess the year", { play: "year" }, "20??", [292030]]]) {
       const link = makeNavLink(`play-card play-card--${id}`, params);
       const art = make("span", "play-card-art");
       art.append(...appids.map((appid) => makeArt("", appid)));
@@ -11495,21 +11503,51 @@
     return guessList;
   }
 
+  const GUESS_PAST_KEY = "cheevio.guessPast";   // each day played: { <day>: { guesses: [appid], games: [[appid, name, year, genre]] } }
+  const GUESS_PAST_SHOWN = 21;
+
+  /** The days before: each game's number, ✓ or ✕ once it's played. */
+  function makePastDays(day) {
+    const today = localDay(), past = memory.get(GUESS_PAST_KEY, {});
+    const box = make("section", "past");
+    const list = make("ol", "past-list");
+    for (let at = today; at >= Math.max(GUESS_FIRST_DAY, today - GUESS_PAST_SHOWN); at--) {
+      const number = at - GUESS_FIRST_DAY + 1, guesses = past[at]?.guesses ?? [];
+      const answer = window.cheevio.guessGames[(number - 1) % window.cheevio.guessGames.length][0];
+      const won = guesses.at(-1) === answer, lost = !won && guesses.length >= GUESS_TRIES;
+      const link = makeNavLink(`past-day${won ? " past-day--won" : lost ? " past-day--lost" : ""}`, at === today ? { play: "" } : { play: "", day: number });
+      if (at === day) link.setAttribute("aria-current", "page");
+      const date = at === today ? "Today" : new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(at * 86400000);
+      link.append(make("strong", "", `#${number}`), make("span", "", date), make("b", "", won ? `✓ ${guesses.length}/${GUESS_TRIES}` : lost ? "✕ no luck" : guesses.length ? "started" : "play"));
+      const item = make("li");
+      item.appendChild(link);
+      list.appendChild(item);
+    }
+    box.append(make("h2", "section-title", "Earlier games"), list);
+    return box;
+  }
+
   /** ?play: one mystery game a day, one more player's screenshot of it with every wrong guess. */
   async function showGuess() {
     const routed = routeTurn;
     setTitle("Guess the game");
     const games = window.cheevio.guessGames;
-    const day = localDay();
+    const today = localDay();
+    const asked = GUESS_FIRST_DAY - 1 + Number(new URLSearchParams(location.search).get("day"));   // (&day=3: game #3)
+    const day = asked >= GUESS_FIRST_DAY && asked < today ? asked : today;
     const turn = day - GUESS_FIRST_DAY;   // (under 0: a clock set back)
     const [answer, answerName, year, genre] = games[((turn % games.length) + games.length) % games.length];
-    const saved = memory.get(GUESS_KEY, null);
+    const last = memory.get(GUESS_KEY, null);   // (from before the days were kept)
+    const past = memory.get(GUESS_PAST_KEY, {});
+    if (last?.day && !past[last.day]) memory.set(GUESS_PAST_KEY, Object.assign(past, { [last.day]: { guesses: last.guesses, games: last.games } }));
+    const saved = past[day] ? { day, ...past[day] } : null;
     const known = new Map([...games, ...(Array.isArray(saved?.games) ? saved.games : [])].map((game) => [game[0], game]));   // those guessed, by appid
     const guesses = saved?.day === day && Array.isArray(saved.guesses)
       ? saved.guesses.filter((appid) => known.has(appid)).slice(0, GUESS_TRIES) : [];
     let all = null;   // every game to guess from, once it's here (undefined: it didn't load, then only the mystery games)
 
-    const page = makePlayPage("guess", "Guess the game", "One mystery game a day. Every wrong guess shows another screenshot, taken by a real player.");
+    const page = makePlayPage("guess", "Guess the game", day === today ? "One mystery game a day. Every wrong guess shows another screenshot, taken by a real player."
+      : `Game #${turn + 1}, from ${new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", timeZone: "UTC" }).format(day * 86400000)}. Every wrong guess shows another screenshot.`);
     page.appendChild(makeLoading("Getting the screenshots…"));
     app.replaceChildren(page);
     let shots;   // [[its number on Steam, its picture]]: six, and a spare or two for ones the player took down since
@@ -11580,11 +11618,13 @@
       }));
     };
     const guess = (game) => {
-      if (localDay() !== day) return showGuess();   // (left open past midnight: the new day's game)
+      if (localDay() !== today) return showGuess();   // (left open past midnight: the new day's game)
       const [appid] = game;
       known.set(appid, game);
       guesses.push(appid);
-      memory.set(GUESS_KEY, { day, guesses, games: guesses.map((id) => known.get(id)) });
+      const kept = { guesses, games: guesses.map((id) => known.get(id)) };
+      if (day === today) memory.set(GUESS_KEY, { day, ...kept });
+      memory.set(GUESS_PAST_KEY, { ...memory.get(GUESS_PAST_KEY, {}), [day]: kept });
       input.value = "";
       choices.replaceChildren();
       draw();
@@ -11654,14 +11694,15 @@
       }));
       form.hidden = over;
       if (!over) return;
-      if (won) {
+      page.querySelector(".past")?.replaceWith(makePastDays(day));
+      if (won && day === today) {
         if (guesses.length === 1) unlockSite("first-try");
         countSite("guessed", day, "eagle-eye", 25);
       }
       const share = make("button", "button button--primary", "Copy result");
       share.type = "button";
       const text = `Cheevio Guess the game #${turn + 1}: ${won ? guesses.length : "X"}/${GUESS_TRIES}\n`
-        + `${guesses.map((appid) => (appid === answer ? "🟩" : "🟥")).join("")}\n${location.origin}${location.pathname}?play`;
+        + `${guesses.map((appid) => (appid === answer ? "🟩" : "🟥")).join("")}\n${location.origin}${location.pathname}?play${day === today ? "" : `&day=${turn + 1}`}`;
       share.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -11674,9 +11715,9 @@
       const by = make("p", "guess-credit", "Screenshots by Steam players. ");
       by.appendChild(credit);
       end.replaceChildren(make("h2", "guess-answer", answerName),
-        make("p", "", `${genre}, ${year}. ${won ? `You got it in ${guesses.length === 1 ? "one try" : `${guesses.length} tries`}!` : "Not this time."} A new game comes tomorrow.`), by, share);
+        make("p", "", `${genre}, ${year}. ${won ? `You got it in ${guesses.length === 1 ? "one try" : `${guesses.length} tries`}!` : "Not this time."}${day === today ? " A new game comes tomorrow." : ""}`), by, share);
     };
-    page.append(picture, steps, list, form, choices, status, end);
+    page.append(picture, steps, list, form, choices, status, end, ...(today > GUESS_FIRST_DAY ? [makePastDays(day)] : []));
     draw();
     if (!isOver()) loadGuessList().then((it) => { all = it; if (input.value && page.isConnected) suggest(); }, () => { all = undefined; });
     if (!guesses.length) motion.develop(picture.querySelector("img"));
@@ -11787,6 +11828,77 @@
     };
     const first = next();
     round(first, next(first), false);
+  }
+
+  const YEAR_KEY = "cheevio.yearBest";
+  const YEAR_ROUNDS = 5;
+  const YEAR_MOST = 100;   // points for the very year; YEAR_OFF fewer for each year off
+  const YEAR_OFF = 15;
+
+  /** ?play=year: five games, the year each came out. */
+  function showYear() {
+    setTitle("Guess the year");
+    const page = makePlayPage("year", "Guess the year", "When did this game first come out? Five games, up to 100 points each.");
+    const body = make("div", "year");
+    page.appendChild(body);
+    app.replaceChildren(page);
+    const pool = window.cheevio.guessGames.filter(([, name, year]) => year && !/\b(19|20)?\d\d\b/.test(name));   // (no year in its name)
+    const years = pool.map((game) => game[2]), first = Math.min(...years), last = Math.max(...years);
+    let best = Number(memory.get(YEAR_KEY, 0)) || 0;
+    const start = () => {
+      const games = [];
+      while (games.length < YEAR_ROUNDS) { const game = pool[Math.floor(Math.random() * pool.length)]; if (!games.includes(game)) games.push(game); }
+      round(games, 0, 0);
+    };
+    const round = (games, at, points) => {
+      const [appid, name, year] = games[at];
+      const score = make("p", "higher-score");
+      const now = make("span", "", "Points "), where = make("span", "", "Game ");
+      const pointsShown = make("b", "", format.number(points));
+      now.appendChild(pointsShown);
+      where.append(make("b", "", `${at + 1} of ${YEAR_ROUNDS}`));
+      score.append(where, now);
+      const card = make("div", "year-card");
+      const picture = makeArt("year-art", appid);
+      const picked = make("output", "year-picked", String(Math.round((first + last) / 2)));
+      const slider = make("input", "year-slider");
+      Object.assign(slider, { type: "range", min: first, max: last, step: 1, value: Math.round((first + last) / 2) });
+      slider.setAttribute("aria-label", `The year ${name} came out`);
+      slider.addEventListener("input", () => { picked.textContent = slider.value; });
+      const ends = make("p", "year-ends");
+      ends.append(make("span", "", String(first)), make("span", "", String(last)));
+      const send = make("button", "button button--primary", "Guess");
+      send.type = "button";
+      const status = make("p", "play-status");
+      status.setAttribute("role", "status");
+      send.addEventListener("click", () => {
+        const off = Math.abs(Number(slider.value) - year), won = Math.max(0, YEAR_MOST - YEAR_OFF * off);
+        slider.disabled = true;
+        picked.textContent = String(year);
+        picked.classList.add(off ? "is-off" : "is-right");
+        pointsShown.textContent = format.number(points + won);
+        status.textContent = off ? `You said ${slider.value}: ${counted(off, "year")} off. +${won} points` : `Exactly right! +${won} points`;
+        const next = make("button", "button button--primary", at + 1 < YEAR_ROUNDS ? "Next game" : "See your score");
+        next.type = "button";
+        next.addEventListener("click", () => (at + 1 < YEAR_ROUNDS ? round(games, at + 1, points + won) : finish(points + won)));
+        send.replaceWith(next);
+        next.focus();
+      });
+      card.append(picture, make("h2", "year-name", name), picked, slider, ends, send);
+      body.replaceChildren(score, card, status);
+    };
+    const finish = (points) => {
+      const record = points > best;
+      if (record) memory.set(YEAR_KEY, best = points);
+      const again = make("button", "button button--primary", "Play again");
+      again.type = "button";
+      again.addEventListener("click", start);
+      const card = make("div", "year-card year-card--end");
+      card.append(make("p", "", "Your score"), make("strong", "year-picked", format.number(points)), make("p", "", record ? `of ${YEAR_ROUNDS * YEAR_MOST}. A new best!` : `of ${YEAR_ROUNDS * YEAR_MOST}. Your best is ${format.number(best)}.`), again);
+      body.replaceChildren(card);
+      again.focus();
+    };
+    start();
   }
 
   /** ?news: what changed on Cheevio, by day. Opening it is having seen it. */
@@ -13220,6 +13332,27 @@
   }
 
   /** `input`: the profile asked for, put back in a search box to correct it ("" when the page has its own way on). */
+  /** Under a page that didn't load: what works and what doesn't, by how it failed. */
+  function makeCheckup(error) {
+    const online = navigator.onLine, reached = online && Boolean(error.status);
+    const box = make("div", "checkup");
+    const list = make("ul", "checkup-list");
+    for (const [name, state, words] of [
+      ["Your internet", online ? "ok" : "bad", online ? "Working" : "You're offline"],
+      ["Cheevio", reached ? "ok" : online ? "bad" : "unknown", reached ? "Working" : online ? "Not answering" : "Can't tell"],
+      ["Steam", reached ? "bad" : "unknown", reached ? "Not answering" : "Can't tell"],
+    ]) {
+      const row = make("li", `checkup-row checkup-row--${state}`);
+      row.append(make("span", "checkup-dot"), make("span", "", name), make("strong", "", words));
+      list.appendChild(row);
+    }
+    const again = make("button", "button button--primary", "Try again");
+    again.type = "button";
+    again.addEventListener("click", () => location.reload());
+    box.append(list, again);
+    return box;
+  }
+
   function showProfileError(error, input = "") {
     if (error.status === 403 && error.puzzle) {
       showPuzzleCheck();
@@ -13233,7 +13366,12 @@
       setTitle("Steam isn't answering");
       app.replaceChildren(makeMessage("Steam isn't answering",
         "Steam is having a moment, so Cheevio is giving it a break. Try again in a few minutes. "
-        + "Profiles you've opened before still show what was loaded."));
+        + "Profiles you've opened before still show what was loaded.", makeCheckup(error)));
+      return;
+    }
+    if (!error.status || error.status === 502) {
+      setTitle("Couldn't load it");
+      app.replaceChildren(makeMessage("Couldn't load it", "Here's what works right now. Profiles you've opened before still show what was loaded.", makeCheckup(error)));
       return;
     }
     if (error.status === 429 && error.blocked) {
@@ -14205,6 +14343,8 @@
       compare.setAttribute("aria-expanded", "true");
     }
     const stats = make("section", "stats");
+    const rounds = make("section", "rounds");
+    const common = make("section", "common");
     const status = make("div", "status");
     const added = make("section", "added");
     const askVote = make("section", "added");
@@ -14221,7 +14361,7 @@
     const isMine = makeMineQuestion(profile, header);
     const jumps = makeJumps([[header, "Top"], [playing, "Most played"], [spotlight, "Perfect games"], [highlights, "Unlocks"], [calendar, "Calendar"],
       [nearly, "Closest to perfect"], [hunt.section, "Hunt next"], [games.section, "All games"]]);
-    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, jumps.row, status, added, askVote, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, games.section);
+    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, rounds, jumps.row, status, added, askVote, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, common, games.section);
     fadeIn(app);
 
     const render = () => {
@@ -14250,6 +14390,8 @@
       renderCalendar(calendar, profile);
       renderStarred(starred, profile, summaries);
       renderNearlyPerfect(nearly, summaries);
+      renderRounds(rounds, profile, summaries);
+      renderCommon(common, profile, summaries);
       hunt.render(summaries);
       games.render(summaries);
       updateShareButton(shareButton, profile);
@@ -16608,6 +16750,58 @@
     return rows;
   }
 
+  // --- Player: the next round numbers -----------------------------------------------------------------
+
+  /** The round number after `count`, and the one before it: 10, 25, 50, 100, 250, 500, 1,000, then every 500 (every 1,000 from 10,000). */
+  function roundsAround(count) {
+    const steps = [0, 10, 25, 50, 100, 250, 500, 1000];
+    const at = steps.findIndex((step) => step > count);
+    if (at > 0) return [steps[at - 1], steps[at]];
+    const by = count >= 10000 ? 1000 : 500, from = Math.floor(count / by) * by;
+    return [from, from + by];
+  }
+
+  /** "37 more to 5,000 achievements", and the same for perfect games. Once every game is in. */
+  function renderRounds(box, profile, summaries) {
+    if (player.checked < profile.games.length) return box.replaceChildren();
+    const counts = [[summaries.reduce((sum, game) => sum + game.unlocked, 0), "achievements"], [summaries.filter((game) => game.perfect).length, "perfect games"]];
+    if (!counts[0][0]) return box.replaceChildren();
+    box.replaceChildren(...counts.map(([count, what], i) => {
+      const [from, to] = roundsAround(count);
+      const line = make("p", "round");
+      const words = make("span", "round-words");
+      words.append(make("strong", "", format.number(to - count)), ` more to ${format.number(to)} ${what}`);
+      line.append(words, makeProgressBar(((count - from) / (to - from)) * 100, "", i === 1));
+      return line;
+    }));
+  }
+
+  // --- Player: what most players have, and this one doesn't -------------------------------------------
+
+  const COMMON_SHOWN = 6;
+  const COMMON_FROM = 20;   // % of players that have it
+
+  /** The most common achievements still locked in the games they started, one a game. */
+  function renderCommon(box, profile, summaries) {
+    const found = summaries.filter((game) => game.loaded && game.unlocked && !game.perfect)
+      .map((game) => ({ game, item: missingOf(game).find((one) => !one.archived) }))
+      .filter(({ item }) => item?.percent >= COMMON_FROM)
+      .sort((a, b) => b.item.percent - a.item.percent).slice(0, COMMON_SHOWN);
+    if (found.length < 2) return box.replaceChildren();
+    const own = myProfile()?.steamid === profile.steamid;
+    const list = make("ol", "common-list");
+    for (const { game, item } of found) {
+      const row = make("li", "common-row");
+      const link = makeNavLink("common-link", { u: player.input, app: game.appid, ach: item.id });
+      const words = make("span", "common-words");
+      words.append(make("span", "common-name", item.name), make("span", "common-game", game.name));
+      link.append(makeFramedPicture("common-icon", game.appid, item, game.icon), words, make("span", "common-share", `${Math.round(item.percent)}% have it`));
+      row.append(link, makeGuideLink(game.appid, item.name));
+      list.appendChild(row);
+    }
+    box.replaceChildren(make("h2", "section-title", own ? "Everyone has it but you" : "Most players have these"), list);
+  }
+
   // --- Player: what to hunt next --------------------------------------------------------------------
 
   const PAST_AFTER = 180;     // days since the last unlock from which a started game counts as "the past"
@@ -17776,7 +17970,23 @@
       for (const [id, button] of lookButtons) button.setAttribute("aria-pressed", String(id === settings.look));
     }
 
-    controls.append(filterGroup, search, sort, looks, sizes);
+    // One genre only: there once the store has said what each game is (as in the Completion DNA).
+    const genre = make("select", "games-sort");
+    genre.setAttribute("aria-label", "Genre");
+    genre.hidden = true;
+    let genrePicked = "";
+    genre.addEventListener("change", () => { genrePicked = genre.value; limit = GAMES_PAGE; redraw(); });
+    const genresOf = (game) => [...new Set((storeFacts.get(game.appid)?.tags ?? []).map((tag) => GENRES.get(tag)).filter(Boolean))].slice(0, DNA_GENRES);
+    function drawGenres(games) {
+      const counts = new Map();
+      for (const game of games) for (const name of genresOf(game)) counts.set(name, (counts.get(name) ?? 0) + 1);
+      genre.hidden = !counts.size;
+      if (document.activeElement === genre && genre.options.length > 1) return;   // (not while it's open)
+      genre.replaceChildren(Object.assign(make("option", "", "All genres"), { value: "" }), ...[...counts].sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([name, count]) => Object.assign(make("option", "", `${name} (${format.number(count)})`), { value: name })));
+      genre.value = genrePicked;
+    }
+    controls.append(filterGroup, search, genre, sort, looks, sizes);
     head.append(title, controls);
     const list = make("ol", "game-list");
     showLook();
@@ -17806,7 +18016,8 @@
       title.textContent = without ? "Games with achievements" : "Games";
       title.title = without ? `${counted(games.length, "game")} of ${format.number(summaries.length)} have achievements; ${counted(without, "game")} without any aren't listed.` : "";
       // The filters' numbers are of the games the search matches.
-      const matches = settings.search ? findGames(games, settings.search).games : games;
+      drawGenres(games);
+      const matches = (settings.search ? findGames(games, settings.search).games : games).filter((game) => !genrePicked || genresOf(game).includes(genrePicked));
       for (const button of filterButtons) {
         const id = button.dataset.filter;
         button.setAttribute("aria-pressed", String(id === settings.filter));
@@ -17831,6 +18042,7 @@
 
     function showAll() {
       settings.filter = "all";
+      genrePicked = genre.value = "";
       settings.search = search.value = "";
       save();
       redraw();
@@ -17841,6 +18053,7 @@
     function showFilter(id, order = settings.sort) {
       settings.filter = id;
       settings.sort = sort.value = order;
+      genrePicked = genre.value = "";
       settings.search = search.value = "";
       limit = GAMES_PAGE;
       save();
@@ -21347,6 +21560,17 @@
         text: `${fastest.name} · ${format.date(perfectedAt(fastest))}`,
         title: `All the time played in it, also after 100%. Games with ${RECORD_FAST_FROM} or more achievements count.` });
     }
+    // The longest from a game's first unlock to the one that perfected it.
+    const roads = perfect.map((game) => {
+      const times = (player.progress.get(game.appid) ?? []).map((item) => item.time).filter((time) => time > 0);
+      return { game, from: Math.min(...times), days: Math.floor((perfectedAt(game) - Math.min(...times)) / DAY) };
+    }).filter((road) => road.days >= 30).sort((a, b) => b.days - a.days);
+    if (roads.length) {
+      const [{ game, from, days: took }] = roads;
+      const years = took / 365.25;
+      records.push({ label: "Longest road to 100%", value: years >= 1 ? `${format.number(Math.floor(years * 10) / 10)} years` : counted(took, "day"), score: took, game, at: perfectedAt(game),
+        text: `${game.name} · ${format.date(from)} to ${format.date(perfectedAt(game))}` });
+    }
     return records;
   }
 
@@ -21384,6 +21608,39 @@
     return section;
   }
 
+  /** When they hunt, by hour and by day of the week, on this device's clock: each hour with an unlock counts once, so a game
+   *  that hands out hundreds at a time doesn't drown the rest. null with fewer than 20. */
+  function makeHuntClock(profile) {
+    const times = [...new Set(unlockedAchievements(profile).filter((item) => item.time).map((item) => Math.floor(item.time / 3600)))].map((hour) => new Date(hour * 3600000));
+    if (times.length < 20) return null;
+    const hours = Array(24).fill(0), days = Array(7).fill(0);
+    for (const time of times) { hours[time.getHours()]++; days[(time.getDay() + 6) % 7]++; }   // (Monday first)
+    const hourName = (hour) => format.time(new Date(2026, 0, 1, hour));
+    const dayName = (day, weekday) => new Intl.DateTimeFormat(undefined, { weekday }).format(new Date(2026, 0, 5 + day));   // (January 5, 2026: a Monday)
+    const most = (counts) => counts.indexOf(Math.max(...counts));
+    const section = make("section", "clock");
+    const line = make("p", "dna-line");
+    line.append("Hunts most around ", make("strong", "dna-best", hourName(most(hours))), ", and on a ", make("strong", "dna-best", dayName(most(days), "long")), ".");
+    const chart = (title, counts, name, label) => {
+      const box = make("div", "clock-chart");
+      const bars = make("ol", "clock-bars");
+      counts.forEach((count, i) => {
+        const bar = make("li", `clock-bar${i === most(counts) ? " clock-bar--most" : ""}`);
+        const fill = make("span", "clock-fill");
+        fill.style.height = `${(count / Math.max(...counts)) * 100}%`;
+        bar.title = `${name(i)}: ${counted(count, "hour")} with an unlock`;
+        bar.append(fill, make("span", "sr-only", bar.title), make("span", "clock-label", label(i)));
+        bars.appendChild(bar);
+      });
+      box.append(make("h3", "clock-title", title), bars);
+      return box;
+    };
+    const box = make("div", "clock-box");
+    box.append(chart("Hour of the day", hours, hourName, (hour) => (hour % 6 ? "" : hourName(hour))), chart("Day of the week", days, (day) => dayName(day, "long"), (day) => dayName(day, "short")));
+    section.append(make("h2", "section-title", "Hunting clock"), line, box);
+    return section;
+  }
+
   /** ?u=…&journey: the personal records, the completion DNA and the timeline. */
   async function showJourney(input) {
     const turn = routeTurn;
@@ -21412,7 +21669,8 @@
     const dna = make("section", "dna");
     dna.append(make("h2", "section-title", "Completion DNA"), makeLoading("Asking the Steam store about the games…"));
     const records = makeRecords(profile, perfect);
-    app.replaceChildren(makeBack(), make("h1", "journey-title", `${profile.name || "Steam player"}'s journey`), status, ...(records ? [records] : []), dna, makeTimeline(perfect));
+    const clock = makeHuntClock(profile);
+    app.replaceChildren(makeBack(), make("h1", "journey-title", `${profile.name || "Steam player"}'s journey`), status, ...(records ? [records] : []), ...(clock ? [clock] : []), dna, makeTimeline(perfect));
     if (records) {
       countUp(records);
       records.querySelectorAll(".record--beaten").forEach((card, i) => motion.smash(card, 900 + 700 * i));

@@ -5,6 +5,15 @@
 
 window.cheevio.news = [
   ["2026-12-26", [
+    ["New", "Guess the year", "Five games, up to 100 points each. When did they come out?", "?play=year"],
+    ["New", "Earlier games", "Missed a day of Guess the game? The days before are under it now.", "?play"],
+    ["New", "Hunting clock", "On your Journey page: the hours and days you hunt the most.", "mine:journey"],
+    ["New", "Longest road to 100%", "A new personal record: the perfect game that took you the most time from first unlock to last.", "mine:journey"],
+    ["New", "Everyone has it but you", "Common achievements you still miss, in games you've started.", "mine:"],
+    ["New", "The next round number", "How many more to your next big number of achievements and perfect games.", "mine:"],
+    ["New", "Pick a genre", "The games list can show one genre only.", "mine:"],
+    ["New", "A button for Steam pages", "Drag it from Settings to your bookmarks bar. On someone's Steam profile, one click opens them on Cheevio.", "?settings"],
+    ["Better", "When a profile doesn't load", "Cheevio shows what isn't answering: your internet, Cheevio or Steam.", "./"],
     ["New", "Easier to use", "A new part in Settings: Colorblind mode, Less movement, a 12 or 24 hour clock, and which page Cheevio opens with.", "?settings"],
     ["New", "Colorblind mode", "Colors that are easy to tell apart, and each rarity gets its own shape.", "?settings"],
     ["New", "A short tour", "New here? Four short steps show you around. Only if you want to.", "./"],
