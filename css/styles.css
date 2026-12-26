@@ -4859,6 +4859,7 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 .together .flame { flex: none; width: 2.6rem; height: auto; }
 .together-words { margin: 0; color: var(--text-soft); font-size: 0.8rem; line-height: 1.5; text-align: left; }
 .together-words b { color: var(--text); font-weight: 600; }
+.together-note { margin: 0.15rem 0 0; color: var(--text-muted); font-size: 0.74rem; text-align: left; }
 .together--done { background: linear-gradient(150deg, rgba(245, 197, 66, 0.2), rgba(255, 255, 255, 0.03) 70%); }
 .together--done .together-bar i { background: linear-gradient(90deg, #b8860b, var(--legendary)); }
 /* Hunter type (makeHunterType): the type and its picture, and the three numbers it goes by, as bars. */

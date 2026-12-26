@@ -8119,7 +8119,7 @@
   }
 
   /** Everyone's shared goal this week (worker: togetherFacts), on top of "Live on Cheevio", with what your ♡ profile added. */
-  function makeTogether({ together: { unlocks, hunters, goal }, me, challenge }) {
+  function makeTogether({ together: { unlocks, hunters, goal, most }, me, challenge }) {
     const done = unlocks >= goal;
     const box = make("section", `together${done ? " together--done" : ""}`);
     const top = make("div", "together-top");
@@ -8137,6 +8137,7 @@
       hunters ? ` from ${counted(hunters, "hunter")}.` : ". Who gets the first one?");
     if (me?.week) words.append(" You added ", make("b", "", format.number(me.week)), ".");
     box.append(top, row, words);
+    if (most) box.append(make("p", "together-note", `Up to ${format.number(most)} per hunter count.`));
     return box;
   }
 

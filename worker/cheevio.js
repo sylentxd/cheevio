@@ -176,7 +176,7 @@
      GET /home?ids=<steamid,…>&me=<steamid>
        200 { "players", "games", "latest": { steamid, name, avatar, appid, at } | null, "challenge": { name, emblem, end },
              "scores": { steamid: score }, "me": { score, rank } | null,
-             "together": { unlocks, hunters, goal } (everyone's shared goal this week),
+             "together": { unlocks, hunters, goal, most } (everyone's shared goal this week),
              "live": { account, og, group, newest, rarest, hunted, climber, winner, feat } (each null when none) }
            The home page in one ask (see home; "live": its "Live on Cheevio", see liveExtras and Scoreboard.liveFacts).
      GET /libraries
@@ -3021,22 +3021,23 @@ export class Scoreboard extends DurableObject {
   }
 
   /**
-   * Everyone's shared goal this week: { unlocks, hunters, goal }. The goal: a tenth more than all unlocked the week before
+   * Everyone's shared goal this week: { unlocks, hunters, goal, most }. Only `most` unlocks a hunter count (TOGETHER_MOST: some games
+   * give thousands for nothing, and one player would fill it alone). The goal: a tenth more than all unlocked the week before
    * (TOGETHER_LEAST at least), worked out once a week and kept, so it doesn't move while they're at it.
    */
   togetherFacts(weekKey) {
-    const all = (week) => this.sql.exec(`SELECT COALESCE(SUM(g.unlocks), 0) AS unlocks, COUNT(DISTINCT g.steamid) AS hunters FROM gains g
-      JOIN players p ON p.steamid = g.steamid WHERE g.week = ? AND g.unlocks > 0 AND p.rules = ${SCORE_RULES} AND p.score > 0 AND p.${SHOWN}`, week).one();
+    const all = (week) => this.sql.exec(`SELECT COALESCE(SUM(MIN(n, ${TOGETHER_MOST})), 0) AS unlocks, COUNT(*) AS hunters FROM (SELECT SUM(g.unlocks) AS n FROM gains g
+      JOIN players p ON p.steamid = g.steamid WHERE g.week = ? AND g.unlocks > 0 AND p.rules = ${SCORE_RULES} AND p.score > 0 AND p.${SHOWN} GROUP BY g.steamid)`, week).one();
     let kept = this.setting("together");
-    if (kept?.week !== weekKey) {
+    if (kept?.week !== weekKey || kept.most !== TOGETHER_MOST) {
       const before = all(new Date(Date.parse(weekKey) - 7 * DAY * 1000).toISOString().slice(0, 10)).unlocks;
-      kept = { week: weekKey, goal: Math.max(TOGETHER_LEAST, Math.ceil(before * 1.1 / 50) * 50) };
+      kept = { week: weekKey, most: TOGETHER_MOST, goal: Math.max(TOGETHER_LEAST, Math.ceil(before * 1.1 / 50) * 50) };
       this.setSetting("together", kept);
     }
-    return { ...all(weekKey), goal: kept.goal };
+    return { ...all(weekKey), goal: kept.goal, most: TOGETHER_MOST };
   }
 
-  /** Hunt Scores now for these profiles ({ steamid: score }, the ones on the scoreboard), and `me`'s { score, rank, week: its unlocks in that week }. */
+  /** Hunt Scores now for these profiles ({ steamid: score }, the ones on the scoreboard), and `me`'s { score, rank, week: its unlocks in that week, as the shared goal counts them }. */
   homeScores(ids, me, weekKey) {
     const scores = {};
     for (const steamid of ids) {
@@ -3046,7 +3047,7 @@ export class Scoreboard extends DurableObject {
     const row = me && !this.veiled(me) ? this.sql.exec("SELECT score FROM players WHERE steamid = ? AND rules = ? AND score > 0", me, SCORE_RULES).toArray()[0] : null;
     const rank = row ? this.sql.exec(`SELECT COUNT(*) AS n FROM players WHERE rules = ? AND score > ? AND ${SHOWN}`, SCORE_RULES, row.score).one().n + 1 : 0;
     const week = row ? this.sql.exec("SELECT COALESCE(SUM(unlocks), 0) AS n FROM gains WHERE week = ? AND steamid = ?", weekKey, me).one().n : 0;
-    return { scores, me: row ? { score: row.score, rank, week } : null };
+    return { scores, me: row ? { score: row.score, rank, week: Math.min(week, TOGETHER_MOST) } : null };
   }
 
   total() {
@@ -3448,6 +3449,7 @@ const HOME_SECONDS = 300;
 const LIVE_UNLOCKS_SECONDS = 20;   // "Just unlocked" (the Companion app's unlocks): kept only this long, so it stays live
 const HOME_IDS = 24;
 const TOGETHER_LEAST = 100;   // the week's shared goal, at least (see togetherFacts)
+const TOGETHER_MOST = 200;    // unlocks a hunter that count towards it in a week, at most
 
 async function home(url, env, ctx, cors) {
   if (!env.SCOREBOARD) return reply({ error: "The scoreboard isn't set up yet." }, 502, cors);
