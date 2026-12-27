@@ -695,6 +695,7 @@ export class Accounts extends DurableObject {
       this.sql.exec("UPDATE accounts SET name_look = ? WHERE id = ?", nameLook(row.name), row.id);
     }
     this.sql.exec("CREATE INDEX IF NOT EXISTS accounts_look ON accounts (name_look)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS accounts_invited ON accounts (invited_by)");   // (partyOf: social.js)
     // Names given up, held OLD_NAME_SECONDS (account: whose it was, still found by it; NULL: a deleted account's).
     this.sql.exec("CREATE TABLE IF NOT EXISTS old_names (name_key TEXT PRIMARY KEY, name_look TEXT, account TEXT, until INTEGER)");
     // Wrong tries, by account, network and kind ("password" or "code"): see LOCK_AFTER.

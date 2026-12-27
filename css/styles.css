@@ -6247,3 +6247,18 @@ main .game-list--covers { grid-template-columns: repeat(auto-fill, minmax(12.5re
   .play-links { gap: 0.5rem; }
   .play-card-name { padding-inline: 0.5rem; font-size: 0.78rem; }
 }
+
+/* "Show your friends?" after a new 100%, and invites. */
+.since-share { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
+.since-share-text { color: var(--text-soft); font-size: 0.88rem; }
+.since-share-stop { padding: 0.3rem; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 0.78rem; cursor: pointer; }
+.since-share-stop:hover, .since-share-stop:focus-visible { color: var(--text); }
+.social-panel > .invite-card { margin-bottom: 1rem; }
+.invite-card { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem 1rem; }
+.invite-card .added-words { flex: 1 1 14rem; }
+.invite-card--in { border-color: rgba(255, 92, 134, 0.4); background: linear-gradient(100deg, rgba(170, 0, 48, 0.22), rgba(170, 0, 48, 0.04) 60%), var(--panel); }
+.invite-icon { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 50%; background: rgba(255, 92, 134, 0.14); color: #ff5c86; }
+.invite-icon svg { width: 1.4rem; height: 1.4rem; }
+.invite-count { margin: 0.25rem 0 0; color: var(--perfect); font-size: 0.82rem; font-weight: 600; }
+.social-badge--party { color: #4ade80; border-color: rgba(74, 222, 128, 0.45); font-weight: 600; }
+.social-badge--party svg { width: 1em; height: 1em; }

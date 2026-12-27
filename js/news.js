@@ -4,6 +4,11 @@
    New lines go at the top and old ones are never taken out: what a visitor has seen is remembered as how many there were. */
 
 window.cheevio.news = [
+  ["2026-12-27", [
+    ["New", "Invite a friend", "Your own link, under People on your Cheevio profile. When they join and verify their Steam, you both get a badge that grows: Duo, Trio, Squad.", "?account"],
+    ["New", "Show your friends", "After a new 100%, your profile offers a picture of it. You can turn it off in Settings.", "mine:"],
+    ["Better", "A link with the picture", "Share pictures now have a Copy link button, so friends can open the page too.", "mine:"],
+  ]],
   ["2026-12-26", [
     ["New", "This week, together", "One weekly goal for all hunters with a verified Steam profile. The main page shows how far we are, and how much you added.", "./"],
     ["New", "A living sky", "The background follows your time of day: a glow in the morning and evening, stars and a moon at night. You can turn it off in Settings.", "?settings"],

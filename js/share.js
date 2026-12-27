@@ -324,6 +324,19 @@
   }
 
   /** The dialog: a preview, "Download", "Copy" (where the browser can) and "Close". */
+  /** "Copy link" by the picture's buttons: the page the picture is about (`card.link`). */
+  function addCopyLink(card, close) {
+    if (!card.link || !navigator.clipboard?.writeText) return;
+    const link = make("button", "button", "Copy link");
+    link.type = "button";
+    link.title = "A picture can't be clicked: send this link with it";
+    link.addEventListener("click", async () => {
+      link.textContent = await navigator.clipboard.writeText(card.link).then(() => "Link copied ✓", () => "Couldn't copy");
+      setTimeout(() => { link.textContent = "Copy link"; }, 2000);
+    });
+    close.before(link);
+  }
+
   async function show(card, draw = render) {
     const dialog = make("dialog", "share-dialog");
     dialog.setAttribute("aria-label", "Share image");
@@ -377,6 +390,7 @@
       });
       download.after(copy);
     }
+    addCopyLink(card, close);
     download.focus();
   }
 
@@ -586,6 +600,7 @@
       });
       download.after(copy);
     }
+    addCopyLink(card, close);
     download.focus();
   }
 

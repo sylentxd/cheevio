@@ -1171,6 +1171,17 @@ export const socialMethods = {
     return { now: self || now - last < ONLINE_SECONDS, last: last || null };
   },
 
+  /**
+   * The Duo, Trio, Squad badge: { party, brought }, how many came together (0: no badge) and how many this account brought.
+   * Only verified Steam profiles count, each once, and never the account's own.
+   */
+  partyOf(row) {
+    const brought = this.count("SELECT COUNT(DISTINCT steamid) AS n FROM accounts WHERE invited_by = ? AND steamid != '' AND steamid != ?", row.id, row.steamid ?? "");
+    const came = row.steamid && row.invited_by
+      && this.count("SELECT COUNT(*) AS n FROM accounts WHERE id = ? AND COALESCE(steamid, '') != ?", row.invited_by, row.steamid);
+    return { party: brought ? brought + 1 : came ? 2 : 0, brought };
+  },
+
   /** A public profile: everything ?hunter=<number> shows (Steam facts added in cheevio.js). */
   profileOf(body, me, now) {
     const row = this.findAccount(body.name);
@@ -1212,6 +1223,7 @@ export const socialMethods = {
         neighbours: hidden("neighbours") ? null : this.neighboursOf(row, me),
         mutual: hidden("mutual") ? null : this.mutualOf(row, me),
         helpedCount: this.count("SELECT COUNT(DISTINCT account) AS n FROM thanks WHERE author = ?", row.id),
+        ...this.partyOf(row),
         counts, comments, commentsTotal, reactions },
       viewer: this.viewerOf(row, me),
       ...(me?.id === row.id ? { earned: this.earnedBy(me), ...(unlocked["better-together"] ? {} : { helped: this.helpedPairs(me) }) } : {}),   // (helped: for accounts.js, which takes it out)

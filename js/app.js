@@ -5555,12 +5555,48 @@
 
   /** A hunter's profile. `rawName`: their name, or "Hunter #42" (their number: old links). */
   const REF_KEY = "cheevio.ref";
+  const PARTY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3.2"/><circle cx="16.5" cy="9" r="2.6"/><path d="M2.5 19a5.5 5.5 0 0 1 11 0M15.5 14.2A4.8 4.8 0 0 1 21.5 19"/></svg>';
+  const SQUAD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg>';
+  /** Your own People tab: your invite link, and what you both get. */
+  function makeInviteCard(profile) {
+    const box = make("section", "social-card invite-card");
+    const icon = make("span", "invite-icon");
+    icon.innerHTML = PARTY_ICON;   // our own SVG
+    const words = make("div", "added-words");
+    const brought = profile.brought ?? 0;
+    words.append(make("h3", "added-title", "Invite a friend"),
+      make("p", "added-text", "When they join with your link and verify their Steam, you both get a badge. It grows with every friend: Duo, Trio, Squad."));
+    if (brought) words.append(make("p", "invite-count", `${counted(brought, "friend")} joined through you`));
+    const copy = make("button", "button button--small button--primary", "Copy invite link");
+    copy.type = "button";
+    copy.addEventListener("click", async () => {
+      copy.textContent = await navigator.clipboard.writeText(pageLink({ p: profile.name, invite: "" })).then(() => "Copied!", () => "Couldn't copy");
+      setTimeout(() => { copy.textContent = "Copy invite link"; }, 1800);
+    });
+    box.append(icon, words, copy);
+    return box;
+  }
+  /** On top of the profile an invite link opens, for someone without an account. */
+  function makeInvited(name) {
+    const box = make("section", "social-card invite-card invite-card--in");
+    const icon = make("span", "invite-icon");
+    icon.innerHTML = PARTY_ICON;   // our own SVG
+    const words = make("div", "added-words");
+    words.append(make("h2", "added-title", `${name} invited you to Cheevio`),
+      make("p", "added-text", "See all your Steam achievements in one place. It's free. Join, verify your Steam, and you get a Duo badge."));
+    const join = make("button", "button button--primary", "Join");
+    join.type = "button";
+    join.addEventListener("click", openSignIn);
+    box.append(icon, words, join);
+    return box;
+  }
   async function showSocialProfile(rawName) {
     const name = String(rawName ?? "").trim();
     const whoInAddress = () => { const params = new URLSearchParams(location.search); return params.get("p") ?? params.get("hunter"); };
     const cameFor = whoInAddress();
     // Recruiter: the first hunter whose profile this browser opened before it had an account (sent at sign-up).
-    if (name && !api.signedIn() && !memory.get(REF_KEY)) memory.set(REF_KEY, name);
+    // (An invite link says who it was: it goes before an earlier look at someone else's profile.)
+    if (name && !api.signedIn() && (!memory.get(REF_KEY) || new URLSearchParams(location.search).has("invite"))) memory.set(REF_KEY, name);
     const turn = routeTurn;
     setTitle(name || "Profile");
     app.replaceChildren(makeLoading());
@@ -5646,6 +5682,13 @@
         const og = make("span", "social-badge social-badge--og", "OG Hunter");
         og.title = `One of Cheevio's first ${format.number(OG_LAST)} hunters`;
         badges.appendChild(og);
+      }
+      if (profile.party > 1) {
+        const party = make("span", "social-badge social-badge--party");
+        party.innerHTML = SQUAD_ICON;   // our own SVG
+        party.append(profile.party === 2 ? "Duo" : profile.party === 3 ? "Trio" : profile.party === 4 ? "Squad" : `Squad of ${format.number(profile.party)}`);
+        party.title = profile.brought ? `Brought ${counted(profile.brought, "friend")} to Cheevio` : "Came to Cheevio with a friend";
+        badges.appendChild(party);
       }
       if (xmasHunter(profile.created)) {
         const xmas = make("button", "social-badge social-badge--xmas");
@@ -7046,7 +7089,7 @@
       }
       const body = make("div", "social-people-body");
       body.appendChild(makeLoading());
-      panel.replaceChildren(switcher, card("", body));
+      panel.replaceChildren(...(self ? [makeInviteCard(profile)] : []), switcher, card("", body));
       try {
         const parts = [];
         // Yours: the friend requests waiting on you, and the ones you sent.
@@ -7109,6 +7152,7 @@
       }
     }
 
+    if (!api.signedIn() && new URLSearchParams(location.search).has("invite")) page.append(makeInvited(profile.name));
     page.append(banner, scores, tabs, panel);
     app.replaceChildren(page);
     const inAddress = new URLSearchParams(location.search).get("tab");
@@ -10949,6 +10993,11 @@
     skies.checked = memory.get("cheevio.sky") !== "off";
     skies.setAttribute("aria-label", "Sky and seasons");
     skies.addEventListener("change", () => { setSetting("cheevio.sky", skies.checked ? "on" : "off"); window.cheevio.sky?.apply(); });
+    const shareAsk = make("input", "settings-switch");
+    shareAsk.type = "checkbox";
+    shareAsk.checked = memory.get(SHARE_ASK_KEY) !== "off";
+    shareAsk.setAttribute("aria-label", "Show your friends?");
+    shareAsk.addEventListener("change", () => setSetting(SHARE_ASK_KEY, shareAsk.checked ? "on" : "off"));
     const orders = [LIST_KEY, GAME_SORT_KEY, FEATS_FILTER_KEY, FEATS_SORT_KEY];
     const changed = orders.some((key) => memory.get(key) != null);
     section("Display",
@@ -10956,6 +11005,7 @@
       row("Soft sounds", "Quiet clicks and pops as you use Cheevio.", sounds),
       row("The flame", "The flame from the logo drops by now and then: it naps in the corner, waits along, and celebrates with you. Off: it stays away.", flames),
       ...(appBridge ? [] : [row("Sky and seasons", "A soft sky behind the pages for your time of day, with petals, fireflies or leaves in their season. Off: plain black.", skies)]),
+      row("Show your friends?", "After a new 100%, one line on your profile offers a picture to share.", shareAsk),
       row("Filters and orders", changed ? "How you sorted and filtered the games list, a game's achievements and the cheevos page."
         : "All as they come: nothing changed yet.",
       button("Reset", () => { for (const key of orders) setSetting(key, null); redraw(); }, { disabled: !changed })));
@@ -15445,7 +15495,9 @@
   // --perfect-gradient from css/styles.css, for the canvas.
   const PERFECT_GRADIENT = ["#aa0030", "#ff5c86"];
 
+  const pageLink = (params) => `${location.origin}${location.pathname}?${new URLSearchParams(params)}`;
   const playerCard = (profile) => ({
+    link: pageLink({ u: player.input }),
     name: profile.name,
     avatar: profile.avatar,
     level: profile.level,
@@ -16243,6 +16295,7 @@
   // [appid], failed: [appid] }. `latest` is the newest look; `base` the one before this visit (a look
   // more than SEEN_VISIT_GAP after the last starts a new visit). At most SEEN_MAX profiles are kept.
   const SEEN_KEY = "cheevio.seen";
+  const SHARE_ASK_KEY = "cheevio.shareAsk";   // "off": no "Show your friends?" after a new 100%
   const SEEN_MAX = 8;
   const SEEN_VISIT_GAP = 6 * 3600;
   const SINCE_GAMES_SHOWN = 4;
@@ -16284,6 +16337,17 @@
       }
       if (gains.perfect.length > SINCE_GAMES_SHOWN) list.appendChild(make("li", "since-more", `and ${format.number(gains.perfect.length - SINCE_GAMES_SHOWN)} more`));
       card.appendChild(list);
+    }
+    if (own && gains.perfect.length && memory.get(SHARE_ASK_KEY) !== "off") {
+      const ask = make("div", "since-share");
+      const picture = make("button", "button button--small button--primary", "Make a picture");
+      picture.type = "button";
+      picture.addEventListener("click", () => showCertificate(profile, gains.perfect[0]));
+      const stop = make("button", "since-share-stop", "Don't ask again");
+      stop.type = "button";
+      stop.addEventListener("click", () => { setSetting(SHARE_ASK_KEY, "off"); ask.remove(); });
+      ask.append(make("span", "since-share-text", `${gains.perfect[0].name} is at 100%. Show your friends?`), picture, stop);
+      card.appendChild(ask);
     }
     box.replaceChildren(card);
     if (gains.perfect.length && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) celebrate(card);
@@ -18468,26 +18532,32 @@
       cert.style.color = "var(--perfect)";
       cert.title = "A certificate of completion for this game, as an image";
       cert.addEventListener("click", () => {
-        const points = score.game(player.progress.get(game.appid));
-        const lastUnlock = Math.max(0, ...(player.progress.get(game.appid) ?? []).map((a) => Number(a.time) || 0));
-        share.certificate({
-          name: profile.name || "Steam player",
-          avatar: profile.avatar,
-          game: game.name,
-          achievements: format.number(game.unlocked),
-          total: format.number(game.total),
-          open: game.unlocked < game.total,   // (perfect, with DLC still to do)
-          playtime: game.playtime ? format.playtime(game.playtime) : "—",
-          score: format.number(points.total),
-          date: lastUnlock ? format.date(lastUnlock) : format.date(Math.floor(Date.now() / 1000)),
-          filename: `cheevio-certificate-${game.appid}-${new Date().toISOString().slice(0, 10)}.png`,
-        });
+        showCertificate(profile, game);
       });
       links.appendChild(cert);
     }
     info.appendChild(links);
     header.appendChild(info);
     return header;
+  }
+
+  /** A perfect game's certificate, as a picture to share. */
+  function showCertificate(profile, game) {
+    const points = score.game(player.progress.get(game.appid));
+    const lastUnlock = Math.max(0, ...(player.progress.get(game.appid) ?? []).map((a) => Number(a.time) || 0));
+    share.certificate({
+      name: profile.name || "Steam player",
+      avatar: profile.avatar,
+      game: game.name,
+      achievements: format.number(game.unlocked),
+      total: format.number(game.total),
+      open: game.unlocked < game.total,   // (perfect, with DLC still to do)
+      playtime: game.playtime ? format.playtime(game.playtime) : "—",
+      score: format.number(points.total),
+      date: lastUnlock ? format.date(lastUnlock) : format.date(Math.floor(Date.now() / 1000)),
+      link: pageLink({ u: player.input, app: game.appid }),
+      filename: `cheevio-certificate-${game.appid}-${new Date().toISOString().slice(0, 10)}.png`,
+    });
   }
 
   /** The game's wide art from Steam's library, faded, behind the top of its page. Not every game has it: then nothing. */
@@ -21394,6 +21464,7 @@
   function shareCardForWrapped(profile, numbers) {
     return {
       ...playerCard(profile),
+      link: pageLink({ u: player.input, wrapped: numbers.year }),
       kicker: `${numbers.year} Wrapped · my year in achievements`,
       stats: [
         [format.number(numbers.perfected.length), numbers.perfected.length === 1 ? "Game perfected" : "Games perfected", PERFECT_GRADIENT],
