@@ -19,14 +19,15 @@
 - **Hunt Score:** rarer achievements count more, and every perfect game adds a bonus.
 - **What to hunt next:** the games you're closest to perfecting, with a guide for each missing achievement.
 - **Scoreboards:** everyone, your country, your Steam friends or Cheevio's Steam group.
+- **Friends:** follow other hunters, see what they unlock and say GG.
 - **Weekly challenge:** a new goal every Monday.
 - **Wrapped:** your year in achievements, ready to share.
 - **Cheevos:** Cheevio's own achievements, many of them hidden.
 
 <table>
   <tr>
-    <td><img src="assets/why/closest.webp" alt="Closest to perfect"></td>
-    <td><img src="assets/why/wrapped.webp" alt="Wrapped"></td>
+    <td width="50%"><img src="assets/why/feed.webp" alt="What your friends unlocked"></td>
+    <td width="50%"><img src="assets/why/wrapped.webp" alt="Your year in achievements"></td>
   </tr>
 </table>
 
@@ -37,11 +38,10 @@
 
 That's it. Your Steam game details need to be public. An account is optional.
 
-## Companion app
+## Playing on Windows?
 
-A small Windows app that shows the achievements you have left in the game you're playing.
-[Get Cheevio Companion →](https://github.com/sylentxd/companion)
+[Cheevio Companion](https://github.com/sylentxd/companion) shows the achievements you have left, right over your game.
 
 ---
 
-<sub>Made by Sylent. Not affiliated with Valve or Steam.</sub>
+<sub>Made by <a href="https://www.sylent.eu">Sylent</a>. Not affiliated with Valve or Steam.</sub>
