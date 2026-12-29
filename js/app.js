@@ -2363,6 +2363,7 @@
   const SYNC_FLAGS = { group: ["cheevio.group", "joined"], bookmark: ["cheevio.bookmark", "shown"] };
   let accountInfo = null;   // the signed-in account ({ name, created, hunter, passkeys, synced, steam, showcase }), once known
   const ACCOUNT_NAME_KEY = "cheevio.accountName";       // its name: what it signs in with, and its profile's
+  const ACCOUNT_FACE_KEY = "cheevio.accountFace";       // that profile, as the ♡ keeps one: { input, steamid, name, avatar }
   const ACCOUNT_STEAM_KEY = "cheevio.accountSteam";     // its proven Steam profile's steamid (the ♡ chip opens the profile then)
   /** The signed-in account (null: signed out), here and in the top bar. */
   function noteAccount(info) {
@@ -2370,13 +2371,17 @@
     if (info?.name) {
       memory.set(ACCOUNT_NAME_KEY, info.name);
       memory.set(ACCOUNT_STEAM_KEY, info.steam?.steamid ?? "");
+      if (info.steam?.steamid) memory.set(ACCOUNT_FACE_KEY, { input: info.steam.steamid, steamid: info.steam.steamid, name: info.steam.name, avatar: info.steam.avatar });
+      else memory.remove(ACCOUNT_FACE_KEY);
       if (info.featsSet) dropTaken(info.featsSet.taken ?? []);
       if (info.steam?.steamid) unlockSite("its-really-me");   // (a verified link only: a pending one is steamPending)
     } else if (!info && !api.signedIn()) {
       memory.remove(ACCOUNT_NAME_KEY);
       memory.remove(ACCOUNT_STEAM_KEY);
+      memory.remove(ACCOUNT_FACE_KEY);
       memory.remove(FEATS_TAKEN_KEY);
     }
+    document.dispatchEvent(new Event("cheevio-me"));   // (js/menu.js: "My stats" goes by who's signed in)
     renderProfileNav();
   }
 
@@ -10864,7 +10869,7 @@
       form,
       makeLookups("lookups--home"),
     );
-    const mine = memory.get(MINE_KEY);   // (someone with a ♡ profile needn't paste it again)
+    const mine = myProfile();   // (someone with a ♡ profile needn't paste it again)
     if (mine?.input) {
       const own = makeNavLink("why-go-mine", { u: mine.input });
       if (mine.avatar) own.appendChild(makeImage("why-go-face", mine.avatar));
@@ -10917,7 +10922,7 @@
    * session and the account's name stay (Settings' "Clear everything"); without it, the sign-in goes too.
    */
   async function clearBrowser({ keepSignIn = false } = {}) {
-    const stay = new Set(keepSignIn ? ["cheevio.session", ACCOUNT_NAME_KEY, ACCOUNT_STEAM_KEY] : []);
+    const stay = new Set(keepSignIn ? ["cheevio.session", ACCOUNT_NAME_KEY, ACCOUNT_STEAM_KEY, ACCOUNT_FACE_KEY] : []);
     try {
       for (const key of Object.keys(localStorage)) if (key.startsWith("cheevio.") && !stay.has(key)) localStorage.removeItem(key);
     } catch { /* storage unavailable: nothing to clear */ }
@@ -11203,7 +11208,7 @@
       mineNote.append(link, ": your place on the scoreboard, a Challenge link, and one click away on the home page.");
     }
     section("Profiles",
-      row("♡ Your profile", mineNote, button("Unmark", () => { const undo = keepForUndo(); setMine(null); redraw(); undo("Not marked as you anymore", redraw); }, { disabled: !mine })),
+      row("♡ Your profile", mineNote, button("Unmark", () => { const undo = keepForUndo(); setMine(null); redraw(); undo("Not marked as you anymore", redraw); }, { disabled: !mine || Boolean(verifiedSteam()) })),
       row("Pinned", saved.length ? `${format.number(saved.length)} of ${format.number(SAVED_MAX)} pinned on the home page.` : "None pinned.",
         button("Unpin all", () => {
           if (!confirm(`Unpin all ${saved.length} profiles?`)) return;
@@ -13757,12 +13762,19 @@
 
   // --- Recent profiles, and "My profile" ----------------------------------------------------------------
 
+  /** Signed in with a verified Steam profile: its steamid ("" otherwise). It's you then, whatever the ♡ in this browser is on. */
+  const verifiedSteam = () => (api.enabled && api.signedIn() && String(memory.get(ACCOUNT_STEAM_KEY) || "")) || "";
+
   /**
-   * "My profile" (the heart), with its steamid: one marked from an older entry may have only the input
+   * You: the account's verified Steam profile, else "My profile" (the heart), with its steamid: one marked from an older entry may have only the input
    * (what was typed), so it's found among the recent and saved profiles by that, and kept fixed.
    */
   function myProfile() {
-    const mine = memory.get(MINE_KEY);
+    const mine = memory.get(MINE_KEY), verified = verifiedSteam();
+    if (verified) {
+      return [mine, ...memory.get(RECENT_KEY, []), ...memory.get(SAVED_KEY, []), ...memory.get(PEOPLE_KEY, [])]
+        .find((item) => item?.steamid === verified) ?? memory.get(ACCOUNT_FACE_KEY) ?? { input: verified, steamid: verified };
+    }
     if (!mine || mine.steamid) return mine;
     const known = [...memory.get(RECENT_KEY, []), ...memory.get(SAVED_KEY, [])]
       .find((item) => item?.steamid && item.input === mine.input)
@@ -13771,6 +13783,7 @@
     if (known) memory.set(MINE_KEY, known);
     return known ?? mine;
   }
+  window.cheevio.myProfile = myProfile;   // (for js/menu.js and js/flame-life.js)
 
   /** Note a profile that was just shown, at the top of the recent ones (and refresh "My profile"'s name). */
   function rememberProfile(profile, input = player.input) {
@@ -13884,6 +13897,7 @@
     const button = make("button", "player-mine");
     button.type = "button";
     button.innerHTML = HEART_ICON;   // our own SVG
+    if (verifiedSteam()) button.style.display = "none";   // (the account says who you are)
     const show = () => {
       const own = myProfile()?.steamid === profile.steamid;
       button.classList.toggle("is-on", own);
@@ -13892,16 +13906,20 @@
         : "This is me: mark it as your own profile (♡), for your place on the scoreboard, a Challenge link, and one click away on the home page";
       button.setAttribute("aria-label", own ? "Your profile (♡): click to unmark" : "This is me: mark as your profile (♡)");
     };
-    button.addEventListener("click", () => {
+    button.addEventListener("click", async () => {
       const own = myProfile()?.steamid === profile.steamid;
+      if (!own && await isTaken(profile.steamid, true)) return;
       const input = player?.profile?.steamid === profile.steamid && player.input ? player.input : profile.steamid;
       const undo = own ? keepForUndo() : null;
       setMine(own ? null : { input, steamid: profile.steamid, name: profile.name, avatar: profile.avatar });
       show();
       undo?.("Not marked as you anymore", show);
       if (!own) motion.heartbeat(button);
+      else hideTaken();
     });
+    const hideTaken = () => isTaken(profile.steamid).then((taken) => { if (taken && myProfile()?.steamid !== profile.steamid) button.style.display = "none"; });
     show();
+    hideTaken();
     return button;
   }
 
@@ -13915,7 +13933,7 @@
   function makeMineQuestion(profile, header) {
     const no = memory.get(NOT_MINE_KEY, []) ?? [];
     const linked = memory.get(ACCOUNT_STEAM_KEY);
-    if (!profile.steamid || memory.get(MINE_KEY) || no.includes(profile.steamid) || no.length >= ASK_MINE_MAX) return null;
+    if (!profile.steamid || myProfile() || no.includes(profile.steamid) || no.length >= ASK_MINE_MAX) return null;
     if (linked ? linked !== profile.steamid : profile.steamid === OWNER_STEAMID) return null;
     const box = make("section", "mine-ask");
     box.setAttribute("aria-label", "Is this you?");
@@ -13943,6 +13961,8 @@
     // (Marked with the ♡ itself meanwhile: nothing left to ask.)
     heart?.addEventListener("click", () => { if (!said && memory.get(MINE_KEY)) box.remove(); });
     box.append(words, yes, nope);
+    box.style.display = "none";   // (asked once it's known not to be someone's verified profile)
+    isTaken(profile.steamid).then((taken) => { if (taken) box.remove(); else box.style.display = ""; });
     return box;
   }
 
@@ -13966,7 +13986,7 @@
     let recent = memory.get(RECENT_KEY, []).filter((item) => item?.input);
     const last = memory.get(LAST_KEY);
     if (!recent.length && last?.input) recent = [last];   // from before the recent list existed
-    const mine = memory.get(MINE_KEY);
+    const mine = myProfile();
     const saved = memory.get(SAVED_KEY, []).filter((item) => item?.input);
     const same = sameProfile;
     const isSaved = (item) => saved.some((other) => same(other, item));
@@ -14018,7 +14038,8 @@
       cell.appendChild(link);
       const tools = make("div", "shelf-tools");
       const isMine = where === "mine";
-      tools.appendChild(button("heart", isMine, isMine ? "Not my profile" : "This is my profile", () => {
+      if (!verifiedSteam()) tools.appendChild(button("heart", isMine, isMine ? "Not my profile" : "This is my profile", async () => {
+        if (!isMine && await isTaken(item.steamid, true)) return;
         const undo = isMine ? keepForUndo() : null;
         setMine(isMine ? null : item);
         redraw();
@@ -15225,6 +15246,18 @@
   // player's header, so their Stats lead to their Profile (and you can follow them from there).
   const cheevioOwners = new Map();   // steamid → the promise of its answer, asked once per page load
 
+  function cheevioOwner(steamid) {
+    if (!api.enabled || !steamid) return Promise.resolve(null);
+    if (!cheevioOwners.has(steamid)) cheevioOwners.set(steamid, api.account("by-steam", { steamid }).catch(() => null));
+    return cheevioOwners.get(steamid);
+  }
+  /** A profile verified by its Cheevio account can't get the ♡ (its owner signs in instead). Whether it's one; says so with `tell`. */
+  async function isTaken(steamid, tell = false) {
+    const taken = Boolean((await cheevioOwner(steamid))?.account);
+    if (taken && tell) showNoteBar("This profile is verified, so it can't get a ♡. Is it yours? Sign in.");
+    return taken;
+  }
+
   // The Cheevio level on a Steam profile's page: a ring around the avatar, its level on a badge on the
   // ring, the parts on hover or tap (js/xp.js adds them up; the worker sends them with by-steam).
   function placeLevelRing(header, xp) {
@@ -15248,8 +15281,7 @@
   }
 
   function showCheevioOwner(header, steamid) {
-    if (!cheevioOwners.has(steamid)) cheevioOwners.set(steamid, api.account("by-steam", { steamid }).catch(() => null));
-    cheevioOwners.get(steamid).then((answer) => {
+    cheevioOwner(steamid).then((answer) => {
       if (!answer?.account || !header.isConnected || header.nextElementSibling?.classList.contains("cheevio-owner")) return;
       const { name } = answer.account;
       // A verified mark after the name (the Steam profile is proven theirs), and their profile next to Steam's.
@@ -20070,7 +20102,8 @@
             yes.type = no.type = "button";
             ask.append(make("p", "", `Is ${item.name || item.input} you? It becomes your ♡ profile: Cheevio shows your place `
               + "on every board from it, finds your Steam friends with it, and keeps it on your home page."), yes, no);
-            yes.addEventListener("click", () => {
+            yes.addEventListener("click", async () => {
+              if (await isTaken(item.steamid, true)) return ask.remove();
               memory.set(MINE_KEY, item);   // as the heart on the home page does
               unlockSite("know-thyself");
               memory.set(SAVED_KEY, memory.get(SAVED_KEY, []).filter((other) => other?.steamid !== item.steamid));

@@ -71,7 +71,7 @@
 
     /** Main page: "Keep hunting", the unfinished games you played last (not the ones in the menu already). */
     async function keepHunting() {
-      const hero = document.querySelector("#app > .hero"), mine = memory.get("cheevio.mine");
+      const hero = document.querySelector("#app > .hero"), mine = window.cheevio.myProfile();
       if (!hero || !mine || hero.querySelector(".keep")) return;
       const input = String(mine.input ?? mine.steamid), all = await games(input).catch(() => []), near = new Set(closest(all).map((game) => game.appid));
       const next = all.filter((game) => !near.has(game.appid) && (game.recent || game.last)).sort((a, b) => b.recent - a.recent || b.last - a.last).slice(0, 3);
@@ -219,7 +219,7 @@
     bar.append(people);
     let peopleDrawn = "";
     function drawPeople() {
-      const mine = memory.get("cheevio.mine"), same = (a, b) => Boolean(a && b) && (a.steamid && b.steamid ? a.steamid === b.steamid : a.input === b.input);
+      const mine = window.cheevio.myProfile(), same = (a, b) => Boolean(a && b) && (a.steamid && b.steamid ? a.steamid === b.steamid : a.input === b.input);
       const pinned = memory.get("cheevio.saved", []).filter((item) => item?.input && !same(item, mine));
       const recent = memory.get("cheevio.recent", []).filter((item) => item?.input && !same(item, mine) && !pinned.some((other) => same(other, item)));
       const list = [...pinned, ...recent].slice(0, 5), at = new URLSearchParams(location.search).get("u"), key = JSON.stringify([list, pinned.length, at]);
@@ -251,11 +251,11 @@
     document.addEventListener("click", () => setTimeout(() => { drawPeople(); mark(); }, 60));   // (a pin or a guess changes them without a new page)
     async function draw() {
       friendsTurn(); drawPeople(); mark();
-      const mine = memory.get("cheevio.mine"), input = mine && String(mine.input ?? mine.steamid), at = new URLSearchParams(location.search);
+      const mine = window.cheevio.myProfile(), input = mine && String(mine.input ?? mine.steamid), at = new URLSearchParams(location.search);
       mineLink.hidden = lowMine.hidden = !input;
       if (!input) { box.hidden = true; drawn = ""; return; }
       mineLink.href = lowMine.href = `?${new URLSearchParams({ u: input })}`;
-      if (mine.avatar && face.getAttribute("src") !== mine.avatar) face.src = mine.avatar;
+      face.style.display = mine.avatar ? "" : "none"; if (!mine.avatar) face.removeAttribute("src"); else if (face.getAttribute("src") !== mine.avatar) face.src = mine.avatar;
       const here = at.get("u") === input;
       for (const link of [mineLink, lowMine]) if (here && !at.has("app")) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
       if (drawn === input && !here) return;   // (only your own page can have changed it)
@@ -305,6 +305,7 @@
     let timer = 0;
     new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(draw, 250); liveMore(); placeLogo(); keepHunting(); }).observe(document.getElementById("app"), { childList: true });
     addEventListener("popstate", () => setTimeout(mark, 60));
+    document.addEventListener("cheevio-me", draw);   // (signed in or out, or a Steam profile verified)
     draw();
     liveMore();
     placeLogo();

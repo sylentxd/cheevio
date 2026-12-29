@@ -412,7 +412,7 @@
   /** Today's your Steam account's birthday: a cake, once a year. Whether it came. */
   function birthday() {
     const born = memory.get(BORN_KEY);
-    if (!born?.created || born.steamid !== memory.get("cheevio.mine")?.steamid) return false;
+    if (!born?.created || born.steamid !== window.cheevio.myProfile?.()?.steamid) return false;
     const day = new Date(born.created * 1000), today = new Date();
     const years = today.getFullYear() - day.getFullYear();
     if (years < 1 || new Date(today.getFullYear(), day.getMonth(), day.getDate()).toDateString() !== today.toDateString()   // (February 29: March 1)

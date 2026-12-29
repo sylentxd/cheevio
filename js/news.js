@@ -4,6 +4,10 @@
    New lines go at the top and old ones are never taken out: what a visitor has seen is remembered as how many there were. */
 
 window.cheevio.news = [
+  ["2026-12-29", [
+    ["Fixed", "My stats is really yours", "Signed in with a verified Steam profile, My stats always opens that one, whoever has the ♡ in this browser.", "mine:"],
+    ["Better", "Verified profiles are taken", "A profile verified by its owner can no longer get a ♡ from someone else.", "./"],
+  ]],
   ["2026-12-27", [
     ["New", "Invite a friend", "Your own link, under People on your Cheevio profile. When they join and verify their Steam, you both get a badge that grows: Duo, Trio, Squad.", "?account"],
     ["New", "Show your friends", "After a new 100%, your profile offers a picture of it. You can turn it off in Settings.", "mine:"],
