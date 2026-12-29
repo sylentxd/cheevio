@@ -3,17 +3,14 @@
      ./                        home: paste a Steam profile link
      ./?u=<profile>            a player: overview, rarest and recent unlocks, every game with achievements
      ./?u=<profile>&app=<id>   one game: every achievement, unlocked or not, with how rare it is
-     ./?u=<profile>&wrapped=<year>  the player's year in review ("Wrapped")
-     ./?u=<profile>&journey      personal records, every perfect game by year, and what kinds of games get finished ("Journey")
-     ./?u=<profile>&library    the games as a shelf; =tiers: your own tier list; =years: by the year they came out
+     ./?u=<profile>&wrapped=<year>  one year of the Journey ("Wrapped")
+     ./?u=<profile>&journey      the Journey: the whole hunt as tiles (years, records, favorite hour, genres, this day in past years)
      ./?play                   Guess the game (one a day); ?play=higher: Higher or lower; ?play=year: Guess the year; ?play&day=3: an earlier game
-     ./?u=<profile>&on-this-day  the player's unlocks on this date in past years ("On this day")
      ./?board                  the scoreboard: everyone counted so far, by Hunt Score
      ./?board&among=challenge  the weekly challenge: the Steam group's members by Hunt Score gained this week (any game)
      ./?board&among=friends    only your Steam friends (of the ♡ profile); &among=group: Cheevio's Steam group
      ./?features               Cheevio's features, and what it does differently from other achievement sites (?why: the old address)
      ./?news                   what's new on Cheevio (js/news.js); ?about: who made it; ?campfire: a calm page to leave open
-     ./?hunt-score             the Hunt Score explained: how many points an achievement is worth
 
    A player's games are checked in the background, 25 at a time (most recently played first), and
    the overview fills in as they arrive. Going from a game back to the player reuses what is loaded.
@@ -186,7 +183,7 @@
     const appid = Number(link && new URL(link.href).searchParams.get("app"));
     const image = appid && [...link.querySelectorAll("img")].find((one) => one.offsetWidth && !one.classList.contains("is-broken"));
     if (!image) return;
-    const from = (link.classList.contains("shelf-spine") ? link : image).getBoundingClientRect();   // (a spine's picture is wider than the spine)
+    const from = image.getBoundingClientRect();
     const start = { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px`, borderRadius: "3px" };
     const flyer = make("div", "cover-flyer");
     const wide = makeImage("cover-flyer-wide", artFound.get(appid)?.header || headerImage(appid));
@@ -252,6 +249,12 @@
       if ([...params.keys()].length) homeLink.removeAttribute("aria-current");
       else homeLink.setAttribute("aria-current", "page");
     }
+    if (sound.on() && !siteUnlocked("dj")) {   // DJ: 10 pages opened with the sounds on
+      const state = siteState();
+      state.wheelSoundSpins = (state.wheelSoundSpins || 0) + 1;
+      memory.set(SITE_KEY, state);
+      if (state.wheelSoundSpins >= 10) unlockSite("dj");
+    }
     drawAppRecents();   // (the app's sidebar; no-op in a browser)
     document.body.classList.toggle("is-home", ![...params.keys()].length);   // (it has its own big search: css)
     placeSlider();
@@ -260,7 +263,11 @@
       history.replaceState(history.state, "", "?features");
       return route();
     }
-    if (params.has("features")) return showFeatures();
+    if (params.has("hunt-score")) {   // (now a part of it)
+      history.replaceState(history.state, "", "?features=score");
+      return route();
+    }
+    if (params.has("features")) return showFeatures(params.get("features"));
     if (params.has("play")) return params.get("play") === "higher" ? showHigher() : params.get("play") === "year" ? showYear() : showGuess();
     if (params.has("companion")) return showCompanion();
     if (params.has("link")) return showAppLink(params.get("link"));
@@ -270,7 +277,6 @@
     if (params.has("p")) return showSocialProfile(params.get("p"));
     if (params.has("hunter")) return showSocialProfile(`Hunter #${params.get("hunter").replace(/\D/g, "")}`);   // (from when profiles went by number: on to ?p=)
     if (params.has("account")) return showAccountPage();
-    if (params.has("hunt-score")) return showHuntScore();
     if (params.has("privacy")) return showPrivacy();
     if (params.has("news")) return showNews();
     if (params.has("about")) return showAbout();
@@ -284,10 +290,15 @@
     if (!input) return showHome();
     if (Number.isInteger(appid) && appid > 0) return showGame(input, appid);
     if (params.get("vs")) return showCompare(input, params.get("vs"));
-    if (params.has("wrapped")) return showWrapped(input, Number(params.get("wrapped")) || wrappedYear());
-    if (params.has("on-this-day")) return showOnThisDay(input);
+    if (params.has("wrapped")) return showJourney(input, Number(params.get("wrapped")) || wrappedYear());
+    // The old addresses: On this day and Time machine are parts of the Journey, the Shelf and the Tier list are gone.
+    const moved = params.has("on-this-day") || params.get("library") === "years" ? { u: input, journey: "" }
+      : params.has("library") ? { u: input } : null;
+    if (moved) {
+      history.replaceState(history.state, "", `?${new URLSearchParams(moved)}`);
+      return route();
+    }
     if (params.has("journey")) return showJourney(input);
-    if (params.has("library")) return showLibrary(input, params.get("library"));
     if (params.get("find")) return showFind(input, params.get("find"));
     return showProfile(input);
   }
@@ -1169,19 +1180,6 @@
       + `<div class="bone-item"><i class="bone bone--icon"></i><div>${bar("short")}${bar("mid")}</div></div>`.repeat(5));   // our own shapes
     return box;
   }
-  function makeShelfSkeleton() {
-    const box = makeSkeleton();
-    // As many books as drawShelf puts on a board.
-    const small = app.clientWidth < 640;
-    const fronts = small ? 1 : 2;
-    const beside = Math.max(1, Math.floor((Math.min(app.clientWidth, 1024) - 40 - fronts * 154) / (small ? 36 : 54)));
-    const step = Math.floor(beside / (fronts + 1));
-    const row = Array.from({ length: beside }, () => '<li class="shelf-item"><i class="bone bone--book"></i></li>');
-    for (let at = 0; at < fronts; at++) row.splice(step * (at + 1) + at, 0, '<li class="shelf-item shelf-item--front"><i class="bone bone--book"></i></li>');
-    box.insertAdjacentHTML("beforeend", '<i class="bone bone--heading"></i><i class="bone bone--lead"></i>'
-      + `<div class="shelf-board"><ul class="shelf-games">${row.join("")}</ul></div>`.repeat(3));   // our own shapes
-    return box;
-  }
 
   /** The "Paste your Steam profile link" form, on the home page and in the top bar. */
   function wireSearch(form) {
@@ -1615,7 +1613,7 @@
     ["collector-3", "Collector III", "Opened 151 different profiles. Gotta catch 'em all.", false, true, 151],
     ["rival", "Rival", "Compared two profiles.", false, false],
     ["lurker", "Leaderboard Lurker", "Opened the scoreboard.", false, false],
-    ["look-back", "Look Back", "Opened a Wrapped.", false, false],
+    ["look-back", "Look Back", "Opened a year's Hunt.", false, false],
     ["explorer", "Explorer", "Read about expeditions.", false, false],
     ["regular", "Regular", "Visited Cheevio on 7 different days.", false, false, 7],
     ["show-off", "Show Off", "Made a share image.", false, false],
@@ -1718,7 +1716,7 @@
     ["blake", "The Blake Association", "On Cheevio with 6 others at once. A secret society.", true, false],
     // Lucifer, Sons of Anarchy, American Psycho, The Odyssey, The Dark Knight, Project Hail Mary, Punisher,
     // Pluribus, Mr. Robot, The Boys.
-    ["desire", "What Do You Desire?", "Opened the wishlist deal on your own profile (the ♡).", false, false],
+    ["desire", "What Do You Desire?", "Picked the day you want a game perfect by.", false, false],
     ["devils-hour", "The Devil's Hour", "On Cheevio at 3:33 in the morning.", true, false],
     ["mayhem-vote", "Mayhem Vote", "Unpinned a profile you'd kept pinned for 30 days.", true, false],
     ["samcro", "SAMCRO", "5 or more of your Steam friends are on Cheevio.", false, false],
@@ -1899,16 +1897,16 @@
     ["witness-protection", "Witness Protection", "Hid yourself from the scoreboard. New name, new life.", true, false],
     ["rebrand", "Rebrand", "Changed your Cheevio name.", false, false],
     ["three-am-thoughts", "3 AM Thoughts", "Wrote a guestbook message between 3 and 4 in the morning.", true, false],
-    ["wheel-of-fortune", "Wheel of Fortune", "Spun the wheel in Hunt next for the first time.", false, false],
-    ["spin-doctor", "Spin Doctor", "Spun the wheel 25 times.", false, false, 25],
-    ["fate-accepted", "Fate Accepted", "Perfected a game the wheel picked for you, after accepting the challenge.", false, true],
-    ["gambler", "Gambler", "Re-spun the wheel 5 times in a row without accepting a pick.", true, false],
-    ["iron-will", "Iron Will", "Perfected a game you accepted from the wheel in Hardcore.", false, true],
-    ["window-shopping", "Window Shopping", "Accepted a wheel pick from your wishlist on sale.", false, false],
-    ["peer-pressure", "Peer Pressure", "Accepted a friend's game from the wheel, then got it.", false, false],
-    ["blind-date", "Blind Date", "Accepted a random store game from the wheel and unlocked an achievement in it.", false, false],
-    ["last-mile", "Last Mile", "Accepted a \"Close to perfect\" pick from the wheel and finished it.", false, false],
-    ["dj", "DJ", "Spun the wheel with the sound on 10 times.", true, false, 10],
+    ["wheel-of-fortune", "Wheel of Fortune", "Opened a game from What next? for the first time.", false, false],
+    ["spin-doctor", "Spin Doctor", "Opened a game from What next? 25 times.", false, false, 25],
+    ["fate-accepted", "Fate Accepted", "Opened a game from What next?, then perfected it.", false, true],
+    ["gambler", "Gambler", "Opened every game in What next? in one day.", true, false],
+    ["iron-will", "Iron Will", "Went back to an old game from What next?, and perfected it.", false, true],
+    ["window-shopping", "Window Shopping", "Looked at a game that's not in your library.", false, false],
+    ["peer-pressure", "Peer Pressure", "Looked at a game you didn't have, then got it.", false, false],
+    ["blind-date", "Blind Date", "Opened a game you hadn't started from What next?, and unlocked an achievement in it.", false, false],
+    ["last-mile", "Last Mile", "Opened an \"Almost there\" game from What next?, and finished it.", false, false],
+    ["dj", "DJ", "Opened 10 pages with the sounds on.", true, false, 10],
     ["trophy-cabinet", "Trophy Cabinet", "Filled every spot in your cheevo showcase.", false, false],
     ["just-right", "Just Right", "Rearranged the cards on your profile's Overview. Everything in its place.", false, false],
     ["set-complete", "Set Complete", "Unlocked every cheevo in one group.", false, false],
@@ -1931,10 +1929,10 @@
     ["first-try", "I Know This One!", "Guessed the mystery game on the first try.", false, false],
     ["eagle-eye", "Eagle Eye", "Guessed 25 mystery games right.", false, true, 25],
     ["higher-ground", "Higher Ground", "A streak of 10 in Higher or lower. It's over!", false, false, 10],
-    ["s-tier", "S Tier", "Put a game in every row of your tier list.", false, false],
-    ["hot-take", "Hot Take", "Put your most played game in the lowest tier.", true, false],
-    ["dust-collector", "Dust Collector", "Pulled a game you never played off your Shelf.", false, false],
-    ["eighty-eight", "88 Miles per Hour", "Took a trip in the Time machine.", false, false],
+    ["s-tier", "S Tier", "Voted on how hard 5 of your perfect games were.", false, false, 5],
+    ["hot-take", "Hot Take", "Voted 1 out of 10 for a game you perfected. Too easy.", true, false],
+    ["dust-collector", "Dust Collector", "Opened a game you own but never played.", false, false],
+    ["eighty-eight", "88 Miles per Hour", "Picked a year in a Journey.", false, false],
     ["youve-got-mail", "You've Got Mail", "Opened a guestbook message the flame brought you.", false, false],
     ["half-evil", "Only Half Evil", "Unlocked 332 cheevos. This is number 333.", false, true, 332],
   ];
@@ -2110,7 +2108,7 @@
   // (profiles: up to SITE_LIST_MAX; seen: steamid → when last opened; reveals: hidden Steam achievements revealed;
   // guessed: the days, since 1970, whose mystery game was guessed right;
   // streak: { day, run }: days in a row with a visit.)
-  const siteState = () => ({ unlocked: {}, profiles: [], days: [], games: [], countries: [], guessed: [], seen: {}, reveals: 0, streak: { day: 0, run: 0 },
+  const siteState = () => ({ unlocked: {}, profiles: [], days: [], games: [], countries: [], guessed: [], rated: [], seen: {}, reveals: 0, streak: { day: 0, run: 0 },
     ...memory.get(SITE_KEY, {}) });
   const SITE_LIST_MAX = 50;
   // A personal note on an unlocked card, under what it's for.
@@ -2237,6 +2235,7 @@
       case "half-evil": return [othersThanHalfEvil(state), HALF_EVIL_NEEDS];
       case "fireborn": return [(state.flameMet ?? []).length, FLAME_WAYS.length];
       case "spin-doctor": return [state.wheelSpins || 0, 25];
+      case "s-tier": return [state.rated.length, 5];
       case "dj": return [state.wheelSoundSpins || 0, 10];
       case "globetrotter": return [state.countries.length, 10];
       case "preem-choom": return [(state.comparedFriends ?? []).length, 3];
@@ -2967,9 +2966,7 @@
       recentGone: memory.get(RECENT_GONE_KEY, {}), settings, settingsAt: Number(memory.get(SETTINGS_AT_KEY, 0)) || 0, flags, wheel: localWheel() };
   }
 
-  // The wheel (Hunt next): its accepted pick, the picks taken before (its cheevos), the day's Hardcore spins and the
-  // last spins follow the account, for its linked Steam profile only (the only one a pick can be accepted on).
-  let redrawHunt = null;   // Hunt next on screen: drawn again when another device's wheel data comes in
+  // The games opened from "What next?" (and the old wheel's picks) follow the account, for its linked Steam profile only.
 
   /** The linked Steam profile's wheel data, to sync: { steamid, accepted, acceptedAt, taken, spins, history }; null: none. */
   function localWheel() {
@@ -3010,7 +3007,7 @@
       taken: both("taken", WHEEL_TAKEN), spins: spins ?? null, history: both("history", WHEEL_HISTORY) };
   }
 
-  /** The merged wheel data, kept here (and Hunt next drawn again when it changed). */
+  /** The merged wheel data, kept here. */
   function applyWheel(wheel) {
     if (!wheel?.steamid) return;
     const { steamid, ...copy } = wheel;
@@ -3019,7 +3016,6 @@
     const after = { ...before, ...copy, spins: copy.spins ?? before.spins ?? { day: "", count: 0 }, touched: before.touched ?? Date.now() };
     if (JSON.stringify(after) === JSON.stringify(before)) return;
     memory.set(WHEEL_DATA_KEY, { ...all, [steamid]: after });
-    setTimeout(() => redrawHunt?.());
   }
 
   /** Two copies of the cheevos' state as one (`mine`: this device's; `theirs`: the account's). Keys in order, so equal copies compare equal. */
@@ -8298,20 +8294,17 @@
       ["How expeditions work →", { expedition: "" }]],
   ];
 
-  // Screenshots (assets/why/), from a demo profile: [picture, title, text].
+  // Screenshots (assets/why/), from a demo profile and Sylent's: [picture, title, text].
   const WHY_SHOTS = [
     ["profile", "Your whole hunt at a glance", "Perfect games, completion, playtime, what your library is worth and your Hunt Score, with the games you perfected last up front."],
-    ["closest", "Know what to hunt next", "The games you're closest to perfecting, with the achievements still missing and a guide for each one."],
+    ["closest", "Know what to hunt next", "The games you're closest to perfecting, a quick one to start, and an old one to go back to."],
     ["votes", "How hard is it, really?", "Hunters who perfected a game vote on how hard it was and how long it took. See it before you start, and add your own vote after."],
     ["warnings", "No nasty surprises", "Hunters mark what can be missed, what needs other players and what can't be unlocked anymore. You see it on the game's page and in the Companion app."],
-    ["wheel", "Can't decide? Spin the wheel", "Pick what goes on it: games you never played, ones you're close to perfecting, wishlist deals. It picks, you hunt."],
     ["companion", "Cheevio over your game", "The Companion app for Windows shows what's left while you play, and pops up every unlock. Free, no sign-in.",
       ["Get the app →", { companion: "" }]],
     ["hidden", "No spoilers", "Hidden achievements stay blurred until you click them, so you only see the surprise when you want to."],
-    ["wrapped", "Your year, wrapped", "Every year in achievements: your rarest unlock, game of the year, longest streak and more, ready to share."],
-    ["hunt-score", "Hunt Score", "Every achievement is worth more the rarer it is, with a bonus for every perfect game. One number for your whole hunt."],
-    ["share", "Share images", "Your profile or your Wrapped as a picture, in one click."],
-    ["wishlist", "Wishlist deals", "Games on your wishlist that are on sale, and how hard they are to complete."],
+    ["wrapped", "Your year's Hunt", "Every year in achievements: your rarest unlock, game of the year, longest streak and more, ready to share."],
+    ["share", "Share images", "Your profile or your year's Hunt as a picture, in one click."],
     ["country", "Scoreboards", "Rank against everyone, your country, your Steam friends or Cheevio's Steam group, all by Hunt Score, and see who moved up or down this week."],
     ["challenge", "Weekly challenge", "A new goal every Monday, from perfect games to the rarest unlocks. Open to members of Cheevio's Steam group: play anything you like and climb the week's board."],
     ["social", "Your Cheevio profile", "A page at your own name with your cheevos, a showcase, your favorite and perfect games, laid out the way you like. "
@@ -8325,9 +8318,9 @@
   ];
   // Each screenshot's size in pixels, so the page keeps its place before it loads: change it with the picture.
   const WHY_SHOT_SIZES = {
-    votes: [976, 509], warnings: [1332, 662], wheel: [950, 1072], companion: [870, 1122],
-    profile: [2112, 1432], closest: [1422, 546], hidden: [2112, 1412], wrapped: [2112, 1318],
-    "hunt-score": [2112, 710], share: [1200, 630], wishlist: [1034, 156], country: [1984, 1422],
+    votes: [976, 509], warnings: [1332, 662], companion: [870, 1122],
+    profile: [2112, 1432], closest: [2144, 492], hidden: [2112, 1412], wrapped: [2144, 1604],
+    share: [1200, 630], country: [1984, 1422],
     challenge: [1984, 1580], social: [1984, 1774], feed: [1984, 1210], cheevos: [1984, 1290], account: [1184, 1214],
   };
 
@@ -10730,13 +10723,13 @@
     box.append(summary, section);
     return box;
   }
-  function showFeatures() {
-    setTitle("Features");
+  function showFeatures(part = "") {
+    setTitle("How it works");
     const page = make("article", "why");
 
     const intro = make("header", "why-intro");
     intro.append(
-      make("p", "why-kicker", "Features"),
+      make("p", "why-kicker", "How it works"),
       make("h1", "why-title", "Achievement hunting without the gatekeeping."),
       make("p", "why-lead", "If your profile is public, your hunt counts, the same as everyone else's. "
         + "No sign-up needed, no paywall, no one deciding who gets to be on the board."),
@@ -10792,7 +10785,7 @@
       later[0].tabIndex = -1;
       later[0].focus({ preventScroll: true });
     });
-    shots.append(make("p", "why-note", "Screenshots from a demo profile."), moreShots);
+    shots.append(make("p", "why-note", "Screenshots from a demo profile and Sylent's."), moreShots);
 
     const compare = make("section", "why-compare");
     compare.append(
@@ -10903,8 +10896,10 @@
 
     const folds = make("div", "why-folds");
     folds.append(foldWhy(compare), foldWhy(honest));
-    page.append(intro, shots, promises, folds, faq, start);
+    const points = makeScoreParts();
+    page.append(intro, promises, points, shots, folds, faq, start);
     app.replaceChildren(page);
+    if (part === "score") requestAnimationFrame(() => points.scrollIntoView());
     renderLookups();
 
     // The questions keep room for their longest answer, so opening one doesn't push the page below down.
@@ -11310,7 +11305,7 @@
   }
 
   /** ?privacy: what Cheevio keeps, where, for how long, and who sees it. Keep it in step with the code. */
-  // --- Playing now, and ?u=…&library: the shelf, the tier list, the time machine --------------------
+  // --- Playing now ---------------------------------------------------------------------------------
 
   const FRIENDS_NOW_SHOWN = 6;
 
@@ -11344,296 +11339,6 @@
     return section;
   }
 
-  const SHELF_KEY = "cheevio.shelf";   // [appid]: your shelf's favorites (synced: SYNC_SETTINGS)
-  const SHELF_FRONTS = 6;              // none picked: this many of the most played
-  const TIERS_KEY = "cheevio.tiers";   // { S: [appid], … }: your tier list (this browser only: it can be long, and an account's data has a limit)
-  const TIERS = [["S", "#ff5c86"], ["A", "#f5a742"], ["B", "#f5dd42"], ["C", "#4cd964"], ["D", "#60a5fa"]];
-  const hoursPlayed = (game) => (game.playtime > 0 ? `${game.playtime < 60 ? "under 1 hour" : counted(Math.round(game.playtime / 60), "hour")} played` : "never played");
-
-  /** A game's upright box art; the store's for newer games, and its header where it has none. */
-  function makeBoxArt(game, alt = "") {
-    const image = makeImage("", `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${game.appid}/library_600x900.jpg`, alt);
-    image.addEventListener("error", async () => {
-      const art = await artAddress(game.appid);
-      const other = art.box || art.header || headerImage(game.appid);
-      image.addEventListener("error", () => image.classList.add("is-broken"), { once: true });
-      image.classList.remove("is-broken");
-      image.src = safeUrl(other);
-    }, { once: true });
-    return image;
-  }
-
-  /** The games as small covers to click, with a box to find one: { box, tiles: appid → its button }. */
-  function makeCoverPicker(games, label) {
-    const box = make("div", "covers");
-    const find = make("input", "covers-find");
-    find.type = "search";
-    find.placeholder = "Find a game…";
-    find.setAttribute("aria-label", "Find a game");
-    const list = make("div", "covers-list");
-    list.setAttribute("role", "group");
-    list.setAttribute("aria-label", label);
-    const tiles = new Map();
-    for (const game of games) {
-      const tile = make("div", "cover");   // (not a <button>: Firefox doesn't let those be dragged)
-      tile.setAttribute("role", "button");
-      tile.tabIndex = 0;
-      tile.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); tile.click(); } });
-      tile.title = game.name;
-      tile.setAttribute("aria-label", game.name);
-      tile.dataset.appid = game.appid;
-      tile.appendChild(makeBoxArt(game));
-      tiles.set(game.appid, tile);
-      list.appendChild(tile);
-    }
-    find.addEventListener("input", () => {
-      const text = plainName(find.value);
-      for (const game of games) {
-        const tile = tiles.get(game.appid);
-        tile.hidden = tile.parentNode === list && !plainName(game.name).includes(text);
-      }
-    });
-    box.append(find, list);
-    return { box, list, tiles };
-  }
-
-  /** ?u=…&library: the profile's games as a shelf ("", for anyone), a tier list ("tiers", your own) or by year ("years"). */
-  async function showLibrary(input, view) {
-    const turn = routeTurn;
-    app.replaceChildren(view ? makeLoading("Looking up the profile…") : makeShelfSkeleton());
-    let profile;
-    try {
-      profile = await loadPlayer(input);
-    } catch (error) {
-      if (turn === routeTurn) showProfileError(error);
-      return;
-    }
-    if (turn !== routeTurn) return;   // moved on meanwhile
-    const who = profile.name || "Steam player";
-    const own = myProfile()?.steamid === profile.steamid;
-    const pages = [["", `${who}'s shelf`], ["tiers", "My tier list"], ["years", "Time machine"]];
-    const [current, title] = pages.find(([id]) => id === view) ?? pages[0];
-    setTitle(current === "" ? `Shelf · ${who}` : title);
-    if (!profile.public || !profile.games.length) {
-      app.replaceChildren(makeBack(), makeHiddenPage(profile, "No games to show"));
-      return;
-    }
-    const head = make("div", "library-head");
-    const words = make("div");
-    const lead = make("p", "play-lead");
-    words.append(make("h1", "play-title", title), lead);
-    head.appendChild(words);
-    const body = make("div", "library");
-    app.replaceChildren(makeBack(), head, body);
-    const games = [...profile.games].sort((a, b) => b.playtime - a.playtime || a.name.localeCompare(b.name));
-    if (current === "tiers") return own ? drawTiers() : needMine();
-    if (current === "years") return drawYears();
-    return drawShelf();
-
-    function needMine() {
-      lead.textContent = "";
-      body.appendChild(make("p", "games-empty", "You can rank your own games here. Is this your profile? Press the ♡ next to your name on it first."));
-    }
-
-    function drawShelf() {
-      const byId = new Map(games.map((game) => [game.appid, game]));
-      const picked = () => (own ? memory.get(SHELF_KEY, []) ?? [] : []).filter((appid) => byId.has(appid));
-      let choosing = false;
-      if (own) {
-        const choose = make("button", "button", "Choose favorites");
-        choose.type = "button";
-        choose.addEventListener("click", () => {
-          choosing = !choosing;
-          choose.textContent = choosing ? "Done" : "Choose favorites";
-          choose.classList.toggle("button--primary", choosing);
-          if (choosing) pick(); else build();
-        });
-        head.appendChild(choose);
-      }
-      const pick = () => {
-        lead.textContent = "Click the games that should face the front.";
-        const { box, tiles } = makeCoverPicker(games, "Favorites");
-        const chosen = new Set(picked());
-        for (const [appid, tile] of tiles) {
-          tile.setAttribute("aria-pressed", String(chosen.has(appid)));
-          tile.addEventListener("click", () => {
-            if (!chosen.delete(appid)) chosen.add(appid);
-            tile.setAttribute("aria-pressed", String(chosen.has(appid)));
-            setSetting(SHELF_KEY, [...chosen]);
-          });
-        }
-        body.replaceChildren(box);
-      };
-      let builtFor = 0;
-      const build = () => {
-        const mine = picked();
-        lead.textContent = `${counted(games.length, "game")}. ${mine.length ? "Favorites" : "The most played"} face the front.`;
-        const front = new Set(mine.length ? mine : games.slice(0, SHELF_FRONTS).map((game) => game.appid));
-        const fronts = [...front].map((appid) => byId.get(appid));
-        const spines = games.filter((game) => !front.has(game.appid));
-        // As many as fit a board: a front takes about 154px, a game on its side 54 (36 on a phone, one front a board).
-        builtFor = body.clientWidth;
-        const small = builtFor < 640;
-        const room = builtFor - 40;
-        const boards = [];
-        while (fronts.length || spines.length) {
-          const facing = fronts.splice(0, small ? 1 : 2);
-          const beside = spines.splice(0, Math.max(1, Math.floor((room - facing.length * 154) / (small ? 36 : 54))));
-          const row = make("ul", "shelf-games");
-          const step = Math.floor(beside.length / (facing.length + 1));
-          const order = beside.map((game) => [game, false]);
-          facing.forEach((game, at) => order.splice(step * (at + 1) + at, 0, [game, true]));
-          for (const [game, facingFront] of order) {
-            const link = makeNavLink(facingFront ? "shelf-front" : "shelf-spine", { u: player.input, app: game.appid });
-            link.title = `${game.name}: ${hoursPlayed(game)}`;
-            // (Nothing played at all: Steam doesn't show this profile's hours.)
-            if (own && !(game.playtime > 0) && games[0].playtime > 0) link.addEventListener("click", () => unlockSite("dust-collector"));
-            if (facingFront) link.appendChild(makeBoxArt(game, game.name));
-            else link.append(makeArt("", game.appid), make("span", "", game.name));
-            const item = make("li", facingFront ? "shelf-item shelf-item--front" : "shelf-item");
-            item.appendChild(link);
-            item.addEventListener("click", (event) => { if (event.target === item) link.click(); });   // (pulled up: where its foot was)
-            row.appendChild(item);
-          }
-          const board = make("div", "shelf-board");
-          board.appendChild(row);
-          boards.push(board);
-        }
-        body.replaceChildren(...boards);
-      };
-      build();
-      const watch = new ResizeObserver(() => {
-        if (!body.isConnected) return watch.disconnect();
-        if (!choosing && Math.abs(body.clientWidth - builtFor) > 8) build();
-      });
-      watch.observe(body);
-    }
-
-    function drawTiers() {
-      lead.textContent = "Drag your games into a row. Or click a game, then the row.";
-      const { box: pool, list: poolList, tiles } = makeCoverPicker(games, "Not placed yet");
-      pool.classList.add("tier-pool");
-      pool.prepend(make("p", "tier-pool-title", "Not placed yet"));
-      const saved = memory.get(TIERS_KEY, {}) ?? {};
-      const status = make("p", "sr-only");
-      status.setAttribute("role", "status");
-      let held = null;   // the game picked up: dragged, or clicked
-      const hold = (tile) => {
-        held?.classList.remove("cover--held");
-        held?.setAttribute("aria-pressed", "false");
-        held = tile;
-        held?.classList.add("cover--held");
-        held?.setAttribute("aria-pressed", "true");
-        body.classList.toggle("tiers--holding", Boolean(held));
-      };
-      const rows = TIERS.map(([label, colour]) => {
-        const row = make("div", "tier");
-        const name = make("button", "tier-label", label);
-        name.type = "button";
-        name.setAttribute("aria-label", `Tier ${label}: put the picked game here`);
-        name.style.background = colour;
-        const list = make("div", "tier-games");
-        list.append(...(Array.isArray(saved[label]) ? saved[label] : []).map((appid) => tiles.get(appid)).filter(Boolean));
-        row.append(name, list);
-        return { row, list, label, colour };
-      });
-      const save = () => memory.set(TIERS_KEY, Object.fromEntries(rows.map(({ list, label }) => [label, [...list.children].map((tile) => Number(tile.dataset.appid))])));
-      const reward = () => {
-        if (rows.every(({ list }) => list.children.length)) unlockSite("s-tier");
-        if (games[0].playtime > 0 && rows.at(-1).list.contains(tiles.get(games[0].appid))) unlockSite("hot-take");
-      };
-      reward();   // (a list from before these two)
-      const put = (list, before, label) => {
-        if (!held || before === held) return hold(null);
-        const tile = held;
-        list.insertBefore(tile, before);
-        if (list !== poolList) motion.land(tile);
-        hold(null);
-        save();
-        reward();
-        share.disabled = !rows.some((row) => row.list.children.length);
-        status.textContent = `${tile.title}: ${label}`;
-      };
-      // Each row, and the box of unplaced games: a place to drop on, or to click with a game picked.
-      for (const { area, list, label } of [...rows.map(({ row, list, label }) => ({ area: row, list, label: `tier ${label}` })), { area: pool, list: poolList, label: "not placed" }]) {
-        area.addEventListener("dragover", (event) => { if (held) { event.preventDefault(); area.classList.add("is-over"); } });
-        area.addEventListener("dragleave", (event) => { if (!area.contains(event.relatedTarget)) area.classList.remove("is-over"); });
-        area.addEventListener("drop", (event) => {
-          event.preventDefault();
-          area.classList.remove("is-over");
-          const under = event.target.closest(".cover");
-          put(list, under?.parentNode === list ? under : null, label);
-        });
-        area.addEventListener("click", (event) => { if (held && !event.target.closest(".cover, input")) put(list, null, label); });
-      }
-      for (const tile of tiles.values()) {
-        tile.draggable = true;
-        tile.setAttribute("aria-pressed", "false");
-        tile.firstChild.draggable = false;   // (the button is what's dragged, not its picture)
-        tile.addEventListener("click", () => hold(held === tile ? null : tile));
-        tile.addEventListener("dragstart", (event) => { event.dataTransfer.setData("text/plain", tile.title); event.dataTransfer.effectAllowed = "move"; hold(tile); });
-        tile.addEventListener("dragend", () => hold(null));
-      }
-      const share = make("button", "button button--primary", "Share as picture");
-      share.type = "button";
-      share.disabled = !rows.some((row) => row.list.children.length);
-      share.addEventListener("click", () => window.cheevio.share.tiers({ name: `${who}'s tier list`, filename: "cheevio-tier-list.png",
-        rows: rows.map(({ list, label, colour }) => ({ label, colour, games: [...list.children].map((tile) => ({ name: tile.title, image: tile.firstChild.src })) })) }));
-      head.appendChild(share);
-      body.classList.add("tiers");
-      body.append(...rows.map(({ row }) => row), pool, status);
-    }
-
-    async function drawYears() {
-      lead.textContent = "Pick a year. See the games that came out then.";
-      body.appendChild(makeLoading("Asking the Steam store about the games…"));
-      await countLibraryValue(profile);
-      if (turn !== routeTurn) return;
-      const years = new Map();
-      for (const game of games) {
-        const released = storeFacts.get(game.appid)?.released;
-        if (!released) continue;
-        const year = new Date(released * 1000).getUTCFullYear();
-        if (!years.has(year)) years.set(year, []);
-        years.get(year).push(game);
-      }
-      if (!years.size) return body.replaceChildren(make("p", "games-empty", "Couldn't reach the Steam store. Try again later."));
-      const most = Math.max(...[...years.values()].map((list) => list.length));
-      const bars = make("div", "years");
-      bars.setAttribute("role", "group");
-      bars.setAttribute("aria-label", "Years");
-      const shown = make("div");
-      const open = (year, button) => {
-        for (const other of bars.children) other.setAttribute("aria-pressed", String(other === button));
-        const list = make("ul", "year-games");
-        for (const game of years.get(year)) {
-          const link = makeNavLink("year-game", { u: player.input, app: game.appid });
-          link.append(makeBoxArt(game), make("b", "", game.name), make("small", "", hoursPlayed(game)));
-          const item = make("li");
-          item.appendChild(link);
-          list.appendChild(item);
-        }
-        shown.replaceChildren(make("h2", "year-big", String(year)),
-          make("p", "year-note", `${counted(years.get(year).length, "game")} came out this year`), list);
-      };
-      for (const year of [...years.keys()].sort((a, b) => a - b)) {
-        const button = make("button", "year");
-        button.type = "button";
-        const bar = make("i");
-        bar.style.height = `${Math.max(6, years.get(year).length / most * 100)}%`;
-        const space = make("span", "year-bar");
-        space.appendChild(bar);
-        button.append(space, make("span", "", String(year)));
-        button.setAttribute("aria-label", `${year}: ${counted(years.get(year).length, "game")}`);
-        button.addEventListener("click", () => { open(year, button); unlockSite("eighty-eight"); });
-        bars.appendChild(button);
-        if (years.get(year).length === most) open(year, button);   // (the newest of the fullest years)
-      }
-      body.replaceChildren(bars, shown);
-      const first = bars.querySelector('[aria-pressed="true"]');
-      bars.scrollLeft = first.offsetLeft - bars.clientWidth / 2;
-    }
-  }
 
   // --- ?play: Guess the game (one a day) and Higher or lower ---------------------------------------
 
@@ -12240,21 +11945,13 @@
     app.replaceChildren(page);
   }
 
-  function showHuntScore() {
+  /** The Hunt Score explained, a part of "How it works": an example, then the scale and the rules. */
+  function makeScoreParts() {
     unlockSite("scholar");
-    setTitle("Hunt Score");
-    const page = make("article", "points");
-
-    const intro = make("header", "why-intro");
-    intro.append(
-      make("p", "why-kicker", "Hunt Score"),
-      make("h1", "why-title", "Every achievement counts."),
-      make("p", "why-lead", "Hunt your way up the ladder."),
-    );
 
     // A worked example.
     const example = make("section", "points-example");
-    example.appendChild(makeScoreDemo());
+    example.append(make("h2", "why-heading", "The Hunt Score"), makeScoreDemo());
 
     // How points work: the scale, by rarity, then the bonus and the rest.
     const how = make("section", "points-how");
@@ -12290,8 +11987,9 @@
     );
     how.append(scale, scaleNote, rules);
 
-    page.append(intro, example, how);
-    app.replaceChildren(page);
+    const box = make("div", "points");
+    box.append(example, how);
+    return box;
   }
 
   // The Hunt Score page's worked example: a game with everything unlocked. `points` and `share` (% of owners with its
@@ -12883,8 +12581,7 @@
     const PAGES = [
       ["Home", "home", {}, true],
       ["Scoreboard", "board", { board: "" }],
-      ["Hunt Score", "hunt", { "hunt-score": "" }],
-      ["Features", "features", { features: "" }],
+      ["How it works", "features", { features: "" }],
       ["Play", "play", { play: "" }],
       ["Companion app", "companion", { companion: "" }],
       ["Hunt journal", "journal", { journal: "" }],
@@ -12992,8 +12689,7 @@
     const ITEMS = [
       { label: "Home", params: {} },
       { label: "Scoreboard", params: { board: "" } },
-      { label: "Hunt Score", params: { "hunt-score": "" } },
-      { label: "Features", params: { features: "" } },
+      { label: "How it works", params: { features: "" } },
       { label: "Companion app", params: { companion: "" } },
       { label: "Hunt journal", params: { journal: "" } },
       { label: "Achievements", params: { achievements: "" } },
@@ -14489,30 +14185,10 @@
       // Aura Farming: your own, while #1 among your Steam friends (as the friends board last showed it).
       if (myProfile()?.steamid === profile.steamid && siteState().friendsTop) unlockSite("aura-farming");
     });
-    const wrapped = makeNavLink("player-action player-action--wrapped", { u: player.input, wrapped: wrappedYear() });
-    const wrappedLabel = make("span", "action-label");
-    wrappedLabel.append(make("span", "wrapped-year", `${wrappedYear()} `), "Wrapped");
-    wrapped.append(wrappedLabel);
-    const onThisDay = makeNavLink("player-action player-action--on-this-day", { u: player.input, "on-this-day": "" });
-    onThisDay.innerHTML = ON_THIS_DAY_ICON;   // our own constant SVG
-    onThisDay.append("On this day");
-    onThisDay.title = "Your unlocks on this date in past years";
-    const journey = makeNavLink("player-action player-action--on-this-day", { u: player.input, journey: "" });
+    const journey = makeNavLink("player-action player-action--journey", { u: player.input, journey: "" });
     journey.innerHTML = JOURNEY_ICON;   // our own constant SVG
     journey.append("Journey");
-    journey.title = "Personal records, every perfect game by year, and the kinds of games that get finished";
-    const library = makeNavLink("player-action player-action--on-this-day", { u: player.input, library: "" });
-    library.innerHTML = LIBRARY_ICON;   // our own constant SVG
-    library.append("Shelf");
-    library.title = "The games on a shelf";
-    const tiers = makeNavLink("player-action player-action--on-this-day", { u: player.input, library: "tiers" });
-    tiers.innerHTML = TIERS_ICON;   // our own constant SVG
-    tiers.append("Tier list");
-    tiers.title = "Rank your games from S to D";
-    const years = makeNavLink("player-action player-action--on-this-day", { u: player.input, library: "years" });
-    years.innerHTML = YEARS_ICON;   // our own constant SVG
-    years.append("Time machine");
-    years.title = "The games by the year they came out";
+    journey.title = "The whole hunt on one screen, and every year's Hunt";
     const refresh = makeRefresh(input);
     // Your own profile (the heart) gets "Challenge a friend": a link to it with an empty vs=, which opens
     // with the compare form ready, so the friend only types their own profile.
@@ -14526,7 +14202,7 @@
       challenge.addEventListener("click", () => unlockSite("those-who-come-after"));
     }
     const compare = makeCompareAction(input, profile);
-    const header = makePlayerHeader(profile, wrapped, onThisDay, journey, library, ...(myProfile()?.steamid === profile.steamid ? [tiers] : []), years, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
+    const header = makePlayerHeader(profile, journey, shareButton, compare, ...(challenge ? [challenge] : []), makeCopyLink(), refresh.box);
     const dated = unlockedAchievements(profile).filter((item) => item.time);
     const inARow = currentStreak(new Set(dated.map((item) => dayKey(item.time))));
     const weekAgo = Date.now() / 1000 - 7 * DAY;
@@ -14550,19 +14226,18 @@
     const added = make("section", "added");
     const askVote = make("section", "added");
     const since = make("section", "since");
-    const spotlight = make("section", "spotlight");
     const plans = make("section", "plans");
     const playing = make("section", "playing");
+    const spotlight = make("section", "spotlight");
     const highlights = make("div", "highlights");
     const calendar = make("section", "calendar");
-    const nearly = make("section", "nearly");
     const starred = make("section", "nearly");
-    const hunt = makeHuntSection();
+    const next = makeNextSection();
     const games = makeGamesSection(profile);
     const isMine = makeMineQuestion(profile, header);
     const jumps = makeJumps([[header, "Top"], [playing, "Most played"], [spotlight, "Perfect games"], [highlights, "Unlocks"], [calendar, "Calendar"],
-      [nearly, "Closest to perfect"], [hunt.section, "Hunt next"], [games.section, "All games"]]);
-    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, rounds, jumps.row, status, added, askVote, since, plans, playing, spotlight, highlights, calendar, starred, nearly, hunt.section, games.section);
+      [next.section, "What next?"], [games.section, "All games"]]);
+    app.replaceChildren(header, ...(isMine ? [isMine] : []), stats, rounds, jumps.row, status, added, askVote, since, plans, playing, spotlight, highlights, calendar, starred, next.section, games.section);
     fadeIn(app);
 
     const render = () => {
@@ -14590,9 +14265,8 @@
       renderHighlights(highlights, profile);
       renderCalendar(calendar, profile);
       renderStarred(starred, profile, summaries);
-      renderNearlyPerfect(nearly, summaries);
       renderRounds(rounds, profile, summaries);
-      hunt.render(summaries);
+      next.render(summaries);
       games.render(summaries);
       updateShareButton(shareButton, profile);
       refresh.update();
@@ -14610,8 +14284,8 @@
       else renderStarred(starred, profile, profile.games.map(summarize));
     };
     document.addEventListener("companion-hunts", starsCame);
+    if (own) noteWishlist(profile.steamid);
     viewTimer = setInterval(refresh.update, 1000);   // the countdown and "Updated … ago"
-    wishlistDeal(profile).then((deal) => { if (deal && onPlayerPage()) hunt.setWish({ ...deal, steamid: profile.steamid, name: profile.name }); });
   }
 
   /**
@@ -14716,103 +14390,16 @@
     app.addEventListener("touchcancel", () => { touch = null; endPull(); }, { passive: true });
   }
 
-  // --- Wishlist deal (from Dealium) -------------------------------------------------------------------
-
   const DEALIUM = "https://dealium.sylent.eu";
-  const wishDeals = new Map();   // steamid → the promise of its pick, asked once per visit
-  const wishLists = new Map();   // steamid → every game on its wishlist on sale (as the pick), once wishlistDeal is done
-
-  /**
-   * A game on the player's Steam wishlist that's on sale on Dealium right now and has achievements,
-   * the easiest to complete (then the cheapest): { appid, title, image, eur, discount, endsAt,
-   * achievements, median }; { none: true, count } when the wishlist was checked and nothing on it is on
-   * sale (count: the games on it, 0 also when it's private); null when it couldn't be asked. Dealium's
-   * deals come from its data.json; the Worker checks the wishlist and how easy each game's achievements are.
-   */
-  function wishlistDeal(profile) {
-    if (!wishDeals.has(profile.steamid)) wishDeals.set(profile.steamid, (async () => {
-      try {
-        const response = await fetch(`${DEALIUM}/data.json`);
-        if (!response.ok) return null;
-        const data = await response.json();
-        const owned = new Set(profile.games.map((game) => game.appid));
-        const deals = new Map();
-        for (const group of [...(data.dealTiers ?? []), ...(data.historicalDeals ?? []), ...(data.priceGroups ?? [])]) {
-          for (const game of group.games ?? []) {
-            const appid = Number(game.appid);
-            if (!appid || owned.has(appid) || deals.has(appid) || game.achievements === 0) continue;
-            if (game.endsAt && Date.parse(game.endsAt) < Date.now()) continue;   // the sale is over
-            deals.set(appid, { ...game, appid });
-          }
-        }
-        if (!deals.size) return { none: true, count: null };
-        const cheapest = [...deals.values()].sort((a, b) => (a.eur ?? Infinity) - (b.eur ?? Infinity));
-        const { games: found, count } = await api.wishlist(profile.steamid, cheapest.map((game) => game.appid));
-        if (myProfile()?.steamid === profile.steamid) {
-          noteOwnStats(profile.steamid, { wishlist: Number(count) || 0 });
-          if (count >= 50) unlockSite("window-shopper");
-        }
-        wishLists.set(profile.steamid, found.map((game) => ({ ...deals.get(game.appid), achievements: game.achievements, median: game.median,
-          name: deals.get(game.appid).title, steamid: profile.steamid })));
-        const best = found.sort((a, b) => b.median - a.median
-          || (deals.get(a.appid).eur ?? Infinity) - (deals.get(b.appid).eur ?? Infinity))[0];
-        return best ? { ...deals.get(best.appid), achievements: best.achievements, median: best.median } : { none: true, count: Number(count) || 0 };
-      } catch (error) {
-        console.warn("Cheevio: no wishlist deal", error);
-        return null;
-      }
-    })());
-    return wishDeals.get(profile.steamid);
-  }
-
-  /** How easy a game's achievements are, by the share of players who have a typical one. */
-  const ease = (median) => (median >= 30 ? "Easy" : median >= 10 ? "Fair" : "Tough");
-
-  /** The wishlist card when nothing on it is on sale: says so, so an empty spot doesn't look broken. */
-  function makeWishNone(wish) {
-    const item = make("li");
-    const card = make("div", "hunt-card hunt-card--wish hunt-card--wish-none");
-    const whose = wish.steamid === myProfile()?.steamid ? "your" : `${wish.name || "their"}'s`;
-    card.append(make("span", "hunt-tag hunt-tag--wish", "Wishlist deals"), make("span", "hunt-left",
-      wish.count === null ? "Dealium has no sales on games with achievements right now."
-        : wish.count === 0 ? `Nothing to check: ${whose} wishlist is empty, or its game details are private.`
-          : `Nothing on ${whose} wishlist (${counted(wish.count, "game")}) is on sale on Dealium right now. Check back during the next sale.`));
-    item.appendChild(card);
-    return item;
-  }
-
-  /** The wishlist card in "Hunt next": opens the game on Dealium. */
-  function makeWishCard(deal) {
-    const item = make("li");
-    const card = make("a", "hunt-card hunt-card--wish");
-    card.href = `${DEALIUM}/game.html?app=${deal.appid}`;
-    // What Do You Desire?: only on your own profile (the ♡).
-    card.addEventListener("click", () => { if (deal.steamid && deal.steamid === myProfile()?.steamid) unlockSite("desire"); });
-    card.target = "_blank";
-    card.rel = "noopener";
-    const head = make("span", "hunt-head");
-    head.appendChild(makeImage("hunt-icon hunt-icon--wide", deal.image));
-    const text = make("span", "hunt-text");
-    const title = make("span", "hunt-title");
-    const tag = make("span", "hunt-tag hunt-tag--wish", "Wishlist · on sale");
-    const until = deal.endsAt ? ` until ${format.date(Date.parse(deal.endsAt) / 1000)}` : "";
-    tag.title = `On your Steam wishlist and on sale${until}. Opens it on Dealium.`;
-    const name = make("span", "hunt-name", deal.title);
-    name.title = deal.title;
-    title.append(name, tag);
-    const line = make("span", "hunt-left");
-    const price = Number.isFinite(deal.eur) ? (deal.eur === 0 ? "Free" : `€${deal.eur.toFixed(2)}`) : "";
-    line.append(make("span", "hunt-left-count", format.number(deal.achievements)), ` ${deal.achievements === 1 ? "achievement" : "achievements"} · `,
-      make("span", `hunt-ease hunt-ease--${ease(deal.median).toLowerCase()}`, ease(deal.median)));
-    if (price) line.append(" · ", make("span", "hunt-price", price), deal.discount ? ` −${deal.discount}%` : "");
-    line.title = `A typical achievement here is unlocked by ${deal.median}% of players.`;
-    text.append(title, line);
-    head.appendChild(text);
-    const bar = makeProgressBar(Math.min(100, deal.median), "bar--wish");
-    bar.title = line.title;
-    card.append(head, bar);
-    item.appendChild(card);
-    return item;
+  let wishlistAsked = "";   // the profile whose wishlist was counted this visit
+  /** How many games are on your wishlist: Window Shopper. */
+  function noteWishlist(steamid) {
+    if (wishlistAsked === steamid) return;
+    wishlistAsked = steamid;
+    api.wishlist(steamid, []).then(({ count }) => {
+      noteOwnStats(steamid, { wishlist: count });
+      if (count >= 50) unlockSite("window-shopper");
+    }).catch(() => { wishlistAsked = ""; });
   }
 
   // --- Refresh ---------------------------------------------------------------------------------------
@@ -15134,10 +14721,6 @@
   const CHEEVIO_ICON = '<svg viewBox="2698.6 -724.1 770.8 770.8" aria-hidden="true" fill="currentColor" fill-rule="evenodd"><path d="M3084 22.6A265.6 265.6 0 0 0 3349.6 -243C3349.6 -390 3250 -450 3200 -560C3180 -610 3190 -660 3215 -700C3110 -680 3020 -600 3000 -500C2970 -540 2960 -580 2975 -620C2880 -560 2818.4 -440 2818.4 -243A265.6 265.6 0 0 0 3084 22.6Z M3084 -375.8A132.8 132.8 0 1 0 3084.1 -375.8Z"/></svg>';
   // "On this day": a clock turning back (the day's unlocks in past years).
   const JOURNEY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v18"/><circle cx="6" cy="7" r="2" fill="currentColor"/><circle cx="6" cy="16" r="2" fill="currentColor"/><path d="M12 7h8M12 16h6"/></svg>';
-  const TIERS_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21V5h6v16M9 12H3v9h18v-6h-6"/></svg>';
-  const YEARS_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12M6 21h12M7 3v3.5c0 2.5 5 4 5 5.5s-5 3-5 5.5V21M17 3v3.5c0 2.5-5 4-5 5.5s5 3 5 5.5V21"/></svg>';
-  const LIBRARY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18M5 5v11M9 4v12M13 6v10M16.5 6.5l3 9.5"/></svg>';
-  const ON_THIS_DAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/><path d="M12 7v5l3 2"/></svg>';
   // Steam's mark (its "steam" logo glyph), drawn in the link's colour.
   const STEAM_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>';
 
@@ -15202,31 +14785,12 @@
     steamLink.append("Steam");
     steamLink.title = "Steam profile";
     links.append(steamLink, ...actions);
-    [...links.children].forEach(iconizeAction);
-    // Steam, Cheevio (showCheevioOwner), Copy link, Share, Compare, Challenge and Refresh stay; the rest, with its words, is under "Show more".
-    const rest = [...links.children].filter((link) => !link.matches(".player-steam, .refresh, .player-action--share, .player-action--compare, .player-action--copy"));
+    [...links.children].filter((link) => !link.matches(".player-action--journey")).forEach(iconizeAction);
+    // Icons, but for the Journey: its name shows, just before Refresh.
     const copy = links.querySelector(":scope > .player-action--copy:not(.player-action--challenge)");
     if (copy) steamLink.after(copy);
-    if (rest.length) {
-      const box = make("span", "player-more"), more = make("button", "player-action player-more-button", "Show more"), menu = make("span", "player-menu");
-      more.type = "button";
-      more.setAttribute("aria-expanded", "false");
-      menu.hidden = true;
-      menu.append(...rest);
-      box.append(more, menu);
-      const show = (open) => { menu.hidden = !open; more.setAttribute("aria-expanded", String(open)); };
-      more.addEventListener("click", () => show(menu.hidden));
-      menu.addEventListener("click", (event) => { if (event.target.closest("a, button")) show(false); });
-      box.addEventListener("focusout", (event) => { if (event.relatedTarget && !box.contains(event.relatedTarget)) show(false); });
-      box.addEventListener("keydown", (event) => { if (event.key === "Escape" && !menu.hidden) { show(false); more.focus(); } });
-      const outside = (event) => {
-        if (!box.isConnected) document.removeEventListener("pointerdown", outside);
-        else if (!box.contains(event.target)) show(false);
-      };
-      document.addEventListener("pointerdown", outside);
-      const refresh = links.querySelector(".refresh");
-      if (refresh) refresh.before(box); else links.appendChild(box);
-    }
+    const journey = links.querySelector(".player-action--journey");
+    if (journey) links.querySelector(".refresh")?.before(journey);
     text.appendChild(links);
     header.appendChild(text);
     // The weekly challenge's honours (the crown, rosettes) come with the player's history (/history).
@@ -16761,7 +16325,7 @@
     };
     // The squares shown, not a calendar year: Wrapped counts Jan 1 to Dec 31, so its total differs. Said so.
     const counted12 = fact(format.number(unlocks), unlocks === 1 ? "achievement in the last 52 weeks" : "achievements in the last 52 weeks");
-    counted12.title = `Since ${dayFormat.format(start)}: the squares below. Wrapped counts a calendar year (Jan 1 to Dec 31) instead.`;
+    counted12.title = `Since ${dayFormat.format(start)}: the squares below. A year's Hunt counts a calendar year (Jan 1 to Dec 31) instead.`;
     facts.append(
       counted12,
       fact(format.number(active), active === 1 ? "active day" : "active days"),
@@ -16917,15 +16481,6 @@
     .sort((a, b) => (a.total - a.unlocked) - (b.total - b.unlocked) || b.completion - a.completion)
     .slice(0, NEARLY_SHOWN);
 
-  function renderNearlyPerfect(box, summaries) {
-    const close = nearlyPerfect(summaries);
-    if (!close.length) return box.replaceChildren();
-
-    const list = make("ol", "nearly-list");
-    for (const game of close) list.appendChild(makeNearlyCard(game));
-    box.replaceChildren(make("h2", "section-title", "Closest to perfect"), list);
-  }
-
   /** Steam's guides for a game, searched for one achievement's name, top rated first. */
   const steamGuideUrl = (appid, achievement) =>
     `https://steamcommunity.com/app/${appid}/guides/?${new URLSearchParams({ searchText: achievement, browsefilter: "toprated" })}`;
@@ -17016,42 +16571,7 @@
   const HUNT_MOST = 150;      // …and a game with more than this is never suggested
   const HUNT_RAREST = 0.1;    // nor one with a locked achievement under this % of players have (as good as unobtainable)
 
-  /**
-   * The three cards, in order: a big game not started yet, a quick one not started yet (see HUNT_QUICK),
-   * and a started, unfinished one left alone a while. Each has its tag (after the name) and tooltip.
-   */
-  const HUNT_KINDS = {
-    big: {
-      label: "Big one · not hunted yet",
-      about: (game) => `You haven't tried hunting this game yet. A big one (${HUNT_QUICK + 1} to ${HUNT_MOST} achievements): ${size(game)}.`,
-      tag: "fresh",
-    },
-    small: {
-      label: "Quick one · not hunted yet",
-      about: (game) => `You haven't tried hunting this game yet. A quick one (up to ${HUNT_QUICK} achievements): ${size(game)}.`,
-      tag: "fresh",
-    },
-    past: {
-      label: "Blast from the past",
-      about: (game) => `You started hunting this one a while ago (last unlock ${format.ago(game.lastUnlock)}): time to pick it back up?`,
-      tag: "past",
-    },
-  };
   const HUNT_ORDER = ["big", "small", "past"];
-  // (Only the wheel's: a game never played, picked by its "Not played yet" choice.)
-  HUNT_KINDS.unplayed = {
-    label: "Not played yet",
-    about: (game) => `In the library and never played: ${size(game)}.`,
-    tag: "unplayed",
-  };
-  HUNT_KINDS.started = { label: "Started", about: (game) => `Started, not finished: ${size(game)}.`, tag: "unplayed" };
-  HUNT_KINDS.close = { label: "Close to perfect", about: (game) => `Nearly there: ${size(game)}.`, tag: "unplayed" };
-  HUNT_KINDS.pick = { label: "The wheel's pick", about: (game) => `The wheel picked it and you accepted: ${size(game)}.`, tag: "unplayed" };
-
-  /** "120 achievements, 15 h played" (play time only when there is some). */
-  const size = (game) =>
-    `${counted(game.total, "achievement")}${game.playtime ? `, ${format.playtime(game.playtime)} played` : ""}`;
-
   /** `count` items picked at random from `items`, none twice. */
   function pickRandom(items, count) {
     const left = [...items];
@@ -17079,7 +16599,7 @@
       past: byId(old.length ? old : started) };
   }
 
-  // Today's picks, so they're the same on every load until tomorrow (or Shuffle): { day, picks: { steamid: { kind: appid } } }.
+  // Today's picks, so they're the same on every load until tomorrow, and the ones opened: { day, picks: { steamid: { kind: appid } }, opened: [appid] }.
   const HUNT_KEY = "cheevio.huntPicks";
   const huntPicks = () => {
     const kept = memory.get(HUNT_KEY);
@@ -17087,926 +16607,95 @@
   };
 
   /**
-   * "Hunt next", in a small grid under "Closest to perfect": one card of each kind in HUNT_KINDS,
-   * picked at random from its pool, for the day (huntPicks). The picks stay put while more games load (unless
-   * one no longer fits its kind); "Shuffle" draws new ones, avoiding those on screen when it can.
+   * "What next?": one row of cards. The games closest to perfect first, then a quick one not started yet and one left
+   * alone a while, both picked for the day (huntPicks); no quick one there: a big one.
    */
-  function makeHuntSection() {
-    const section = make("section", "hunt");
-    let pools = { big: new Map(), small: new Map(), past: new Map() };
+  const NEXT_CLOSE = 3;
+  function makeNextSection() {
+    const section = make("section", "next");
     const steamid = player.profile?.steamid ?? "";
-    let picked = { ...huntPicks()[steamid] };   // kind → appid on screen
-    let wish = null;        // a wishlist deal from Dealium (setWish), shown after the others
-    let games = [];         // the summaries, as loaded so far (for the wheel)
-    let rendered = false;   // (drawn only once there are summaries)
-    const wheel = makeHuntWheel(() => games, () => draw());
-
-    const shuffle = make("button", "button button--small", "Shuffle");
-    shuffle.type = "button";
-    shuffle.addEventListener("click", () => {
-      const avoid = new Set(Object.values(picked));
-      picked = {};
-      fill(avoid);
-      fill(new Set());      // a kind with no other games: allow the same one again
-      draw();
-    });
-
-    /** Give every kind without a pick a random game from its pool, skipping `avoid` and games already shown. */
-    function fill(avoid) {
-      for (const kind of HUNT_ORDER) {
-        if (picked[kind]) continue;
-        const taken = new Set([...avoid, ...Object.values(picked)]);
-        const [appid] = pickRandom([...pools[kind].keys()].filter((id) => !taken.has(id)), 1);
-        if (appid) picked[kind] = appid;
-      }
-      memory.set(HUNT_KEY, { day: new Date().toDateString(), picks: { ...huntPicks(), [steamid]: picked } });
-    }
-
-    function draw() {
-      if (!rendered) return;
-      const kinds = HUNT_ORDER.filter((kind) => picked[kind]);
-      const pick = wheel.pinned();   // the wheel's accepted pick, pinned above the cards
-      // Nothing to hunt in the library: still the wheel (the store and friends' games), once the library's all in.
-      const nothing = !kinds.length && !wish && !pick;
-      const loaded = player.checked >= (player.profile?.games?.length ?? 0);
-      if (nothing && !loaded) return section.replaceChildren();
-      shuffle.hidden = HUNT_ORDER.every((kind) => pools[kind].size <= 1);
-      const head = make("div", "games-head");
-      const actions = make("div", "hunt-actions");
-      actions.append(wheel.toggle, shuffle);
-      head.append(make("h2", "section-title", "Hunt next"), actions);
-      const list = make("ol", `hunt-list${wish ? " hunt-list--wish" : ""}`);
-      for (const kind of kinds) list.appendChild(makeHuntCard(pools[kind].get(picked[kind]), kind));
-      if (wish) list.appendChild(wish.none ? makeWishNone(wish) : makeWishCard(wish));
-      const note = make("p", "hunt-note", `Quick: up to ${HUNT_QUICK} achievements. Big: ${HUNT_QUICK + 1} to ${HUNT_MOST}. New picks every day.`);
-      // (The wheel stays put, not taken out and back: that would cut a spin short.)
-      for (const child of [...section.children]) if (child !== wheel.panel) child.remove();
-      if (wheel.panel.parentNode !== section) section.append(wheel.panel);
-      const empty = make("p", "hunt-note", "Nothing in this library to hunt right now. Spin the wheel for something new.");
-      wheel.panel.before(head, ...(pick ? [pick] : []), ...(kinds.length ? [note] : []), ...(list.children.length ? [list] : nothing ? [empty] : []));
-    }
-    redrawHunt = () => { if (section.isConnected) draw(); };
-
+    let picked = { ...huntPicks()[steamid] };   // kind → appid
     function render(summaries) {
-      rendered = true;
-      games = summaries;
-      pools = huntPools(summaries);
-      // Keep the picks that still fit their kind (sizes shift a little as games load), fill the rest.
-      for (const kind of HUNT_ORDER) if (!pools[kind].has(picked[kind])) delete picked[kind];
-      fill(new Set());
-      draw();
-    }
-
-    /** Show a wishlist deal as the last card. */
-    function setWish(deal) {
-      wish = deal;
-      draw();
-    }
-
-    return { section, render, setWish };
-  }
-
-  /** "12 achievements left · 85%": the number in mint, the words in grey, the percentage in the progress bar's green. */
-  function makeHuntLeft(left, completion) {
-    const line = make("span", "hunt-left");
-    line.append(make("span", "hunt-left-count", format.number(left)), ` ${left === 1 ? "achievement" : "achievements"} left · `,
-      make("span", "hunt-left-percent", format.completion(completion)));
-    return line;
-  }
-
-  /** A compact card that opens the game: icon, name, achievements left, progress. */
-  function makeHuntCard(game, kind) {
-    const item = make("li");
-    const card = makeNavLink("hunt-card", { u: player.input, app: game.appid });
-    const head = make("span", "hunt-head");
-    head.appendChild(makeImage("hunt-icon", game.icon));
-    const text = make("span", "hunt-text");
-    const title = make("span", "hunt-title");
-    const info = HUNT_KINDS[kind];
-    const tag = make("span", `hunt-tag hunt-tag--${info.tag}`, info.label);
-    tag.title = info.about(game);
-    const name = make("span", "hunt-name", game.name);
-    name.title = game.name;   // a long name is cut short with "…"
-    title.append(name, tag);
-    text.append(title, makeHuntLeft(game.total - game.unlocked, game.completion));
-    head.appendChild(text);
-    card.append(head, makeProgressBar(game.completion));
-    item.appendChild(card);
-    return item;
-  }
-
-  // --- Hunt next: the wheel ---------------------------------------------------------------------------
-
-  /**
-   * Where the wheel's games come from, each a choice in its popup: [id, label, what the legend says].
-   *   unplayed  in the library, never played, with achievements (sensible ones, as huntPools)
-   *   started   in the library, started and not finished
-   *   close     in the library, WHEEL_CLOSE % done or more, not finished
-   *   wishlist  on the Steam wishlist and on sale on Dealium (wishlistDeal's list)
-   *   store     games with achievements from the Steam store, at random (/store-games), not owned
-   *   friends   games a friend on Cheevio has unlocked something in, not owned (/friend-games)
-   * Up to WHEEL_MOST_SOURCES at once: more would crowd the wheel. The chosen ones take the wheel's three tones in
-   * this order (dark, middle, light), so the slices stay easy to tell apart.
-   */
-  const WHEEL_SOURCES = [
-    ["unplayed", "Not played yet", "Never played"],
-    ["started", "Started, not finished", "Started"],
-    ["close", "Close to perfect", "Close to perfect"],
-    ["wishlist", "Wishlist on sale", "Wishlist on sale"],
-    ["store", "From the Steam store", "Steam store"],
-    ["friends", "Friends' games you don't own", "Friends' games"],
-  ];
-  const WHEEL_DEFAULT = ["unplayed", "store"];
-  const WHEEL_MOST_SOURCES = 3;
-  const WHEEL_KEY = "cheevio.wheelSources";   // the choices (synced: SYNC_SETTINGS)
-  // { sound, hardcore, most (the most achievements; 0: any), easy } (synced: SYNC_SETTINGS)
-  const WHEEL_PREFS_KEY = "cheevio.wheelPrefs";
-  const WHEEL_SKIP_KEY = "cheevio.wheelSkip";   // [appid]: "Never show this" (synced: SYNC_SETTINGS)
-  const WHEEL_SKIP_MAX = 300;
-  // This browser's, per profile: { steamid: { accepted, history: [...], spins: { day, count } } } (see wheelData).
-  const WHEEL_DATA_KEY = "cheevio.wheelData";
-  const WHEEL_DATA_PROFILES = 20;
-  const WHEEL_HISTORY = 10;   // spins remembered per profile
-  const WHEEL_TAKEN = 30;     // accepted picks remembered per profile (the wheel's cheevos: checkWheelFeats)
-  const WHEEL_EACH = 5;       // games from each chosen source…
-  const WHEEL_ALONE = 10;     // …or this many when only one is chosen
-  const WHEEL_TURNS = 6;      // whole turns before it settles
-  const WHEEL_SECONDS = 5;
-  const WHEEL_CLOSE = 80;     // "Close to perfect": this % done or more
-  const WHEEL_EASY = 30;      // "Easy only": a typical achievement still to get is unlocked by this % of players or more
-  const WHEEL_HARDCORE_SPINS = 2;   // Hardcore: the day's spin and one re-spin
-  const WHEEL_GAMBLER = 6;    // spins in a row without accepting (5 re-spins): Gambler
-  const WHEEL_MOST_CHOICES = [[0, "Any number of achievements"], [30, "Up to 30 achievements"], [50, "Up to 50 achievements"], [100, "Up to 100 achievements"]];
-  const friendGamesOf = new Map();   // steamid → the promise of its friends' games, asked once per visit
-  let storeGamesAsked = null;        // the promise of the store's games, asked once per visit
-
-  const wheelPrefs = () => ({ sound: false, hardcore: false, most: 0, easy: false, ...memory.get(WHEEL_PREFS_KEY, {}) });
-  const wheelSkips = () => new Set((memory.get(WHEEL_SKIP_KEY, []) ?? []).map(Number));
-
-  /** One profile's wheel data in this browser: { accepted: { source, game, at } | null, history: [{ source, game, at, accepted? }], spins }. */
-  function wheelData(steamid) {
-    const all = memory.get(WHEEL_DATA_KEY, {}) ?? {};
-    return { accepted: null, history: [], spins: { day: "", count: 0 }, ...all[steamid] };
-  }
-  function saveWheelData(steamid, data) {
-    const all = { ...memory.get(WHEEL_DATA_KEY, {}), [steamid]: { ...data, touched: Date.now() } };
-    const kept = Object.entries(all).sort(([, a], [, b]) => (b.touched ?? 0) - (a.touched ?? 0)).slice(0, WHEEL_DATA_PROFILES);
-    memory.set(WHEEL_DATA_KEY, Object.fromEntries(kept));
-    if (steamid === memory.get(ACCOUNT_STEAM_KEY)) syncSoon();   // (the linked profile's follows the account: localWheel)
-  }
-
-  /** The library's games worth a spin: with achievements, not endless, nothing as good as unobtainable (as huntPools). */
-  const wheelSensible = (game) => game.loaded && game.total && !game.perfect && game.total <= HUNT_MOST
-    && !missingOf(game).some((item) => item.percent != null && item.percent < HUNT_RAREST);
-  const WHEEL_PICKERS = {
-    unplayed: (games) => games.filter((game) => wheelSensible(game) && !game.playtime && !game.unlocked),
-    started: (games) => games.filter((game) => wheelSensible(game) && game.unlocked),
-    close: (games) => games.filter((game) => wheelSensible(game) && game.completion >= WHEEL_CLOSE),
-  };
-
-  /** How easy what's left of a game is: the middle global % of its locked achievements (null: not known). */
-  function leftEase(game) {
-    const percents = missingOf(game).map((item) => item.percent).filter(Number.isFinite).sort((a, b) => a - b);
-    if (!percents.length) return null;
-    const middle = percents.length >> 1;
-    return percents.length % 2 ? percents[middle] : (percents[middle - 1] + percents[middle]) / 2;
-  }
-
-  /** The wheel's sounds (WebAudio, made here): a tick as a slice passes the pointer, a chime on the pick. */
-  let wheelAudio = null;
-  function wheelSound(kind) {
-    try {
-      wheelAudio ??= new (window.AudioContext || window.webkitAudioContext)();
-      if (wheelAudio.state === "suspended") wheelAudio.resume();
-      const now = wheelAudio.currentTime;
-      const notes = kind === "tick" ? [[1500, 0, 0.035, 0.05]] : [[880, 0, 0.6, 0.14], [1320, 0.11, 0.7, 0.12], [1760, 0.22, 0.9, 0.1]];
-      for (const [frequency, at, length, volume] of notes) {
-        const tone = wheelAudio.createOscillator();
-        const gain = wheelAudio.createGain();
-        tone.type = kind === "tick" ? "triangle" : "sine";
-        tone.frequency.value = frequency;
-        gain.gain.setValueAtTime(0.0001, now + at);
-        gain.gain.exponentialRampToValueAtTime(volume, now + at + 0.005);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + at + length);
-        tone.connect(gain).connect(wheelAudio.destination);
-        tone.start(now + at);
-        tone.stop(now + at + length + 0.02);
+      const close = nearlyPerfect(summaries).slice(0, NEXT_CLOSE);
+      const taken = new Set(close.map((game) => game.appid));
+      const pools = huntPools(summaries);
+      for (const kind of HUNT_ORDER) {
+        for (const appid of taken) pools[kind].delete(appid);
+        if (!pools[kind].has(picked[kind])) [picked[kind]] = pickRandom([...pools[kind].keys()], 1);
       }
-    } catch { /* no sound in this browser */ }
-  }
-
-  /**
-   * "Spin the wheel" in Hunt next, a popup: games from the chosen sources (WHEEL_SOURCES), taken in turn round the
-   * wheel, filtered (WHEEL_PREFS_KEY, WHEEL_SKIP_KEY), and a spin that picks one. The pick can be accepted (then
-   * pinned on Hunt next: pinned()), shared, or never shown again; the last spins are listed with how each went.
-   * `getGames`: the library's summaries as loaded so far; `redraw`: draws Hunt next again (a pick accepted or dropped).
-   */
-  function makeHuntWheel(getGames, redraw) {
-    const toggle = make("button", "button button--small hunt-wheel-toggle", "Spin the wheel");
-    toggle.type = "button";
-    toggle.setAttribute("aria-haspopup", "dialog");
-    // A popup (kept in the section while closed, so the wheel and its games stay as they were for the next open).
-    const panel = make("dialog", "hunt-wheel-dialog");
-    panel.setAttribute("aria-labelledby", "hunt-wheel-title");
-    const title = make("h2", "hunt-wheel-title", "Spin the wheel");
-    title.id = "hunt-wheel-title";
-    const shut = make("button", "account-dialog-close hunt-wheel-close", "×");
-    shut.type = "button";
-    shut.setAttribute("aria-label", "Close");
-    shut.addEventListener("click", () => panel.close());
-    // A click on the dimmed page around it closes it too (not one that started inside, e.g. selecting text).
-    let downOutside = false;
-    panel.addEventListener("pointerdown", (event) => { downOutside = event.target === panel; });
-    panel.addEventListener("click", (event) => { if (event.target === panel && downOutside) panel.close(); });
-    // Space spins (unless a control has the focus: there it does what it always does).
-    panel.addEventListener("keydown", (event) => {
-      if (event.key !== " " || event.target.closest("button, a, input, select, summary, label")) return;
-      event.preventDefault();
-      spinIt();
-    });
-    const body = make("div", "hunt-wheel");
-    const profile = player.profile;
-    const steamid = profile?.steamid ?? "";
-    const own = Boolean(steamid) && steamid === myProfile()?.steamid;
-    const whose = own ? "your" : `${profile?.name ?? "their"}'s`;
-    // Verified: signed in to Cheevio, with this Steam profile linked to the account. Only then can a pick be accepted and pinned.
-    const verified = () => Boolean(steamid) && api.signedIn() && memory.get(ACCOUNT_STEAM_KEY) === steamid;
-
-    const kept = memory.get(WHEEL_KEY);
-    const known = (id) => WHEEL_SOURCES.some(([source]) => source === id);
-    const chosen = new Set(Array.isArray(kept) && kept.some(known) ? kept.filter(known).slice(0, WHEEL_MOST_SOURCES) : WHEEL_DEFAULT);
-    const answers = { friends: null, store: null, wishlist: null };   // what the helper said (false: failed)
-    let slices = [];          // [{ source, game, tone }]
-    let turned = 0;           // the disc's rotation now (degrees)
-    let spinning = false;
-    let run = 0;              // spins in a row without accepting, since the popup opened (Gambler)
-    let picked = null;        // the last pick: { source, game, hardcore }
-    let pending = false;      // games came in while a spin or its pick was on: they join on the next spin (or New games)
-
-    // Sound on or off: a small button by the title.
-    const sound = make("button", "hunt-wheel-sound");
-    sound.type = "button";
-    const drawSound = () => {
-      const on = wheelPrefs().sound;
-      sound.setAttribute("aria-pressed", String(on));
-      sound.setAttribute("aria-label", on ? "Sound on" : "Sound off");
-      sound.title = on ? "Sound on: click to mute" : "Sound off: click for ticks and a chime";
-      sound.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" '
-        + 'stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>'
-        + (on ? '<path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>' : '<path d="M16 9.5l5 5M21 9.5l-5 5"/>') + "</svg>";
-    };
-    sound.addEventListener("click", () => {
-      setSetting(WHEEL_PREFS_KEY, { ...wheelPrefs(), sound: !wheelPrefs().sound });
-      drawSound();
-      if (wheelPrefs().sound) wheelSound("tick");
-    });
-    drawSound();
-
-    // The choices: one checkbox each (at least one stays chosen, at most WHEEL_MOST_SOURCES).
-    const sources = make("fieldset", "hunt-wheel-sources");
-    sources.appendChild(make("legend", "hunt-wheel-sources-title", `On the wheel · up to ${WHEEL_MOST_SOURCES}`));
-    const boxes = new Map(WHEEL_SOURCES.map(([id, label]) => {
-      const choice = make("label", `hunt-wheel-source hunt-wheel-source--${id}`);
-      const box = make("input");
-      box.type = "checkbox";
-      box.checked = chosen.has(id);
-      box.addEventListener("change", () => {
-        if (box.checked) chosen.add(id); else chosen.delete(id);
-        setSetting(WHEEL_KEY, WHEEL_SOURCES.map(([source]) => source).filter((source) => chosen.has(source)));
-        lockBoxes();
-        ask();
-        if (!spinning) fill();
-      });
-      choice.append(box, make("span", "hunt-wheel-swatch"), label);
-      sources.appendChild(choice);
-      return [id, box];
-    }));
-    /** The last chosen source can't be unchosen, and none can be added past WHEEL_MOST_SOURCES; each chosen one shows its tone. */
-    function lockBoxes() {
-      const ids = chosenIds();
-      for (const [id, box] of boxes) {
-        box.disabled = spinning || (box.checked ? chosen.size === 1 : chosen.size >= WHEEL_MOST_SOURCES);
-        const swatch = box.parentElement.querySelector(".hunt-wheel-swatch");
-        swatch.className = `hunt-wheel-swatch${box.checked ? ` hunt-wheel-swatch--tone-${ids.indexOf(id) + 1}` : ""}`;
-      }
-    }
-    const chosenIds = () => WHEEL_SOURCES.map(([id]) => id).filter((id) => chosen.has(id));
-
-    // Filters: the most achievements, easy only, and Hardcore (WHEEL_HARDCORE_SPINS a day).
-    const filters = make("div", "hunt-wheel-filters");
-    const most = make("select", "hunt-wheel-most");
-    most.setAttribute("aria-label", "The most achievements");
-    for (const [value, label] of WHEEL_MOST_CHOICES) {
-      const option = make("option", null, label);
-      option.value = String(value);
-      most.appendChild(option);
-    }
-    most.value = String(wheelPrefs().most);
-    most.addEventListener("change", () => { setSetting(WHEEL_PREFS_KEY, { ...wheelPrefs(), most: Number(most.value) }); if (!spinning) fill(); });
-    const flag = (key, label, about) => {
-      const choice = make("label", "hunt-wheel-source hunt-wheel-flag");
-      const box = make("input");
-      box.type = "checkbox";
-      box.checked = Boolean(wheelPrefs()[key]);
-      box.addEventListener("change", () => { setSetting(WHEEL_PREFS_KEY, { ...wheelPrefs(), [key]: box.checked }); if (!spinning) fill(); });
-      choice.title = about;
-      choice.append(box, label);
-      return choice;
-    };
-    filters.append(most, flag("easy", "Easy only", `Only games whose achievements still to get are easy: a typical one unlocked by ${WHEEL_EASY}% of players or more.`),
-      flag("hardcore", "Hardcore", `One spin a day and one re-spin (${WHEEL_HARDCORE_SPINS} a day, per profile). The wheel has spoken.`));
-
-    const disc = make("div", "hunt-wheel-disc");
-    const stage = make("div", "hunt-wheel-stage");
-    stage.append(disc, make("span", "hunt-wheel-pointer"));
-    stage.setAttribute("aria-hidden", "true");
-    const legend = make("ul", "hunt-wheel-legend");
-    const note = make("p", "hunt-wheel-note");
-    const spin = make("button", "button hunt-wheel-spin", "Spin");
-    spin.type = "button";
-    const again = make("button", "button button--small", "New games");
-    again.type = "button";
-    const hint = make("span", "hunt-wheel-hint");
-    hint.append(make("kbd", null, "Space"), " to spin");
-    const buttons = make("div", "hunt-wheel-buttons");
-    buttons.append(spin, again, hint);
-    const result = make("div", "hunt-wheel-result");
-    result.setAttribute("role", "status");
-    const history = make("details", "hunt-wheel-history");
-    const side = make("div", "hunt-wheel-side");
-    side.append(sources, filters, legend, buttons, note, result, history);
-    body.append(stage, side);
-    const head = make("div", "hunt-wheel-head");
-    head.append(title, sound);
-    panel.append(shut, head, body);
-    // Opening the game the wheel picked: the popup closes as the page moves on.
-    result.addEventListener("click", (event) => { if (event.target.closest("a")) panel.close(); });
-    lockBoxes();
-
-    toggle.addEventListener("click", () => {
-      if (panel.open) return;
-      run = 0;
-      ask();
-      if (!slices.length || pending) fill();
-      drawHistory();
-      drawSpinState();
-      panel.showModal();
-      spin.focus();
-    });
-    again.addEventListener("click", () => { if (!spinning) fill(); });
-    spin.addEventListener("click", spinIt);
-
-    /** Ask for the chosen sources that come from the helper or Dealium (once a visit each), then fill the wheel again. */
-    function ask() {
-      // (Not while the wheel turns or shows its pick: filling now would leave them out, or wipe the pick.)
-      const settle = (source) => (answer) => {
-        answers[source] = answer ?? false;
-        if (!chosen.has(source)) return;
-        if (!spinning && !result.childElementCount) return fill();
-        pending = true;
-        note.replaceChildren(make("span", "hunt-wheel-note-line", "More games are in: they join the wheel on the next spin."));
-      };
-      if (chosen.has("store") && answers.store === null) {
-        storeGamesAsked ??= api.storeGames().catch(() => null);
-        storeGamesAsked.then(settle("store"));
-      }
-      if (chosen.has("friends") && answers.friends === null && steamid) {
-        if (!friendGamesOf.has(steamid)) friendGamesOf.set(steamid, api.friendGames(steamid).catch(() => null));
-        friendGamesOf.get(steamid).then(settle("friends"));
-      }
-      if (chosen.has("wishlist") && answers.wishlist === null && profile) {
-        wishlistDeal(profile).then((deal) => settle("wishlist")(deal ? { games: wishLists.get(steamid) ?? [], deal } : null));
-      }
-    }
-
-    /** A source's games before the filters: [{ source, game }], or null while it's still being asked. */
-    function candidates(source) {
-      const owned = new Set((profile?.games ?? []).map((game) => game.appid));
-      if (WHEEL_PICKERS[source]) return WHEEL_PICKERS[source](getGames()).map((game) => ({ source, game }));
-      if (!answers[source]) return answers[source] === false ? [] : null;
-      const games = source === "store" ? answers.store : answers[source].games;
-      return games.filter((game) => !owned.has(game.appid)).map((game) => ({ source, game }));
-    }
-
-    /** The filters: never shown, the most achievements, easy only (each where it's known; see filterNote). */
-    function passes({ source, game }) {
-      const prefs = wheelPrefs();
-      if (wheelSkips().has(Number(game.appid))) return false;
-      const total = WHEEL_PICKERS[source] || source === "friends" ? game.total : source === "wishlist" ? game.achievements : null;
-      if (prefs.most && total != null && total > prefs.most) return false;
-      if (prefs.easy) {
-        const easy = WHEEL_PICKERS[source] ? leftEase(game) : source === "wishlist" ? game.median : null;
-        if (easy != null && easy < WHEEL_EASY) return false;
-      }
-      return true;
-    }
-
-    /** Pick new games for the wheel and draw it. */
-    function fill() {
-      pending = false;
-      const ids = chosenIds();
-      const each = ids.length === 1 ? WHEEL_ALONE : WHEEL_EACH;
-      const used = new Set();   // (a game in two sources, e.g. started and close to perfect: once)
-      const lists = {};
-      for (const id of ids) {
-        const all = candidates(id);
-        lists[id] = all === null ? null : all.filter(passes);
-      }
-      const picks = {};
-      for (const id of ids) {
-        picks[id] = pickRandom((lists[id] ?? []).filter((item) => !used.has(item.game.appid)), each);
-        for (const item of picks[id]) used.add(item.game.appid);
-      }
-      // A source short of games: the others fill its places (when they can).
-      let short = ids.length * each - ids.reduce((sum, id) => sum + picks[id].length, 0);
-      for (const id of ids) {
-        if (short <= 0) break;
-        const more = pickRandom((lists[id] ?? []).filter((item) => !used.has(item.game.appid)), short);
-        for (const item of more) used.add(item.game.appid);
-        picks[id].push(...more);
-        short -= more.length;
-      }
-      // In turn round the wheel, so no source bunches up; each source in its tone (its place among the chosen).
-      slices = [];
-      for (let i = 0; i < Math.max(0, ...ids.map((id) => picks[id].length)); i++) {
-        ids.forEach((id, index) => { if (picks[id][i]) slices.push({ ...picks[id][i], tone: index + 1 }); });
-      }
-      result.replaceChildren();
-      drawWheel();
-      drawLegend();
-      drawSpinState();
-      const lines = [...ids.map((id) => sourceNote(id, lists[id], each)), filterNote(ids)].filter(Boolean);
-      note.replaceChildren(...lines.map((text) => make("span", "hunt-wheel-note-line", text)));
-    }
-
-    /** Why a source has fewer games than it should (nothing when it has enough). */
-    function sourceNote(source, list, each) {
-      if (list === null) {
-        return { store: "Picking games from the Steam store…", wishlist: `Checking ${whose} wishlist for sales…` }[source] ?? `Looking through ${whose} friends' games…`;
-      }
-      if (list.length >= each) return "";
-      const filtered = wheelPrefs().most || wheelPrefs().easy || wheelSkips().size ? " (with these filters)" : "";
-      const only = (what) => (list.length ? `Only ${counted(list.length, "game")} ${what}${filtered}.` : `No games ${what}${filtered}.`);
-      switch (source) {
-        case "unplayed": return only("with achievements never played");
-        case "started": return only("started and not finished");
-        case "close": return only(`${WHEEL_CLOSE}% done or more and not finished`);
-        case "wishlist": return answers.wishlist === false ? "Couldn't check the wishlist on Dealium just now." : only(`on ${whose} wishlist on sale right now`);
-        case "store": return answers.store === false ? "Couldn't reach the Steam store just now." : list.length ? "" : only("from the store");
-      }
-      const friends = answers.friends;
-      if (friends === false) return "Couldn't look through the friends' games just now.";
-      if (friends.private) return `${own ? "Your" : `${profile.name}'s`} Steam friends list is private, so there are no friends' games.`;
-      if (!friends.friends) return `None of ${whose} Steam friends are on Cheevio yet, so there are no friends' games.`;
-      return only(`from friends that ${own ? "you don't" : "they don't"} own`);
-    }
-
-    /** What the filters can't see: store games' achievement counts and rarity, friends' games' rarity. */
-    function filterNote(ids) {
-      const prefs = wheelPrefs();
-      const blind = [];
-      if (ids.includes("store") && (prefs.most || prefs.easy)) blind.push("store games");
-      if (ids.includes("friends") && prefs.easy) blind.push("friends' games (for Easy only)");
-      return blind.length ? `Not filtered: ${blind.join(" and ")}, as their achievements aren't known here.` : "";
-    }
-
-    function drawLegend() {
-      legend.replaceChildren();
-      chosenIds().forEach((id, index) => {
-        const count = slices.filter((slice) => slice.source === id).length;
-        if (!count) return;
-        const item = make("li", "hunt-wheel-key");
-        item.append(make("span", `hunt-wheel-swatch hunt-wheel-swatch--tone-${index + 1}`), `${WHEEL_SOURCES.find(([source]) => source === id)[2]} · ${count}`);
-        legend.appendChild(item);
-      });
-      lockBoxes();
-    }
-
-    /** The disc: one slice per game, its name along the slice. */
-    function drawWheel() {
-      const ns = "http://www.w3.org/2000/svg";
-      const svg = document.createElementNS(ns, "svg");
-      svg.setAttribute("viewBox", "-100 -100 200 200");
-      const count = slices.length;
-      const step = 360 / Math.max(count, 1);
-      const point = (deg, r) => {
-        const rad = (deg - 90) * Math.PI / 180;
-        return `${(Math.cos(rad) * r).toFixed(2)} ${(Math.sin(rad) * r).toFixed(2)}`;
-      };
-      if (!count) {
-        const empty = document.createElementNS(ns, "circle");
-        empty.setAttribute("r", "96");
-        empty.setAttribute("class", "hunt-wheel-slice hunt-wheel-slice--empty");
-        svg.appendChild(empty);
-      }
-      slices.forEach((slice, index) => {
-        const from = index * step, to = from + step;
-        const path = document.createElementNS(ns, count === 1 ? "circle" : "path");
-        if (count === 1) path.setAttribute("r", "96");
-        else path.setAttribute("d", `M 0 0 L ${point(from, 96)} A 96 96 0 ${step > 180 ? 1 : 0} 1 ${point(to, 96)} Z`);
-        path.setAttribute("class", `hunt-wheel-slice hunt-wheel-slice--tone-${slice.tone}`);
-        path.dataset.slice = String(index);
-        svg.appendChild(path);
-        // The name: from near the rim towards the middle, read from the outside in (dark on the light tone).
-        const label = document.createElementNS(ns, "text");
-        label.setAttribute("class", `hunt-wheel-label${slice.tone === 3 ? " hunt-wheel-label--dark" : ""}`);
-        label.setAttribute("transform", `rotate(${from + step / 2 - 90}) translate(88 0)`);
-        label.setAttribute("text-anchor", "end");
-        label.setAttribute("dominant-baseline", "central");
-        const name = slice.game.name ?? "";
-        label.textContent = name.length > 17 ? `${name.slice(0, 16).trimEnd()}…` : name;
-        label.dataset.slice = String(index);
-        svg.appendChild(label);
-      });
-      const hub = document.createElementNS(ns, "circle");
-      hub.setAttribute("r", "14");
-      hub.setAttribute("class", "hunt-wheel-hub");
-      svg.appendChild(hub);
-      disc.replaceChildren(svg);
-    }
-
-    /** Spins left today: Infinity, or under Hardcore what's left of WHEEL_HARDCORE_SPINS. */
-    function spinsLeft() {
-      if (!wheelPrefs().hardcore) return Infinity;
-      const { spins } = wheelData(steamid);
-      return Math.max(0, WHEEL_HARDCORE_SPINS - (spins.day === new Date().toDateString() ? spins.count : 0));
-    }
-
-    /** The Spin button: its words and whether it can be pressed (Hardcore's count included). */
-    function drawSpinState() {
-      const left = spinsLeft();
-      spin.disabled = spinning || slices.length < 2 || left === 0;
-      spin.textContent = left === 0 ? "No spins left today" : picked ? "Spin again" : "Spin";
-      spin.title = Number.isFinite(left) ? `Hardcore: ${left === 0 ? "the wheel has spoken. Come back tomorrow." : `${counted(left, "spin")} left today.`}` : "";
-      again.disabled = spinning;
-    }
-
-    /** The winning slice lit up (and pulsing), the rest dimmed; null: none (a spin under way). */
-    function markWinner(index) {
-      const svg = disc.querySelector("svg");
-      svg?.classList.toggle("has-winner", index != null);
-      for (const part of svg?.querySelectorAll("[data-slice]") ?? []) part.classList.toggle("is-winner", Number(part.dataset.slice) === index);
-    }
-
-    /** Spin: the winner is drawn first, then the disc turns to bring it under the pointer (at the top). */
-    function spinIt() {
-      if (spinning) return;
-      if (pending && spinsLeft() > 0) fill();   // (the games that came in since)
-      if (slices.length < 2 || spinsLeft() === 0) return;
-      const hardcore = Boolean(wheelPrefs().hardcore);   // (what this spin was: switching Hardcore on later doesn't make it one)
-      spinning = true;
-      result.replaceChildren();
-      markWinner(null);
-      lockBoxes();
-      drawSpinState();
-      const step = 360 / slices.length;
-      const winner = Math.floor(Math.random() * slices.length);
-      const jitter = (Math.random() - 0.5) * step * 0.7;   // not always dead centre
-      const target = (360 - (winner * step + step / 2) + jitter + 360) % 360;
-      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      turned += (still ? 0 : WHEEL_TURNS * 360) + ((target - (turned % 360)) + 360) % 360;
-      disc.style.transitionDuration = still ? "0.3s" : `${WHEEL_SECONDS}s`;
-      disc.style.transform = `rotate(${turned}deg)`;
-      // Counted now: this profile's Hardcore spins today (only those), and yours (Wheel of Fortune, Spin Doctor, Gambler).
-      if (hardcore) {
-        const data = wheelData(steamid);
-        const today = new Date().toDateString();
-        data.spins = { day: today, count: (data.spins.day === today ? data.spins.count : 0) + 1 };
-        saveWheelData(steamid, data);
-      }
-      const state = siteState();
-      state.wheelSpins = (state.wheelSpins || 0) + 1;
-      memory.set(SITE_KEY, state);
-      unlockSite("wheel-of-fortune");
-      if (state.wheelSpins >= 25) unlockSite("spin-doctor");
-      if (++run >= WHEEL_GAMBLER) unlockSite("gambler");
-      if (wheelPrefs().sound) {
-        const fresh = siteState();   // (read again: the unlocks above saved theirs)
-        fresh.wheelSoundSpins = (fresh.wheelSoundSpins || 0) + 1;   // DJ
-        memory.set(SITE_KEY, fresh);
-        if (fresh.wheelSoundSpins >= 10) unlockSite("dj");
-      }
-      // Sound: a tick each time a slice passes the pointer (read off the turning disc), a chime on the pick.
-      if (wheelPrefs().sound && !still) {
-        let last = null;
-        const follow = () => {
-          if (!spinning) return;
-          try {
-            const matrix = new DOMMatrixReadOnly(getComputedStyle(disc).transform);
-            const angle = (Math.atan2(matrix.b, matrix.a) * 180 / Math.PI + 360) % 360;
-            const under = Math.floor(((360 - angle) % 360) / step);
-            if (last !== null && under !== last) wheelSound("tick");
-            last = under;
-          } catch { return; }
-          requestAnimationFrame(follow);
-        };
-        requestAnimationFrame(follow);
-      }
-      let done = false;
-      // Only the disc's own turn: the slices' fades (the last winner's dimming going) end long before it, and bubble up.
-      const turnedOver = (event) => { if (event.target === disc && event.propertyName === "transform") land(); };
-      const land = () => {
-        if (done) return;
-        done = true;
-        disc.removeEventListener("transitionend", turnedOver);
-        spinning = false;
-        picked = { ...slices[winner], hardcore };
-        lockBoxes();
-        drawSpinState();
-        markWinner(winner);
-        if (wheelPrefs().sound) wheelSound("chime");
-        // Remembered: the last WHEEL_HISTORY spins of this profile.
-        const after = wheelData(steamid);
-        after.history = [{ source: picked.source, game: wheelSnapshot(picked.game), at: Math.floor(Date.now() / 1000) }, ...after.history].slice(0, WHEEL_HISTORY);
-        saveWheelData(steamid, after);
-        showResult(picked);
-        drawHistory();
-      };
-      disc.addEventListener("transitionend", turnedOver);
-      setTimeout(land, (still ? 0.3 : WHEEL_SECONDS) * 1000 + 300);   // (in case transitionend never comes)
-    }
-
-    /** The pick: a heading, its card popping in with a glow, confetti (none with reduced motion), and what to do with it. */
-    function showResult(slice) {
-      const list = make("ol", "hunt-list hunt-wheel-picked");
-      list.appendChild(wheelCard(slice.source, slice.game, getGames()));
-      const reveal = make("div", "hunt-wheel-reveal");
-      reveal.append(make("p", "hunt-wheel-says", "The wheel picked"), list, makeResultActions(slice));
-      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) reveal.appendChild(makeWheelBurst());
-      result.replaceChildren(reveal);
-      reveal.scrollIntoView({ block: "nearest" });   // (a phone: it lands under the screen's edge)
-    }
-
-    /** Accept the challenge (pinned on Hunt next), Share, Never show this. */
-    function makeResultActions(slice) {
-      const actions = make("div", "hunt-wheel-actions");
-      const accepted = wheelData(steamid).accepted;
-      const isAccepted = accepted && accepted.game.appid === slice.game.appid;
-      const accept = make("button", "button button--primary hunt-wheel-accept", isAccepted ? "Accepted ✓" : "Accept the challenge");
-      accept.type = "button";
-      accept.disabled = isAccepted;
-      accept.title = "Pins this game at the top of Hunt next until it's perfect, or until you accept another.";
-      accept.addEventListener("click", () => {
-        const data = wheelData(steamid);
-        const at = Math.floor(Date.now() / 1000);
-        const hardcore = Boolean(slice.hardcore);   // (spun under Hardcore, not just Hardcore on now)
-        data.accepted = { source: slice.source, game: wheelSnapshot(slice.game), at, hardcore };
-        data.acceptedAt = at;
-        if (data.history[0]?.game.appid === slice.game.appid) data.history[0].accepted = true;
-        // Every pick accepted (not only the pinned one): what the wheel's cheevos are checked against (checkWheelFeats).
-        data.taken = [{ source: slice.source, appid: slice.game.appid, at, hardcore }, ...(data.taken ?? [])].slice(0, WHEEL_TAKEN);
-        saveWheelData(steamid, data);
-        if (slice.source === "wishlist") unlockSite("window-shopping");
-        run = 0;
-        accept.textContent = "Accepted ✓";
-        accept.disabled = true;
-        drawHistory();
-        redraw();
-      });
-      const shareIt = make("button", "button button--small", "Share");
-      shareIt.type = "button";
-      shareIt.addEventListener("click", () => {
-        share.show(wheelShareCard(profile, slice, getGames(), slices.length));
-        unlockSite("show-off");
-      });
-      const skip = make("button", "button button--small hunt-wheel-skip", "Never show this");
-      skip.type = "button";
-      skip.title = "Leaves this game off the wheel from now on (on every device you're signed in on).";
-      skip.addEventListener("click", () => {
-        const skips = wheelSkips();
-        const appid = Number(slice.game.appid);
-        if (skips.has(appid)) skips.delete(appid); else skips.add(appid);
-        setSetting(WHEEL_SKIP_KEY, [...skips].slice(-WHEEL_SKIP_MAX));
-        skip.textContent = skips.has(appid) ? "Hidden from the wheel · Undo" : "Never show this";
-        drawHistory();
-      });
-      // Accepting (and the pin on Hunt next) only on a verified profile: your Cheevio account with this Steam profile linked.
-      if (verified()) actions.append(accept);
-      actions.append(shareIt, skip);
-      if (!verified() && own) {
-        const why = make("p", "hunt-wheel-verify");
-        const link = make("a", null, api.signedIn() ? "Link this Steam profile" : "Sign in and link this Steam profile");
-        link.href = "?account";
-        why.append(link, " to accept picks: they're pinned on Hunt next until you perfect them.");
-        actions.appendChild(why);
-      }
-      return actions;
-    }
-
-    /** The last spins, each with how it went since: perfected, started, not started, not owned. */
-    function drawHistory() {
-      const { history: spins } = wheelData(steamid);
-      const skips = wheelSkips();
-      history.hidden = !spins.length && !skips.size;
-      const summary = make("summary", null, `Last spins · ${spins.length}`);
-      const list = make("ol", "hunt-wheel-spins");
-      const games = new Map(getGames().map((game) => [game.appid, game]));
-      for (const entry of spins) {
-        const item = make("li", "hunt-wheel-spin-row");
-        const game = games.get(entry.game.appid);
-        const status = !game ? make("span", "hunt-wheel-spin-status", "Not owned")
-          : game.perfect ? make("span", "hunt-wheel-spin-status is-perfect", game.lastUnlock > entry.at ? `Perfected ${format.date(game.lastUnlock)}` : "Perfect")
-            : game.unlocked ? make("span", "hunt-wheel-spin-status is-started", `Started · ${format.completion(game.completion)}`)
-              : make("span", "hunt-wheel-spin-status", "Not started");
-        const name = make("span", "hunt-wheel-spin-name", entry.game.name);
-        name.title = entry.game.name;
-        const when = make("span", "hunt-wheel-spin-when", `Spun ${format.date(entry.at)}${entry.accepted ? " · accepted" : ""}`);
-        item.append(name, when, status);
+      const day = new Date().toDateString(), kept = memory.get(HUNT_KEY);
+      memory.set(HUNT_KEY, { day, picks: { ...huntPicks(), [steamid]: picked }, opened: kept?.day === day ? kept.opened ?? [] : [] });
+      const own = isMe(player.profile);
+      if (own) checkNextFeats(player.profile, summaries);
+      const fresh = picked.small ? "small" : "big";
+      const cards = [...close.map((game) => [game, "Almost there", "close"]),
+        ...[[fresh, fresh === "small" ? "A quick one" : "A big one"], ["past", "Go back to it"]].filter(([kind]) => picked[kind]).map(([kind, label]) => [pools[kind].get(picked[kind]), label, kind])];
+      if (!cards.length) return section.replaceChildren();
+      const list = make("ol", "playing-list");
+      const shown = cards.map(([game]) => game.appid);
+      for (const [game, label, kind] of cards) {
+        const item = make("li"), card = makeNavLink("spotlight-card playing-card", { u: player.input, app: game.appid });
+        const art = make("div", "spotlight-art"), bar = make("span", "playing-bar"), text = make("div", "spotlight-text");
+        bar.style.setProperty("--done", `${Math.min(100, game.completion)}%`);
+        art.append(makeArt("spotlight-image", game.appid), make("span", "playing-hours", label), bar);
+        text.append(make("span", "spotlight-name", game.name), make("span", "playing-done", `${format.number(game.total - game.unlocked)} left`),
+          make("span", "spotlight-facts", game.unlocked ? `${format.completion(game.completion)} complete` : "Not started"));
+        card.append(art, text);
+        if (own) card.addEventListener("click", () => noteNextOpened(steamid, kind, game.appid, shown));
+        item.appendChild(card);
         list.appendChild(item);
       }
-      const parts = [summary, spins.length ? list : make("p", "hunt-wheel-note", "No spins yet.")];
-      if (skips.size) {
-        const clear = make("button", "hunt-wheel-unskip", `${counted(skips.size, "game")} never shown · Show them again`);
-        clear.type = "button";
-        clear.addEventListener("click", () => {
-          setSetting(WHEEL_SKIP_KEY, []);
-          drawHistory();
-          if (!spinning) fill();
-        });
-        parts.push(clear);
-      }
-      const open = history.open;
-      history.replaceChildren(...parts);
-      history.open = open;
+      section.replaceChildren(make("h2", "section-title", "What next?"), list);
     }
-
-    /**
-     * The wheel's cheevos for accepted picks (`data.taken`, and the pinned one), checked as the library loads:
-     *   Fate Accepted, Last Mile, Iron Will  perfected since accepting: any pick, a "Close to perfect" one, one under Hardcore
-     *   Peer Pressure                        a friend's game, now in the library
-     *   Blind Date                           a store game, with an unlock since accepting
-     */
-    function checkWheelFeats(data) {
-      const games = new Map(getGames().map((game) => [game.appid, game]));
-      const owned = new Set((profile?.games ?? []).map((game) => game.appid));
-      const picks = [...(data.taken ?? [])];
-      if (data.accepted) picks.push({ source: data.accepted.source, appid: data.accepted.game.appid, at: data.accepted.at, hardcore: data.accepted.hardcore });
-      for (const pick of picks) {
-        const game = games.get(pick.appid);
-        if (game?.perfect && game.lastUnlock >= pick.at) {
-          unlockSite("fate-accepted");
-          if (pick.source === "close") unlockSite("last-mile");
-          if (pick.hardcore) unlockSite("iron-will");
-        }
-        if (pick.source === "friends" && owned.has(pick.appid)) unlockSite("peer-pressure");
-        if (pick.source === "store" && game?.unlocked && game.lastUnlock >= pick.at) unlockSite("blind-date");
-      }
-    }
-
-    /**
-     * The accepted pick, pinned at the top of Hunt next: "The wheel's pick", since when, its card and "Drop".
-     * Only on a verified profile (verified()). Done when it's perfect: then it's let go. null: none.
-     */
-    function pinned() {
-      if (!verified()) return null;
-      const data = wheelData(steamid);
-      checkWheelFeats(data);
-      if (!data.accepted) return null;
-      const { source, game: kept, at } = data.accepted;
-      const game = getGames().find((item) => item.appid === kept.appid);
-      if (game?.perfect) {
-        data.accepted = null;
-        data.acceptedAt = Math.floor(Date.now() / 1000);
-        saveWheelData(steamid, data);
-        return null;
-      }
-      const box = make("div", "hunt-pick");
-      const top = make("div", "hunt-pick-head");
-      const days = Math.max(1, Math.ceil((Date.now() / 1000 - at) / 86400));
-      top.append(make("span", "hunt-pick-label", "The wheel's pick"), make("span", "hunt-pick-when", `Day ${days} · accepted ${format.date(at)}`));
-      const drop = make("button", "hunt-pick-drop", "Drop");
-      drop.type = "button";
-      drop.title = "Unpin it: the wheel's pick no longer";
-      drop.addEventListener("click", () => {
-        const now = wheelData(steamid);
-        now.accepted = null;
-        now.acceptedAt = Math.floor(Date.now() / 1000);
-        saveWheelData(steamid, now);
-        redraw();
-      });
-      top.appendChild(drop);
-      const list = make("ol", "hunt-list hunt-pick-list");
-      list.appendChild(game ? makeHuntCard(game, "pick") : wheelCard(source, kept, getGames()));
-      box.append(top, list);
-      return box;
-    }
-
-    return { toggle, panel, pinned };
+    return { section, render };
   }
 
-  /** What's kept of a wheel game (history, the accepted pick): enough to show its card again. */
-  function wheelSnapshot(game) {
-    const keep = ["appid", "name", "title", "image", "header", "icon", "total", "price", "discount", "eur", "achievements", "median", "endsAt", "steamid"];
-    const out = Object.fromEntries(keep.filter((key) => game[key] != null).map((key) => [key, game[key]]));
-    if (game.friends) out.friends = game.friends.slice(0, 3);
-    return out;
+  // This browser's, per profile: { steamid: { taken: [{ source, appid, at }] } }: the games opened from "What next?", what
+  // its cheevos are checked against (checkNextFeats). Kept with, and synced as, the old wheel's accepted picks.
+  const WHEEL_DATA_KEY = "cheevio.wheelData";
+  const WHEEL_DATA_PROFILES = 20;
+  const WHEEL_HISTORY = 10;
+  const WHEEL_TAKEN = 30;     // remembered per profile
+  /** Remember a game opened: source close, small, big or past ("What next?"), or friends (one you don't own). */
+  function noteTaken(steamid, source, appid) {
+    const all = memory.get(WHEEL_DATA_KEY, {}) ?? {}, taken = all[steamid]?.taken ?? [];
+    if (taken.some((pick) => pick.appid === appid && pick.source === source)) return;
+    all[steamid] = { ...all[steamid], taken: [{ source, appid, at: Math.floor(Date.now() / 1000) }, ...taken].slice(0, WHEEL_TAKEN), touched: Date.now() };
+    memory.set(WHEEL_DATA_KEY, Object.fromEntries(Object.entries(all).sort(([, a], [, b]) => (b.touched ?? 0) - (a.touched ?? 0)).slice(0, WHEEL_DATA_PROFILES)));
+    if (steamid === memory.get(ACCOUNT_STEAM_KEY)) syncSoon();
   }
-
-  /** A wheel game's card, by where it came from (a library game as it is now, when it's in `games`). */
-  function wheelCard(source, game, games) {
-    const mine = games.find((item) => item.appid === game.appid);
-    if (WHEEL_PICKERS[source]) return makeHuntCard(mine ?? game, source);
-    if (source === "wishlist") return makeWishCard(game);
-    if (source === "store") return makeStoreGameCard(game);
-    return makeFriendGameCard(game);
+  /** A game of yours opened from "What next?" (`shown`: all the games in it). */
+  function noteNextOpened(steamid, source, appid, shown) {
+    const state = siteState();
+    state.wheelSpins = (state.wheelSpins || 0) + 1;
+    memory.set(SITE_KEY, state);
+    unlockSite("wheel-of-fortune");
+    if (state.wheelSpins >= 25) unlockSite("spin-doctor");
+    noteTaken(steamid, source, appid);
+    const today = memory.get(HUNT_KEY) ?? {};
+    const opened = [...new Set([...(today.opened ?? []), appid])];
+    memory.set(HUNT_KEY, { ...today, opened });
+    if (shown.length >= 3 && shown.every((id) => opened.includes(id))) unlockSite("gambler");
   }
-
   /**
-   * The share image of a pick: the player, a few numbers, and the game as its highlight. Its achievements when
-   * they're known; for a store game (the store doesn't say how many) the games on the wheel and its price.
+   * The cheevos for what became of the games opened, checked as the library loads (hardcore, store: the old wheel's):
+   *   Fate Accepted, Last Mile, Iron Will  perfected since: any, an "Almost there" one, a "Go back to it" one
+   *   Blind Date                           one not started then, with an unlock since
+   *   Peer Pressure                        one you didn't have, now in the library
    */
-  function wheelShareCard(profile, slice, games, onWheel) {
-    const game = games.find((item) => item.appid === slice.game.appid) ?? slice.game;
-    const label = WHEEL_SOURCES.find(([id]) => id === slice.source)?.[1] ?? "";
-    const total = game.total ?? game.achievements ?? null;
-    const spins = siteState().wheelSpins || 0;
-    const subtitle = [label, total ? counted(total, "achievement") : "", game.unlocked ? `${format.completion(game.completion)} done` : ""].filter(Boolean).join(" · ");
-    const cents = Number.isFinite(game.price) ? game.price : Number.isFinite(game.eur) ? Math.round(game.eur * 100) : null;
-    const price = cents == null ? null : cents === 0 ? "Free" : `€${(cents / 100).toFixed(2)}`;
-    const numbers = total
-      ? [[format.number(total), "Achievements"], [format.number(game.unlocked ? total - game.unlocked : total), "Left to unlock"]]
-      : [[format.number(onWheel), "Games on the wheel"], ...(price ? [[price, "Price now"]] : [])];
-    return {
-      ...playerCard(profile),
-      kicker: "Spun the Cheevio wheel",
-      stats: [...numbers, [format.number(spins), spins === 1 ? "Wheel spin" : "Wheel spins"]],
-      highlight: { label: "The wheel chose", title: game.name ?? game.title ?? "", subtitle, value: "", image: game.icon || game.header || game.image || headerImage(game.appid) },
-      filename: `cheevio-wheel-${String(game.name ?? "pick").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.png`,
-    };
-  }
-
-  const BURST_COLOURS = ["#ff4d6d", "#ff758f", "#ff8fa3", "#ffb3c1", "#ffccd5", "#c9184a"];
-  const BURST_PIECES = 18;
-
-  /**
-   * Confetti for the wheel's pick: pieces flying out from the card in the wheel's pinks, then gone. Only up and
-   * to the sides (a fan of 200°), so none falls past the popup's bottom and makes it scroll.
-   */
-  function makeWheelBurst() {
-    const burst = make("span", "hunt-wheel-burst");
-    burst.setAttribute("aria-hidden", "true");
-    for (let i = 0; i < BURST_PIECES; i++) {
-      const piece = make("span", "hunt-wheel-piece");
-      piece.style.setProperty("--angle", `${(i / (BURST_PIECES - 1)) * 200 - 100 + (Math.random() - 0.5) * 8}deg`);
-      piece.style.setProperty("--distance", `${3.5 + Math.random() * 3.5}rem`);
-      piece.style.setProperty("--spin", `${Math.round(Math.random() * 540 - 270)}deg`);
-      piece.style.background = BURST_COLOURS[i % BURST_COLOURS.length];
-      piece.style.animationDelay = `${(Math.random() * 0.12).toFixed(2)}s`;
-      burst.appendChild(piece);
+  function checkNextFeats(profile, summaries) {
+    const games = new Map(summaries.map((game) => [game.appid, game]));
+    for (const pick of memory.get(WHEEL_DATA_KEY, {})?.[profile.steamid]?.taken ?? []) {
+      const game = games.get(pick.appid);
+      if (!game) continue;
+      if (pick.source === "friends") { unlockSite("peer-pressure"); continue; }
+      if (game.perfect && game.lastUnlock >= pick.at) {
+        unlockSite("fate-accepted");
+        if (pick.source === "close") unlockSite("last-mile");
+        if (pick.source === "past" || pick.hardcore) unlockSite("iron-will");
+      }
+      if (["small", "big", "store"].includes(pick.source) && game.unlocked && game.lastUnlock >= pick.at) unlockSite("blind-date");
     }
-    setTimeout(() => burst.remove(), 1600);   // (after the pieces have faded)
-    return burst;
-  }
-
-  /** A store game on the wheel: opens it (not owned: every achievement, to size it up), with its price. */
-  function makeStoreGameCard(game) {
-    const item = make("li");
-    const card = makeNavLink("hunt-card hunt-card--store", { u: player.input, app: game.appid });
-    const head = make("span", "hunt-head");
-    head.appendChild(makeImage("hunt-icon hunt-icon--wide", game.image || headerImage(game.appid)));
-    const text = make("span", "hunt-text");
-    const title = make("span", "hunt-title");
-    const tag = make("span", "hunt-tag hunt-tag--store", "Steam store");
-    tag.title = "Not in this library: a game with achievements from the Steam store, picked at random. Opens its achievements, to size it up before buying.";
-    const name = make("span", "hunt-name", game.name);
-    name.title = game.name;
-    title.append(name, tag);
-    const line = make("span", "hunt-left");
-    const price = game.price == null ? "" : game.price === 0 ? "Free" : `€${(game.price / 100).toFixed(2)}`;
-    line.append(price ? make("span", "hunt-price", price) : "Not for sale right now", game.discount ? ` −${game.discount}%` : "", " · has achievements");
-    text.append(title, line);
-    head.appendChild(text);
-    card.appendChild(head);
-    item.appendChild(card);
-    return item;
-  }
-
-  /** A friend's game on the wheel: opens it (not owned: every achievement, to size it up), with who hunted it. */
-  function makeFriendGameCard(game) {
-    const item = make("li");
-    const card = makeNavLink("hunt-card hunt-card--friend", { u: player.input, app: game.appid });
-    const head = make("span", "hunt-head");
-    head.appendChild(makeImage("hunt-icon hunt-icon--wide", game.header || headerImage(game.appid)));
-    const text = make("span", "hunt-text");
-    const title = make("span", "hunt-title");
-    const tag = make("span", "hunt-tag hunt-tag--friend", "Friend's game");
-    tag.title = "Not in this library: a friend on Cheevio has hunted it. Opens its achievements, to size it up before buying.";
-    const name = make("span", "hunt-name", game.name);
-    name.title = game.name;
-    title.append(name, tag);
-    const best = [...game.friends].sort((a, b) => b.got - a.got)[0];
-    const line = make("span", "hunt-left");
-    const faces = make("span", "hunt-friend-faces");
-    for (const friend of game.friends.slice(0, 3)) faces.appendChild(makeImage("hunt-friend-face", friend.avatar, ""));
-    const others = game.friends.length - 1;
-    line.append(faces, `${best.name}: `, make("span", "hunt-left-count", `${format.number(best.got)}/${format.number(game.total)}`),
-      best.got >= game.total ? " · perfect" : "", others ? ` · +${others} ${others === 1 ? "friend" : "friends"}` : "");
-    line.title = game.friends.map((friend) => `${friend.name}: ${friend.got}/${game.total}`).join("\n");
-    text.append(title, line);
-    head.appendChild(text);
-    card.append(head, makeProgressBar(Math.round(best.got / game.total * 1000) / 10));
-    item.appendChild(card);
-    return item;
   }
 
   /** A row in "Rarest" or "Recent": the game's icon, achievement and game name, rarity, date. */
@@ -18063,8 +16752,8 @@
     ["recent", "Recently unlocked"],
     ["played", "Recently played"],
     ["playtime", "Play time"],
-    ["togo", "Quickest to finish"],
     ["left", "Fewest left"],
+    ["togo", "Quickest to finish"],
     ["efficiency", "Time per achievement"],
     ["achievements", "Most achievements"],
     ["points", "Points left"],
@@ -18384,6 +17073,7 @@
     const game = owned;
     setTitle(`${game.name} · ${profile.name}`);
     noteRecentGame(input, profile, appid, game.name);
+    if (isMe(profile) && !(game.playtime > 0) && profile.games.some((other) => other.playtime > 0)) unlockSite("dust-collector");
     // Time Traveller: one of your own games, last played 5 or more years ago.
     if (myProfile()?.steamid === profile.steamid && game.lastPlayed > 0 && Date.now() / 1000 - game.lastPlayed >= 5 * 365 * 86400) unlockSite("time-traveller");
 
@@ -18490,6 +17180,10 @@
     const achievements = info.achievements.map((item) => ({
       ...item, achieved: false, time: 0, percent: item.percent ?? undefined,
     }));
+    if (isMe(profile)) {
+      unlockSite("window-shopping");
+      noteTaken(profile.steamid, "friends", appid);
+    }
     const header = makeGameHeader(profile, { appid, name, total: 0, unlocked: 0, completion: 0, playtime: 0 }, {
       note: achievements.length
         ? `Not in ${profile.name || "this player"}'s Steam library · ${counted(achievements.length, "achievement")}`
@@ -19010,6 +17704,10 @@
   function drawVotes(card, game, answer, perfect, voting = false, picked = answer.mine?.hard ?? 0) {
     const { count = 0, hard = 0, hours = 0 } = answer.votes ?? {};
     const mine = answer.mine ?? null;
+    if (mine) {
+      countSite("rated", game.appid, "s-tier", 5);
+      if (mine.hard === 1) unlockSite("hot-take");
+    }
     card.replaceChildren(make("h2", "hunt-card-title", "How hard is it?"));
     if (count) {
       const facts = make("div", "hunt-facts");
@@ -19200,6 +17898,7 @@
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         setPlan(game.appid, { steamid: profile.steamid, name: game.name, by: day.value, from: Math.floor(Date.now() / 1000), had: game.unlocked });
+        unlockSite("desire");
         draw();
       });
       form.append(make("p", "hunt-form-said", "When do you want it perfect?"), chips, pace, buttons);
@@ -21258,8 +19957,6 @@
 
   // --- Wrapped: a player's year in review ----------------------------------------------------------------
 
-  const MONTHS = Array.from({ length: 12 }, (_, month) =>
-    new Intl.DateTimeFormat(undefined, { month: "short" }).format(new Date(2000, month, 1)));
   const WRAPPED_TOP = 5;   // games in "Most unlocks"
 
   /** The year Wrapped opens on: this one, or last year's during January (when it's just finished). */
@@ -21342,127 +20039,6 @@
     return [...years].sort((a, b) => b - a);
   }
 
-  async function showWrapped(input, year) {
-    unlockSite("look-back");
-    const turn = routeTurn;
-    app.replaceChildren(makeLoading("Looking up the profile…"));
-    let profile;
-    try {
-      profile = await loadPlayer(input);
-    } catch (error) {
-      if (turn !== routeTurn) return;   // moved on meanwhile
-      showProfileError(error);
-      return;
-    }
-    const params = new URLSearchParams(location.search);
-    if (!params.has("wrapped") || params.get("app") || (Number(params.get("wrapped")) || wrappedYear()) !== year) return;   // moved on meanwhile
-    setTitle(`${year} Wrapped · ${profile.name}`);
-    if (!profile.public || !profile.games.length) {
-      app.replaceChildren(makeBack(), makeHiddenPage(profile, "Nothing to wrap"));
-      return;
-    }
-    if (player.checked < profile.games.length) {
-      const stillHere = () => {
-        const now = new URLSearchParams(location.search);
-        return now.has("wrapped") && !now.get("app") && (Number(now.get("wrapped")) || wrappedYear()) === year;
-      };
-      showPlayerLoading(profile, makeBack(), stillHere, () => showWrapped(input, year));
-      return;
-    }
-
-    const shareButton = makeShareButton(() => shareCardForWrapped(profile, wrappedNumbers(profile, year)));
-    shareButton.classList.add("button", "button--primary");
-    shareButton.classList.remove("player-action");
-
-    const intro = make("header", "wrapped-intro");
-    const years = make("nav", "segmented wrapped-years");
-    years.setAttribute("aria-label", "Year");
-    const status = make("div", "status");
-    const body = make("div", "wrapped");
-    app.replaceChildren(makeBack(), intro, status, body);
-
-    const render = () => {
-      const numbers = wrappedNumbers(profile, year);
-      const done = player.checked >= profile.games.length;
-
-      const kicker = make("p", "wrapped-kicker");
-      kicker.append(makeImage("wrapped-avatar", profile.avatar), `${profile.name || "Steam player"}'s year in achievements`);
-      years.replaceChildren(...wrappedYears(profile, year).map((option) => {
-        const link = makeNavLink("segmented-button", { u: player.input, wrapped: option });
-        link.textContent = String(option);
-        if (option === year) link.setAttribute("aria-current", "page");
-        return link;
-      }));
-      intro.replaceChildren(kicker, make("h1", "wrapped-title", `${year} Wrapped`), years, shareButton);
-      updateShareButton(shareButton, profile);
-      renderStatus(status, profile);
-      renderWrapped(body, numbers, done);
-    };
-    render();
-    onProgress = throttled(render);
-  }
-
-  function renderWrapped(box, numbers, done) {
-    if (!numbers.unlocks.length) {
-      box.replaceChildren(make("p", "games-empty", done
-        ? `No achievements unlocked in ${numbers.year}.`
-        : `No achievements from ${numbers.year} found yet…`));
-      return;
-    }
-
-    // The big numbers. "Achievements" and "Games perfected" show the change on the year before,
-    // once every game is checked (until then this year's count is still growing).
-    const stats = make("section", "stats stats--wrapped");
-    const tile = (value, label, note, className = "") => {
-      const item = make("div", `stat ${className}`.trim());
-      item.append(make("span", "stat-value", value), make("span", "stat-label", label));
-      if (typeof note === "string" && note) item.append(make("span", "stat-note", note));
-      else if (note) item.append(note);
-      return item;
-    };
-    const versus = (now, before) => (done ? makeYearChange(now, before, numbers.year - 1, numbers.lastYear.until) : null);
-    const achievementsTile = tile(format.number(numbers.unlocks.length), "Achievements", versus(numbers.unlocks.length, numbers.lastYear.unlocks));
-    achievementsTile.title = `Unlocked from Jan 1 to ${numbers.lastYear.until ? `today (${numbers.lastYear.until})` : "Dec 31"}, ${numbers.year}. `
-      + "The profile's calendar counts the last 52 weeks instead, so its total differs.";
-    stats.append(
-      achievementsTile,
-      tile(format.number(numbers.perfected.length), numbers.perfected.length === 1 ? "Game perfected" : "Games perfected",
-        versus(numbers.perfected.length, numbers.lastYear.perfected), "stat--perfect"),
-      tile(format.number(numbers.games.length), "Games with unlocks"),
-      tile(format.number(numbers.legendary), "Legendary unlocks", "1% of players or fewer", "stat--legendary"),
-      tile(format.number(numbers.activeDays), "Days hunting"),
-      tile(format.number(numbers.streak), numbers.streak === 1 ? "Day streak" : "Days in a row", "Longest streak"),
-    );
-
-    // Two feature cards: the rarest unlock and the game with the most.
-    const features = make("section", "wrapped-features");
-    const rarest = numbers.unlocks.filter((item) => item.percent != null).sort((a, b) => a.percent - b.percent)[0];
-    if (rarest) {
-      features.appendChild(makeWrappedFeature("Rarest unlock", rarest.game, rarest.name,
-        `${rarest.game.name} · ${format.date(rarest.time)}`, makeRarity(rarest.percent),
-        makeFramedPicture("wrapped-feature-picture", rarest.game.appid, rarest)));
-    }
-    const top = numbers.games[0];
-    features.appendChild(makeWrappedFeature("Game of the year", top.game, top.game.name,
-      `${format.number(top.count)} of your ${format.number(numbers.unlocks.length)} unlocks`, null));
-
-    box.replaceChildren(stats, features, makeWrappedMonths(numbers), makeWrappedGames(numbers));
-    if (numbers.perfected.length) box.appendChild(makeWrappedPerfected(numbers));
-
-    const bookends = make("div", "highlights");
-    const column = (title, item) => {
-      const part = make("section", "highlight");
-      const list = make("ol", "mini-list");
-      list.appendChild(makeMiniAchievement(item, true));
-      part.append(make("h2", "section-title", title), list);
-      return part;
-    };
-    bookends.append(column(`First unlock of ${numbers.year}`, numbers.unlocks[0]),
-      column("Latest unlock", numbers.unlocks[numbers.unlocks.length - 1]));
-    box.appendChild(bookends);
-    motion.unwrap(box, done);
-  }
-
   /**
    * The change on last year: "▲ 120 (+15%) vs 2025" in green, "▼ 30 (−12%) vs 2025" in red,
    * "= Same as 2025" in grey; nothing when both years are zero. `until` ("Dec 16"): this year is still
@@ -21481,83 +20057,11 @@
     return change;
   }
 
-  // picture: an achievement's framed picture, set on the corner of the game's art.
-  function makeWrappedFeature(label, game, title, subtitle, badge, picture = null) {
-    const card = makeNavLink("wrapped-feature", { u: player.input, app: game.appid });
-    const media = make("span", "wrapped-feature-media");
-    media.appendChild(makeArt("wrapped-feature-art", game.appid, game.name));
-    if (picture) media.appendChild(picture);
-    card.appendChild(media);
-    const text = make("span", "wrapped-feature-text");
-    text.append(make("span", "wrapped-feature-label", label), make("span", "wrapped-feature-title", title),
-      make("span", "wrapped-feature-sub", subtitle));
-    card.appendChild(text);
-    if (badge) {
-      badge.classList.add("wrapped-feature-badge");
-      card.appendChild(badge);
-    }
-    return card;
-  }
-
-  /** Unlocks per month as bars, the busiest one highlighted. */
-  function makeWrappedMonths(numbers) {
-    const section = make("section", "wrapped-months");
-    const most = Math.max(...numbers.months);
-    const busiest = numbers.months.indexOf(most);
-    let note = `Busiest month: ${new Intl.DateTimeFormat(undefined, { month: "long" }).format(new Date(numbers.year, busiest, 1))}`;
-    if (numbers.busiestDay) {
-      const [key, count] = numbers.busiestDay;
-      note += ` · Best day: ${format.date(new Date(`${key}T12:00:00`).getTime() / 1000)} with ${format.number(count)}`;
-    }
-    section.append(make("h2", "section-title", "Month by month"), make("p", "wrapped-note", note));
-    const chart = make("ol", "month-chart");
-    numbers.months.forEach((count, month) => {
-      const item = make("li", `month${month === busiest ? " month--busiest" : ""}`);
-      item.title = `${MONTHS[month]}: ${counted(count, "achievement")}`;
-      const bar = make("span", "month-bar");
-      bar.style.height = `${most ? Math.max(count ? 3 : 0, (count / most) * 100) : 0}%`;
-      item.append(make("span", "month-count", count ? format.number(count) : ""), make("span", "month-track"), make("span", "month-label", MONTHS[month]));
-      item.querySelector(".month-track").appendChild(bar);
-      chart.appendChild(item);
-    });
-    section.appendChild(chart);
-    return section;
-  }
-
-  /** The games with the most unlocks this year, with a bar relative to the first. */
-  function makeWrappedGames(numbers) {
-    const section = make("section", "wrapped-games");
-    section.appendChild(make("h2", "section-title", "Most unlocks"));
-    const list = make("ol", "mini-list");
-    const most = numbers.games[0]?.count || 1;
-    for (const { game, count } of numbers.games.slice(0, WRAPPED_TOP)) {
-      const row = make("li");
-      const link = makeNavLink("mini wrapped-game", { u: player.input, app: game.appid });
-      link.appendChild(makeImage("mini-icon", game.icon));
-      const text = make("span", "mini-text");
-      text.append(make("span", "mini-name", game.name), makeProgressBar((count / most) * 100, "bar--wrapped"));
-      link.append(text, make("span", "wrapped-game-count", format.number(count)));
-      row.appendChild(link);
-      list.appendChild(row);
-    }
-    section.appendChild(list);
-    return section;
-  }
-
-  function makeWrappedPerfected(numbers) {
-    const section = make("section", "wrapped-perfected");
-    section.appendChild(make("h2", "section-title", `Perfected in ${numbers.year} (${numbers.perfected.length})`));
-    const list = make("ol", "game-list");
-    list.append(...numbers.perfected.map(makeGameRow));   // each row shows when it was perfected
-    section.appendChild(list);
-    return section;
-  }
-
   function shareCardForWrapped(profile, numbers) {
     return {
       ...playerCard(profile),
       link: shareLink({ u: sharedPlayer(), wrapped: numbers.year }),
-      kicker: `${numbers.year} Wrapped · my year in achievements`,
+      kicker: `${numbers.year} Hunt · my year in achievements`,
       stats: [
         [format.number(numbers.perfected.length), numbers.perfected.length === 1 ? "Game perfected" : "Games perfected", PERFECT_GRADIENT],
         [format.number(numbers.unlocks.length), "Achievements"],
@@ -21565,46 +20069,12 @@
         [format.number(numbers.streak), numbers.streak === 1 ? "Day streak" : "Days in a row"],
       ],
       highlight: null,
-      filename: fileName(profile.name, `-${numbers.year}-wrapped`),
+      filename: fileName(profile.name, `-${numbers.year}-hunt`),
     };
-  }
-
-  // --- Player: on this day ----------------------------------------------------------------------------
-
-  /** The profile's unlocks on this month and day in past years, newest year first, and the games
-   *  perfected on this day. From the achievements loaded: every game, once the load has finished. */
-  function onThisDayNumbers(profile) {
-    const today = new Date();
-    const month = today.getMonth();
-    const day = today.getDate();
-    const year = today.getFullYear();
-    // This month and day, but a past year (this year's unlocks today are in "Recent unlocks" already).
-    const onThisDay = (seconds) => {
-      const date = new Date(seconds * 1000);
-      return date.getMonth() === month && date.getDate() === day && date.getFullYear() < year;
-    };
-    const byYear = new Map();
-    for (const item of unlockedAchievements(profile)) {
-      if (!item.time || !onThisDay(item.time)) continue;
-      const when = new Date(item.time * 1000).getFullYear();
-      const entry = byYear.get(when) ?? { year: when, unlocks: [] };
-      entry.unlocks.push(item);
-      byYear.set(when, entry);
-    }
-    const years = [...byYear.values()].sort((a, b) => b.year - a.year);
-    for (const entry of years) entry.unlocks.sort((a, b) => a.time - b.time);
-    // Games whose last missing achievement came on this day in a past year (that final unlock is in
-    // its year's list too, as in Wrapped).
-    const perfected = profile.games.map(summarize)
-      .filter((game) => game.loaded && game.perfect && game.lastUnlock && onThisDay(game.lastUnlock))
-      .sort((a, b) => b.lastUnlock - a.lastUnlock);
-    const total = years.reduce((sum, entry) => sum + entry.unlocks.length, 0);
-    return { years, perfected, total };
   }
 
   const DNA_GENRES = 3;    // a game counts for its first few genres: further down, the store's tags fit loosely
   const DNA_LEAST = 3;     // games started in a genre before it says anything
-  const DNA_SHOWN = 8;
 
   /** Of the games started in each genre, how many are perfect: [{ name, started, perfect, share }], the most finished first. */
   function completionDna(started) {
@@ -21621,111 +20091,6 @@
     return [...genres.values()].filter((entry) => entry.started >= DNA_LEAST)
       .map((entry) => ({ ...entry, share: (entry.perfect / entry.started) * 100 }))
       .sort((a, b) => b.share - a.share || b.started - a.started);
-  }
-
-  /**
-   * The genres as a DNA strand: each is a bar between the two threads, filled by the share finished. `down`: from top
-   * to bottom (narrow screens), else from left to right. Decoration: the numbers are said beside it.
-   */
-  function makeStrand(dna, down) {
-    const step = down ? 92 : 122, wide = down ? 46 : 74, middle = wide + 14, length = step * dna.length;
-    const at = (along, across) => (down ? [across, along] : [along, across]).map((n) => n.toFixed(1));
-    const thread = (side) => {
-      const points = [];
-      for (let along = 0; along <= length; along += 4) points.push(at(along, middle + side * wide * Math.sin(Math.PI * along / step)).join(" "));
-      return `M${points.join("L")}`;
-    };
-    const bar = (along, from, to, color, width) => {
-      const [x1, y1] = at(along, from), [x2, y2] = at(along, to);
-      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/>`;
-    };
-    const id = `dna-${down ? "down" : "across"}`;
-    const [endX, endY] = at(length, 0);
-    const fade = (name, from, to) => `<linearGradient id="${id}-${name}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${endX}" y2="${endY}">`
-      + `<stop stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient>`;
-    let bars = "";
-    dna.forEach((entry, i) => {
-      for (const part of [0.2, 0.35, 0.65, 0.8]) {
-        const reach = wide * Math.sin(Math.PI * part);
-        bars += bar(step * (i + part), middle - reach, middle + reach, "#2a2a2e", 2.5);
-      }
-      const along = step * (i + 0.5), from = middle - wide + 9, to = middle + wide - 9;
-      bars += bar(along, from, to, "#29292d", 13);
-      const filled = (to - from) * entry.share / 100;
-      if (filled) bars += down ? bar(along, from, from + filled, "#ff3d70", 13) : bar(along, to - filled, to, "#ff3d70", 13);
-    });
-    const [width, height] = at(length, middle * 2);
-    const strand = make("div", `dna-strand dna-strand--${down ? "down" : "across"}`);
-    strand.setAttribute("aria-hidden", "true");
-    // Only our own numbers in it.
-    strand.innerHTML = `<svg viewBox="0 0 ${width} ${height}" fill="none"><defs>${fade("light", "#f2f2f2", "#55555c")}${fade("pink", "#ff5c86", "#7a0024")}</defs>${bars}`
-      + `<path d="${thread(1)}" stroke="url(#${id}-light)" stroke-width="5"/><path d="${thread(-1)}" stroke="#070707" stroke-width="11"/>`
-      + `<path d="${thread(-1)}" stroke="url(#${id}-pink)" stroke-width="5"/></svg>`;
-    return strand;
-  }
-
-  function makeDna(dna) {
-    const section = make("section", "dna");
-    section.appendChild(make("h2", "section-title", "Completion DNA"));
-    if (!dna.length) {
-      section.appendChild(make("p", "games-empty", `Not enough games yet: it takes ${DNA_LEAST} started in one genre.`));
-      return section;
-    }
-    const best = dna[0], worst = dna[dna.length - 1];
-    const line = make("p", "dna-line");
-    if (best.perfect) {
-      line.append("Best at finishing ", make("strong", "dna-best", best.name), " games.");
-      if (worst.share < best.share) line.append(" Least likely to finish ", make("strong", "", worst.name), ".");
-    } else line.append("No perfect games in these genres yet.");
-    // The most finished, and the least one last.
-    const shown = dna.length > DNA_SHOWN ? [...dna.slice(0, DNA_SHOWN - 1), worst] : dna;
-    const list = make("ol", "dna-list");
-    for (const entry of shown) {
-      const item = make("li", "dna-genre");
-      item.append(make("span", "dna-share", `${Math.round(entry.share)}%`), make("span", "dna-name", entry.name),
-        make("span", "dna-count", `${format.number(entry.perfect)} of ${format.number(entry.started)} perfect`));
-      list.appendChild(item);
-    }
-    const box = make("div", "dna-box");
-    box.dataset.genres = shown.length;
-    box.append(makeStrand(shown, false), makeStrand(shown, true), list);
-    section.append(line, box);
-    return section;
-  }
-
-  /** Every perfect game under its year, the newest first. */
-  function makeTimeline(perfect) {
-    const section = make("section", "timeline");
-    section.appendChild(make("h2", "section-title", "Perfect games timeline"));
-    if (!perfect.length) {
-      section.appendChild(make("p", "games-empty", "No perfect games yet. The first one starts the timeline."));
-      return section;
-    }
-    const years = new Map();
-    for (const game of perfect) {
-      const year = new Date(perfectedAt(game) * 1000).getFullYear();
-      years.set(year, [...(years.get(year) ?? []), game]);
-    }
-    const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-    for (const [year, games] of years) {
-      const block = make("section", "timeline-year");
-      const head = make("h3", "timeline-head", String(year));
-      head.appendChild(make("span", "timeline-count", counted(games.length, "perfect game")));
-      const list = make("ol", "timeline-list");
-      for (const game of games) {
-        const item = make("li");
-        const link = makeNavLink("timeline-game", { u: player.input, app: game.appid });
-        const text = make("span", "timeline-text");
-        text.append(make("span", "timeline-name", game.name),
-          make("span", "timeline-when", `${day.format(new Date(perfectedAt(game) * 1000))} · ${counted(game.total, "achievement")}`));
-        link.append(makeArt("timeline-art", game.appid), text);
-        item.appendChild(link);
-        list.appendChild(item);
-      }
-      block.append(head, list);
-      section.appendChild(block);
-    }
-    return section;
   }
 
   const RECORD_NEW = 7 * DAY;       // a record set this lately is a new one
@@ -21794,74 +20159,157 @@
   // Your own records when you last looked: { steamid, at, best: { label: { value, score } } }. One beaten since is smashed.
   const RECORDS_KEY = "cheevio.records";
 
-  /** null when there's nothing yet. */
-  function makeRecords(profile, perfect) {
-    const records = personalRecords(profile, perfect);
-    if (!records.length) return null;
-    const own = myProfile()?.steamid === profile.steamid;
-    const seen = own ? memory.get(RECORDS_KEY) : null;
-    const best = seen?.steamid === profile.steamid ? seen.best : {};
-    if (own) memory.set(RECORDS_KEY, { steamid: profile.steamid, at: Math.floor(Date.now() / 1000), best: Object.fromEntries(records.map(({ label, value, score }) => [label, { value, score }])) });
-    const section = make("section", "records");
-    const list = make("ul", "record-list");
-    for (const { label, value, score, game, text, at, title } of records) {
-      const link = makeNavLink("record", { u: player.input, app: game.appid });
-      if (title) link.title = title;
-      const words = make("span", "record-words");
-      words.append(make("span", "record-label", label), make("strong", "record-value", value), make("span", "record-text", text));
-      if (at > Date.now() / 1000 - RECORD_NEW) words.appendChild(make("span", "record-new", "New record!"));
-      link.append(makeArt("record-art", game.appid), words);
-      // (Set after that look: rarities drift by themselves, and a game that failed to load may be back.)
-      const was = best[label];
-      if (was && score > was.score && value !== was.value && at > seen.at) {
-        link.classList.add("record--beaten");
-        link.dataset.was = was.value;
+  // --- Player: the Journey, all of it or one year ("2026 Hunt", &wrapped=2026) ------------------------------------------------
+
+  /** A tile of the Journey: { label, value, text, game (opens it, its art behind), kind ("big", "wide", "tall"), title }. */
+  function makeTile({ label, value, text = "", game = null, kind = "", title = "" }) {
+    const tile = game ? makeNavLink("bento", { u: player.input, app: game.appid }) : make("div", "bento");
+    if (kind) tile.classList.add(`bento--${kind}`);
+    if (title) tile.title = title;
+    if (game) tile.appendChild(makeArt("bento-art", game.appid));
+    const words = make("div", "bento-words");
+    words.append(make("span", "bento-label", label), make("strong", "bento-value record-value", value));
+    if (text) words.appendChild(typeof text === "string" ? make("span", "bento-text", text) : text);
+    tile.appendChild(words);
+    return tile;
+  }
+
+  /** Bars in a tile: [{ name, count, under (its label), year (a click opens that year) }], the biggest lit up. */
+  function makeBars(bars) {
+    const list = make("div", "bento-bars"), most = Math.max(1, ...bars.map((bar) => bar.count));
+    for (const { name, count, under, year } of bars) {
+      const column = year && count ? makeNavLink("bento-bar", { u: player.input, wrapped: year }) : make("div", "bento-bar");
+      const space = make("span", "bento-space"), fill = make("i");
+      if (year && count) column.addEventListener("click", () => unlockSite("eighty-eight"));
+      if (count === most) column.classList.add("is-most");
+      column.title = name;
+      if (column.href) column.setAttribute("aria-label", name);
+      fill.style.height = `${count ? Math.max(4, (count / most) * 100) : 0}%`;
+      space.appendChild(fill);
+      column.append(space, make("small", "", under));
+      list.appendChild(column);
+    }
+    return list;
+  }
+
+  /** Rows in a tile, each with a bar: [{ name, said, share, game }]. */
+  function makeTileRows(rows) {
+    const list = make("ul", "bento-rows");
+    for (const { name, said, share, game } of rows) {
+      const row = make("li"), title = game ? makeNavLink("bento-row-name", { u: player.input, app: game.appid }) : make("span", "bento-row-name");
+      title.textContent = name;
+      title.title = name;
+      row.append(title, make("b", "", said), makeProgressBar(share, "", true));
+      list.appendChild(row);
+    }
+    return list;
+  }
+
+  /** Of your own records, those beaten since you last looked: label → what it was. (And this look is noted.) */
+  function beatenRecords(profile, records) {
+    if (!isMe(profile)) return new Map();
+    const seen = memory.get(RECORDS_KEY), best = seen?.steamid === profile.steamid ? seen.best : {};
+    memory.set(RECORDS_KEY, { steamid: profile.steamid, at: Math.floor(Date.now() / 1000), best: Object.fromEntries(records.map(({ label, value, score }) => [label, { value, score }])) });
+    // (Set after that look: rarities drift by themselves, and a game that failed to load may be back.)
+    return new Map(records.filter(({ label, value, score, at }) => best[label] && score > best[label].score && value !== best[label].value && at > seen.at)
+      .map(({ label }) => [label, best[label].value]));
+  }
+
+  /** The tiles of the whole Journey. */
+  function journeyTiles(profile, games) {
+    const perfect = games.filter((game) => perfectedAt(game) > 0).sort((a, b) => perfectedAt(b) - perfectedAt(a));
+    const dated = unlockedAchievements(profile).filter((item) => item.time > 0);
+    const first = dated.reduce((a, b) => (b.time < a.time ? b : a));
+    const yearOf = (seconds) => new Date(seconds * 1000).getFullYear();
+    const days = new Map(), hours = Array(24).fill(0), weekdays = Array(7).fill(0);
+    for (const key of new Set(dated.map((item) => dayKey(item.time)))) days.set(Number(key.slice(0, 4)), (days.get(Number(key.slice(0, 4))) ?? 0) + 1);
+    // (Each hour with an unlock counts once, so a game that hands out hundreds at a time doesn't drown the rest.)
+    for (const hour of new Set(dated.map((item) => Math.floor(item.time / 3600)))) {
+      const at = new Date(hour * 3600000);
+      hours[at.getHours()]++;
+      weekdays[(at.getDay() + 6) % 7]++;   // (Monday first)
+    }
+    const now = new Date().getFullYear(), from = yearOf(first.time);
+    const records = personalRecords(profile, perfect), beaten = beatenRecords(profile, records);
+    const recordTile = (label) => {
+      const record = records.find((one) => one.label === label);
+      if (!record) return [];
+      const tile = makeTile({ label, value: record.value, text: record.game.name, game: record.game, title: record.title ?? record.text });
+      if (record.at > Date.now() / 1000 - RECORD_NEW) tile.querySelector(".bento-label").after(make("span", "record-new", "New record!"));
+      if (beaten.has(label)) {
+        tile.classList.add("record--beaten");
+        tile.dataset.was = beaten.get(label);
       }
-      const item = make("li");
+      return [tile];
+    };
+    const hourName = (hour) => format.time(new Date(2026, 0, 1, hour));
+    const dayName = (day, weekday) => new Intl.DateTimeFormat(undefined, { weekday }).format(new Date(2026, 0, 5 + day));   // (January 5, 2026: a Monday)
+    const genres = makeTile({ label: "Best at finishing", value: "…", kind: "tall" });
+    countLibraryValue(profile).then(() => {
+      const dna = completionDna(games.filter((game) => game.loaded && game.unlocked)).slice(0, 5);
+      if (!dna.length || !dna[0].perfect) return genres.remove();
+      genres.querySelector(".bento-value").textContent = dna[0].name;
+      genres.querySelector(".bento-words").appendChild(makeTileRows(dna.map((entry) => ({ name: entry.name, said: `${Math.round(entry.share)}%`, share: entry.share }))));
+    });
+    return [
+      makeTile({ label: `Hunting since ${format.date(first.time)}`, value: now > from ? counted(now - from, "year") : "Since this year", kind: "big",
+        text: makeBars(Array.from({ length: now - from + 1 }, (_, i) => ({ year: from + i, count: days.get(from + i) ?? 0, under: `’${String(from + i).slice(2)}`, name: `${from + i}: ${counted(days.get(from + i) ?? 0, "day")} hunted` }))) }),
+      ...recordTile("Best day"), ...recordTile("Longest streak"), ...recordTile("Rarest unlock"), ...recordTile("Fastest 100%"),
+      makeTile({ label: "Favorite hour", value: hourName(hours.indexOf(Math.max(...hours))), kind: "wide",
+        text: makeBars(hours.map((count, hour) => ({ count, under: hour % 6 ? "" : hourName(hour), name: `${hourName(hour)}: ${counted(count, "hour")} with an unlock` }))) }),
+      genres,
+      makeTile({ label: "Favorite day", value: dayName(weekdays.indexOf(Math.max(...weekdays)), "long"),
+        text: makeBars(weekdays.map((count, day) => ({ count, under: dayName(day, "narrow"), name: `${dayName(day, "long")}: ${counted(count, "hour")} with an unlock` }))) }),
+      ...recordTile("Longest road to 100%"),
+      ...(perfect.length ? [makeTile({ label: "First perfect game", value: format.date(perfectedAt(perfect.at(-1))), text: perfect.at(-1).name, game: perfect.at(-1) }),
+        makeTile({ label: "Newest perfect game", value: format.ago(perfectedAt(perfect[0])), text: perfect[0].name, game: perfect[0] })] : []),
+    ];
+  }
+
+  /** The tiles of one year. */
+  function yearTiles(numbers) {
+    const { year, unlocks, lastYear, months, activeDays, streak, busiestDay, games, perfected, legendary } = numbers;
+    const change = (now, before) => makeYearChange(now, before, year - 1, lastYear.until) ?? "";
+    const monthName = (month, long) => new Intl.DateTimeFormat(undefined, { month: long ? "long" : "short" }).format(new Date(year, month, 1));
+    const rarest = unlocks.filter((item) => item.percent != null).sort((a, b) => a.percent - b.percent)[0];
+    const [bestDay, bestCount] = busiestDay, last = unlocks.at(-1);
+    const big = makeTile({ label: `Achievements in ${year}`, value: format.number(unlocks.length), text: change(unlocks.length, lastYear.unlocks), kind: "big" });
+    big.lastChild.appendChild(makeBars(months.map((count, month) => ({ count, under: monthName(month), name: `${monthName(month, true)}: ${counted(count, "achievement")}` }))));
+    return [big,
+      makeTile({ label: perfected.length === 1 ? "Game perfected" : "Games perfected", value: format.number(perfected.length), text: change(perfected.length, lastYear.perfected) }),
+      makeTile({ label: legendary === 1 ? "Legendary unlock" : "Legendary unlocks", value: format.number(legendary), text: "1% of players or fewer" }),
+      makeTile({ label: "Longest streak", value: counted(streak, "day"), text: "Days in a row with an unlock" }),
+      makeTile({ label: "Best day", value: counted(bestCount, "unlock"), text: format.date(new Date(`${bestDay}T12:00:00`).getTime() / 1000) }),
+      makeTile({ label: "Game of the year", value: games[0].game.name, text: `${format.number(games[0].count)} of ${counted(unlocks.length, "unlock")}`, game: games[0].game, kind: "wide" }),
+      makeTile({ label: "Most unlocks", value: counted(games.length, "game"), kind: "tall",
+        text: makeTileRows(games.slice(0, WRAPPED_TOP).map(({ game, count }) => ({ name: game.name, said: format.number(count), share: (count / games[0].count) * 100, game }))) }),
+      ...(rarest ? [makeTile({ label: `Rarest unlock · ${format.percent(rarest.percent)}`, value: rarest.name, text: rarest.game.name, game: rarest.game, kind: "gold" })] : []),
+      makeTile({ label: `First unlock of ${year}`, value: unlocks[0].name, text: unlocks[0].game.name, game: unlocks[0].game }),
+      makeTile({ label: "Latest unlock", value: last.name, text: `${last.game.name} · ${format.date(last.time)}`, game: last.game }),
+      makeTile({ label: "Days hunted", value: format.number(activeDays), text: "Days with an unlock", kind: rarest ? "" : "wide" }),   // (wide: no hole where the rarest would be)
+    ];
+  }
+
+  /** "Perfected in 2026": the year's perfect games, the newest first. */
+  function makePerfectedIn(year, perfected) {
+    const section = make("section", "journey-part"), list = make("ol", "timeline-list");
+    const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+    for (const game of [...perfected].reverse()) {
+      const item = make("li"), link = makeNavLink("timeline-game", { u: player.input, app: game.appid }), text = make("span", "timeline-text");
+      text.append(make("span", "timeline-name", game.name), make("span", "timeline-when", `${day.format(new Date(perfectedAt(game) * 1000))} · ${counted(game.total, "achievement")}`));
+      link.append(makeArt("timeline-art", game.appid), text);
       item.appendChild(link);
       list.appendChild(item);
     }
-    section.append(make("h2", "section-title", "Personal records"), list);
+    section.append(make("h2", "section-title", `Perfected in ${year}`), list);
     return section;
   }
 
-  /** When they hunt, by hour and by day of the week, on this device's clock: each hour with an unlock counts once, so a game
-   *  that hands out hundreds at a time doesn't drown the rest. null with fewer than 20. */
-  function makeHuntClock(profile) {
-    const times = [...new Set(unlockedAchievements(profile).filter((item) => item.time).map((item) => Math.floor(item.time / 3600)))].map((hour) => new Date(hour * 3600000));
-    if (times.length < 20) return null;
-    const hours = Array(24).fill(0), days = Array(7).fill(0);
-    for (const time of times) { hours[time.getHours()]++; days[(time.getDay() + 6) % 7]++; }   // (Monday first)
-    const hourName = (hour) => format.time(new Date(2026, 0, 1, hour));
-    const dayName = (day, weekday) => new Intl.DateTimeFormat(undefined, { weekday }).format(new Date(2026, 0, 5 + day));   // (January 5, 2026: a Monday)
-    const most = (counts) => counts.indexOf(Math.max(...counts));
-    const section = make("section", "clock");
-    const line = make("p", "dna-line");
-    line.append("Hunts most around ", make("strong", "dna-best", hourName(most(hours))), ", and on a ", make("strong", "dna-best", dayName(most(days), "long")), ".");
-    const chart = (title, counts, name, label) => {
-      const box = make("div", "clock-chart");
-      const bars = make("ol", "clock-bars");
-      counts.forEach((count, i) => {
-        const bar = make("li", `clock-bar${i === most(counts) ? " clock-bar--most" : ""}`);
-        const fill = make("span", "clock-fill");
-        fill.style.height = `${(count / Math.max(...counts)) * 100}%`;
-        bar.title = `${name(i)}: ${counted(count, "hour")} with an unlock`;
-        bar.append(fill, make("span", "sr-only", bar.title), make("span", "clock-label", label(i)));
-        bars.appendChild(bar);
-      });
-      box.append(make("h3", "clock-title", title), bars);
-      return box;
-    };
-    const box = make("div", "clock-box");
-    box.append(chart("Hour of the day", hours, hourName, (hour) => (hour % 6 ? "" : hourName(hour))), chart("Day of the week", days, (day) => dayName(day, "long"), (day) => dayName(day, "short")));
-    section.append(make("h2", "section-title", "Hunting clock"), line, box);
-    return section;
-  }
-
-  /** ?u=…&journey: the personal records, the completion DNA and the timeline. */
-  async function showJourney(input) {
+  /** ?u=…&journey: the whole Journey; &wrapped=2026: that year of it. */
+  async function showJourney(input, year = 0) {
+    if (year) unlockSite("look-back");
     const turn = routeTurn;
-    app.replaceChildren(makeLoading("Looking up the profile…"));
+    if (player.input !== input || !player.profile) app.replaceChildren(makeLoading("Looking up the profile…"));
     let profile;
     try {
       profile = await loadPlayer(input);
@@ -21870,110 +20318,47 @@
       return;
     }
     if (turn !== routeTurn) return;   // moved on meanwhile
-    setTitle(`Journey · ${profile.name || "Steam player"}`);
+    const name = profile.name || "Steam player";
+    setTitle(year ? `${year} Hunt · ${name}` : `Journey · ${name}`);
     if (!profile.public || !profile.games.length) {
       app.replaceChildren(makeBack(), makeHiddenPage(profile, "No journey to show"));
       return;
     }
     if (player.checked < profile.games.length) {
-      showPlayerLoading(profile, makeBack(), () => turn === routeTurn, () => showJourney(input));
+      showPlayerLoading(profile, makeBack(), () => turn === routeTurn, () => showJourney(input, year));
       return;
     }
-    const games = profile.games.map(summarize);
-    const perfect = games.filter((game) => perfectedAt(game) > 0).sort((a, b) => perfectedAt(b) - perfectedAt(a));
-    const started = games.filter((game) => game.loaded && game.unlocked);
-    const status = make("div", "status");
-    const dna = make("section", "dna");
-    dna.append(make("h2", "section-title", "Completion DNA"), makeLoading("Asking the Steam store about the games…"));
-    const records = makeRecords(profile, perfect);
-    const clock = makeHuntClock(profile);
-    app.replaceChildren(makeBack(), make("h1", "journey-title", `${profile.name || "Steam player"}'s journey`), status, ...(records ? [records] : []), ...(clock ? [clock] : []), dna, makeTimeline(perfect));
-    if (records) {
-      countUp(records);
-      records.querySelectorAll(".record--beaten").forEach((card, i) => motion.smash(card, 900 + 700 * i));
+    const head = make("div", "journey-head"), status = make("div", "status"), years = make("nav", "segmented journey-years"), tiles = make("div", "bentos");
+    head.appendChild(make("h1", "journey-title", year ? `${name}'s ${year} Hunt` : `${name}'s journey`));
+    years.setAttribute("aria-label", "Year");
+    for (const one of [0, ...wrappedYears(profile, year || wrappedYear())]) {
+      const link = makeNavLink("segmented-button", one ? { u: player.input, wrapped: one } : { u: player.input, journey: "" });
+      link.textContent = one ? String(one) : "All time";
+      if (one === year) link.setAttribute("aria-current", "page");
+      if (one) link.addEventListener("click", () => unlockSite("eighty-eight"));
+      years.appendChild(link);
     }
+    app.replaceChildren(makeBack(), head, years, status);
     renderStatus(status, profile);
-    await countLibraryValue(profile);
-    if (turn !== routeTurn) return;
-    if (started.some((game) => storeFacts.has(game.appid))) dna.replaceWith(makeDna(completionDna(started)));
-    else dna.lastChild.replaceWith(make("p", "games-empty", "Couldn't reach the Steam store. Try again later."));
-  }
-
-  async function showOnThisDay(input) {
-    const turn = routeTurn;
-    app.replaceChildren(makeLoading("Looking up the profile…"));
-    let profile;
-    try {
-      profile = await loadPlayer(input);
-    } catch (error) {
-      if (turn !== routeTurn) return;   // moved on meanwhile
-      showProfileError(error);
+    const here = years.querySelector("[aria-current]");
+    years.scrollLeft = here.offsetLeft - years.offsetLeft - (years.clientWidth - here.offsetWidth) / 2;   // (phones: the row slides)
+    if (!year) {
+      if (!unlockedAchievements(profile).some((item) => item.time > 0)) return app.appendChild(make("p", "games-empty", "No achievements with a date yet."));
+      tiles.append(...journeyTiles(profile, profile.games.map(summarize)));
+      app.appendChild(tiles);
+      tiles.querySelectorAll(".record--beaten").forEach((card, i) => motion.smash(card, 900 + 700 * i));
       return;
     }
-    const params = new URLSearchParams(location.search);
-    if (!params.has("on-this-day") || params.get("app")) return;   // moved on meanwhile
-    setTitle(`On this day · ${profile.name || "Steam player"}`);
-    if (!profile.public || !profile.games.length) {
-      app.replaceChildren(makeBack(), makeHiddenPage(profile, "Nothing to look back on"));
-      return;
-    }
-    if (player.checked < profile.games.length) {
-      // Every game checked first: a day only means something once the whole library is in (as Wrapped).
-      const stillHere = () => {
-        const now = new URLSearchParams(location.search);
-        return now.has("on-this-day") && !now.get("app");
-      };
-      showPlayerLoading(profile, makeBack(), stillHere, () => showOnThisDay(input));
-      return;
-    }
-
-    const when = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric" }).format(new Date());
-    const numbers = onThisDayNumbers(profile);
-    const intro = make("header", "onthisday-intro");
-    intro.appendChild(make("h1", "section-title", `On this day · ${when}`));
-    const status = make("div", "status");
-    const body = make("div", "onthisday");
-    app.replaceChildren(makeBack(), intro, status, body);
-    renderStatus(status, profile);
-
-    if (!numbers.total && !numbers.perfected.length) {
-      body.appendChild(makeEmpty("sleep", "A quiet day", `Nothing unlocked on ${when} in past years. Today could be the first.`,
-        "Pick a game to play", () => go({ u: player.input, library: "" })));
-      return;
-    }
-
-    // The big numbers.
-    const stats = make("section", "stats stats--onthisday");
-    const tile = (value, label) => {
-      const item = make("div", "stat");
-      item.append(make("span", "stat-value", value), make("span", "stat-label", label));
-      return item;
-    };
-    stats.append(
-      tile(format.number(numbers.total), numbers.total === 1 ? "Unlock on this day" : "Unlocks on this day"),
-      tile(format.number(numbers.years.length), numbers.years.length === 1 ? "Year with unlocks" : "Years with unlocks"),
-      tile(format.number(numbers.perfected.length), numbers.perfected.length === 1 ? "Game perfected that day" : "Games perfected that day"),
-    );
-    body.appendChild(stats);
-
-    // One section per year, newest first.
-    for (const entry of numbers.years) {
-      const section = make("section", "onthisday-year");
-      section.appendChild(make("h2", "section-title", `${entry.year} · ${counted(entry.unlocks.length, "unlock")}`));
-      const list = make("ol", "mini-list");
-      for (const item of entry.unlocks) list.appendChild(makeMiniAchievement(item, false));
-      section.appendChild(list);
-      body.appendChild(section);
-    }
-
-    if (numbers.perfected.length) {
-      const section = make("section", "onthisday-perfected");
-      section.appendChild(make("h2", "section-title", `Perfected on this day (${format.number(numbers.perfected.length)})`));
-      const list = make("ol", "game-list");
-      list.append(...numbers.perfected.map(makeGameRow));
-      section.appendChild(list);
-      body.appendChild(section);
-    }
+    const numbers = wrappedNumbers(profile, year);
+    if (!numbers.unlocks.length) return app.appendChild(make("p", "games-empty", `No achievements unlocked in ${year}.`));
+    const shareButton = makeShareButton(() => shareCardForWrapped(profile, numbers));
+    shareButton.classList.add("button", "button--primary");
+    shareButton.classList.remove("player-action");
+    updateShareButton(shareButton, profile);
+    head.appendChild(shareButton);
+    tiles.append(...yearTiles(numbers));
+    app.append(tiles, ...(numbers.perfected.length ? [makePerfectedIn(year, numbers.perfected)] : []));
+    motion.unwrap(tiles, true);
   }
 
   // --- Start --------------------------------------------------------------------------------------------

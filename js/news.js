@@ -5,6 +5,10 @@
 
 window.cheevio.news = [
   ["2026-12-29", [
+    ["New", "What next?", "One row on your profile picks your next games: the ones you're closest to perfecting, a quick one, and an old one to go back to. It takes the place of Closest to perfect, Hunt next and the wheel.", "mine:"],
+    ["Better", "Your Journey on one screen", "Your years, records, favorite hour and day, and what you finish best, all as tiles. Pick a year to see that year's Hunt (it was called Wrapped).", "mine:journey"],
+    ["Better", "How it works", "The features and the Hunt Score are on one page now.", "?features"],
+    ["Better", "Fewer pages", "The Shelf and the Tier list are gone. Every cheevo that needed them, or the wheel, has a new way to unlock.", "?achievements"],
     ["Fixed", "Accounts no longer mix", "When another account signs in on the same browser, it starts with only its own things.", "?account"],
     ["Fixed", "My stats is really yours", "Signed in with a verified Steam profile, My stats always opens that one, whoever has the ♡ in this browser.", "mine:"],
     ["Better", "Verified profiles are taken", "A profile verified by its owner can no longer get a ♡ from someone else.", "./"],
@@ -88,7 +92,7 @@ window.cheevio.news = [
   ]],
   ["2026-12-23", [
     ["New", "Play", "Guess the game, a new one every day, and Higher or lower.", "?play"],
-    ["New", "Shelf, Tier list and Time machine", "Your games on a shelf, ranked by you, or by the year they came out.", "mine:library"],
+    ["New", "Shelf, Tier list and Time machine", "Your games on a shelf, ranked by you, or by the year they came out.", "mine:journey"],
     ["New", "Journey", "Every perfect game by year, and what kinds of games you finish.", "mine:journey"],
     ["New", "Find an achievement", "Type its name in the search box at the top.", ""],
     ["New", "Soft sounds", "Quiet clicks and pops. They're off until you turn them on.", "?settings"],

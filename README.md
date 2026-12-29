@@ -21,7 +21,7 @@
 - **Scoreboards:** everyone, your country, your Steam friends or Cheevio's Steam group.
 - **Friends:** follow other hunters, see what they unlock and say GG.
 - **Weekly challenge:** a new goal every Monday.
-- **Wrapped:** your year in achievements, ready to share.
+- **Journey:** your whole hunt on one screen, and every year's Hunt, ready to share.
 - **Cheevos:** Cheevio's own achievements, many of them hidden.
 
 <table>

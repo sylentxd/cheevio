@@ -590,13 +590,13 @@
     if (shown.has(key)) return;
     shown.add(key);
     if (reduced.matches || !whole) return;
-    const rarest = box.querySelector(".wrapped-feature:has(.rarity)");
-    const others = [...box.querySelectorAll(".wrapped-feature")].filter((card) => card !== rarest);
+    const rarest = box.querySelector(".bento--gold");
+    const others = [...box.children].filter((card) => card !== rarest);
     let delay = 400;
-    for (const card of [...box.querySelectorAll(".stats--wrapped > .stat"), ...others]) {
+    for (const card of others) {
       card.animate([{ transform: "translateY(-90px)", opacity: 0, easing: "cubic-bezier(.6, 0, 1, .8)" }, { transform: "none", opacity: 1, offset: 0.5, easing: "ease-out" },
         { transform: "translateY(-9px)", offset: 0.68, easing: "ease-in" }, { transform: "none", offset: 0.84 }, { transform: "none" }], { duration: 620, delay, fill: "backwards" });
-      delay += 330;
+      delay += 130;
     }
     if (!rarest) return;
     delay += 700;
