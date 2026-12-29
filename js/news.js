@@ -5,6 +5,7 @@
 
 window.cheevio.news = [
   ["2026-12-29", [
+    ["Fixed", "Accounts no longer mix", "When another account signs in on the same browser, it starts with only its own things.", "?account"],
     ["Fixed", "My stats is really yours", "Signed in with a verified Steam profile, My stats always opens that one, whoever has the ♡ in this browser.", "mine:"],
     ["Better", "Verified profiles are taken", "A profile verified by its owner can no longer get a ♡ from someone else.", "./"],
   ]],

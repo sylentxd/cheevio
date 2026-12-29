@@ -3143,6 +3143,7 @@
         if (Object.keys(companionNotes).length >= 10) unlockSite("dear-diary");
         if (companionStars >= 10) unlockSite("target-acquired");
         for (const id of companion?.feats ?? []) if (featById.has(id)) unlockSite(id);
+        startClean(kept.account?.hunter);
         noteAccount(kept.account);
         useAccountHunter(kept.account?.hunter);
         // New Phone, Who Dis?: the account brought cheevos this device didn't have (earned on another one).
@@ -3173,6 +3174,18 @@
       return false;
     }).finally(() => { syncing = null; });
     return syncing;
+  }
+
+  /**
+   * Another account than the one this browser last synced with: what's kept here is that one's, and mustn't be merged
+   * into this one. Only the sign-in and what belongs to the device stay. A guest's things (no account yet) do go along.
+   */
+  const SYNCED_AS_KEY = "cheevio.syncedAs";   // the account (its hunter id) this browser's things belong to
+  function startClean(hunter) {
+    if (!hunter) return;
+    const was = memory.get(SYNCED_AS_KEY);
+    if (was && was !== hunter) clearKeys([...SIGN_IN_KEYS, "cheevio.vip", FREE_KEY, "cheevio.vips", "cheevio.sideSlim", "cheevio.appCompact", "cheevio.appSideCollapsed", "cheevio.stored"]);
+    memory.set(SYNCED_AS_KEY, hunter);
   }
 
   /** Rarity counts the account once (not each device): this browser reports under the account's id from now on. */
@@ -4817,6 +4830,7 @@
           words("Deleting the account deletes what it kept, not what's in this browser.")),
         section("Sign out", row(
           action("Sign out", false, async () => {
+            await syncAccount();   // (the last changes too: another account signing in here clears them)
             await api.account("logout").catch(() => api.forgetSession());
             noteAccount(null);
             redraw();
@@ -10923,11 +10937,15 @@
    * session and the account's name stay (Settings' "Clear everything"); without it, the sign-in goes too.
    */
   async function clearBrowser({ keepSignIn = false } = {}) {
-    const stay = new Set(keepSignIn ? ["cheevio.session", ACCOUNT_NAME_KEY, ACCOUNT_STEAM_KEY, ACCOUNT_FACE_KEY] : []);
-    try {
-      for (const key of Object.keys(localStorage)) if (key.startsWith("cheevio.") && !stay.has(key)) localStorage.removeItem(key);
-    } catch { /* storage unavailable: nothing to clear */ }
+    clearKeys(keepSignIn ? [...SIGN_IN_KEYS, SYNCED_AS_KEY] : []);
     await store.clear();
+  }
+  const SIGN_IN_KEYS = ["cheevio.session", ACCOUNT_NAME_KEY, ACCOUNT_STEAM_KEY, ACCOUNT_FACE_KEY];
+  /** localStorage's cheevio.*, gone but for `stay`. */
+  function clearKeys(stay) {
+    try {
+      for (const key of Object.keys(localStorage)) if (key.startsWith("cheevio.") && !stay.includes(key)) localStorage.removeItem(key);
+    } catch { /* storage unavailable: nothing to clear */ }
   }
 
   /**
@@ -15285,7 +15303,8 @@
   /** A profile verified by its Cheevio account can't get the ♡ (its owner signs in instead). Whether it's one; says so with `tell`. */
   async function isTaken(steamid, tell = false) {
     const taken = Boolean((await cheevioOwner(steamid))?.account);
-    if (taken && tell) showNoteBar("This profile is verified, so it can't get a ♡. Is it yours? Sign in.");
+    if (taken && tell && api.signedIn()) showNoteBar("This profile is verified, so it can't get a ♡.");
+    else if (taken && tell) showNoteBar("This profile is verified, so it can't get a ♡. Is it yours?", "Sign in", openSignIn);
     return taken;
   }
 
