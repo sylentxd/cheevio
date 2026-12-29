@@ -2871,6 +2871,7 @@
     } else body.appendChild(makeLoading());
     const choose = makeNavLink("bell-settings", { settings: "" });
     choose.textContent = "Choose";
+    choose.addEventListener("click", () => { settingsGroup = "Notifications"; });
     choose.title = "Choose which notifications you get";
     const top = make("div", "bell-panel-top");
     top.append(make("h2", "social-card-title", "Notifications"), choose);
@@ -5575,7 +5576,7 @@
     const copy = make("button", "button button--small button--primary", "Copy invite link");
     copy.type = "button";
     copy.addEventListener("click", async () => {
-      copy.textContent = await navigator.clipboard.writeText(pageLink({ p: profile.name, invite: "" })).then(() => "Copied!", () => "Couldn't copy");
+      copy.textContent = await navigator.clipboard.writeText(shareLink({ p: profile.name, invite: "" })).then(() => "Copied!", () => "Couldn't copy");
       setTimeout(() => { copy.textContent = "Copy invite link"; }, 1800);
     });
     box.append(icon, words, copy);
@@ -5793,7 +5794,7 @@
     const share = make("button", "button button--small", "Copy link");
     share.type = "button";
     share.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(`${location.origin}${location.pathname}?${new URLSearchParams({ p: profile.name })}`).catch(() => {});
+      await navigator.clipboard.writeText(shareLink({ p: profile.name })).catch(() => {});
       share.textContent = "Copied!";
     });
     actions.appendChild(share);
@@ -10942,6 +10943,8 @@
     ["reactions", "GGs and emojis", "Someone reacts to an unlock or a message of yours."],
     ["help", "Help and chats", "A friend offers to help, writes to you in a help chat, or thanks you."],
   ];
+  let settingsGroup = "Looks";
+  const SETTING_GROUPS = { "How it feels": "Looks", "Easier to use": "Looks", "Pop-ups": "Notifications", Notifications: "Notifications", "The app": "Looks" };
   function showSettings() {
     setTitle("Settings");
     const page = make("article", "privacy settings-page");
@@ -10958,8 +10961,27 @@
       const list = make("div", "settings-list");
       list.append(...rows);
       box.appendChild(list);
+      const group = SETTING_GROUPS[title] ?? "Account";
+      box.dataset.group = group;
+      box.hidden = group !== settingsGroup;
       page.appendChild(box);
     };
+    // Three groups, one shown at a time.
+    const groups = make("div", "segmented settings-groups");
+    groups.setAttribute("role", "group");
+    groups.setAttribute("aria-label", "Settings");
+    for (const name of ["Looks", "Notifications", "Account"]) {
+      const it = make("button", "segmented-button", name);
+      it.type = "button";
+      it.setAttribute("aria-pressed", String(name === settingsGroup));
+      it.addEventListener("click", () => {
+        settingsGroup = name;
+        for (const other of groups.children) other.setAttribute("aria-pressed", String(other === it));
+        for (const box of page.querySelectorAll("[data-group]")) box.hidden = box.dataset.group !== name;
+      });
+      groups.appendChild(it);
+    }
+    page.appendChild(groups);
     /** One setting: its name and what it is now, then its control. */
     const row = (name, note, ...controls) => {
       const line = make("div", "settings-row");
@@ -10988,16 +11010,6 @@
     sounds.checked = sound.on();
     sounds.setAttribute("aria-label", "Soft sounds");
     sounds.addEventListener("change", () => { setSetting(sound.KEY, sounds.checked ? "on" : "off"); if (sounds.checked) sound.play("on"); });
-    const flames = make("input", "settings-switch");
-    flames.type = "checkbox";
-    flames.checked = flameLife.on();
-    flames.setAttribute("aria-label", "The flame");
-    flames.addEventListener("change", () => { setSetting(flameLife.KEY, flames.checked ? "on" : "off"); if (!flames.checked) { flameLife.away(); unlockSite("extinguished"); } });
-    const skies = make("input", "settings-switch");
-    skies.type = "checkbox";
-    skies.checked = memory.get("cheevio.sky") !== "off";
-    skies.setAttribute("aria-label", "Sky and seasons");
-    skies.addEventListener("change", () => { setSetting("cheevio.sky", skies.checked ? "on" : "off"); window.cheevio.sky?.apply(); });
     const shareAsk = make("input", "settings-switch");
     shareAsk.type = "checkbox";
     shareAsk.checked = memory.get(SHARE_ASK_KEY) !== "off";
@@ -11005,12 +11017,32 @@
     shareAsk.addEventListener("change", () => setSetting(SHARE_ASK_KEY, shareAsk.checked ? "on" : "off"));
     const orders = [LIST_KEY, GAME_SORT_KEY, FEATS_FILTER_KEY, FEATS_SORT_KEY];
     const changed = orders.some((key) => memory.get(key) != null);
-    section("Display",
+    // Lively or Calm: the flame, the sky and the movement together.
+    const mood = make("div", "segmented mood");
+    mood.setAttribute("role", "group");
+    mood.setAttribute("aria-label", "Lively or Calm");
+    const moods = [["Lively", false], ["Calm", true]].map(([name, calm]) => {
+      const it = make("button", "segmented-button", name);
+      it.type = "button";
+      it.addEventListener("click", () => {
+        setSetting("cheevio.calm", calm ? "on" : "off");
+        setSetting(flameLife.KEY, calm ? "off" : "on");
+        setSetting("cheevio.sky", calm ? "off" : "on");
+        if (calm) { flameLife.away(); unlockSite("extinguished"); }
+        window.cheevioComfort?.apply(); window.cheevio.sky?.apply();
+        drawMood();
+      });
+      mood.appendChild(it);
+      return [it, calm];
+    });
+    const drawMood = () => { const calm = memory.get("cheevio.calm") === "on"; for (const [it, is] of moods) it.setAttribute("aria-pressed", String(is === calm)); };
+    drawMood();
+    section("Pop-ups",
       row("Cheevo pop-ups", "A pop-up when you unlock one of Cheevio's own achievements.", toasts),
+      row("Show your friends?", "After a new 100%, one line on your profile offers a picture to share.", shareAsk));
+    section("How it feels",
+      row("Lively or Calm", "Lively: the flame, the sky, the seasons and moving pages. Calm: none of that, just the page.", mood),
       row("Soft sounds", "Quiet clicks and pops as you use Cheevio.", sounds),
-      row("The flame", "The flame from the logo drops by now and then: it naps in the corner, waits along, and celebrates with you. Off: it stays away.", flames),
-      ...(appBridge ? [] : [row("Sky and seasons", "A soft sky behind the pages for your time of day, with petals, fireflies or leaves in their season. Off: plain black.", skies)]),
-      row("Show your friends?", "After a new 100%, one line on your profile offers a picture to share.", shareAsk),
       row("Filters and orders", changed ? "How you sorted and filtered the games list, a game's achievements and the cheevos page."
         : "All as they come: nothing changed yet.",
       button("Reset", () => { for (const key of orders) setSetting(key, null); redraw(); }, { disabled: !changed })));
@@ -11040,7 +11072,6 @@
     const bookmarkRow = row("Button for Steam pages", "Drag it to your browser's bookmarks bar. On someone's Steam profile, one click opens them on Cheevio.", bookmark);
     bookmarkRow.classList.add("settings-row--drag");
     section("Easier to use",
-      row("Less movement", "No sliding, bouncing or falling snow. Pages simply change.", comfortSwitch("cheevio.calm", "Less movement")),
       row("Colorblind mode", "Colors that are easier to tell apart, and a shape for each rarity: ★ ◆ ▲ ■ ○", comfortSwitch("cheevio.colorblind", "Colorblind mode")),
       row("Clock", "How times are written.", choice("cheevio.clock", "Clock", [["", "As my device"], ["24", "24-hour (19:47)"], ["12", "12-hour (7:47 PM)"]])),
       row("Start page", "What opens when you come to Cheevio.", choice("cheevio.start", "Start page", [["", "Home"], ["mine", "My stats"]])),
@@ -14468,7 +14499,7 @@
     // Your own profile (the heart) gets "Challenge a friend": a link to it with an empty vs=, which opens
     // with the compare form ready, so the friend only types their own profile.
     const own = myProfile()?.steamid === profile.steamid;
-    const challenge = own && makeCopyLink(() => `${location.origin}${location.pathname}?${new URLSearchParams({ u: profile.steamid, vs: "" })}`,
+    const challenge = own && makeCopyLink(() => shareLink({ u: profile.steamid, vs: "" }),
       "Challenge a friend", "Copies a link for a friend: it opens your profile ready to compare, so they only type their own",
       "Challenge link copied: send it to a friend");
     if (challenge) {
@@ -15448,7 +15479,7 @@
   // --- Share image ------------------------------------------------------------------------------------
 
   /** "Copy link": puts a link to this player's Cheevio page (or `address()`) on the clipboard, and says so for a moment. */
-  function makeCopyLink(address = () => `${location.origin}${location.pathname}?${new URLSearchParams({ u: player.input })}`,
+  function makeCopyLink(address = () => shareLink({ u: sharedPlayer() }),
     text = "Copy link", hint = "Copy a link to this page", copied = "Copied!") {
     const button = make("button", "player-action player-action--copy");
     button.type = "button";
@@ -15528,8 +15559,13 @@
   const PERFECT_GRADIENT = ["#aa0030", "#ff5c86"];
 
   const pageLink = (params) => `${location.origin}${location.pathname}?${new URLSearchParams(params)}`;
+  /** A link to send to someone: through the helper (worker/share.js), so a chat shows who it's about; people land on pageLink's page. */
+  const HELPER = String(window.CHEEVIO_API || "").replace(/\/+$/, "");
+  const shareLink = (params) => (HELPER && location.hostname === "cheevio.sylent.eu" ? `${HELPER}/s?${new URLSearchParams(params)}` : pageLink(params));
+  /** The open profile's Steam ID for such a link (the helper knows nobody by a custom name), or what was typed. */
+  const sharedPlayer = () => player.profile?.steamid ?? player.input;
   const playerCard = (profile) => ({
-    link: pageLink({ u: player.input }),
+    link: shareLink({ u: sharedPlayer() }),
     name: profile.name,
     avatar: profile.avatar,
     level: profile.level,
@@ -18136,7 +18172,10 @@
         .map(([name, count]) => Object.assign(make("option", "", `${name} (${format.number(count)})`), { value: name })));
       genre.value = genrePicked;
     }
-    controls.append(filterGroup, search, genre, sort, looks, sizes);
+    const clear = make("button", "button button--small games-clear", "✕ Clear filters");
+    clear.type = "button";
+    clear.addEventListener("click", showAll);
+    controls.append(filterGroup, search, genre, sort, looks, sizes, clear);
     head.append(title, controls);
     const list = make("ol", "game-list");
     showLook();
@@ -18160,6 +18199,7 @@
 
     function render(summaries) {
       latest = summaries;
+      clear.hidden = settings.filter === "all" && !genrePicked && !settings.search;
       const games = summaries.filter((game) => game.loaded && game.total);
       // Only games with achievements are listed: said so when that's fewer than the header's count.
       const without = summaries.filter((game) => game.loaded && !game.total).length;
@@ -18403,8 +18443,8 @@
 
   /** The chain link at the end of an achievement's row: copies a link that opens this game at it. */
   function makeAchievementLink(item) {
-    const button = makeCopyLink(() => `${location.origin}${location.pathname}?${new URLSearchParams({ u: player.input,
-      app: new URLSearchParams(location.search).get("app"), ach: item.id })}`, "Copy link", "Copy a link to this achievement");
+    const button = makeCopyLink(() => shareLink({ u: sharedPlayer(),
+      app: new URLSearchParams(location.search).get("app"), ach: item.id }), "Copy link", "Copy a link to this achievement");
     button.className = "achievement-link";
     button.querySelector("span").classList.add("achievement-link-text");
     button.querySelector("span").setAttribute("role", "status");
@@ -18587,7 +18627,7 @@
       playtime: game.playtime ? format.playtime(game.playtime) : "—",
       score: format.number(points.total),
       date: lastUnlock ? format.date(lastUnlock) : format.date(Math.floor(Date.now() / 1000)),
-      link: pageLink({ u: player.input, app: game.appid }),
+      link: shareLink({ u: sharedPlayer(), app: game.appid }),
       filename: `cheevio-certificate-${game.appid}-${new Date().toISOString().slice(0, 10)}.png`,
     });
   }
@@ -21497,7 +21537,7 @@
   function shareCardForWrapped(profile, numbers) {
     return {
       ...playerCard(profile),
-      link: pageLink({ u: player.input, wrapped: numbers.year }),
+      link: shareLink({ u: sharedPlayer(), wrapped: numbers.year }),
       kicker: `${numbers.year} Wrapped · my year in achievements`,
       stats: [
         [format.number(numbers.perfected.length), numbers.perfected.length === 1 ? "Game perfected" : "Games perfected", PERFECT_GRADIENT],

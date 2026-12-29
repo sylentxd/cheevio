@@ -800,6 +800,11 @@ export const socialMethods = {
     if (number) return this.sql.exec("SELECT * FROM accounts WHERE number = ?", Number(number)).toArray()[0] ?? null;
     return this.byName(name);
   },
+  /** A shared link's preview (cheevio.js: sharedWho): { name, steamid }, the Steam profile only when everyone may see it; or null. */
+  shareCard(name) {
+    const row = this.findAccount(name);
+    return row ? { name: row.name, steamid: row.steamid && this.seesSteam(row, null) ? row.steamid : "" } : null;
+  },
   /** The ids of `me`'s friends (`me`: this request's own row, so they're looked up once a request). */
   friendIds(me) {
     const sets = this.friendSets ??= new WeakMap();
