@@ -6262,3 +6262,10 @@ main .game-list--covers { grid-template-columns: repeat(auto-fill, minmax(12.5re
 .invite-count { margin: 0.25rem 0 0; color: var(--perfect); font-size: 0.82rem; font-weight: 600; }
 .social-badge--party { color: #4ade80; border-color: rgba(74, 222, 128, 0.45); font-weight: 600; }
 .social-badge--party svg { width: 1em; height: 1em; }
+
+/* Settings in three groups, one shown at a time; Lively or Calm (js/app.js: showSettings). The games list's "Clear filters". */
+.settings-page [data-group][hidden], .games-clear[hidden] { display: none; }
+.settings-groups { display: flex; justify-content: center; margin: 0 0 1.8rem; }
+.settings-groups .segmented-button { padding: 0.55rem 1.3rem; font-size: 0.95rem; }
+.mood { flex: none; flex-wrap: nowrap; }
+.settings-groups [aria-pressed="true"], .mood [aria-pressed="true"] { border-color: #ff5c86; background: rgba(255, 92, 134, 0.13); }

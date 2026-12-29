@@ -39,6 +39,10 @@
            (TURNSTILE_VERIFY), and the visitor's day record notes it for the rest of the UTC day.
            Nothing of either check is kept in the browser: the visitor can't skip them by editing anything.
 
+     GET /s?u=<steamid> | ?p=<Cheevio name>   (and the site's app, ach, wrapped, vs, invite)
+       200 a small HTML page (share.js): that person's preview for a chat, and on to the same address on the site
+           for people. The one answer that isn't only for Cheevio's own pages. Never asks Steam.
+
      GET /vips
        200 { "ids": [steamid] }   the Friends of Cheevio (VIPs given in the owner's panel), for their flair.
      GET /vips/list | /vips/add?profile= | /vips/remove?steamid=   the owner's page (?admin): only from the
@@ -264,6 +268,7 @@ import { accountRequest, ACCOUNT_STRICT } from "./accounts.js";
 import { OWNER_STEAMID, OWNER_ACCOUNT } from "./social.js";
 import { FEAT_IDS } from "./feat-ids.js";
 import { trouble, flushTroubles } from "./problems.js";
+import { sharePage, sharePreview, shareTarget } from "./share.js";
 export { Accounts } from "./accounts.js";
 
 const STEAM_API = "https://api.steampowered.com";
@@ -435,6 +440,8 @@ export default {
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const url = new URL(request.url);
+    // A shared link (share.js): opened by chats and by people, from anywhere, so before the check on who's asking.
+    if (url.pathname === "/s" && ["GET", "HEAD"].includes(request.method)) return shared(request, url, env, ctx);
     // GET only, but for the accounts' POSTs (accounts.js).
     if (request.method !== "GET" && !(request.method === "POST" && url.pathname.startsWith("/account/"))) {
       return reply({ error: "Only GET is supported." }, 405, cors);
@@ -610,6 +617,51 @@ export default {
     return response;
   },
 };
+
+// --- /s: shared links -------------------------------------------------------------------------------
+
+const SHARE_SECONDS = 600;   // how long a preview's facts are kept (someone who hides is gone from new ones after this)
+
+/**
+ * A shared link's page (share.js): who it's about for the chat, and on to the site for people. Whatever goes wrong,
+ * or past the limit per minute, it still sends people on, with the general preview.
+ */
+async function shared(request, url, env, ctx) {
+  let who = null;
+  try {
+    const visitor = network(request.headers.get("CF-Connecting-IP") ?? "unknown");
+    if ((blocked.get(visitor) ?? 0) <= Date.now() && await allowed(env.RATE_LIMIT, `all:${visitor}`, LIMITS.all)) {
+      who = await sharedWho(url.searchParams, env, ctx);
+    }
+  } catch (error) {
+    trouble("shared link:", error);
+  }
+  return sharePage(shareTarget(url.searchParams), url.href, sharePreview(who, url.searchParams.has("p") && url.searchParams.has("invite")));
+}
+
+/** Who a shared link is about: { name, avatar, totals } or { name }; null: nobody we may show. Never asks Steam. */
+async function sharedWho(params, env, ctx) {
+  const steamid = params.get("u") ?? "";
+  if (/^7656\d{13}$/.test(steamid)) return sharedSteam(steamid, env, ctx);
+  const name = (params.get("p") ?? "").trim().slice(0, 40);
+  if (!name || !env.ACCOUNTS) return null;
+  const account = (await cached(ctx, `share/p/${encodeURIComponent(name.toLowerCase())}`, async () =>
+    ({ who: await env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts")).shareCard(name) }), SHARE_SECONDS)).who;
+  if (!account) return null;
+  // (Their Steam side only when they show it to everyone: a chat is no friend of theirs.)
+  const steam = account.steamid ? await sharedSteam(account.steamid, env, ctx) : null;
+  return { ...steam, name: account.name };
+}
+
+/** A Steam profile's name, photo and totals, as kept; null when it's hidden, private as far as we know, or not counted yet. */
+async function sharedSteam(steamid, env, ctx) {
+  if ((await cacheGet(`summary/${steamid}`))?.public === false) return null;
+  return (await cached(ctx, `share/u/${steamid}`, async () => {
+    const card = await board(env, (it) => it.shareCard(steamid));
+    if (!card || !env.ACHIEVEMENTS) return { who: null };
+    return { who: { ...card, totals: (await achievementStore(env, steamid).summary(0)).totals } };
+  }, SHARE_SECONDS)).who;
+}
 
 /** The answer for one request that passed the limits. */
 async function answer(request, url, env, ctx, cors, { free, visitor, exempt, vip, ownerIp, keysUsed, grace, usage }) {
@@ -2699,6 +2751,12 @@ export class Scoreboard extends DurableObject {
         score: row?.score ?? null, rank, perfects };
     }
     return out;
+  }
+
+  /** A shared link's preview: { name, avatar }, or null for a player who isn't on the boards others see (hidden, veiled, not counted). */
+  shareCard(steamid) {
+    return this.sql.exec(`SELECT name, avatar FROM players WHERE steamid = ? AND rules = ? AND score IS NOT NULL
+      AND ${SHOWN} AND steamid NOT IN (SELECT steamid FROM hidden)`, steamid, SCORE_RULES).toArray()[0] ?? null;
   }
 
   /** The hunters who finished one game first (the /fastest endpoint): [{ steamid, name, avatar, at }] (at: when
