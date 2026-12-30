@@ -189,7 +189,8 @@ html .topbar :is(.topbar-menu-link,.news-pill) svg{width:1.25rem;height:1.25rem;
 .friends-button,.friends-box{display:none}
 @media(min-width:1061px){
 .friends-button:not([hidden]){position:fixed;top:.72rem;right:calc(var(--pill,8rem) + 4rem);display:grid;place-items:center;width:2.3rem;height:2.3rem;padding:0;border:0;border-radius:50%;background:none;color:var(--text-soft);cursor:pointer}.friends-button:is(:hover,:focus-visible,[aria-expanded="true"]){background:rgba(255,255,255,.08);color:#fff}.friends-button svg{width:1.25rem;height:1.25rem}
-.friends-button .friends-count{position:absolute;top:-.1rem;right:-.15rem}
+/* (a green dot; how many is said when you point at the button) */
+.friends-button .friends-count{position:absolute;top:.3rem;right:.25rem;width:.5rem;min-width:0;height:.5rem;padding:0;font-size:0;box-shadow:0 0 0 2.5px #0b0b0c}
 }
 .friends-count{min-width:1.05rem;height:1.05rem;box-sizing:border-box;padding:0 .25rem;border-radius:999px;background:#16a34a;color:#fff;font-size:.66rem;font-weight:600;line-height:1.05rem;text-align:center}.friends-count[hidden]{display:none}
 @media(min-width:1061px){

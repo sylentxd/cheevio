@@ -4,6 +4,9 @@
    New lines go at the top and old ones are never taken out: what a visitor has seen is remembered as how many there were. */
 
 window.cheevio.news = [
+  ["2026-12-30", [
+    ["Better", "A calmer Friends button", "A green dot shows that friends are online. Point at the button to see how many.", "./"],
+  ]],
   ["2026-12-29", [
     ["New", "What next?", "One row on your profile picks your next games: the ones you're closest to perfecting, a quick one, and an old one to go back to. It takes the place of Closest to perfect, Hunt next and the wheel.", "mine:"],
     ["Better", "Your Journey on one screen", "Your years, records, favorite hour and day, and what you finish best, all as tiles. Pick a year to see that year's Hunt (it was called Wrapped).", "mine:journey"],
