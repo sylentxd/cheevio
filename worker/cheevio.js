@@ -2004,6 +2004,7 @@ const GROUP = "cheevio";
 const GROUP_PAGES = 10;           // its member list comes 1,000 a page: at most this many pages read
 const CIRCLE_SECONDS = 3600;      // the group's members are kept for an hour (no key: a new member shows soon)
 const GROUP_RETRY_SECONDS = 300;  // Steam refused the list: the saved one is used, and Steam asked again after this
+const GROUP_OLD_SECONDS = 86400;   // refused, and the saved list is older than this: only then a problem for the owner
 const FRIENDS_SECONDS = 3600;     // a friends list (with the key) is kept for an hour
 
 /** A board of only some players: someone's Steam friends (`among=friends&of=`), or the group's members. */
@@ -2051,6 +2052,7 @@ function friendIds(steamid, env, ctx) {
  * The members of Cheevio's Steam group: { ids }, from its public member list (no key). Steam often
  * refuses that list to Cloudflare's servers (HTTP 429), so the last list that came is kept in the
  * scoreboard and answered while Steam says no (Steam is asked again after GROUP_RETRY_SECONDS).
+ * That's a problem for the owner only once the saved list is older than GROUP_OLD_SECONDS.
  */
 async function groupIds(env, ctx) {
   const key = `group/${GROUP}`;
@@ -2073,7 +2075,9 @@ async function groupIds(env, ctx) {
   } catch (error) {
     const saved = await board().savedGroup().catch(() => null);
     if (!saved?.length) throw error;
-    trouble(`${error.message}: the saved list instead`);
+    const at = await board().setting("group-at").catch(() => null);   // (null: saved before the time was kept)
+    const age = at ? Math.floor(Date.now() / 1000) - at : Infinity;
+    if (age > GROUP_OLD_SECONDS) trouble(`${error.message}: the saved list instead, ${at ? `${Math.floor(age / 3600)} hours old` : "age not known"}`);
     ctx.waitUntil(cachePut(key, { ids: saved }, GROUP_RETRY_SECONDS));
     return { ids: saved };
   }
@@ -2632,6 +2636,7 @@ export class Scoreboard extends DurableObject {
       if (fresh) this.setSetting("group-newest", { steamid: fresh, at: Math.floor(Date.now() / 1000) });
     }
     this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('group', ?)", JSON.stringify(ids));
+    this.setSetting("group-at", Math.floor(Date.now() / 1000));
   }
 
   /** Put up the site notice, or take it down (null). */
