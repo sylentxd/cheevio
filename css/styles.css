@@ -3603,25 +3603,8 @@ html.switched-off body > *:not(.off-note) { animation: switch-off 0.55s ease-in 
 .playing-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
 .playing-card:hover, .playing-card:focus-visible { border-color: rgba(9, 188, 138, 0.6); }
 .playing-when { color: var(--text-muted); font-size: 0.875rem; }
-/* The hours played lately, on the picture's top left. */
-.playing-hours {
-  position: absolute;
-  top: 0.4rem;
-  left: 0.4rem;
-  padding: 0.12rem 0.45rem;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 999px;
-  background: rgba(5, 5, 7, 0.8);
-  color: #fff;
-  font-size: 0.72rem;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  text-shadow: 0 1px 2px #000;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 3px 10px rgba(0, 0, 0, 0.7);
-}
+/* The hours played lately, or why it's next: a small line over the name. */
+.playing-hours { color: var(--text-muted); font-size: 0.75rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .playing-bar { position: absolute; inset: auto 0 0 0; height: 4px; background: rgba(0, 0, 0, 0.55); }
 .playing-bar::after { content: ""; display: block; width: var(--done, 0%); height: 100%; background: var(--progress-gradient); }
 .playing-bar--perfect::after { background: var(--perfect-gradient); }
@@ -5733,3 +5716,16 @@ main .game-list--covers { grid-template-columns: repeat(auto-fill, minmax(12.5re
 .settings-groups .segmented-button { padding: 0.55rem 1.3rem; font-size: 0.95rem; }
 .mood { flex: none; flex-wrap: nowrap; }
 .settings-groups [aria-pressed="true"], .mood [aria-pressed="true"] { border-color: #ff5c86; background: rgba(255, 92, 134, 0.13); }
+
+/* A star on the days a game was perfected (js/app.js: renderCalendar). */
+.calendar-day--perfect { position: relative; }
+.calendar-day--perfect::after { content: ""; position: absolute; inset: 14%; background: #fff; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+  -webkit-mask: var(--star) center / contain no-repeat; mask: var(--star) center / contain no-repeat;
+  --star: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M10 .8l2.8 6 6.5.8-4.8 4.5 1.3 6.5L10 15.4l-5.8 3.2 1.3-6.5L.7 7.600l6.500-.8z"/></svg>'); }
+@container (max-width: 760px) { .calendar-day--perfect::after { inset: -8%; } }
+.calendar-star { color: #fff; }
+.calendar-star-text { margin-right: auto; }
+
+/* How a row's score compares to the table's best (js/app.js: makeBoard). */
+.board-row { position: relative; }
+.board-row::after { content: ""; position: absolute; left: 0; bottom: 0; width: var(--share, 0%); height: 2px; border-radius: 0 2px 2px 0; background: var(--perfect-gradient); pointer-events: none; }

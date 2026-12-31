@@ -14263,7 +14263,7 @@
       renderPlaying(playing, profile, summaries);
       renderSpotlight(spotlight, summaries);
       renderHighlights(highlights, profile);
-      renderCalendar(calendar, profile);
+      renderCalendar(calendar, profile, summaries);
       renderStarred(starred, profile, summaries);
       renderRounds(rounds, profile, summaries);
       next.render(summaries);
@@ -16270,7 +16270,7 @@
   const CALENDAR_LEVELS = [1, 3, 6, 11];   // unlocks a day from which a square gets brighter
 
   /** The past year, a square a day coloured by unlocks (weeks run Monday to Sunday), with streaks. */
-  function renderCalendar(box, profile) {
+  function renderCalendar(box, profile, summaries) {
     const days = new Map();
     for (const item of unlockedAchievements(profile)) {
       if (!item.time) continue;
@@ -16278,6 +16278,12 @@
       days.set(key, (days.get(key) ?? 0) + 1);
     }
     if (!days.size) return box.replaceChildren();
+    const perfected = new Map();   // dayKey → the games perfected that day: a star
+    for (const game of summaries) {
+      if (!perfectedAt(game)) continue;
+      const key = dayKey(perfectedAt(game));
+      perfected.set(key, [...(perfected.get(key) ?? []), game.name]);
+    }
 
     const today = new Date();
     today.setHours(12, 0, 0, 0);
@@ -16299,6 +16305,8 @@
       const cell = make(count ? "button" : "span", `calendar-day calendar-day--${level}`);
       if (count) { cell.type = "button"; cell.tabIndex = -1; cell.dataset.day = keyOf(date); }
       cell.title = `${count ? format.number(count) : "No"} ${count === 1 ? "achievement" : "achievements"} · ${dayFormat.format(date)}`;
+      const finished = perfected.get(keyOf(date));
+      if (finished) { cell.classList.add("calendar-day--perfect"); cell.title += ` · Perfected ${finished.join(", ")}`; }
       if (count) cell.setAttribute("aria-label", cell.title);
       grid.appendChild(cell);
       unlocks += count;
@@ -16341,6 +16349,7 @@
     scroll.appendChild(inner);
     const legend = make("p", "calendar-legend");
     legend.setAttribute("aria-hidden", "true");
+    if (perfected.size) legend.append(make("span", "calendar-star", "★"), make("span", "calendar-star-text", "Perfect game"));
     legend.append("Less", ...[0, 1, 2, 3, 4].map((level) => make("span", `calendar-day calendar-day--${level}`)), "More");
     const picked = make("div", "calendar-picked");
     box.replaceChildren(make("h2", "section-title", "Hunting calendar"), facts, scroll, legend, picked);
@@ -16368,10 +16377,9 @@
       const card = makeNavLink("spotlight-card playing-card", { u: player.input, app: game.appid });
       const art = make("div", "spotlight-art");
       art.appendChild(makeArt("spotlight-image", game.appid));
-      // The hours played in the last two weeks, on the picture: the card's headline number.
+      // The hours played in the last two weeks, over the name: on the picture it hid the game's logo.
       const hours = make("span", "playing-hours", format.playtime(game.recent));
       hours.title = "Played in the last 2 weeks";
-      art.appendChild(hours);
       if (known) {
         if (summary.perfect) art.appendChild(makePerfectStar());
         const bar = make("span", `playing-bar${summary.perfect ? " playing-bar--perfect" : ""}`);
@@ -16384,7 +16392,7 @@
         : make("span", "playing-done playing-done--unknown", summary?.loaded ? (achievementsHidden(profile, player.progress) ? "Achievements hidden" : "No achievements")
           : player.failed.has(game.appid) ? "Couldn't load" : "");
       if (!known && !summary?.loaded && !player.failed.has(game.appid)) showLoading(done);
-      text.append(make("span", "spotlight-name", game.name), done);
+      text.append(hours, make("span", "spotlight-name", game.name), done);
       if (known) text.appendChild(make("span", "spotlight-facts", `${format.number(summary.unlocked)}/${format.number(summary.total)} achievements`));
       card.append(art, text);
       item.appendChild(card);
@@ -16637,8 +16645,8 @@
         const item = make("li"), card = makeNavLink("spotlight-card playing-card", { u: player.input, app: game.appid });
         const art = make("div", "spotlight-art"), bar = make("span", "playing-bar"), text = make("div", "spotlight-text");
         bar.style.setProperty("--done", `${Math.min(100, game.completion)}%`);
-        art.append(makeArt("spotlight-image", game.appid), make("span", "playing-hours", label), bar);
-        text.append(make("span", "spotlight-name", game.name), make("span", "playing-done", `${format.number(game.total - game.unlocked)} left`),
+        art.append(makeArt("spotlight-image", game.appid), bar);
+        text.append(make("span", "playing-hours", label), make("span", "spotlight-name", game.name), make("span", "playing-done", `${format.number(game.total - game.unlocked)} left`),
           make("span", "spotlight-facts", game.unlocked ? `${format.completion(game.completion)} complete` : "Not started"));
         card.append(art, text);
         if (own) card.addEventListener("click", () => noteNextOpened(steamid, kind, game.appid, shown));
@@ -19479,6 +19487,11 @@
       if (near[0].rank > players.length + 1) table.appendChild(make("p", "board-gap", "⋯"));
       table.appendChild(own);
     }
+    // A thin line under each row, as long as its score next to the table's best.
+    const best = Math.max(0, ...players.slice(list.start - 1).map(kind.value), ...near.map(kind.value));
+    [...players.slice(list.start - 1), ...near].forEach((entry, i) => {
+      if (best) table.querySelectorAll(".board-row")[i].style.setProperty("--share", `${(kind.value(entry) / best * 100).toFixed(2)}%`);
+    });
     const board = make("div", "board");
     if (podium.children.length) board.appendChild(podium);
     if (list.children.length || near.length) board.appendChild(table);

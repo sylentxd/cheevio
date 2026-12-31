@@ -16,6 +16,22 @@
   for (const name of ["dawn", "day", "dusk", "night"]) { const layer = document.createElement("i"); layer.className = `sky-${name}`; sky.append(layer); }
   sky.append(canvas);
   document.body.prepend(sky);
+  /** Where the words are, in the window: the page's column; on the main page only the welcome (the rest is empty). Nothing flies there. */
+  let words = { left: 0, right: 0, top: 0, bottom: 0 };
+  let welcome = null;
+  function findWords() {
+    const home = document.body.classList.contains("is-home") && document.querySelector("main .hero");
+    if (home && home !== welcome) watch.observe(welcome = home);   // (it can grow without the page growing)
+    const box = (home || document.querySelector("main")).getBoundingClientRect(), edge = 16;
+    words = { left: box.left - edge, right: box.right + edge, top: home ? box.top - edge : -1000, bottom: home ? box.bottom + edge : 100000 };
+    for (const [side, at] of Object.entries(words)) document.documentElement.style.setProperty(`--clear-${side}`, `${Math.round(at)}px`);
+  }
+  const overWords = (x, y) => x > words.left && x < words.right && y > words.top && y < words.bottom;
+  const watch = new ResizeObserver(findWords);
+  watch.observe(document.querySelector("main"));
+  watch.observe(document.body);   // (the side menu opens or closes: the column moves)
+  addEventListener("scroll", () => { if (document.body.classList.contains("is-home")) findWords(); }, { passive: true });
+  new MutationObserver(findWords).observe(document.body, { attributeFilter: ["class"] });
   const FRAME = 33;   // ms between drawings: slow things need no more
 
   const between = (low, high) => low + Math.random() * (high - low);
@@ -37,7 +53,7 @@
     ink.clearRect(0, 0, wide, high);
     if (sky.dataset.phase === "night" && !document.documentElement.classList.contains("christmas")) {   // (snow looks like stars already)
       ink.fillStyle = "#dfe6ff";
-      for (const star of stars) { ink.globalAlpha = 0.28 + 0.22 * Math.sin(now / 1400 + star.at); ink.beginPath(); ink.arc(star.x, star.y, star.size, 0, 6.28); ink.fill(); }
+      for (const star of stars) { if (overWords(star.x, star.y)) continue; ink.globalAlpha = 0.28 + 0.22 * Math.sin(now / 1400 + star.at); ink.beginPath(); ink.arc(star.x, star.y, star.size, 0, 6.28); ink.fill(); }
     }
     if (sky.dataset.phase === "night") {   // the moon: a thin one, on the right
       const r = wide < 700 ? 11 : 17, x = wide * 0.93, y = wide < 700 ? 88 : 175;
@@ -45,8 +61,10 @@
     }
     for (const one of bits) {
       one.at += step;
+      const hidden = overWords(one.x, one.y);
       if (season === "summer") {
         one.x += Math.cos(one.at * 0.5 + one.angle) * 14 * step; one.y += Math.sin(one.at * 0.7) * 12 * step;
+        if (hidden) continue;
         const glow = Math.max(0, Math.sin(one.at * 1.1 + one.angle));
         const halo = ink.createRadialGradient(one.x, one.y, 0, one.x, one.y, one.size * 9);
         halo.addColorStop(0, one.color); halo.addColorStop(1, "transparent");
@@ -57,6 +75,7 @@
       }
       one.y += one.fall * step; one.angle += one.turn * step;
       if (one.y > high + 20) Object.assign(one, bit(false));
+      if (hidden) continue;
       ink.save(); ink.translate(one.x + Math.sin(one.at) * one.sway, one.y); ink.rotate(one.angle); ink.scale(1, 0.55 + 0.45 * Math.abs(Math.sin(one.at * 0.9)));
       ink.globalAlpha = season === "spring" ? 0.6 : 0.7; ink.fillStyle = one.color; ink.beginPath();
       const s = one.size;

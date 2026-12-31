@@ -14,11 +14,20 @@ html.christmas body { background: transparent; }  /* let the snow show through *
 
 /* The three snow layers. Each is a fixed sheet one tile taller than the screen
    that slides down by exactly one tile and starts again, so it never jumps. */
-html.christmas::before,
-html.christmas::after,
-html.christmas body::before {
-  content: "";
-  position: fixed;
+html:not(.christmas) .snow { display: none; }
+/* No flakes behind words: js/sky.js says where those are (--clear-*). The snow is outside that box, left and right of it, or
+   over and under it. Not known yet: everywhere. */
+.snow {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
+  --soft: 28px;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--clear-left, 100vw) - var(--soft)), transparent var(--clear-left, 100vw), transparent var(--clear-right, 100vw), #000 calc(var(--clear-right, 100vw) + var(--soft))),
+    linear-gradient(#000 calc(var(--clear-top, 0px) - var(--soft)), transparent var(--clear-top, 0px), transparent var(--clear-bottom, 0px), #000 calc(var(--clear-bottom, 0px) + var(--soft)));
+  mask-image: linear-gradient(90deg, #000 calc(var(--clear-left, 100vw) - var(--soft)), transparent var(--clear-left, 100vw), transparent var(--clear-right, 100vw), #000 calc(var(--clear-right, 100vw) + var(--soft))),
+    linear-gradient(#000 calc(var(--clear-top, 0px) - var(--soft)), transparent var(--clear-top, 0px), transparent var(--clear-bottom, 0px), #000 calc(var(--clear-bottom, 0px) + var(--soft)));
+  mask-composite: add;
+}
+.snow i {
+  position: absolute;
   left: calc(var(--tile) / -24);   /* a little wider than the screen: the sway never shows an edge */
   right: calc(var(--tile) / -24);
   z-index: -1;
@@ -28,7 +37,7 @@ html.christmas body::before {
   animation: christmas-snow linear infinite;
 }
 
-html.christmas::before {               /* far: many tiny flakes, slowest */
+html.christmas .snow-far {               /* far: many tiny flakes, slowest */
   --tile: 320px;
   top: calc(-1 * var(--tile));
   bottom: 0;
@@ -37,7 +46,7 @@ html.christmas::before {               /* far: many tiny flakes, slowest */
   animation-duration: 38s;
 }
 
-html.christmas body::before {          /* middle */
+html.christmas .snow-mid {          /* middle */
   --tile: 440px;
   top: calc(-1 * var(--tile));
   bottom: 0;
@@ -47,7 +56,7 @@ html.christmas body::before {          /* middle */
   opacity: 0.9;
 }
 
-html.christmas::after {                /* near: few bigger flakes, fastest */
+html.christmas .snow-near {                /* near: few bigger flakes, fastest */
   --tile: 600px;
   top: calc(-1 * var(--tile));
   bottom: 0;
@@ -107,7 +116,5 @@ html.christmas .site-notice { margin-top: 2rem; }
 
 /* No falling snow for people who asked for less motion: the flakes stay still. */
 @media (prefers-reduced-motion: reduce) {
-  html.christmas::before,
-  html.christmas::after,
-  html.christmas body::before { animation: none; }
+  .snow i { animation: none; }
 }

@@ -4,6 +4,12 @@
    New lines go at the top and old ones are never taken out: what a visitor has seen is remembered as how many there were. */
 
 window.cheevio.news = [
+  ["2026-12-31", [
+    ["New", "Stars on the calendar", "Days when you perfected a game have a star. Point at one to see which game.", "mine:"],
+    ["New", "How far apart the scores are", "On the Scoreboard, a thin line under each hunter shows how their score compares to the best one in the list.", "?board"],
+    ["Better", "Game pictures without labels", "The hours played and \"Almost there\" are now over the game's name, not on its picture.", "mine:"],
+    ["Better", "Easier to read", "The snow, the stars and the falling leaves no longer pass behind the words.", "./"],
+  ]],
   ["2026-12-30", [
     ["Better", "A calmer Friends button", "A green dot shows that friends are online. Point at the button to see how many.", "./"],
   ]],
