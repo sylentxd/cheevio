@@ -61,7 +61,7 @@
   const CLAIM_MIN = 5;                          // cheevos before the first one
   const CLAIM_EVERY_MS = 3 * 24 * 3600 * 1000;  // and at most this often, only once there are more than last time
   const GROUP_URL = "https://steamcommunity.com/groups/cheevio";
-  const NEWS_KEY = "cheevio.news";   // how many lines of news.js were there when you last looked (older ones are never taken out)
+  const NEWS_KEY = "cheevio.newsSeen";   // how many things news.js had when you last looked (older ones are never taken out)
   const newsCount = news.reduce((sum, [, lines]) => sum + lines.length, 0);
   try {
     if (!Object.keys(localStorage).some((key) => key.startsWith("cheevio."))) {
@@ -304,7 +304,7 @@
   }
 
   /** The lines of What's new not seen yet: how many. (Never looked: the latest day's.) */
-  const newsUnseen = () => Math.max(0, newsCount - (memory.get(NEWS_KEY) ?? newsCount - news[0][1].length));
+  const newsUnseen = () => Math.max(0, newsCount - (memory.get(NEWS_KEY) ?? newsCount - news.find(([, things]) => things.length)[1].length));
   /** The dot on the links to it, in the menu, the footer and the app's sidebar. */
   function renderNewsDot() {
     const unseen = newsUnseen() > 0;
@@ -11898,7 +11898,16 @@
     start();
   }
 
-  /** ?news: what changed on Cheevio, by day. Opening it is having seen it. */
+  const NEWS_ICONS = {
+    chat: '<path d="M4 5h16v11H9l-5 4Z"/>', photo: '<path d="M4 8h4l1.5-2.5h5L16 8h4v11H4Z"/><circle cx="12" cy="13" r="3.2"/>',
+    star: '<path d="M12 4l2.5 5.2 5.7.7-4.2 3.9 1.1 5.7L12 16.7 6.9 19.5 8 13.8 3.8 9.9l5.7-.7Z"/>', next: '<path d="M5 12h13M13 6l6 6-6 6"/>',
+    bars: '<path d="M4 19V9M10 19V5M16 19v-7M21 19H3"/>', invite: '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/>',
+    people: '<circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 6.5a3 3 0 0 1 0 5.5M17.5 14.5a5.5 5.5 0 0 1 3.5 4.5"/>',
+    play: '<path d="M7 7h10a5 5 0 0 1 4.9 6l-.6 3a2.5 2.5 0 0 1-4.3 1.2L15 15H9l-2 2.2A2.5 2.5 0 0 1 2.7 16l-.6-3A5 5 0 0 1 7 7Z"/><path d="M8 10v3M6.5 11.5h3M15.5 11.5h.01"/>',
+    eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.8"/>',
+    look: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M9 5v14"/>', fire: '<path d="M12 3c.5 3 4 4.5 4 8a4 4 0 0 1-8 0c0-1.5.8-2.5 1.6-3.2"/><path d="M5 20h14"/>',
+  };
+  /** ?news: what's new on Cheevio, by day, in a few words. Opening it is having seen it. */
   function showNews() {
     setTitle("What's new");
     let unseen = newsUnseen();
@@ -11906,29 +11915,25 @@
     renderNewsDot();
     const mine = myProfile();
     const page = make("article", "news");
-    page.append(make("h1", "news-title", "What's new"), make("p", "news-lead", "The latest changes on Cheevio, newest first."));
-    const dayFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long", year: "numeric" });
-    for (const [day, lines] of news) {
-      const block = make("section", `news-day${unseen > 0 ? " news-day--new" : ""}`);
+    page.appendChild(make("h1", "news-title", "What's new"));
+    const dayFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long" });
+    for (const [day, things, small] of news) {
+      const fresh = things.length > 0 && unseen > 0;
+      const block = make("section", `news-day${fresh ? " news-day--new" : ""}`), list = make("div", "news-list");
       const head = make("h2", "news-date", dayFormat.format(new Date(`${day}T12:00:00`)));
-      if (unseen > 0) head.appendChild(make("span", "news-fresh", "New for you"));
-      const list = make("ul", "news-list");
-      for (const [kind, name, about, where] of lines) {
-        const item = make("li", `news-item${unseen-- > 0 ? " news-item--new" : ""}`);
-        const words = make("div", "news-words");
-        words.append(make("strong", "", name), make("span", "", about));
-        item.append(make("span", `news-kind news-kind--${kind.toLowerCase()}`, kind), words);
+      if (fresh) head.appendChild(make("span", "sr-only", ", new for you"));
+      unseen -= things.length;
+      for (const [icon, name, about, where] of things) {
         const own = where.startsWith("mine:") && where.slice(5);
-        const to = own === false ? where && Object.fromEntries(new URL(where, location.href).searchParams)
+        const to = own === false ? Object.fromEntries(new URL(where, location.href).searchParams)
           : mine && { u: mine.input, ...(own ? { [own]: "" } : {}) };   // (no ♡ profile: no link)
-        if (to) {
-          const link = makeNavLink("news-open", to);
-          link.textContent = "Open →";
-          link.setAttribute("aria-label", `Open: ${name}`);
-          item.appendChild(link);
-        }
+        const item = to ? makeNavLink("news-item", to) : make("div", "news-item"), words = make("span", "news-words");
+        item.innerHTML = whyIcon(NEWS_ICONS[icon]);   // our own SVG
+        words.append(make("strong", "", name), make("span", "", about));
+        item.appendChild(words);
         list.appendChild(item);
       }
+      if (small) list.appendChild(make("p", "news-small", things.length ? "+ small fixes" : "Small fixes"));
       block.append(head, list);
       page.appendChild(block);
     }

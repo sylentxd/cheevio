@@ -37,7 +37,7 @@ This freedom is the main thing Cheevio should do better than other achievement s
 - Static HTML, CSS and JavaScript on GitHub Pages, with no build framework. A Cloudflare Worker (`worker/`) talks to Steam.
 - The Content Security Policy in `index.html` limits which scripts, styles, fonts and data sources can load.
 - Steam lookups are limited each day. Do not add needless calls.
-- Every visible change gets a plain-words line at the top of `js/news.js`. Old lines are never removed.
+- `js/news.js` (What's new) has only what people will notice and use: a few plain words each, 3 a day at most. The rest counts as "small fixes". Old things are never removed.
 
 Terms:
 
