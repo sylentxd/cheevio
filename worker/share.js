@@ -1,7 +1,7 @@
 /* Cheevio: share.js — links that show who they're about when pasted in a chat (GET /s, see cheevio.js).
 
    The site is one page for everyone (GitHub Pages), so a chat that looks at ?u=… always finds the same general
-   preview. A shared link goes through here instead: a tiny page with that person's name, numbers and Steam photo for
+   preview. A shared link goes through here instead: a tiny page with that person's name, numbers and photo for
    the chat to read, which sends people straight on to the same address on the site. The same page for everyone: no
    guessing who's a chat and who's a person. Only what Cheevio has kept already: Steam is never asked. */
 

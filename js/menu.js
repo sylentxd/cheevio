@@ -131,7 +131,7 @@
       const row = el("li", "side-friend"), link = el("a", "side-person"), name = String(person.name), ring = el("span", "side-friend-ring");
       const letter = () => el("span", "side-person-face", name.replace(/^Hunter #/, "").charAt(0).toUpperCase() || "?");
       let art = letter();
-      if (person.avatar) { art = el("img", "side-person-face"); art.alt = ""; art.addEventListener("error", () => art.replaceWith(letter()), { once: true }); art.src = person.avatar; }
+      if (person.photo || person.avatar) { art = el("img", "side-person-face"); art.alt = ""; art.addEventListener("error", () => art.replaceWith(letter()), { once: true }); art.src = person.photo ? api.photo(person.photo) : person.avatar; }
       ring.append(art);
       link.href = hunterPage(name); link.dataset.nav = "";
       link.append(ring, el("span", "side-game-name", name));

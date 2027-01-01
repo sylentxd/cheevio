@@ -143,7 +143,7 @@ const CHAT_A_DAY = 300;       // messages by one account
 const NOTES_MAX = 50;         // the owner's private notes on one account
 // The owner's backup: these tables, without the columns that could open an account (and never the sessions, passkeys or
 // wrong tries). A part is at most BACKUP_ROWS rows, or about BACKUP_BYTES.
-// (Not the help chats: nobody but the two reads those, unless one is reported.)
+// (Not the help chats: nobody but the two reads those, unless one is reported. Nor the profile photos.)
 const BACKUP_TABLES = ["accounts", "old_names", "hunter_numbers", "follows", "friends", "comments", "mentions", "reports", "reactions",
   "comment_reactions", "blocks", "help", "help_offers", "helped", "thanks", "hunt_votes", "hunt_missable", "hunt_marks", "owner_notes", "warnings", "account_notes", "bin", "binned", "my_words", "admin_log", "active_days", "switched_off"];
 const BACKUP_SECRET = /pass|recover|token|secret|^(?:failed|locked_until|usage|steam_code|steam_pending)$/i;
@@ -153,7 +153,7 @@ const BACKUP_STEP = 1e12;     // a part's number: its table × this, plus the la
 // What a frozen account (adminFreeze) can still do, past the public looks: look around, take its own things back, and
 // choose who sees it. Not its sign-ins, its name or its deletion: it may be frozen because someone else has it.
 const FROZEN_CAN = ["me", "save", "passkeys", "devices", "export", "logout", "friends", "here", "feed", "buddies", "my-games", "alerts", "alerts-mute",
-  "online", "steam-show", "board-hide", "unfollow", "friend-remove", "block", "unblock", "comment-delete", "ach-comment-delete", "help-remove", "chat", "chat-report"];
+  "online", "steam-show", "board-hide", "unfollow", "friend-remove", "block", "unblock", "comment-delete", "ach-comment-delete", "help-remove", "chat", "chat-report", "photo-remove"];
 export const SHOWCASE = 6;
 // The banner colours an account can pick (js/app.js: BANNERS has the colours themselves).
 const BANNERS = ["crimson", "ember", "gold", "forest", "teal", "ocean", "violet", "plum", "slate", "midnight", "aurora", "dusk",
@@ -308,7 +308,8 @@ export function socialTables(sql) {
     // The Cheevio level's own parts (cheevio.js works out the Steam-side ones): playtime since the level
     // existed (xp_last: the library's minutes at the last look, the baseline), the visit streak, GGs given.
     ["xp_play", "INTEGER"], ["xp_last", "INTEGER"], ["xp_visit", "INTEGER"], ["xp_visit_day", "INTEGER"],
-    ["xp_streak", "INTEGER"], ["xp_gg", "INTEGER"], ["xp_gg_day", "INTEGER"], ["lights_off", "INTEGER"], ["xp_all", "INTEGER"]]) {
+    ["xp_streak", "INTEGER"], ["xp_gg", "INTEGER"], ["xp_gg_day", "INTEGER"], ["lights_off", "INTEGER"], ["xp_all", "INTEGER"],
+    ["photo", "TEXT"], ["photo_day", "INTEGER"], ["photo_n", "INTEGER"]]) {
     if (!sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = ?", column).toArray().length) {
       sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
     }
@@ -317,6 +318,9 @@ export function socialTables(sql) {
   sql.exec("CREATE INDEX IF NOT EXISTS accounts_here ON accounts (here_at)");   // who's online (whoOnline)
   sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS accounts_number ON accounts (number)");
   sql.exec("CREATE INDEX IF NOT EXISTS accounts_created ON accounts (created)");   // (Joined the same week: neighboursOf)
+  // Profile photos: JPEG, at most one of each state an account: 'wait' (only its owner and Cheevio's owner see it) and
+  // 'live' (everyone; its id is also in accounts.photo, which the lists read). Not in the backup.
+  sql.exec("CREATE TABLE IF NOT EXISTS photos (id TEXT PRIMARY KEY, account TEXT, state TEXT, bytes BLOB, created INTEGER, UNIQUE (account, state))");
   sql.exec("CREATE TABLE IF NOT EXISTS hunter_numbers (last INTEGER)");
   giveNumbers(sql);
   sql.exec("CREATE TABLE IF NOT EXISTS follows (follower TEXT, followee TEXT, created INTEGER, PRIMARY KEY (follower, followee))");
@@ -449,7 +453,7 @@ export function frozenAnswer(me, action) {
 
 /** Everything social about an account, gone (its deletion). */
 export function dropSocial(sql, id) {
-  for (const table of ["owner_notes", "warnings", "account_notes", "hunt_votes", "hunt_missable", "hunt_marks"]) sql.exec(`DELETE FROM ${table} WHERE account = ?`, id);
+  for (const table of ["photos", "owner_notes", "warnings", "account_notes", "hunt_votes", "hunt_missable", "hunt_marks"]) sql.exec(`DELETE FROM ${table} WHERE account = ?`, id);
   // (Out of the bin too: what it wrote, what was on its profile, and the replies and emojis on those.)
   sql.exec("DELETE FROM binned WHERE author = ? OR profile = ?", id, id);
   dropBinOrphans(sql);
@@ -471,6 +475,23 @@ export function dropSocial(sql, id) {
   dropChatOrphans(sql);
 }
 
+const PHOTO_SIDE = 256;        // a profile photo: a square JPEG of exactly this (the page makes it so: js/app.js, photoSquare)
+const PHOTO_BYTES = 60 * 1024;
+const PHOTOS_A_DAY = 5;        // sent by one account
+/** A profile photo's bytes from base64, or null when it isn't a JPEG of PHOTO_SIDE squared (its size read from the JPEG's own header). */
+export function photoBytes(text) {
+  if (typeof text !== "string" || text.length > PHOTO_BYTES * 4 / 3 + 4) return null;
+  let bytes;
+  try { bytes = Uint8Array.from(atob(text), (char) => char.charCodeAt(0)); } catch { return null; }
+  const at = (i) => (bytes[i] << 8) | bytes[i + 1];
+  if (at(0) !== 0xffd8 || at(bytes.length - 2) !== 0xffd9) return null;
+  for (let i = 2; i + 9 < bytes.length && bytes[i] === 0xff; i += 2 + at(i + 2)) {
+    if (bytes[i + 1] >= 0xc0 && bytes[i + 1] <= 0xc2) return at(i + 5) === PHOTO_SIDE && at(i + 7) === PHOTO_SIDE ? bytes : null;
+  }
+  return null;
+}
+const photoData = (row) => (row ? `data:image/jpeg;base64,${btoa(Array.from(new Uint8Array(row.bytes), (byte) => String.fromCharCode(byte)).join(""))}` : "");
+
 /** A Steam game's number, or 0. */
 const gameId = (value) => { const id = Number(value); return Number.isInteger(id) && id > 0 && id < 1e10 ? id : 0; };
 
@@ -480,7 +501,7 @@ const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", 
   "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show",
   "board-hide", "hunt-add", "hunt-remove", "hunt-wants", "perfects-show",
   "ach-comment", "ach-comment-edit", "ach-comment-delete", "ach-comment-react", "comment-report",
-  "comment-edit", "ach-comment-helped", "alerts-mute", "hunt-vote", "hunt-miss", "chat", "chat-say", "chat-done", "chat-report"];
+  "comment-edit", "ach-comment-helped", "alerts-mute", "hunt-vote", "hunt-miss", "chat", "chat-say", "chat-done", "chat-report", "photo", "photo-remove"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -573,6 +594,10 @@ export const socialMethods = {
         this.sql.exec("UPDATE accounts SET lights_off = ? WHERE id = ?", body.on ? 0 : 1, me.id);
         return { body: { lights: Boolean(body.on) } };
       }
+      case "photo": return this.setPhoto(me, body, now);
+      case "photo-remove":
+        this.dropPhoto(me.id);
+        return { body: { photo: "", photoWait: "" } };
       case "here": return this.noteHere(me, now);
       case "online": {
         this.sql.exec("UPDATE accounts SET hide_online = ?, last_seen = ? WHERE id = ?", body.show ? 0 : 1, body.show ? now : null, me.id);
@@ -800,10 +825,10 @@ export const socialMethods = {
     if (number) return this.sql.exec("SELECT * FROM accounts WHERE number = ?", Number(number)).toArray()[0] ?? null;
     return this.byName(name);
   },
-  /** A shared link's preview (cheevio.js: sharedWho): { name, steamid }, the Steam profile only when everyone may see it; or null. */
+  /** A shared link's preview (cheevio.js: sharedWho): { name, photo, steamid }, the Steam profile only when everyone may see it; or null. */
   shareCard(name) {
     const row = this.findAccount(name);
-    return row ? { name: row.name, steamid: row.steamid && this.seesSteam(row, null) ? row.steamid : "" } : null;
+    return row ? { name: row.name, photo: row.photo ?? "", steamid: row.steamid && this.seesSteam(row, null) ? row.steamid : "" } : null;
   },
   /** The ids of `me`'s friends (`me`: this request's own row, so they're looked up once a request). */
   friendIds(me) {
@@ -815,8 +840,69 @@ export const socialMethods = {
     }
     return sets.get(me);
   },
-  /** An account as lists show it. (row: its name and number) */
-  card(row) { return { name: row.name, number: row.number }; },
+  /** An account as lists show it. (row: its name and number, and its photo's id where the list shows faces) */
+  card(row) { return { name: row.name, number: row.number, ...(row.photo ? { photo: row.photo } : {}) }; },
+  /**
+   * A new profile photo: it waits for Cheevio's owner (the one that's up stays till then); the owner's own goes up at once.
+   * { photo (the id of the one that's up), photoWait (the waiting one itself, as a data: address: nobody else gets it) }.
+   */
+  setPhoto(me, body, now) {
+    const stopped = this.mayNotWrite(me, now, "add a photo", "Photos");
+    if (stopped) return stopped;
+    const bytes = photoBytes(body.jpeg);
+    if (!bytes) return { status: 400, body: { error: "That picture didn't work. Try another one." } };
+    const day = Math.floor(now / 86400);
+    const sent = me.photo_day === day ? me.photo_n : 0;
+    if (sent >= PHOTOS_A_DAY && !this.isOwner(me)) return { status: 429, body: { error: "That's enough new photos for today. Try again tomorrow." } };
+    this.sql.exec("UPDATE accounts SET photo_day = ?, photo_n = ? WHERE id = ?", day, sent + 1, me.id);
+    const id = crypto.randomUUID();
+    this.sql.exec("INSERT OR REPLACE INTO photos (id, account, state, bytes, created) VALUES (?, ?, 'wait', ?, ?)", id, me.id, bytes, now);
+    if (this.isOwner(me)) this.photoUp(id);
+    this.alertCounts?.clear();   // (the owner's bell: watchOf)
+    return { body: this.photosOf(me.id) };
+  },
+  /** A waiting photo goes up, in place of the one that was. */
+  photoUp(id) {
+    const row = this.sql.exec("SELECT account FROM photos WHERE id = ? AND state = 'wait'", id).toArray()[0];
+    if (!row) return null;
+    this.sql.exec("DELETE FROM photos WHERE account = ? AND state = 'live'", row.account);
+    this.sql.exec("UPDATE photos SET state = 'live' WHERE id = ?", id);
+    this.sql.exec("UPDATE accounts SET photo = ? WHERE id = ?", id, row.account);
+    return row.account;
+  },
+  dropPhoto(account) {
+    this.sql.exec("DELETE FROM photos WHERE account = ?", account);
+    this.sql.exec("UPDATE accounts SET photo = NULL WHERE id = ?", account);
+    this.alertCounts?.clear();
+  },
+  photosOf(account) {
+    const rows = this.sql.exec("SELECT id, state, bytes FROM photos WHERE account = ?", account).toArray();
+    return { photo: rows.find((row) => row.state === "live")?.id ?? "", photoWait: photoData(rows.find((row) => row.state === "wait")) };
+  },
+  /** A photo that's up, for everyone (cheevio.js: /photo/<id>): its bytes, or null. */
+  photo(id) { return this.sql.exec("SELECT bytes FROM photos WHERE id = ? AND state = 'live'", id).toArray()[0]?.bytes ?? null; },
+  /** The owner's look at the photos: the waiting ones (with the picture, the oldest first) and the latest that are up. */
+  adminPhotos() {
+    const rows = (state, order, limit) => this.sql.exec(`SELECT p.id, p.created AS at, a.name, a.number${state === "wait" ? ", p.bytes" : ""} FROM photos p JOIN accounts a ON a.id = p.account
+      WHERE p.state = '${state}' ORDER BY p.created ${order} LIMIT ${limit}`).toArray();
+    return { body: { total: this.count("SELECT COUNT(*) AS n FROM photos WHERE state = 'wait'"),
+      waiting: rows("wait", "ASC", 30).map(({ bytes, ...row }) => ({ ...row, picture: photoData({ bytes }) })), up: rows("live", "DESC", 100) } };
+  },
+  /** The owner lets a waiting photo up (`ok`), or turns it down; or takes down one that's up. Its account's bell says so. */
+  adminPhoto(id, ok, why = "") {
+    const row = this.sql.exec("SELECT p.state, p.account, a.name FROM photos p JOIN accounts a ON a.id = p.account WHERE p.id = ?", String(id ?? "")).toArray()[0];
+    if (!row) return { status: 404, body: { error: "That photo is gone: they changed or removed it." } };
+    if (ok && row.state !== "wait") return this.adminPhotos();
+    const reason = String(why).replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim().slice(0, 120);
+    if (ok) this.photoUp(id);
+    else {
+      this.sql.exec("DELETE FROM photos WHERE id = ?", id);
+      if (row.state === "live") this.sql.exec("UPDATE accounts SET photo = NULL WHERE id = ?", row.account);
+    }
+    this.ringBell(row.account, ok ? "Your new photo is up. Everyone can see it now." : withReason(row.state === "live" ? "Your photo was taken down." : "Your new photo wasn't accepted.", reason));
+    this.adminNote(ok ? "photo-ok" : row.state === "live" ? "photo-down" : "photo-no", row.name, reason && !ok ? `Reason: ${reason}` : "", row.account);
+    return this.adminPhotos();
+  },
   /** The same, with their Steam photo when the viewer may see their Steam side (seesSteam).
       (row needs id, name, number, steam_avatar, steam_show; comments join them in.) */
   face(row, me) {
@@ -1104,6 +1190,7 @@ export const socialMethods = {
       .map((row) => ({ kind: row.kind, who: row.kind === "owner" || row.kind === "warning" ? { name: "" } : this.card(row, me), at: row.at, item: row.item, text: row.text, place: row.place, ...(row.been_read ? { read: true } : {}) }));
     this.sql.exec("UPDATE accounts SET alerts_seen = ? WHERE id = ?", now, me.id);
     const { total, ...watch } = this.isOwner(me) ? this.watchOf(0) : { total: 0 };
+    if (watch.photos) watch.photoFrom = this.sql.exec("SELECT a.name FROM photos p JOIN accounts a ON a.id = p.account WHERE p.state = 'wait' ORDER BY p.created DESC LIMIT 2").toArray().map((row) => row.name);
     return { body: { items, seen: me.alerts_seen ?? 0, ...(total ? { watch } : {}), earned: this.earnedBy(me) } };
   },
 
@@ -1216,6 +1303,7 @@ export const socialMethods = {
     const hidden = (id) => me?.id !== row.id && Boolean(layout?.off.includes(id));
     return { body: {
       profile: { ...this.card(row, me), ...(me?.id === row.id ? { steamShow: row.steam_show || "friends" } : {}), created: row.created, layout, unlocked, showcase: JSON.parse(row.showcase || "[]"),
+        ...(me?.id === row.id ? { photoWait: this.photosOf(row.id).photoWait } : {}),
         badge: row.badge || "", banner: row.banner || "", ...(xmasHunter(row.created) ? { lights: !row.lights_off } : {}), online: this.onlineOf(row, me, now),
         steam: row.steamid && steamShown ? { steamid: row.steamid, name: row.steam_name ?? "", avatar: row.steam_avatar ?? "" } : null,
         // (The Cheevio level only where their Steam side shows: its parts count Steam things.)
@@ -1242,10 +1330,10 @@ export const socialMethods = {
    */
   guestbookOf(row, me, before = 0) {
     const asComment = (c) => ({ id: c.id, text: c.text, created: c.created, ...(c.edited ? { edited: true } : {}),
-      author: this.face({ id: c.author, name: c.name, number: c.number, steam_avatar: c.author_avatar, steam_show: c.author_steam_show }, me),
+      author: this.face({ id: c.author, name: c.name, number: c.number, photo: c.author_photo, steam_avatar: c.author_avatar, steam_show: c.author_steam_show }, me),
       canDelete: Boolean(me && (me.id === c.author || me.id === row.id)) });
     const COLUMNS = "c.id, c.parent, c.text, c.created, c.edited, c.author, a.name, a.number,"
-      + " a.steam_avatar AS author_avatar, a.steam_show AS author_steam_show";
+      + " a.photo AS author_photo, a.steam_avatar AS author_avatar, a.steam_show AS author_steam_show";
     const FROM = "FROM comments c JOIN accounts a ON a.id = c.author";
     const pinned = row.pinned || 0;
     const entries = "c.profile = ?1 AND c.parent IS NULL AND (?2 = 0 OR (c.id < ?2 AND c.id != ?3))";
@@ -1290,7 +1378,7 @@ export const socialMethods = {
     const row = this.findAccount(body.name);
     if (!row) return { status: 404, body: { error: "No such hunter." } };
     // (Their cheevos counted here: up to 500 accounts' whole data isn't read out for it.)
-    const COLUMNS = `a.id, a.name, a.number, a.banner, a.steam_avatar, a.steam_show, a.hide_online, a.last_seen, a.here_at,
+    const COLUMNS = `a.id, a.name, a.number, a.photo, a.banner, a.steam_avatar, a.steam_show, a.hide_online, a.last_seen, a.here_at,
       CASE WHEN json_valid(a.data) THEN (SELECT COUNT(*) FROM json_each(a.data, '$.feats.unlocked')) ELSE 0 END AS cheevos`;
     const queries = {
       followers: `SELECT ${COLUMNS} FROM follows f JOIN accounts a ON a.id = f.follower WHERE f.followee = ? ORDER BY f.created DESC LIMIT 500`,
@@ -1744,7 +1832,7 @@ export const socialMethods = {
     return Boolean(account?.name_key) && account.name_key === String(this.env?.OWNER_ACCOUNT || OWNER_ACCOUNT).toLowerCase();
   },
 
-  /** What waits for the owner's look, from after `since`: { reports (comments), flagged (not reported too), help, chats (reported), problems (server), total }. */
+  /** What waits for the owner's look, from after `since`: { reports (comments), flagged (not reported too), help, chats (reported), problems (server), photos (waiting), total }. */
   watchOf(since) {
     const reports = this.count("SELECT COUNT(DISTINCT comment) AS n FROM reports WHERE COALESCE(seen, 0) = 0 AND created > ?", since);
     const flagged = this.count(`SELECT COUNT(*) AS n FROM comments WHERE flag <> '' AND COALESCE(flag_ok, 0) = 0 AND COALESCE(edited, created) > ?
@@ -1753,17 +1841,18 @@ export const socialMethods = {
     // (In the list: bad within a day. In the count of new ones: since then.)
     const problems = this.count("SELECT COUNT(*) AS n FROM problems WHERE bad_at > ?", Math.max(since, Math.floor(Date.now() / 1000) - 86400));
     const chats = this.count("SELECT COUNT(DISTINCT chat) AS n FROM chat_reports WHERE seen = 0 AND created > ?", since);
-    return { reports, flagged, help, chats, problems, total: reports + flagged + help + chats + problems };
+    const photos = this.count("SELECT COUNT(*) AS n FROM photos WHERE state = 'wait' AND created > ?", since);
+    return { reports, flagged, help, chats, problems, photos, total: reports + flagged + help + chats + problems + photos };
   },
 
   /** Why `me` can't write anything others read just now (a ban, or comments switched off for all but the owner), or null. */
-  mayNotWrite(me, now) {
+  mayNotWrite(me, now, what = "write comments", these = "Comments") {
     const ban = banOf(me, now);
     if (ban) {
       const until = ban.until ? ` until ${new Date(ban.until * 1000).toUTCString().slice(5, 16)}` : " on Cheevio";
-      return { status: 403, body: { error: withReason(`You can't write comments${until}.`, ban.why) } };
+      return { status: 403, body: { error: withReason(`You can't ${what}${until}.`, ban.why) } };
     }
-    if (!this.switches().comments && !this.isOwner(me)) return { status: 403, body: { error: "Comments are off for a little while. Try again later." } };
+    if (!this.switches().comments && !this.isOwner(me)) return { status: 403, body: { error: `${these} are off for a little while. Try again later.` } };
     return null;
   },
 
@@ -1886,7 +1975,7 @@ export const socialMethods = {
     // Not the ones by people you blocked.
     const hidden = new Set(me ? this.sql.exec("SELECT blocked FROM blocks WHERE owner = ?", me.id).toArray().map((row) => row.blocked) : []);
     const rows = this.sql.exec(`SELECT c.id, c.text, c.created, c.parent, c.edited, c.author, a.name AS author_name, a.number AS author_number, a.steamid,
-      a.steam_avatar AS author_avatar, a.steam_show AS author_steam_show
+      a.photo AS author_photo, a.steam_avatar AS author_avatar, a.steam_show AS author_steam_show
       FROM comments c LEFT JOIN accounts a ON a.id = c.author
       WHERE c.profile = ? ORDER BY c.created`, thread).toArray()
       .filter((row) => !hidden.has(row.author));   // (and the replies under theirs: below)
@@ -1903,7 +1992,7 @@ export const socialMethods = {
         created: row.created,
         ...(row.edited ? { edited: true } : {}),
         author: this.face({ id: row.author, name: row.author_name || "", number: row.author_number || 0,
-          steam_avatar: row.author_avatar, steam_show: row.author_steam_show }, me),
+          photo: row.author_photo, steam_avatar: row.author_avatar, steam_show: row.author_steam_show }, me),
         reactions: reactions[row.id] ?? {},
         helped: helped[row.id] ?? { count: 0, mine: false },
         canDelete: Boolean(me && row.author === me.id),

@@ -1100,7 +1100,7 @@ export class Accounts extends DurableObject {
 
   summary(account) {
     const passkeys = this.sql.exec("SELECT COUNT(*) AS n FROM passkeys WHERE account = ?", account.id).toArray()[0]?.n ?? 0;
-    return { name: account.name, number: account.number, created: account.created, hunter: account.hunter, passkeys, synced: account.synced ?? 0,
+    return { name: account.name, number: account.number, photo: account.photo || "", created: account.created, hunter: account.hunter, passkeys, synced: account.synced ?? 0,
       password: Boolean(account.password), renameAfter: account.renamed ? account.renamed + RENAME_SECONDS : 0,
       steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
       steamPending: account.steam_pending ? { steamid: account.steam_pending, code: account.steam_code } : null,
@@ -1189,6 +1189,7 @@ export class Accounts extends DurableObject {
         showOnline: !account.hide_online, notificationsOff: mutedOf(account), steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "" } : null,
         showcase: parse(account.showcase, []), favorites: parse(account.favorites, []), hunts: parse(account.hunts, []),
         perfectsShow: parse(account.perfects_show, null), layout: parse(account.layout, null) },
+      photos: all("SELECT state, created, bytes FROM photos WHERE account = ?", id).map(({ bytes, ...row }) => ({ ...row, jpeg: btoa(Array.from(new Uint8Array(bytes), (byte) => String.fromCharCode(byte)).join("")) })),
       synced: { data: parse(account.data, null), version: account.version ?? 0, at: account.synced ?? null },
       signIns: all("SELECT device, created, seen FROM sessions WHERE account = ? ORDER BY seen DESC", id),
       passkeys: all("SELECT created, used FROM passkeys WHERE account = ? ORDER BY created", id),

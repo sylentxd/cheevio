@@ -442,6 +442,16 @@ export default {
     const url = new URL(request.url);
     // A shared link (share.js): opened by chats and by people, from anywhere, so before the check on who's asking.
     if (url.pathname === "/s" && ["GET", "HEAD"].includes(request.method)) return shared(request, url, env, ctx);
+    // A profile photo that's up (social.js: photo): asked by plain pictures, which don't say from where. Its own count per minute,
+    // without strikes: a long list of people is many pictures at once.
+    if (url.pathname.startsWith("/photo/") && ["GET", "HEAD"].includes(request.method)) {
+      const id = url.pathname.slice("/photo/".length);
+      if (!(await allowed(env.RATE_LIMIT, `photo:${network(request.headers.get("CF-Connecting-IP") ?? "unknown")}`, LIMITS.all))) return new Response(null, { status: 429 });
+      const bytes = /^[0-9a-f-]{36}$/.test(id) && env.ACCOUNTS ? await env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts")).photo(id) : null;
+      // (Every new photo has a new address, so a copy never gets old. An hour: one taken down is gone from browsers soon.)
+      return new Response(bytes, { status: bytes ? 200 : 404, headers: { ...(bytes ? { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=3600" } : { "Cache-Control": "no-store" }),
+        "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "cross-origin", "Content-Security-Policy": "default-src 'none'" } });
+    }
     // GET only, but for the accounts' POSTs (accounts.js).
     if (request.method !== "GET" && !(request.method === "POST" && url.pathname.startsWith("/account/"))) {
       return reply({ error: "Only GET is supported." }, 405, cors);
@@ -631,7 +641,7 @@ async function shared(request, url, env, ctx) {
   try {
     const visitor = network(request.headers.get("CF-Connecting-IP") ?? "unknown");
     if ((blocked.get(visitor) ?? 0) <= Date.now() && await allowed(env.RATE_LIMIT, `all:${visitor}`, LIMITS.all)) {
-      who = await sharedWho(url.searchParams, env, ctx);
+      who = await sharedWho(url, env, ctx);
     }
   } catch (error) {
     trouble("shared link:", error);
@@ -640,7 +650,7 @@ async function shared(request, url, env, ctx) {
 }
 
 /** Who a shared link is about: { name, avatar, totals } or { name }; null: nobody we may show. Never asks Steam. */
-async function sharedWho(params, env, ctx) {
+async function sharedWho({ host, searchParams: params }, env, ctx) {
   const steamid = params.get("u") ?? "";
   if (/^7656\d{13}$/.test(steamid)) return sharedSteam(steamid, env, ctx);
   const name = (params.get("p") ?? "").trim().slice(0, 40);
@@ -650,7 +660,7 @@ async function sharedWho(params, env, ctx) {
   if (!account) return null;
   // (Their Steam side only when they show it to everyone: a chat is no friend of theirs.)
   const steam = account.steamid ? await sharedSteam(account.steamid, env, ctx) : null;
-  return { ...steam, name: account.name };
+  return { ...steam, name: account.name, ...(account.photo ? { avatar: `https://${host}/photo/${account.photo}` } : {}) };
 }
 
 /** A Steam profile's name, photo and totals, as kept; null when it's hidden, private as far as we know, or not counted yet. */
@@ -5372,6 +5382,8 @@ async function accountsAdmin(url, env, cors, request) {
   if (url.pathname === "/vips/accounts/help") return done(await accounts.adminHelp());
   if (url.pathname === "/vips/accounts/help/ok") return done(await accounts.adminHelpDone(name, url.searchParams.get("appid"), false));
   if (url.pathname === "/vips/accounts/help/delete") return done(await accounts.adminHelpDone(name, url.searchParams.get("appid"), true));
+  if (url.pathname === "/vips/accounts/photos") return done(await accounts.adminPhotos());
+  if (url.pathname === "/vips/accounts/photos/set") return done(await accounts.adminPhoto(url.searchParams.get("id"), url.searchParams.get("ok") === "1", url.searchParams.get("why") ?? ""));
   if (url.pathname === "/vips/accounts/chats") return done(await accounts.adminChats());
   if (url.pathname === "/vips/accounts/chats/ok") return done(await accounts.adminChatDone(url.searchParams.get("id")));
   if (url.pathname === "/vips/accounts/growth") return done(await accounts.adminGrowth());

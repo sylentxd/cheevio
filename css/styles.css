@@ -3833,6 +3833,9 @@ html.hunted { overflow-x: clip; }
 .profile-pill:has(.profile-pill-icon) { padding-left: 0.25rem; }
 .profile-pill[hidden] { display: none; }
 .profile-pill-me { display: none; }
+.profile-pill-photo { flex: none; width: 1.35rem; height: 1.35rem; border-radius: 50%; object-fit: cover; }
+.profile-pill:has(.profile-pill-photo) { padding-left: 0.25rem; }
+.profile-pill-photo.is-broken { display: none; }
 .profile-pill:hover, .profile-pill:focus-visible { border-color: var(--line-hover); color: var(--text); }
 .profile-pill-icon { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--panel-hover); color: var(--perfect); }
 .profile-pill-icon svg { width: 0.85rem; height: 0.85rem; }
@@ -4005,21 +4008,26 @@ html.hunted { overflow-x: clip; }
 .admin-notice-text { width: 100%; resize: vertical; font: inherit; }
 .admin-notice-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .admin-notice-row select { width: auto; }
+.admin-photo { flex: none; width: 6rem; height: 6rem; border-radius: 14px; object-fit: cover; background: #111; }
+.admin-photo--small { width: 2.6rem; height: 2.6rem; border-radius: 8px; }
+.admin-photos .vip-words { flex: 1; }
+.admin-photo-name { color: var(--text); font-weight: 600; text-decoration: none; }
 .admin-people { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; margin: 0.75rem 0 0; padding: 0; list-style: none; font-size: 0.9rem; }
 .admin-people a { color: var(--text); }
 .admin-deploy--ok { color: var(--progress); }
 .admin-deploy--running { color: var(--legendary); }
 .admin-deploy--failed { color: var(--perfect); }
 
-/* The owner's site notice, above every page (js/app.js: siteNotice): a slim strip across the page, a crimson glow
+/* The owner's site notice, above every page (js/app.js: siteNotice): a slim strip right under the top bar, edge to edge, a crimson glow
    in its middle (gold for a warning), the words centred and still. No ×: it stays while it lasts. */
 .site-notice { --notice-tone: var(--brand); position: relative; display: flex; justify-content: center; align-items: center; gap: 0.45rem;
-  width: 100%; box-sizing: border-box; margin: 0.75rem 0 0; padding: 0.45rem var(--page-pad); border-block: 1px solid var(--line);
+  width: calc(100% + 2 * var(--page-pad)); box-sizing: border-box; margin: 0 calc(-1 * var(--page-pad)); padding: 0.45rem var(--page-pad); border-bottom: 1px solid var(--line);
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--notice-tone) 22%, transparent), transparent);
   color: var(--text); font-size: 0.85rem; line-height: 1.45; }
 .site-notice--warn { --notice-tone: var(--legendary); }
 .site-notice-mark { flex: none; display: inline-flex; color: var(--legendary); }
 .site-notice-text { min-width: 0; overflow: hidden; white-space: nowrap; }
+.site-notice--two .site-notice-text { white-space: normal; text-align: center; text-wrap: balance; }
 /* Too long to fit: the words glide across, left to right, like a ticker (paused under the pointer, so they can be read). */
 .site-notice--glide .site-notice-text { position: relative; flex: 1; height: 1.45em; container-type: inline-size;
   mask-image: linear-gradient(90deg, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent); }
@@ -4064,7 +4072,7 @@ html.hunted { overflow-x: clip; }
 @media (max-width: 1060px) {
   .topbar { flex-wrap: wrap; justify-content: flex-start; column-gap: 0.75rem; row-gap: 0.7rem; padding-top: 0.8rem; padding-bottom: 0.8rem; min-height: 0; }
   .logo { order: 0; margin-right: auto; font-size: 1.5rem; }
-  .bell, .profile-pill { order: 1; }
+  .admin-button, .bell, .profile-pill { order: 1; }
   .topbar-more { order: 2; }
   .topbar .search--small { order: 3; flex: 1 1 100%; max-width: none; }
   .topbar-nav, .topbar-slider { display: none; }
@@ -4072,10 +4080,17 @@ html.hunted { overflow-x: clip; }
   .topbar-menu-link:hover, .topbar-menu-link:focus-visible { background: #1b1b1b; color: var(--text); }
   .topbar-menu-link[aria-current="page"] { background: #161616; color: var(--text); box-shadow: inset 2px 0 0 var(--brand); }
 }
+/* The owner's way to ?admin, in the top bar. */
+.admin-button { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 1.9rem; height: 1.9rem; border: 1px solid var(--line); border-radius: 50%; color: var(--text-soft); }
+.admin-button[hidden] { display: none; }
+.admin-button:hover, .admin-button:focus-visible { border-color: var(--line-hover); color: var(--text); }
+.admin-button[aria-current="page"] { color: #ff5c86; }
+.admin-button svg { width: 1rem; height: 1rem; }
 /* Phones, signed in (the bell is there): your profile is just its picture, so it all stays on one row. */
 @media (max-width: 480px) {
   .bell:not([hidden]) ~ .profile-pill { position: relative; gap: 0; padding: 0.2rem; }
   .bell:not([hidden]) ~ .profile-pill .profile-pill-name { position: absolute; width: 1px; height: 1px; clip: rect(0 0 0 0); }   /* (still read out) */
+  .bell:not([hidden]) ~ .profile-pill .profile-pill-photo { width: 1.7rem; height: 1.7rem; }
   .bell:not([hidden]) ~ .profile-pill .profile-pill-me { display: grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--panel-hover); color: var(--text); font-size: 0.85rem; font-weight: 600; }
 }
 
@@ -4181,6 +4196,15 @@ button.social-badge:hover, button.social-badge:focus-visible { border-color: var
 /* The profile's header (showSocialProfile): their name, one line under it, their badges, and what you can do on the right. */
 .hunter-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.75rem 1.5rem; padding: 1.6rem 2rem; }
 .social-banner--colour { border-color: color-mix(in srgb, var(--number-b) 22%, #151515); }
+/* (Their photo, when they have one: on the left, beside all the words.) */
+.hunter-photo { width: 8rem; height: 8rem; border-radius: 18px; object-fit: cover; background: #111; box-shadow: 0 0 0 3px rgba(6, 6, 8, 0.75), 0 0 0 4px rgba(255, 255, 255, 0.16); }
+.hunter-photo.is-broken { display: none; }
+.hunter-head:has(.hunter-photo) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; align-content: center; gap: 0.5rem 1.4rem; }
+.hunter-head:has(.hunter-photo):has(> .social-badges:not([hidden])) > :is(.hunter-about, .hunter-side) { align-self: end; }
+.hunter-head:has(> .social-badges:not([hidden])) > .hunter-photo { grid-row: 1 / 3; }
+.hunter-photo ~ .social-badges { grid-column: 2 / -1; align-self: start; }
+.hunter-edit-photo { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.hunter-edit-face { width: 3.4rem; height: 3.4rem; border-radius: 10px; object-fit: cover; }
 .hunter-about { flex: 1; min-width: 0; }
 .social-name-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; }
 .social-name { margin: 0; font-size: clamp(1.8rem, 4.4vw, 2.6rem); line-height: 1.1; letter-spacing: -0.01em; word-break: break-word;
@@ -4222,6 +4246,13 @@ a.social-badge--steam:hover strong { text-decoration: underline; }
 @media (forced-colors: active) { .hunter-watermark { display: none; } }
 
 /* Yours, behind Edit (makeEditPanel). */
+@media (max-width: 760px) {
+  .hunter-head:has(.hunter-photo) { grid-template-columns: auto minmax(0, 1fr); gap: 0.8rem 1rem; }
+  .hunter-head:has(.hunter-photo) > .hunter-about { align-self: center; }
+  .hunter-photo { width: 5.6rem; height: 5.6rem; }
+  .hunter-head .hunter-photo { grid-row: 1; }
+  .hunter-photo ~ :is(.hunter-side, .social-badges) { grid-column: 1 / -1; }
+}
 .hunter-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem 2rem; margin: 0.8rem 0 0; padding: 1.4rem 2rem; }
 .hunter-edit-part { display: grid; gap: 0.5rem; align-content: start; justify-items: start; min-width: 0; }
 .hunter-edit-part > .account-input, .hunter-edit-name { width: 100%; box-sizing: border-box; }
@@ -4673,7 +4704,7 @@ button.comment-reaction:hover, button.comment-reaction:focus-visible { border-co
 
 /* --- Comments: one look for guestbooks and achievements ------------------------------------------------ */
 .comment-avatar { width: 2.1rem; height: 2.1rem; }
-.comment-avatar.is-letter, .person-photo.is-letter { display: inline-grid; place-items: center; background: linear-gradient(145deg, hsl(var(--hue) 55% 34%), hsl(calc(var(--hue) + 40) 60% 20%));
+:is(.comment-avatar, .person-photo, .hunter-edit-face).is-letter { display: inline-grid; place-items: center; background: linear-gradient(145deg, hsl(var(--hue) 55% 34%), hsl(calc(var(--hue) + 40) 60% 20%));
   color: hsl(var(--hue) 90% 90%); font-size: 0.9rem; font-weight: 700; text-decoration: none; }
 .social-comment { padding: 0.95rem 0.2rem; }
 .social-comment-top .social-person { gap: 0.6rem; }
@@ -4758,7 +4789,7 @@ button.comment-reaction:hover, button.comment-reaction:focus-visible { border-co
 .person-face { position: relative; flex: none; z-index: 1; }
 .person-photo { display: block; width: 3.6rem; height: 3.6rem; border-radius: 50%; object-fit: cover; background: #111; }
 .person-tile .person-photo { box-shadow: 0 0 0 4px #0b0b0d; }
-.person-photo.is-letter { display: grid; font-size: 1.4rem; }
+:is(.person-photo, .hunter-edit-face).is-letter { display: grid; font-size: 1.4rem; }
 .person-dot { position: absolute; right: 0.15rem; bottom: 0.15rem; width: 0.75rem; height: 0.75rem; border: 3px solid #0b0b0d; border-radius: 50%; background: #4ade80; }
 .person-words { min-width: 0; max-width: 100%; }
 .person-name { color: var(--text); font-size: 0.95rem; font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }

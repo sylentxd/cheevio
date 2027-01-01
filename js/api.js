@@ -272,6 +272,9 @@
   /** Delete every comment an account wrote: { deleted: n }. */
   const adminCommentsClear = (name) => owned("/vips/accounts/comments/clear", { name });
   /** The help requests with a note: { help: [{ name, appid, game, note, created, flag }], total }. */
+  /** The profile photos: { waiting: [{ id, name, number, at, picture }], total, up: [{ id, name, number, at }] }. */
+  const adminPhotos = () => owned("/vips/accounts/photos", {});
+  const adminPhotoSet = (id, ok, why = "") => owned("/vips/accounts/photos/set", { id, ok: ok ? "1" : "0", why });
   const adminHelp = () => owned("/vips/accounts/help", {});
   const adminHelpOk = (name, appid) => owned("/vips/accounts/help/ok", { name, appid: String(appid) });
   const adminHelpDelete = (name, appid) => owned("/vips/accounts/help/delete", { name, appid: String(appid) });
@@ -412,6 +415,8 @@
     if (action === "logout" || action === "delete") memory.remove(SESSION_KEY);
     return data;
   }
+  /** The address of a profile photo that's up, from its id (worker/social.js: card). */
+  const photo = (id) => `${BASE}/photo/${id}`;
   /** Forget the sign-in here (when the helper can't be told, e.g. offline). */
   const forgetSession = () => memory.remove(SESSION_KEY);
 
@@ -465,8 +470,8 @@
 
   window.cheevio.api = {
     enabled: Boolean(BASE), BATCH, profile, progress, game, scoreboard, wishlist, friendGames, storeGames, playersNow, friendsNow, ART_BATCH, art, store, quota, pulse, member, vips, vipList, vipAdd, vipRemove, vipFriends, vipSizes, accountsList, accountRename, accountDelete,
-    accountDetails, accountSignOut, accountUnlink, accountBan, accountFreeze, adminComments, adminCommentsClear, adminCommentsClearText, adminWords, adminWordSet, adminWordRemove, accountMessage, accountWarn, accountWarnRemove, accountNote, accountNoteRemove, accountCheevo, adminToday, adminBin, adminBinBack, adminBinEmpty, adminNoticeCancel, adminProblems, adminProblemClear, adminBackup, adminHelp, adminHelpOk, adminHelpDelete, adminChats, adminChatOk, adminGrowth, adminLog, adminSwitches, adminHidden, adminHide, adminUnhide, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
+    adminPhotos, adminPhotoSet, accountDetails, accountSignOut, accountUnlink, accountBan, accountFreeze, adminComments, adminCommentsClear, adminCommentsClearText, adminWords, adminWordSet, adminWordRemove, accountMessage, accountWarn, accountWarnRemove, accountNote, accountNoteRemove, accountCheevo, adminToday, adminBin, adminBinBack, adminBinEmpty, adminNoticeCancel, adminProblems, adminProblemClear, adminBackup, adminHelp, adminHelpOk, adminHelpDelete, adminChats, adminChatOk, adminGrowth, adminLog, adminSwitches, adminHidden, adminHide, adminUnhide, adminCommentDelete, adminCommentOk, adminGuard, adminRecount, adminPreload,
     adminPreloadAdd, adminPreloadRemove, adminPreloadTonight, adminNotice, adminNoticeSet, adminBlocks, adminBlockLift, deploy, history, fastest, challenge, libraries, home, human, puzzle,
-    vipLink, forgetVip, feats, account, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
+    vipLink, forgetVip, feats, account, photo, signedIn, forgetSession, passkeysSupported, makePasskey, usePasskey,
   };
 })();

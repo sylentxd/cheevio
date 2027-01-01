@@ -238,7 +238,7 @@
     openTopMenu(false);
     // The top bar's link to this page (?board, ?features) is marked, so you can see where you are.
     // (In the app: the sidebar's links too — buildAppShell.)
-    for (const link of document.querySelectorAll(".topbar-nav, .topbar-menu-link, .app-side-link")) {
+    for (const link of document.querySelectorAll(".topbar-nav, .topbar-menu-link, .admin-button, .app-side-link")) {
       const [page] = new URL(link.href).searchParams.keys();
       if (page && params.has(page)) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
@@ -2363,12 +2363,15 @@
   let accountInfo = null;   // the signed-in account ({ name, created, hunter, passkeys, synced, steam, showcase }), once known
   const ACCOUNT_NAME_KEY = "cheevio.accountName";       // its name: what it signs in with, and its profile's
   const ACCOUNT_FACE_KEY = "cheevio.accountFace";       // that profile, as the ♡ keeps one: { input, steamid, name, avatar }
+  const OWNER_ACCOUNT = "sylent";   // whose menu has Admin (as in worker/social.js, which is what guards it)
+  const ACCOUNT_PHOTO_KEY = "cheevio.accountPhoto";     // its profile photo's id (api.photo), for the top bar
   const ACCOUNT_STEAM_KEY = "cheevio.accountSteam";     // its proven Steam profile's steamid (the ♡ chip opens the profile then)
   /** The signed-in account (null: signed out), here and in the top bar. */
   function noteAccount(info) {
     accountInfo = info;
     if (info?.name) {
       memory.set(ACCOUNT_NAME_KEY, info.name);
+      if (info.photo) memory.set(ACCOUNT_PHOTO_KEY, info.photo); else memory.remove(ACCOUNT_PHOTO_KEY);
       memory.set(ACCOUNT_STEAM_KEY, info.steam?.steamid ?? "");
       if (info.steam?.steamid) memory.set(ACCOUNT_FACE_KEY, { input: info.steam.steamid, steamid: info.steam.steamid, name: info.steam.name, avatar: info.steam.avatar });
       else memory.remove(ACCOUNT_FACE_KEY);
@@ -2376,6 +2379,7 @@
       if (info.steam?.steamid) unlockSite("its-really-me");   // (a verified link only: a pending one is steamPending)
     } else if (!info && !api.signedIn()) {
       memory.remove(ACCOUNT_NAME_KEY);
+      memory.remove(ACCOUNT_PHOTO_KEY);
       memory.remove(ACCOUNT_STEAM_KEY);
       memory.remove(ACCOUNT_FACE_KEY);
       memory.remove(FEATS_TAKEN_KEY);
@@ -2418,14 +2422,16 @@
     renderAlertDot();
     pill.hidden = !api.enabled;
     const key = api.signedIn() ? myHunter() : "";
-    if (pill.dataset.drawn === key && pill.childNodes.length) return;
-    pill.dataset.drawn = key;
+    for (const link of document.querySelectorAll("[data-admin]")) link.hidden = key.toLowerCase() !== OWNER_ACCOUNT;
+    const photo = key && memory.get(ACCOUNT_PHOTO_KEY, "");
+    if (pill.dataset.drawn === key + photo && pill.childNodes.length) return;
+    pill.dataset.drawn = key + photo;
     if (key) {
       pill.href = `?${new URLSearchParams(hunterTo(key))}`;
       pill.title = "Your profile and stats";
       pill.setAttribute("aria-haspopup", "menu");
       pill.setAttribute("aria-expanded", "false");
-      const face = make("span", "profile-pill-me", key.charAt(0).toUpperCase());   // (phones, in place of the name: CSS)
+      const face = photo ? makeImage("profile-pill-photo", api.photo(photo)) : make("span", "profile-pill-me", key.charAt(0).toUpperCase());   // (phones, in place of the name: CSS)
       face.setAttribute("aria-hidden", "true");
       pill.replaceChildren(face, makeHunter({ name: key }, "profile-pill-name"));
     } else {
@@ -2834,7 +2840,7 @@
   }
 
   /** The owner's own row, first in the bell while something waits: { reports, flagged, help } (worker/social.js: watchOf). */
-  function makeWatchRow({ reports = 0, flagged = 0, help = 0, chats = 0, problems = 0 }) {
+  function makeWatchRow({ reports = 0, flagged = 0, help = 0, chats = 0, problems = 0, photos = 0, photoFrom = [] }) {
     const row = make("li", "social-event alert alert--watch");
     const words = make("div", "social-event-words");
     const facts = [reports ? `${format.number(reports)} reported by people` : "", flagged ? `${format.number(flagged)} flagged by the word filter` : "",
@@ -2846,6 +2852,7 @@
         link({ admin: "comments", show: reports || flagged ? "flagged" : "help" }), make("span", "alert-quote", facts.join(" · ")));
     }
     if (chats) words.append(make("strong", "", `${counted(chats, "chat", "chats")} reported`), link({ admin: "comments", show: "chats" }));
+    if (photos) words.append(make("strong", "", `${photos === 1 ? photoFrom[0] : photos === 2 ? photoFrom.join(" and ") : `${photoFrom[0]} and ${photos - 1} others`} ${photos === 1 ? "wants" : "want"} to add a photo`), link({ admin: "photos" }));
     if (problems) words.append(make("strong", "", `${counted(problems, "server problem", "server problems")}`), link({ admin: "problems" }));
     row.appendChild(words);
     return row;
@@ -5144,6 +5151,61 @@
     return wrap;
   }
 
+  /** A profile photo's picture. (A waiting one comes as its own bytes, a data: address, which makeImage doesn't take.) */
+  const makePhoto = (className, src) => (/^data:image\/jpeg;base64,/.test(src) ? Object.assign(makeImage(className), { src }) : makeImage(className, src));
+  const PHOTO_MB = 5;       // the biggest file to pick (only the small square is sent)
+  const PHOTO_SIDE = 256;   // (worker/social.js takes exactly this)
+  /** A picture file as a profile photo: its middle square, small, as a JPEG in base64. Drawn anew, so nothing else in the file (where it was taken) goes along. */
+  async function photoSquare(file) {
+    if (file.size > PHOTO_MB * 1024 * 1024) throw new Error(`This file is too big (${Math.ceil(file.size / 1024 / 1024)} MB). The most is ${PHOTO_MB} MB.`);
+    const picture = await createImageBitmap(file).catch(() => null);
+    if (!picture) throw new Error("This picture can't be opened here. Try a JPG or PNG.");
+    const side = Math.min(picture.width, picture.height);
+    const canvas = make("canvas");
+    canvas.width = canvas.height = PHOTO_SIDE;
+    const pen = canvas.getContext("2d");
+    pen.fillStyle = "#111";   // (behind a see-through picture)
+    pen.fillRect(0, 0, PHOTO_SIDE, PHOTO_SIDE);
+    pen.imageSmoothingQuality = "high";
+    pen.drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, PHOTO_SIDE, PHOTO_SIDE);
+    picture.close();
+    return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+  }
+
+  /** Under Edit: your photo, with Add (or Change) and Remove. A new one waits for Cheevio's owner. `redraw`: the banner, after. */
+  function makePhotoPicker(profile, note, redraw) {
+    const row = make("div", "hunter-edit-photo");
+    const file = make("input");
+    Object.assign(file, { type: "file", accept: "image/*", hidden: true });
+    const draw = () => {
+      const pick = make("button", "button button--small", profile.photo || profile.photoWait ? "Change" : "Add photo");
+      const drop = make("button", "button button--small", "Remove");
+      pick.type = drop.type = "button";
+      drop.hidden = !profile.photo && !profile.photoWait;
+      pick.addEventListener("click", () => file.click());
+      drop.addEventListener("click", () => send("photo-remove", () => ({})));
+      row.replaceChildren(profile.photoWait ? makePhoto("hunter-edit-face", profile.photoWait) : makeAvatar({ name: profile.name, photo: profile.photo }, "hunter-edit-face"), pick, drop, file);
+      note.textContent = profile.photoWait ? "Waiting for a check. Until then, only you see this one." : profile.photo ? "Everyone can see it." : `JPG, PNG or WebP, up to ${PHOTO_MB} MB. No nudity. Your photo will be displayed after a manual check.`;
+    };
+    const send = async (action, body) => {
+      for (const button of row.querySelectorAll("button")) button.disabled = true;
+      note.textContent = action === "photo" ? "Sending…" : "";
+      try {
+        Object.assign(profile, await api.account(action, await body()));
+        noteAccount({ ...accountInfo, name: profile.name, photo: profile.photo });
+        draw();
+        redraw();
+      } catch (error) {
+        draw();
+        note.textContent = error.message;
+      }
+      file.value = "";
+    };
+    file.addEventListener("change", () => { if (file.files[0]) send("photo", async () => ({ jpeg: await photoSquare(file.files[0]) })); });
+    draw();
+    return [row, note];
+  }
+
   /** Someone in a People list, as a card in their banner's colours. */
   function makePersonTile(person) {
     const item = make("li", "person-tile");
@@ -5254,7 +5316,8 @@
     personCardFor = link;
     link.setAttribute("aria-describedby", "person-card");
     const top = make("div", "person-card-top");
-    const avatar = profile.steam?.avatar ? makeImage("person-card-avatar", profile.steam.avatar) : make("span", "person-card-avatar person-card-avatar--none");
+    const face = profile.photo ? api.photo(profile.photo) : profile.steam?.avatar;
+    const avatar = face ? makeImage("person-card-avatar", face) : make("span", "person-card-avatar person-card-avatar--none");
     const who = make("div", "person-card-who");
     who.append(make("strong", "person-card-name", profile.name));
     const online = profile.online;
@@ -5756,6 +5819,9 @@
       nameRow.appendChild(make("h1", "social-name", profile.name));
       if (profile.online) nameRow.appendChild(makeOnlineBadge(profile.online, self));
       about.replaceChildren(nameRow, meta);
+      // (Your own new one shows to you while it waits: photoWait, worker/social.js.)
+      inner.querySelector(".hunter-photo")?.remove();
+      if (profile.photoWait || profile.photo) inner.prepend(makePhoto("hunter-photo", profile.photoWait || api.photo(profile.photo)));
       badges.hidden = !badges.childElementCount;
     };
     drawAbout();
@@ -5936,6 +6002,8 @@
         nameSave.disabled = false;
       });
       part("Name", "div", nameForm, nameStatus);
+
+      part("Photo", "div", ...makePhotoPicker(profile, status(), drawAbout));
 
       part("Banner", "div", makeBannerSwatches(banner, profile));
       if (typeof profile.lights === "boolean") part("Elements", "div", makeBannerElements(banner, profile));   // (an xmasHunter's)
@@ -8307,7 +8375,7 @@
     ["share", "Share images", "Your profile or your year's Hunt as a picture, in one click."],
     ["country", "Scoreboards", "Rank against everyone, your country, your Steam friends or Cheevio's Steam group, all by Hunt Score, and see who moved up or down this week."],
     ["challenge", "Weekly challenge", "A new goal every Monday, from perfect games to the rarest unlocks. Open to members of Cheevio's Steam group: play anything you like and climb the week's board."],
-    ["social", "Your Cheevio profile", "A page at your own name with your cheevos, a showcase, your favorite and perfect games, laid out the way you like. "
+    ["social", "Your Cheevio profile", "A page at your own name with your photo, your cheevos, a showcase, your favorite and perfect games, laid out the way you like. "
       + "Link your Steam profile for the verified mark, and choose who sees your Steam stats: everyone, friends or nobody."],
     ["feed", "Hunt together", "Follow hunters, add friends and see what they unlock and perfect. Say GG, sign guestbooks, "
       + "and ask your friends for help with a tough game, or offer yours."],
@@ -8451,6 +8519,7 @@
   const ADMIN_TABS = [
     ["Today", [["today", "Today"]]],
     ["People", [["accounts", "Accounts"], ["friends", "Friends of Cheevio"], ["hidden", "Hidden"]]],
+    ["Photos", [["photos", "Photos"]]],
     ["Comments", [["comments", "Comments"]]],
     ["Site", [["site", "Controls"], ["problems", "Problems"], ["log", "Log"]]],
     ["Numbers", [["growth", "Growth"], ["steam", "Costs"], ["load", "Load a profile"], ["preload", "Preload"]]],
@@ -8567,7 +8636,7 @@
     draw(vips ?? []);
 
     // The tabs: each pane made once, when first opened (Accounts asks for its list then), kept as it was after.
-    const makers = { today: () => makeTodayAdmin(open), load: makeFriendLoader, friends: () => friendsPane, accounts: makeAccountsAdmin, comments: makeCommentsAdmin,
+    const makers = { today: () => makeTodayAdmin(open), load: makeFriendLoader, friends: () => friendsPane, accounts: makeAccountsAdmin, comments: makeCommentsAdmin, photos: makePhotosAdmin,
       hidden: makeHiddenAdmin, growth: makeGrowthAdmin, steam: makeSteamAdmin, preload: makePreloadAdmin, site: makeSiteAdmin, problems: makeProblemsAdmin, log: makeLogAdmin };
     const panes = new Map();
     const intros = new Map();   // part → what it's for
@@ -8635,6 +8704,7 @@
       api.adminComments(0, true).then((answer) => adminTabCount("comments", (answer.flagged ?? 0) + (answer.chats ?? 0), answer.serious + (answer.chats ?? 0) > 0), () => {});
     }
 
+    if (!panes.has("photos")) api.adminPhotos().then(({ total = 0 }) => adminTabCount("photos", total, true), () => {});
     if (!panes.has("problems")) {
       api.adminProblems().then(({ problems = [] }) => { const bad = problems.filter((row) => row.bad).length; adminTabCount("problems", bad, true); }, () => {});
     }
@@ -9149,6 +9219,7 @@
       { admin: "comments", show: "flagged" }, today.reports + today.serious > 0);
       wait(today.help, "help note flagged", "help notes flagged", "", { admin: "comments", show: "help" }, false);
       wait(today.chats, "chat reported", "chats reported", "", { admin: "comments", show: "chats" }, true);
+      wait(today.photos, "photo waiting for your yes", "photos waiting for your yes", "", { admin: "photos" }, false);
       wait(today.problems, "server problem keeps coming back", "server problems keep coming back", "", { admin: "problems" }, true);
       for (const [id, label] of [["join", "New accounts are turned off"], ["comments", "Comments are turned off"]]) {
         if (today.switches?.[id] === false) line(waiting, label, "Your emergency switch. It stays off until you turn it back on.", { admin: "site" }, true);
@@ -9266,6 +9337,46 @@
       return api.adminBin().then((answer) => { status.textContent = ""; draw(answer.bin ?? []); }, (error) => { status.textContent = error.message; });
     };
     return pane;
+  }
+
+  // --- Photos: the profile photos people sent -----------------------------------------------------------------
+  /** The profile photos: the waiting ones, each with Yes and No (and why, for their bell), then the ones that are up. */
+  function makePhotosAdmin() {
+    const section = make("section", "admin-photos");
+    const status = adminStatus();
+    const waiting = make("ul", "vip-list"), up = make("ul", "vip-list");
+    const refresh = adminButton("Refresh");
+    const top = make("div", "admin-pane-top");
+    top.append(make("h3", "admin-sub", "Waiting for your yes"), refresh);
+    const draw = (answer) => {
+      const line = (row, picture, ...tools) => {
+        const item = make("li", "vip-row");
+        const words = make("span", "vip-words");
+        const name = makeNavLink("admin-photo-name", hunterTo(row.name));
+        name.textContent = row.name;
+        words.append(name, make("span", "vip-added", `#${format.number(row.number)} · ${format.ago(row.at)}`));
+        item.append(picture, words, ...tools);
+        return item;
+      };
+      const say = (row, ok, label, done) => {
+        const button = adminButton(label, `button button--small${ok ? " button--primary" : ""}`);
+        button.addEventListener("click", () => {
+          const why = ok ? "" : window.prompt(`Why? ${row.name} sees this in their bell. You can leave it empty.`, "");
+          if (why !== null) adminDo(button, status, async () => { draw(await api.adminPhotoSet(row.id, ok, why)); status.textContent = `${row.name}: ${done}.`; });
+        });
+        return button;
+      };
+      waiting.replaceChildren(...answer.waiting.map((row) => line(row, makePhoto("admin-photo", row.picture), say(row, true, "Yes", "the photo is up"), say(row, false, "No", "turned down"))));
+      up.replaceChildren(...answer.up.map((row) => line(row, makeImage("admin-photo admin-photo--small", api.photo(row.id)), say(row, false, "Take down", "taken down"))));
+      if (!answer.waiting.length) waiting.appendChild(make("li", "vip-empty", "No photos waiting."));
+      if (!answer.up.length) up.appendChild(make("li", "vip-empty", "Nobody has a photo yet."));
+      adminTabCount("photos", answer.total, true);
+    };
+    const load = async () => { draw(await api.adminPhotos()); status.textContent = ""; };
+    refresh.addEventListener("click", () => adminDo(refresh, status, load));
+    section.append(top, status, waiting, make("h3", "admin-sub", "Up now"), up);
+    adminDo(refresh, status, load);
+    return section;
   }
 
   // --- Comments: the newest anywhere, with delete and a ban on their writer ----------------------------------
@@ -10235,6 +10346,7 @@
 
   // --- Log: what the owner did, newest first --------------------------------------------------------------------
   const ADMIN_DID = {
+    "photo-ok": "Let up a photo by", "photo-no": "Turned down a photo by", "photo-down": "Took down the photo of",
     rename: "Renamed", delete: "Deleted the account", ban: "Stopped commenting for", unban: "Let comment again", freeze: "Froze", unfreeze: "Unfroze",
     signout: "Signed out everywhere", unlink: "Unlinked the Steam profile of", "comment-delete": "Deleted a comment by", "comments-clear": "Deleted all comments by",
     "comment-ok": "Let a flagged comment be, by", "help-delete": "Took down a help request by", "help-ok": "Let a flagged help note be, by", "chat-ok": "Dealt with a reported chat", hide: "Hid from the scoreboard", unhide: "Put back on the scoreboard",
@@ -11918,7 +12030,7 @@
       "A hash of your password (salted, 100,000 rounds of PBKDF2), never the password itself; your passkeys' public keys; a hash of your recovery code.",
       "The devices you're signed in on: the browser and system (\"Chrome on Windows\") and when each was last used.",
       `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, so they follow you to every device.`,
-      "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase and banner, which notifications you turned off, and the Steam profile you linked, if you did.",
+      "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase, banner and photo, which notifications you turned off, and the Steam profile you linked, if you did.",
       "Your votes on how hard a game is and how long it took, and the achievements you warned others about (can be missed, needs other players, can't be unlocked anymore), with your Steam ID so each profile votes once. Others only see the totals, never who voted. You can take them back, and they go when the account is deleted.",
       "Help chats: what you and a friend write to each other about a game one of you asked help with. Only you two can read it, and it's deleted 30 days after the last message, or with either account. If one of you reports the chat, Cheevio's owner can read it up to then, until they've dealt with the report. It isn't in the backups.",
       "Who thanked you for helping: your profile shows how many hunters you helped, not who.",
@@ -11929,6 +12041,11 @@
       "Which cheevos Cheevio's owner gave you or took back.",
       "Copies for safety (backups), kept by Cheevio's owner only, without passwords, passkeys or sign-ins. An account you delete can stay in an older copy until that copy is deleted.",
       "Your hunter page is public. Who sees your Steam stats on it is your choice: everyone, friends, or nobody. The same people see \"Has it\" by your comment on an achievement you have.");
+    section("Your photo",
+      "If you add one: a small square copy, cut in your browser. Nothing else in the file is sent, like where it was taken.",
+      "Cheevio's owner looks at it before anyone else sees it. Once it's up, it's public, like your name.",
+      "A link to your Cheevio profile shows it in chats like Discord. They may keep their own copy for a while.",
+      "Remove it any time and it's deleted. It goes with your account too. It isn't in the backups.");
     section("Others involved",
       "GitHub Pages hosts the site and Cloudflare runs the helper: like any host, they see the requests that reach them.",
       "Cloudflare Turnstile, a quick human check, only for connections that look like a bot.",
@@ -11940,7 +12057,7 @@
       "Rather not be on the scoreboard? With a Cheevio account and your Steam profile linked, hide yourself from your profile's Edit panel "
       + "(and put yourself back the same way). Or send a message, and your profile is taken off.");
     const contact = make("p", "privacy-contact");
-    contact.append("Questions about your data: ", makeLink("", "https://www.sylent.eu/?site=Cheevio#contact", "send a message"), ". Last updated December 26, 2026.");
+    contact.append("Questions about your data: ", makeLink("", "https://www.sylent.eu/?site=Cheevio#contact", "send a message"), ". Last updated January 1, 2027.");
     page.appendChild(contact);
     app.replaceChildren(page);
   }
@@ -12946,11 +13063,14 @@
     siteNoticeFit(bar);
     new ResizeObserver(() => siteNoticeFit(bar)).observe(bar);
   }
-  /** Glide only when the words don't fit the strip (measured still, at their own width). */
+  /** Words too long for one line: two still lines, balanced; glide only when that's not enough either (measured still, at their own width). */
   function siteNoticeFit(bar) {
     const words = bar.querySelector(".site-notice-text");
-    bar.classList.remove("site-notice--glide");
+    bar.classList.remove("site-notice--glide", "site-notice--two");
     if (words.scrollWidth <= words.clientWidth + 1) return;
+    bar.classList.add("site-notice--two");
+    if (words.offsetHeight < parseFloat(getComputedStyle(words).lineHeight) * 2.5) return;
+    bar.classList.remove("site-notice--two");
     bar.classList.add("site-notice--glide");
     // Not from fully off the edge (an empty strip for seconds): from where the words start at the strip's left edge,
     // their share of the whole glide (the strip's width plus theirs) already gone.
@@ -18507,9 +18627,9 @@
     return top;
   }
 
-  /** Someone's round picture: their Steam photo when it shows to you, else their first letter in a colour of their own. */
+  /** Someone's round picture: their own photo, or their Steam one when it shows to you, else their first letter in a colour of their own. */
   function makeAvatar(person, className = "comment-avatar") {
-    if (person?.avatar) return makeImage(className, person.avatar);
+    if (person?.photo || person?.avatar) return makeImage(className, person.photo ? api.photo(person.photo) : person.avatar);
     const name = person?.name || "?";
     const letter = make("span", `${className} is-letter`, [...name][0].toUpperCase());
     letter.setAttribute("aria-hidden", "true");
