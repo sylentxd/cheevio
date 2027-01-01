@@ -5,6 +5,13 @@
 
 window.cheevio.news = [
   ["2027-01-01", [
+    ["New", "Chats", "Write to your friends, any time. The Chats button is next to the bell, and the chat stays open while you look around.", "?account"],
+    ["New", "More than words", "In a chat, press + to share a game or an achievement, or to plan a time to play. You get a reminder 30 minutes before.", "?account"],
+    ["New", "Group chats", "Put up to five friends in one chat. Press New chat, then New group.", "?account"],
+    ["New", "Change your mind in a chat", "Delete a message you sent, or move or cancel a time you planned.", "?account"],
+    ["New", "Reply to one message", "In a chat, point at a message and press the arrow. Handy in groups.", "?account"],
+    ["New", "A soft sound for new messages", "It plays when Soft sounds are on in Settings.", "?settings"],
+    ["New", "You choose who can write to you", "Everyone, friends or nobody. It starts with friends. If everyone can, strangers send one message that waits for your yes.", "?settings"],
     ["Better", "A last look at your photo", "Cheevio asks once more before your photo goes for its check.", "?account"],
     ["Better", "Smaller buttons on profiles", "Full stats, Copy link and Edit are small icons now. Point at one to see its name.", "?account"],
     ["Better", "Crop your photo", "Pick a photo, then move and zoom it until it fits.", "?account"],

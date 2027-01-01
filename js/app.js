@@ -383,6 +383,7 @@
   });
   // Back and Forward: the page as it was, scrolled to where it was left (once it's drawn).
   window.addEventListener("popstate", async (event) => {
+    if (window.cheevio.chats?.back()) return;   // (phones: it closed the chat)
     // Back from the sign-in popup (?account): it closes, and the page under it stays as it was.
     const signInBox = document.querySelector(".account-dialog");
     if (signInBox) {
@@ -2412,6 +2413,7 @@
     const count = bell.querySelector("[data-bell-count]");
     count.hidden = !alertCount;
     count.textContent = alertCount > 99 ? "99+" : String(alertCount);
+    window.cheevio.chats?.count();   // (its button comes and goes with the bell)
   }
 
   /** The top bar's profile pill: your name (your profile), or Sign in (?account). */
@@ -2756,6 +2758,16 @@
         list.appendChild(row);
         continue;
       }
+      if (alert.kind === "plan") {   // something you're in, in half an hour. place: when; item: the chat
+        const when = new Date(Number(alert.place) * 1000), past = when < new Date();
+        const open = make("button", "alert-link alert-chat", "Open the chat →");
+        open.type = "button";
+        open.addEventListener("click", () => window.cheevio.chats.open({ id: Number(alert.item) }));
+        words.append(make("strong", "", alert.text), ` ${past ? "was planned for" : "starts at"} ${format.time(when)}. `, open, make("span", "social-event-when", format.ago(alert.at)));
+        row.appendChild(words);
+        list.appendChild(row);
+        continue;
+      }
       if (alert.kind === "follow") what.append("followed you");
       else if (alert.kind === "request") what.append("wants to be friends");
       else if (alert.kind === "friend") what.append("accepted your friend request");
@@ -2796,10 +2808,6 @@
         what.append("can help you with ", make("strong", "", alert.text));
         what.append(" ", makeChatButton({ name: alert.who.name, appid: Number(alert.item), asker: me }, "Open the chat →", "alert-link alert-chat"));
       }
-      else if (alert.kind === "chat") {   // place: the game's name; text: the last message
-        what.append("wrote to you about ", make("strong", "", alert.place), " ",
-          makeChatButton({ name: alert.who.name, appid: Number(alert.item) }, "Open the chat →", "alert-link alert-chat"));
-      }
       else if (alert.kind === "thanks") what.append("got it done in ", make("strong", "", alert.text), " and thanks you for the help 🎉");
       else if (alert.kind === "emoji") {
         const glyph = COMMENT_EMOJIS.find(([id]) => id === alert.item)?.[1];
@@ -2811,7 +2819,7 @@
         what.append("gave you a GG for ", make("strong", "", name));
       } else continue;
       words.append(makePersonLink(alert.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(alert.at)));
-      if (["comment", "reply", "emoji", "ach-reply", "mention", "chat"].includes(alert.kind)) words.appendChild(makeCommentText(alert.text, "alert-quote"));
+      if (["comment", "reply", "emoji", "ach-reply", "mention"].includes(alert.kind)) words.appendChild(makeCommentText(alert.text, "alert-quote"));
       row.appendChild(words);
       if (alert.kind === "request") {
         const buttons = make("div", "account-actions");
@@ -4259,7 +4267,7 @@
       const box = event.target;
       if (!box.closest?.("input, textarea, [contenteditable]") || box.type === "password") return;
       // It searches achievements, or guesses a game ("Hollow Knight"): no secret words there.
-      if (box.id === "top-profile" || box.id === "guess-input") { typed = ""; return; }
+      if (box.id === "top-profile" || box.id === "guess-input" || box.closest(".cwin")) { typed = ""; return; }   // (nor in a chat)
       const text = box.isContentEditable ? box.textContent : String(box.value ?? "");
       const caret = Number.isInteger(box.selectionStart) ? box.selectionStart : text.length;
       typed = text.slice(0, caret).toLowerCase().slice(-20);
@@ -5944,9 +5952,15 @@
       return button;
     };
     const on = (action) => () => api.account(action, { name: profile.name }).then(noteEarned);
-    // What you can do about them comes first.
+    // What you can do about them comes first. (write: "chat" or "ask", a message request; worker/rooms.js)
     if (viewer && !self && !viewer.blockedBy && !viewer.blocked) {
-      actions.appendChild(viewer.following ? act("Following ✓", false, on("unfollow")) : act("Follow", true, on("follow")));
+      if (viewer.write) {
+        const write = make("button", "button button--small button--primary", "Message");
+        write.type = "button";
+        write.addEventListener("click", () => window.cheevio.chats?.open({ name: profile.name }));
+        actions.appendChild(write);
+      }
+      actions.appendChild(viewer.following ? act("Following ✓", false, on("unfollow")) : act("Follow", !viewer.write, on("follow")));
       actions.appendChild({
         none: () => act("Add friend", false, on("friend-add")),
         sent: () => act("Request sent · Cancel", false, on("friend-remove")),
@@ -9503,7 +9517,7 @@
     let by = params.get("by") ?? "";   // one person's only
     let onlyFlagged = !by && params.get("show") === "flagged";
     let helpNotes = !by && params.get("show") === "help";
-    let chats = !by && params.get("show") === "chats";   // the help chats someone reported, in place of the comments
+    let chats = !by && params.get("show") === "chats";   // the chats someone reported, in place of the comments
     const chatsChip = adminButton("Reported chats", "social-pick-chip");
     const allChip = adminButton("All", "social-pick-chip");
     const flaggedChip = adminButton("Flagged", "social-pick-chip");
@@ -9662,14 +9676,16 @@
       }
     };
 
-    /** The help chats someone reported, as they were then. */
+    /** The chats someone reported, as they were then. */
     const drawChats = (rows) => {
       for (const row of rows) {
         const item = make("li", "vip-row admin-comment");
         const words = make("div", "admin-comment-words");
         const head = make("div", "admin-comment-head");
         const person = (name) => { const link = makeNavLink("", { admin: "accounts", who: name }); link.textContent = name; return link; };
-        head.append(person(row.people[0]), " and ", person(row.people[1]), " about ", make("strong", "", row.game), " · ",
+        row.people.forEach((name, i) => head.append(i ? ", " : "", person(name)));
+        if (row.game) head.append(typeof row.id === "string" ? " in the group " : " about ", make("strong", "", row.game));
+        head.append(" · ",
           make("span", "admin-flag admin-flag--serious", `Reported by ${row.by.join(" and ")}`), " ", format.ago(row.at));
         const said = make("ol", "admin-chat");
         for (const message of row.messages) {
@@ -11177,7 +11193,8 @@
     ["replies", "Replies", "Someone answers you, in a guestbook or under an achievement."],
     ["mentions", "Mentions", "Someone writes @ and your name."],
     ["reactions", "GGs and emojis", "Someone reacts to an unlock or a message of yours."],
-    ["help", "Help and chats", "A friend offers to help, writes to you in a help chat, or thanks you."],
+    ["help", "Help", "A friend offers to help, or thanks you."],
+    ["plans", "Planned times", "Something you said yes to in a chat starts in 30 minutes."],
   ];
   let settingsGroup = "Looks";
   const SETTING_GROUPS = { "How it feels": "Looks", "Easier to use": "Looks", "Pop-ups": "Notifications", Notifications: "Notifications", "The app": "Looks" };
@@ -11278,7 +11295,7 @@
       row("Show your friends?", "After a new 100%, one line on your profile offers a picture to share.", shareAsk));
     section("How it feels",
       row("Lively or Calm", "Lively: the flame, the sky, the seasons and moving pages. Calm: none of that, just the page.", mood),
-      row("Soft sounds", "Quiet clicks and pops as you use Cheevio.", sounds),
+      row("Soft sounds", "Quiet clicks and pops as you use Cheevio, and a chime for new chat messages.", sounds),
       row("Filters and orders", changed ? "How you sorted and filtered the games list, a game's achievements and the cheevos page."
         : "All as they come: nothing changed yet.",
       button("Reset", () => { for (const key of orders) setSetting(key, null); redraw(); }, { disabled: !changed })));
@@ -11350,6 +11367,27 @@
           if (!accountInfo) page.querySelector(".settings-switch:disabled")?.closest(".settings-list").before(make("p", "social-error", "Couldn't load your choices. Reload the page to try again."));
         });
       }
+    }
+
+    // Who can start a chat with you: kept with the account (worker/rooms.js: chat-from).
+    if (api.signedIn()) {
+      const who = make("div", "segmented");
+      who.setAttribute("role", "group");
+      who.setAttribute("aria-label", "Who can write to you");
+      const line = row("Who can write to you", "Others can send one message. It waits until you accept it.", who);
+      const drawWho = () => who.replaceChildren(...[["everyone", "Everyone can ask"], ["friends", "Friends"], ["nobody", "Nobody"]].map(([id, name]) => {
+        const it = make("button", "segmented-button", name);
+        it.type = "button";
+        it.disabled = !accountInfo;
+        it.setAttribute("aria-pressed", String((accountInfo?.chatFrom ?? "") === id));
+        it.addEventListener("click", async () => {
+          try { accountInfo.chatFrom = (await api.account("chat-from", { who: id })).chatFrom; drawWho(); } catch (error) { line.querySelector(".settings-note").textContent = error.message; }
+        });
+        return it;
+      }));
+      drawWho();
+      if (!accountInfo) syncAccount().then(drawWho);
+      section("Chats", line);
     }
 
     // The desktop app's own settings (only in the app: buildAppShell).
@@ -12143,7 +12181,8 @@
       `${ACCOUNT_SYNCS[0].toUpperCase()}${ACCOUNT_SYNCS.slice(1)}, so they follow you to every device.`,
       "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase, banner and photo, which notifications you turned off, and the Steam profile you linked, if you did.",
       "Your votes on how hard a game is and how long it took, and the achievements you warned others about (can be missed, needs other players, can't be unlocked anymore), with your Steam ID so each profile votes once. Others only see the totals, never who voted. You can take them back, and they go when the account is deleted.",
-      "Help chats: what you and a friend write to each other about a game one of you asked help with. Only you two can read it, and it's deleted 30 days after the last message, or with either account. If one of you reports the chat, Cheevio's owner can read it up to then, until they've dealt with the report. It isn't in the backups.",
+      "Chats: what you write to friends, in groups, or in help chats, and what you share or plan there. Only those in a chat can read it. It's deleted 30 days after the last message. A chat of two is also deleted with either account, and in a group your messages go with yours. If someone in it reports the chat, Cheevio's owner can read it up to then, until they've dealt with the report. A message you delete is gone for everyone at once. If the chat was reported before that, Cheevio's owner can still read it until they've dealt with the report. Chats aren't in the backups.",
+      "Who can write to you (everyone, friends or nobody), and the chats you muted.",
       "Who thanked you for helping: your profile shows how many hunters you helped, not who.",
       "What Cheevio's owner did about an account or its comments (a ban, a deleted comment) and the reason: for a year. The words of a deleted or checked comment: for 90 days. They go when the account is deleted, but for the name of an account the owner deleted.",
       "A message Cheevio's owner sent you: 30 days in your bell, and its words for 90 days in the owner's log.",
@@ -12683,12 +12722,16 @@
   let appBridgePrimed = false;
   function appBridgeAlerts(before, after) {
     if (!appBridge) return;
-    appBridge.setUnread?.(after);
+    appBridge.setUnread?.(after + (window.cheevio.chats?.total() ?? 0));
     // (The first reading only sets the count: no toast for what was already new when the app opened.)
     if (!appBridgePrimed) { appBridgePrimed = true; return; }
     if (after > before) {
       appBridge.notify?.("Cheevio", after - before === 1 ? "1 new notification" : `${format.number(after - before)} new notifications`);
     }
+  }
+  /** New chat messages, for the app's pop-up (js/chats.js, which knows what's been read). */
+  function appBridgeChats(more) {
+    appBridge?.notify?.("Cheevio", more === 1 ? "New message" : `${format.number(more)} new messages`);
   }
   // The app's global hotkey: jump to the profile search.
   appBridge?.onSearch?.(() => {
@@ -13082,6 +13125,8 @@
       const before = alertCount;
       alertCount = answer.alerts;
       renderAlertDot();
+      window.cheevio.parts.chatsNew = answer.chats ?? 0;   // (js/chats.js may not be in yet: it looks here first)
+      window.cheevio.chats?.count(answer.chats ?? 0, true);
       appBridgeAlerts(before, alertCount);
       // The bell swings when there are more than the last time it did (kept: not again on every page load).
       if (!document.hidden) {
@@ -13760,6 +13805,7 @@
     return known ?? mine;
   }
   window.cheevio.myProfile = myProfile;   // (for js/menu.js and js/flame-life.js)
+  window.cheevio.parts = { makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makeNavLink, makePersonLink, myHunter, openHelpChat, hunterTo, go, appBridgeChats };   // (for js/chats.js)
 
   /** Note a profile that was just shown, at the top of the recent ones (and refresh "My profile"'s name). */
   function rememberProfile(profile, input = player.input) {

@@ -1,5 +1,5 @@
 /* Cheevio: sounds.js
-   Soft sounds for clicks, switches, opened pages and unlocked cheevos, made by the browser (no files). Off until
+   Soft sounds for clicks, switches, opened pages, new chat messages and unlocked cheevos, made by the browser (no files). Off until
    turned on in Settings (js/app.js: showSettings). The wheel has a sound of its own, with its own switch. */
 
 (() => {
@@ -15,6 +15,7 @@
     pop: [[280, 760, 0, 0.09, 0.13]],
     on: [[440, 440, 0, 0.09, 0.08], [660, 660, 0.07, 0.14, 0.08]],
     off: [[590, 590, 0, 0.09, 0.07], [392, 392, 0.07, 0.14, 0.07]],
+    message: [[587, 587, 0, 0.14, 0.06], [880, 880, 0.09, 0.26, 0.05]],   // (a new chat message: js/chats.js)
     unlock: [[784, 784, 0, 0.35, 0.07], [988, 988, 0.09, 0.4, 0.06], [1319, 1319, 0.18, 0.7, 0.06]],
   };
 

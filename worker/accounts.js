@@ -63,6 +63,7 @@ import {
 } from "@simplewebauthn/server";
 import { isoBase64URL } from "@simplewebauthn/server/helpers";
 import { socialTables, socialMethods, dropSocial, isSocialAction, isPublicSocialAction, giveNumbers, mutedOf, banOf, frozenOf, frozenAnswer, HELP_WANTS, HUNT_WANTS, OWNER_STEAMID } from "./social.js";
+import { dropRooms, isRoomAction, roomMethods, roomTables } from "./rooms.js";
 import { hashPassword, passwordParams, attemptHash, storedHash, sameHash, weakPassword, normalPassword, PASSWORD_MAX } from "./passwords.js";
 import { FEAT_IDS } from "./feat-ids.js";
 import { trouble } from "./problems.js";
@@ -145,7 +146,9 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
     const store = env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts"));
     if (action === "steam-code") body.steamid = await helpers.resolve?.(String(body.profile ?? "").slice(0, 200)) ?? "";
     // A favorite, or a game to get help with: its name and picture, from Steam (never the page's word for it).
-    if (action === "favorite-add" || action === "help-add" || action === "hunt-add") {
+    // (And one shared in a chat, or planned: rooms.js.)
+    if (action === "room-say") { delete body.game; delete body.wants; }
+    if (action === "favorite-add" || action === "help-add" || action === "hunt-add" || (action === "room-say" && body.appid)) {
       const appid = Number(body.appid);
       let game = Number.isInteger(appid) && appid > 0 && appid < 1e10 ? (await helpers.games?.([appid]))?.[appid] : null;
       // (Not in the store any more: its name from their own Steam library.)
@@ -157,7 +160,7 @@ export async function accountRequest(request, url, env, cors, helpers = {}) {
       if (!game?.name) return json({ error: "Couldn't find that game on Steam. Check the link, or try again in a minute." }, 400, headers);
       body.game = { appid, name: String(game.name).slice(0, 200), header: game.header || "" };
       // The achievements the help is for: picked by id, the rest from Steam too.
-      const ids = action === "help-add" && Array.isArray(body.achievements) ? [...new Set(body.achievements.map(String))].slice(0, HELP_WANTS) : [];
+      const ids = ["help-add", "room-say"].includes(action) && Array.isArray(body.achievements) ? [...new Set(body.achievements.map(String))].slice(0, HELP_WANTS) : [];
       body.wants = [];
       if (ids.length) {
         const all = await Promise.resolve(helpers.achievements?.(appid)).catch(() => null);
@@ -353,8 +356,33 @@ async function withPasswordHashes(action, body, store, token, env) {
   } };
 }
 
+const SHARED_GAMES = 20;   // games shared in one chat whose progress is looked up, the latest
+/** A chat's Steam side, added (rooms.js): who's how far in the games shared there, as kept, and for an empty one what its first words could be about. */
+async function withProgress(body, helpers) {
+  const { steamids, hints } = body;
+  delete body.steamids;
+  delete body.hints;
+  const shared = (body.room?.messages ?? []).filter((message) => message.kind === "game" || message.kind === "ach");
+  const appids = [...new Set(shared.map((message) => message.data.appid).reverse())].slice(0, SHARED_GAMES);
+  if (steamids && appids.length && helpers.steamProgress) {
+    const kept = await Promise.all(Object.entries(steamids).map(async ([name, steamid]) => [name, await Promise.resolve(helpers.steamProgress(steamid, appids)).catch(() => null)]));
+    for (const message of shared) {
+      const { appid, ach } = message.data;
+      message.progress = kept.filter(([, progress]) => progress?.[appid]).map(([name, progress]) => ({ name, ...(ach ? { has: Boolean(progress[appid].have?.includes(ach.id)) } : { got: progress[appid].got, total: progress[appid].total }) }));
+    }
+  }
+  if (!hints?.theirs) return;
+  const [facts, theirs, mine] = await Promise.all([Promise.resolve(helpers.steamFacts?.([hints.theirs], true)).catch(() => null),
+    ...[hints.theirs, hints.mine].map((steamid) => (steamid ? Promise.resolve(helpers.steamGames?.(steamid)).catch(() => null) : null))]);
+  const perfect = facts?.[hints.theirs]?.perfects?.[0]?.appid, own = new Set((mine?.games ?? []).map((game) => game.appid));
+  const both = (theirs?.games ?? []).find((game) => own.has(game.appid))?.appid;
+  const info = perfect || both ? await Promise.resolve(helpers.games?.([...new Set([perfect, both].filter(Boolean))])).catch(() => null) : null;
+  body.room.start = { perfect: info?.[perfect]?.name ?? "", both: info?.[both]?.name ?? "" };
+}
+
 /** A profile's or feed's Steam side, added: Hunt Score and rank, and the games perfected lately (with names). */
 async function withSteam(action, body, helpers) {
+  if (isRoomAction(action)) return withProgress(body, helpers);
   // The Steam profile's proven Cheevio account (?u=): the level's Steam-side parts beside the account's own.
   if (action === "by-steam" && body.account?.xp && body.account.steamid && helpers.xpFacts) {
     const xp = await Promise.resolve(helpers.xpFacts(body.account.steamid)).catch(() => null);
@@ -682,6 +710,7 @@ export class Accounts extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS challenges (
       id TEXT PRIMARY KEY, challenge TEXT, kind TEXT, account TEXT, name TEXT, user_id TEXT, expires INTEGER)`);
     socialTables(this.sql);
+    roomTables(this.sql);
     // Passwords (added later): the stored hash (passwords.js), and wrong tries in a row / when it may try again.
     // (And, later still, when it last took a new name: see rename.)
     for (const [column, type] of [["password", "TEXT"], ["failed", "INTEGER DEFAULT 0"], ["locked_until", "INTEGER DEFAULT 0"], ["renamed", "INTEGER DEFAULT 0"],
@@ -839,6 +868,7 @@ export class Accounts extends DurableObject {
     const frozen = frozenAnswer(account, action);
     if (frozen) return frozen;
     if (isSocialAction(action)) return this.social(action, body, account, now);
+    if (isRoomAction(action)) return this.roomAct(action, body, account, now);
     switch (action) {
       case "me":
         // (The owner's own Steam profile linked: the owner's badge, kept from now on.)
@@ -892,6 +922,7 @@ export class Accounts extends DurableObject {
     this.sql.exec("DELETE FROM passkeys WHERE account = ?", account.id);
     this.sql.exec("DELETE FROM challenges WHERE account = ?", account.id);
     dropSocial(this.sql, account.id);
+    dropRooms(this.sql, account.id);
     this.alertCounts?.clear();   // (its follows, entries and GGs were others' notifications: their counts are counted again)
     this.sql.exec("DELETE FROM sign_fails WHERE account = ?", account.id);
     this.sql.exec("UPDATE old_names SET account = NULL WHERE account = ?", account.id);
@@ -1105,7 +1136,7 @@ export class Accounts extends DurableObject {
       steam: account.steamid ? { steamid: account.steamid, name: account.steam_name ?? "", avatar: account.steam_avatar ?? "" } : null,
       steamPending: account.steam_pending ? { steamid: account.steam_pending, code: account.steam_code } : null,
       showcase: JSON.parse(account.showcase || "[]"), badge: account.badge || "", featsSet: this.featsSetOf(account),
-      muted: mutedOf(account) };
+      muted: mutedOf(account), chatFrom: account.chat_from || "friends" };
   }
 
   /** The account a sign-in token belongs to (and the sign-in kept fresh), or null. `device`: this request's (for one from before devices were kept). */
@@ -1214,6 +1245,7 @@ export class Accounts extends DurableObject {
       warningsFromCheevio: all("SELECT why, created AS at FROM warnings WHERE account = ? ORDER BY created", id),
       helpChats: all(`SELECT c.a, c.b, c.name AS game, m.author, m.text, m.created FROM chats c JOIN chat_messages m ON m.chat = c.id
         WHERE c.a = ?1 OR c.b = ?1 ORDER BY m.id`, id).map((row) => ({ with: name(row.a === id ? row.b : row.a), game: row.game, from: row.author === id ? "you" : "them", text: row.text, at: row.created })),
+      chats: this.exportRooms(id),
       thanked: all("SELECT author, name, created FROM thanks WHERE account = ? ORDER BY created", id).map((row) => ({ who: name(row.author), game: row.name, at: row.created })),
       thankedBy: all("SELECT account, name, created FROM thanks WHERE author = ? ORDER BY created", id).map((row) => ({ who: name(row.account), game: row.name, at: row.created })),
       helpOffered: all("SELECT account, appid, created FROM help_offers WHERE author = ? ORDER BY created", id).map((row) => ({ to: name(row.account), appid: row.appid, at: row.created })),
@@ -1655,4 +1687,4 @@ export class Accounts extends DurableObject {
   }
 }
 
-Object.assign(Accounts.prototype, socialMethods);
+Object.assign(Accounts.prototype, socialMethods, roomMethods);

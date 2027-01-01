@@ -156,6 +156,11 @@
         row.classList.toggle("is-online", now);
         if (now) ring.append(el("i", "side-friend-dot"));
         link.title = now ? `${person.name} is online` : last ? `${person.name}, last online ${window.cheevio.format.ago(last)}` : person.name;
+        const write = el("button", "side-friend-write");
+        write.type = "button"; write.title = "Message"; write.setAttribute("aria-label", `Message ${person.name}`);
+        write.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4Z"/></svg>';
+        write.addEventListener("click", () => { openFriends(false); window.cheevio.chats.open({ name: person.name }); });
+        row.append(write);
         if (now) link.append(el("span", "side-friend-when", "Online")); else if (last) link.append(el("span", "side-friend-when", since(last)));
       })));
       if (!incoming.length && !list.length) rows.append(el("li", "side-people-none", "No friends yet. Press + and type their Cheevio name."));

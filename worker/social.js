@@ -71,7 +71,7 @@
      my-games {}                    → { linked, games }   every game on your Steam account: [{ appid, name }] (accounts.js; null: couldn't be read)
      alerts   {}                    → { items, seen }  your notifications (ALERT_DAYS back), and all seen from now on
      alerts-mute { muted }          → { muted }   the kinds of notification you don't want (ALERT_GROUPS): not listed, not counted
-     here     {}                    → { alerts }   how many new notifications; they have Cheevio open, on any page (asked once a minute): their online status
+     here     {}                    → { alerts, chats }   how many new notifications, and new chat messages (rooms.js); they have Cheevio open, on any page (asked once a minute): their online status
      online   { show }              → { online }   show their online status on their profile, or not (nothing is kept then)
      banner   { id }                → { banner }   the profile banner's colours (one of BANNERS, or "frost" for an xmasHunter; "": black)
      lights   { on }                → { lights }   the Xmas lights on the profile's banner (on unless turned off; an xmasHunter's only)
@@ -143,7 +143,7 @@ const CHAT_A_DAY = 300;       // messages by one account
 const NOTES_MAX = 50;         // the owner's private notes on one account
 // The owner's backup: these tables, without the columns that could open an account (and never the sessions, passkeys or
 // wrong tries). A part is at most BACKUP_ROWS rows, or about BACKUP_BYTES.
-// (Not the help chats: nobody but the two reads those, unless one is reported. Nor the profile photos.)
+// (Not the chats: nobody but those in them reads those, unless one is reported. Nor the profile photos.)
 const BACKUP_TABLES = ["accounts", "old_names", "hunter_numbers", "follows", "friends", "comments", "mentions", "reports", "reactions",
   "comment_reactions", "blocks", "help", "help_offers", "helped", "thanks", "hunt_votes", "hunt_missable", "hunt_marks", "owner_notes", "warnings", "account_notes", "bin", "binned", "my_words", "admin_log", "active_days", "switched_off"];
 const BACKUP_SECRET = /pass|recover|token|secret|^(?:failed|locked_until|usage|steam_code|steam_pending)$/i;
@@ -153,7 +153,8 @@ const BACKUP_STEP = 1e12;     // a part's number: its table × this, plus the la
 // What a frozen account (adminFreeze) can still do, past the public looks: look around, take its own things back, and
 // choose who sees it. Not its sign-ins, its name or its deletion: it may be frozen because someone else has it.
 const FROZEN_CAN = ["me", "save", "passkeys", "devices", "export", "logout", "friends", "here", "feed", "buddies", "my-games", "alerts", "alerts-mute",
-  "online", "steam-show", "board-hide", "unfollow", "friend-remove", "block", "unblock", "comment-delete", "ach-comment-delete", "help-remove", "chat", "chat-report", "photo-remove"];
+  "online", "steam-show", "board-hide", "unfollow", "friend-remove", "block", "unblock", "comment-delete", "ach-comment-delete", "help-remove", "chat", "chat-report", "photo-remove",
+  "rooms", "room", "room-mute", "room-leave", "room-report", "room-delete", "chat-from"];
 export const SHOWCASE = 6;
 // The banner colours an account can pick (js/app.js: BANNERS has the colours themselves).
 const BANNERS = ["crimson", "ember", "gold", "forest", "teal", "ocean", "violet", "plum", "slate", "midnight", "aurora", "dusk",
@@ -214,7 +215,7 @@ const ALERT_READS = ["profile", "people", "by-steam", "who-online", "friends", "
   "hunt-notes", "hunt-vote", "hunt-miss", "chat", "chat-report"];   // (chat, chat-report: they clear what they change)
 // What an account can turn off (js/app.js: ALERT_GROUPS names them), and the notifications (ALERTS) in each.
 const ALERT_GROUPS = { follows: ["follow"], requests: ["request", "friend"], guestbook: ["comment"], replies: ["reply", "ach-reply"],
-  mentions: ["mention"], reactions: ["gg", "emoji"], help: ["offer", "chat", "thanks"] };
+  mentions: ["mention"], reactions: ["gg", "emoji"], help: ["offer", "thanks"], plans: ["plan"] };
 /** The groups an account turned off. */
 export const mutedOf = (row) => { try { return JSON.parse(row?.alerts_muted || "[]"); } catch { return []; } };
 // The notifications, a query each (one UNION of them all is too much for Cloudflare's SQLite: at most 5 parts).
@@ -244,11 +245,10 @@ const ALERTS = {
     FROM comments c JOIN comment_reactions r ON r.comment = c.id WHERE c.author = ?1 AND r.author != ?1 AND c.profile NOT LIKE 'ach:%' AND r.created > ?2`,
   offer: `SELECT o.author AS who, o.created AS at, CAST(o.appid AS TEXT) AS item, h.name AS text, '' AS place FROM help_offers o
     JOIN help h ON h.account = o.account AND h.appid = o.appid WHERE o.account = ?1 AND o.created > ?2`,
-  // A help chat: once, with their last message. (been_read: seen in the chat already.)
-  chat: `SELECT m.author AS who, m.created AS at, CAST(c.appid AS TEXT) AS item, m.text, c.name AS place,
-    m.id <= CASE WHEN c.a = ?1 THEN c.read_a ELSE c.read_b END AS been_read
-    FROM chats c JOIN chat_messages m ON m.id = (SELECT MAX(id) FROM chat_messages WHERE chat = c.id AND author != ?1)
-    WHERE (c.a = ?1 OR c.b = ?1) AND m.created > ?2`,
+  // A planned time (rooms.js) you're in, half an hour before. item: the chat, text: the game, place: when it is.
+  plan: `SELECT m.author AS who, MAX(p.at - 1800, a.created) AS at, CAST(m.room AS TEXT) AS item, json_extract(m.data, '$.name') AS text, CAST(p.at AS TEXT) AS place
+    FROM room_answers a JOIN room_plans p ON p.message = a.message JOIN room_messages m ON m.id = a.message JOIN room_people x ON x.room = m.room AND x.account = a.account
+    WHERE a.account = ?1 AND a.yes = 1 AND MAX(p.at - 1800, a.created) > ?2 AND p.at - 1800 <= CAST(strftime('%s', 'now') AS INTEGER)`,
   thanks: "SELECT account AS who, created AS at, CAST(appid AS TEXT) AS item, name AS text, '' AS place FROM thanks WHERE author = ?1 AND created > ?2",
 };
 // What the accounts you follow and your friends (FEED_PEOPLE) did with others, for the feed: all of it public on
@@ -269,7 +269,7 @@ const LAST_SEEN_EVERY = 600;          // seconds between writes of when an accou
 const ITEM = /^(feat:[a-z0-9-]{1,40}|perfect:\d{1,10})$/;
 
 /** Text from a person: no control characters, no runs of blank lines, trimmed, at most `max`. */
-const cleanText = (text, max) => String(text ?? "").replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+export const cleanText = (text, max) => String(text ?? "").replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "")
   .replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
 
 // --- The word filter on guestbook comments ---------------------------------------------------------------------
@@ -1116,12 +1116,13 @@ export const socialMethods = {
     const chats = this.sql.exec(`SELECT c.id, c.appid, c.name AS game, MAX(r.created) AS at, x.name AS one, y.name AS two, GROUP_CONCAT(w.name, ', ') AS reporters
       FROM chat_reports r JOIN chats c ON c.id = r.chat JOIN accounts x ON x.id = c.a JOIN accounts y ON y.id = c.b JOIN accounts w ON w.id = r.account
       WHERE r.seen = 0 GROUP BY c.id ORDER BY at DESC LIMIT 50`).toArray();
-    return { body: { chats: chats.map(({ one, two, reporters, ...chat }) => ({ ...chat, people: [one, two], by: reporters.split(", "),
+    return { body: { chats: [...this.adminRooms(), ...chats.map(({ one, two, reporters, ...chat }) => ({ ...chat, people: [one, two], by: reporters.split(", "),
       messages: this.sql.exec(`SELECT a.name AS who, m.text, m.created AS at FROM chat_messages m JOIN accounts a ON a.id = m.author
-        WHERE m.chat = ? AND m.created <= ? ORDER BY m.id DESC LIMIT ?`, chat.id, chat.at, CHAT_SHOWN).toArray().reverse() })) } };
+        WHERE m.chat = ? AND m.created <= ? ORDER BY m.id DESC LIMIT ?`, chat.id, chat.at, CHAT_SHOWN).toArray().reverse() }))].sort((a, b) => b.at - a.at) } };
   },
   /** The owner looked at a reported chat: closed to them again. */
   adminChatDone(id) {
+    if (/^r\d+$/.test(String(id))) return this.adminRoomDone(Number(String(id).slice(1)));
     const row = this.sql.exec("SELECT id FROM chats WHERE id = ?", Number(id) || 0).toArray()[0];
     if (!row) return { status: 404, body: { error: "That chat is gone." } };
     this.sql.exec("UPDATE chat_reports SET seen = 1 WHERE chat = ?", row.id);
@@ -1154,20 +1155,14 @@ export const socialMethods = {
       .toArray().map((row) => ({ ...row, kind })));
   },
 
-  /** Of the new chat notifications, those seen in the chat already: not new any more. */
-  chatsRead(me, since) {
-    if (mutedOf(me).includes("help")) return 0;
-    return this.sql.exec(`SELECT COUNT(*) AS n FROM (${ALERTS.chat}) x JOIN accounts p ON p.id = x.who
-      WHERE x.been_read = 1 AND x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1)`, me.id, since).toArray()[0].n;
-  },
-
   /** How many are new (`alerts`), the last new GG (`gg`) and guestbook message (`mail`). Asked every minute by each open page: kept in memory until something changes (social). */
   newAlerts(me, now) {
     const counts = this.alertCounts ??= new Map();
-    if (!counts.has(me.id)) {
+    // (A plan's reminder comes with time alone: looked at again then.)
+    if (!counts.has(me.id) || now >= (this.alertsUntil?.get(me.id) ?? Infinity)) {
+      (this.alertsUntil ??= new Map()).set(me.id, this.nextPlan(me, now));
       const since = Math.max(me.alerts_seen ?? 0, now - ALERT_DAYS * 86400);
       const alerts = this.alertRows(me, since, me.alerts_seen ?? 0, "COUNT(*) AS n").reduce((sum, { n }) => sum + n, 0)
-        - this.chatsRead(me, since)
         + this.count("SELECT COUNT(*) AS n FROM owner_notes WHERE account = ? AND created > ?", me.id, since)
         + this.count("SELECT COUNT(*) AS n FROM warnings WHERE account = ? AND created > ?", me.id, since)
         + (this.isOwner(me) ? this.watchOf(me.alerts_seen ?? 0).total : 0);
@@ -1175,7 +1170,7 @@ export const socialMethods = {
         WHERE x.who NOT IN (SELECT blocked FROM blocks WHERE owner = ?1) ORDER BY x.at DESC LIMIT 1`, me.id, since).toArray()[0]);
       const gg = last("gg", "reactions");
       const mail = last("comment", "guestbook");
-      counts.set(me.id, { alerts, ...(gg ? { gg: { who: this.card(gg), at: gg.at, item: gg.item } } : {}),
+      counts.set(me.id, { alerts, chats: this.roomsNew(me), ...(gg ? { gg: { who: this.card(gg), at: gg.at, item: gg.item } } : {}),
         ...(mail ? { mail: { who: this.card(mail), at: mail.at, text: mail.text } } : {}) });
     }
     return counts.get(me.id);
@@ -1187,7 +1182,7 @@ export const socialMethods = {
       .toArray().map((row) => ({ ...row, item: "", place: "" }));   // (from Cheevio: nobody's card)
     const items = [...this.alertRows(me, now - ALERT_DAYS * 86400, 0, "x.*, p.id, p.name, p.number", `ORDER BY x.at DESC LIMIT ${ALERTS_SHOWN}`), ...notes]
       .sort((a, b) => b.at - a.at).slice(0, ALERTS_SHOWN)
-      .map((row) => ({ kind: row.kind, who: row.kind === "owner" || row.kind === "warning" ? { name: "" } : this.card(row, me), at: row.at, item: row.item, text: row.text, place: row.place, ...(row.been_read ? { read: true } : {}) }));
+      .map((row) => ({ kind: row.kind, who: row.kind === "owner" || row.kind === "warning" ? { name: "" } : this.card(row, me), at: row.at, item: row.item, text: row.text, place: row.place }));
     this.sql.exec("UPDATE accounts SET alerts_seen = ? WHERE id = ?", now, me.id);
     const { total, ...watch } = this.isOwner(me) ? this.watchOf(0) : { total: 0 };
     if (watch.photos) watch.photoFrom = this.sql.exec("SELECT a.name FROM photos p JOIN accounts a ON a.id = p.account WHERE p.state = 'wait' ORDER BY p.created DESC LIMIT 2").toArray().map((row) => row.name);
@@ -1207,6 +1202,7 @@ export const socialMethods = {
       friend: !friend ? "none" : friend.status === "friends" ? "friends" : friend.asker === me.id ? "sent" : "received",
       blocked: this.blocks(me.id, other.id),
       blockedBy: this.blocks(other.id, me.id),
+      write: this.writeTo(me, other),   // (the Message button: rooms.js)
     };
   },
 
@@ -1594,12 +1590,13 @@ export const socialMethods = {
     return this.adminBin();
   },
 
-  /** What's kept only so long, let go (cheevio.js: once an hour): the bin, the log and the help chats. */
+  /** What's kept only so long, let go (cheevio.js: once an hour): the bin, the log and the chats. */
   tidy() {
     this.trimBin();
     this.trimLog();
     this.sql.exec("DELETE FROM chats WHERE last < ?", Math.floor(Date.now() / 1000) - CHAT_DAYS * 86400);
     dropChatOrphans(this.sql);
+    this.tidyRooms();
   },
 
   /** The owner deletes everything an account wrote in comments, with the replies under them (spam). */
@@ -1840,7 +1837,8 @@ export const socialMethods = {
     const help = this.count("SELECT COUNT(*) AS n FROM help WHERE flag <> '' AND COALESCE(flag_ok, 0) = 0 AND COALESCE(noted, created) > ?", since);
     // (In the list: bad within a day. In the count of new ones: since then.)
     const problems = this.count("SELECT COUNT(*) AS n FROM problems WHERE bad_at > ?", Math.max(since, Math.floor(Date.now() / 1000) - 86400));
-    const chats = this.count("SELECT COUNT(DISTINCT chat) AS n FROM chat_reports WHERE seen = 0 AND created > ?", since);
+    const chats = this.count("SELECT COUNT(DISTINCT chat) AS n FROM chat_reports WHERE seen = 0 AND created > ?", since)
+      + this.count("SELECT COUNT(DISTINCT room) AS n FROM room_reports WHERE seen = 0 AND created > ?", since);
     const photos = this.count("SELECT COUNT(*) AS n FROM photos WHERE state = 'wait' AND created > ?", since);
     return { reports, flagged, help, chats, problems, photos, total: reports + flagged + help + chats + problems + photos };
   },
