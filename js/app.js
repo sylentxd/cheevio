@@ -5156,8 +5156,9 @@
   const PHOTO_MB = 5;       // the biggest file to pick (only the small square is sent)
   const PHOTO_SIDE = 256;   // (worker/social.js takes exactly this)
   const PHOTO_ZOOM = 4;     // the closest the crop goes
-  /** Which square of a picture becomes the photo: dragged and zoomed in a small window. → a function that draws it on a canvas, or null when cancelled. */
-  function cropPhoto(picture) {
+  /** Which square of a picture becomes the photo: dragged and zoomed in a small window. → a function that draws it on a canvas, or null when cancelled.
+   *  `sure`: what to know before it's sent, asked as a second step ("": not asked). */
+  function cropPhoto(picture, sure) {
     return new Promise((resolve) => {
       const most = Math.min(picture.width, picture.height);
       let zoom = 1, x = picture.width / 2, y = picture.height / 2, answer = null;   // (x, y: the square's middle, in the picture)
@@ -5173,7 +5174,7 @@
       };
       const dialog = make("dialog", "account-dialog leaving photo-crop");
       dialog.setAttribute("aria-labelledby", "photo-crop-title");
-      const title = make("h2", "leaving-title", "Crop your photo");
+      const title = make("h2", "leaving-title");
       title.id = "photo-crop-title";
       const view = make("canvas", "photo-crop-view");
       view.width = view.height = 640;
@@ -5223,14 +5224,29 @@
         move((event.clientX - was[0]) / size, (event.clientY - was[1]) / size);
       });
       for (const end of ["pointerup", "pointercancel"]) view.addEventListener(end, (event) => fingers.delete(event.pointerId));
-      const cancel = make("button", "button", "Cancel"), use = make("button", "button button--primary", "Use photo");
+      const text = make("p", "leaving-text");
+      const cancel = make("button", "button"), use = make("button", "button button--primary");
       cancel.type = use.type = "button";
-      cancel.addEventListener("click", () => dialog.close());
-      use.addEventListener("click", () => { answer = draw; dialog.close(); });
+      let asking = false;
+      const step = (ask) => {
+        asking = ask;
+        title.textContent = ask ? "Send this photo for a check?" : "Crop your photo";
+        text.textContent = ask ? sure : "Drag it to move it. Use the slider to zoom.";
+        cancel.textContent = ask ? "Back" : "Cancel";
+        use.textContent = ask ? "Send for a check" : "Use photo";
+        slider.hidden = view.inert = ask;
+      };
+      step(false);
+      cancel.addEventListener("click", () => { if (asking) step(false); else dialog.close(); });
+      use.addEventListener("click", () => {
+        if (sure && !asking) return step(true);
+        answer = draw;
+        dialog.close();
+      });
       const buttons = make("div", "leaving-buttons");
       buttons.append(cancel, use);
       const box = make("div", "leaving-box");
-      box.append(title, make("p", "leaving-text", "Drag it to move it. Use the slider to zoom."), view, slider, buttons);
+      box.append(title, text, view, slider, buttons);
       dialog.appendChild(box);
       dialog.addEventListener("close", () => { dialog.remove(); resolve(answer); });   // (a click beside it doesn't close it: a drag can end there)
       document.body.appendChild(dialog);
@@ -5240,11 +5256,11 @@
     });
   }
   /** A picture file as a profile photo: the square you pick, small, as a JPEG in base64 (null: cancelled). Drawn anew, so nothing else in the file (where it was taken) goes along. */
-  async function photoSquare(file) {
+  async function photoSquare(file, sure) {
     if (file.size > PHOTO_MB * 1024 * 1024) throw new Error(`This file is too big (${Math.ceil(file.size / 1024 / 1024)} MB). The most is ${PHOTO_MB} MB.`);
     const picture = await createImageBitmap(file).catch(() => null);
     if (!picture) throw new Error("This picture can't be opened here. Try a JPG or PNG.");
-    const draw = await cropPhoto(picture);
+    const draw = await cropPhoto(picture, sure);
     const canvas = make("canvas");
     canvas.width = canvas.height = PHOTO_SIDE;
     draw?.(canvas);
@@ -5284,7 +5300,10 @@
       }
       file.value = "";
     };
-    file.addEventListener("change", () => { if (file.files[0]) send("photo", async () => { const jpeg = await photoSquare(file.files[0]); return jpeg && { jpeg }; }); });
+    // (The owner's own goes up at once: nothing to wait for.)
+    const sure = () => (profile.name.toLowerCase() === OWNER_ACCOUNT ? ""
+      : `It shows once it's checked by hand.${profile.photo ? " Your current photo stays up until then." : ""} Every new photo has to wait for a check again.`);
+    file.addEventListener("change", () => { if (file.files[0]) send("photo", async () => { const jpeg = await photoSquare(file.files[0], sure()); return jpeg && { jpeg }; }); });
     draw();
     return [row, note];
   }

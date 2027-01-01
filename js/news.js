@@ -5,6 +5,7 @@
 
 window.cheevio.news = [
   ["2027-01-01", [
+    ["Better", "A last look at your photo", "Cheevio asks once more before your photo goes for its check.", "?account"],
     ["Better", "Smaller buttons on profiles", "Full stats, Copy link and Edit are small icons now. Point at one to see its name.", "?account"],
     ["Better", "Crop your photo", "Pick a photo, then move and zoom it until it fits.", "?account"],
     ["New", "Your photo in links", "Share a link to your Cheevio profile in a chat like Discord, and it shows your photo.", "?account"],
