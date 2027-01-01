@@ -4,6 +4,13 @@
    New lines go at the top and old ones are never taken out: what a visitor has seen is remembered as how many there were. */
 
 window.cheevio.news = [
+  ["2027-01-02", [
+    ["Better", "Tidier buttons in small windows", "The buttons at the top are like the ones on a big screen now.", "./"],
+    ["Better", "Clear words about cheaters", "Only obvious cheaters can be taken off the scoreboard, by hand. Every page says the same now.", "?features"],
+    ["Fixed", "The moon is back", "At night, it no longer hides behind a box or runs through words.", "./"],
+    ["Fixed", "Pictures of new games come faster", "In a big library they waited until everything else had loaded.", "mine:"],
+    ["Better", "Easier to read", "Your Journey's tiles and the Play buttons are darker behind the words.", "mine:journey"],
+  ]],
   ["2027-01-01", [
     ["Better", "Notices stay out of the way", "A notice at the top of the home page no longer pushes everything down.", "./"],
     ["Better", "How Cheevio compares", "More questions, side by side, and where other sites do more.", "?features"],

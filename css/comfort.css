@@ -138,6 +138,7 @@ a.bento:hover, a.bento:focus-visible { border-color: var(--perfect); }
 .bento--tall { grid-row: span 2; }
 .bento--gold { border-color: color-mix(in srgb, var(--legendary) 55%, transparent); }
 .bento-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.28; }
+.bento-art + .bento-words { background: linear-gradient(rgba(0, 0, 0, 0.72) 25%, transparent 75%); }   /* (the words over a game's own title) */
 .bento-words { position: relative; display: flex; flex-direction: column; align-items: flex-start; box-sizing: border-box; height: 100%; padding: 0.9rem 1rem; text-shadow: 0 1px 5px #000; }
 .bento-label { color: var(--text-soft); font-size: 0.8rem; }
 .bento .bento-value { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 1.55rem; line-height: 1.2; overflow-wrap: anywhere; }

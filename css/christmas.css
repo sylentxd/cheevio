@@ -113,7 +113,7 @@ html.christmas .topbar--over::after { opacity: 0; }
 
 /* The site notice (js/app.js: siteNotice) clears the lights hanging over the page. */
 html.christmas .site-notice { --notice-top: 2rem; margin-top: var(--notice-top); }
-@media (max-width: 1060px) { html.christmas .is-home .site-notice--info { --notice-top: 1.3rem; } }
+@media (max-width: 1060px) { html.christmas .is-home .site-notice--info { --notice-top: 1.3rem; } html.christmas .is-home .hero { margin-top: 2.9rem; } }
 @media (min-width: 1061px) { html.christmas .is-home .site-notice--two { --notice-top: 1.5rem; } }
 
 /* No falling snow for people who asked for less motion: the flakes stay still. */

@@ -1114,7 +1114,7 @@
   /** The store's addresses for a game's pictures: asked once; a failed ask is asked again a little later. */
   function artAddress(appid) {
     if (!artWaiting.has(appid)) artWaiting.set(appid, (async () => {
-      await Promise.all(libraryLoads.values());   // (they never fail)
+      await Promise.race([Promise.all(libraryLoads.values()), new Promise((done) => setTimeout(done, 1500))]);   // (they never fail; a big library takes long)
       if (artFound.has(appid)) return artFound.get(appid);
       for (const pause of [0, 4000, 15000]) {
         if (pause) await new Promise((done) => setTimeout(done, pause));
@@ -8299,7 +8299,7 @@
 
   const WHY_PROMISES = [
     [whyIcon('<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>'),
-      "Your 100% is yours", "Shut-down servers or broken triggers won't hold your perfect games back. Cheevio never flags or bans profiles."],
+      "Your 100% is yours", "Shut-down servers or broken triggers won't hold your perfect games back. Nobody asks how you got them: only obvious cheaters can be taken off the scoreboard, by hand."],
     [whyIcon('<path d="M12 4v16M8 20h8M4 7h16"/><path d="M7 7l-3 7a3 3 0 0 0 6 0zM17 7l-3 7a3 3 0 0 0 6 0z"/>'),
       "Same rules for everyone", "The Hunt Score is one formula for every player: how many achievements you have and how rare they are."],
     [whyIcon('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/>'),
@@ -8347,7 +8347,7 @@
   const WHY_SITES = ["Steam Hunters", "Exophase", "MetaGamer\u200bScore", "AStats", "TrueSteam\u200bAchievements", "Completionist\u200b.me"];
   const WHY_COMPARE = [
     ["Fair play", [
-      ["Can flag or ban you", "No, never", "Yes", "Yes", "Yes", "Yes", "–", "Not for now"],
+      ["Can flag or ban you", "Only obvious cheaters, by hand", "Yes", "Yes", "Yes", "Yes", "–", "Not for now"],
       ["Rarity comes from", "Every Steam player", "Its own players, or Steam's", "Its own players", "–", "–", "Its own players", "–"],
       ["You can see how the score works", "Yes", "–", "–", "No, it's secret", "–", "Yes", "–"],
     ]],
@@ -8390,7 +8390,7 @@
       ["Only as good as Steam's data", "Rarity updates when Steam updates it, and a few games never answer on Steam's side."],
     ]],
     ["Choices that cost something", [
-      ["Nobody checks for cheats", "Cheevio doesn't ask how you got an achievement. That keeps honest hunters safe, but a cheated score can be on the scoreboard too.", "The friends scoreboard has only people you know."],
+      ["No automatic cheat check", "Cheevio doesn't ask how you got an achievement. That keeps honest hunters safe, but a cheated score can be on the scoreboard until someone notices it.", "Obvious cheaters are taken off by hand, and the friends scoreboard has only people you know."],
       ["No email, so no reset link", "If you forget your password, only your recovery code or a passkey gets you back in.", "Keep the code from when you signed up somewhere safe."],
       ["Your saved stats live in one browser", "A new device loads your Steam stats fresh. The scoreboard still remembers your score.", `With an account, ${ACCOUNT_SYNCS} come along.`],
       ["Photos wait for a person", "Every profile photo is looked at before others can see it. That can take a while."],
@@ -10820,7 +10820,7 @@
       make("p", "why-kicker", "How it works"),
       make("h1", "why-title", "Achievement hunting without the gatekeeping."),
       make("p", "why-lead", "If your profile is public, your hunt counts, the same as everyone else's. "
-        + "No sign-up needed, no paywall, no one deciding who gets to be on the board."),
+        + "No sign-up needed, no paywall, no one to prove yourself to."),
     );
 
     const promises = make("ul", "why-promises");
@@ -12006,7 +12006,7 @@
     };
     section("In your browser",
       "The stats of the profiles you open, so they open instantly next time.",
-      "Your cheevos, ♡ profile, pins, recent profiles and games, hunt plans, shelf favorites, tier list, Play results, when you were last here, your last places on the scoreboard, your Steam birthday, your personal records and the news you've seen, and settings.",
+      "Your cheevos, ♡ profile, pins, recent profiles and games, hunt plans, Play results, when you were last here, your last places on the scoreboard, your Steam birthday, your personal records and the news you've seen, and settings. If you used the Shelf or the Tier list while they were here, those picks are still there too.",
       "Your sign-in, when you have an account (a session key), and a Friends of Cheevio link if you were given one.",
       "It stays on your device. Clearing this site's data in your browser removes all of it.",
       "One cookie, sylent_feats on sylent.eu: only the names of cheevos earned on sylent.eu (sending a report, for one).");
@@ -12027,7 +12027,7 @@
       "What you do on Cheevio's social side: follows, friends, guestbook entries, comments you report, GGs, tips that helped you, your showcase, banner and photo, which notifications you turned off, and the Steam profile you linked, if you did.",
       "Your votes on how hard a game is and how long it took, and the achievements you warned others about (can be missed, needs other players, can't be unlocked anymore), with your Steam ID so each profile votes once. Others only see the totals, never who voted. You can take them back, and they go when the account is deleted.",
       "Chats: what you write to friends, in groups, or in help chats, and what you share or plan there. Only those in a chat can read it. It's deleted 30 days after the last message. A chat of two is also deleted with either account, and in a group your messages go with yours. If someone in it reports the chat, Cheevio's owner can read it up to then, until they've dealt with the report. A message you delete is gone for everyone at once. If the chat was reported before that, Cheevio's owner can still read it until they've dealt with the report. Chats aren't in the backups.",
-      "Who can write to you (everyone, friends or nobody), and the chats you muted.",
+      "Who can write to you (everyone, friends or nobody), the chats you muted, and the ones you took off your list.",
       "Who thanked you for helping: your profile shows how many hunters you helped, not who.",
       "What Cheevio's owner did about an account or its comments (a ban, a deleted comment) and the reason: for a year. The words of a deleted or checked comment: for 90 days. They go when the account is deleted, but for the name of an account the owner deleted.",
       "A message Cheevio's owner sent you: 30 days in your bell, and its words for 90 days in the owner's log.",
@@ -17639,7 +17639,7 @@
 
     const search = make("input", "games-search");
     search.type = "search";
-    search.placeholder = "Find an achievement";
+    search.placeholder = "Search";
     search.setAttribute("aria-label", "Find an achievement");
     search.addEventListener("input", () => { query = search.value.trim().toLowerCase(); render(); });
 

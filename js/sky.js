@@ -25,6 +25,22 @@
     const box = (home || document.querySelector("main")).getBoundingClientRect(), edge = 16;
     words = { left: box.left - edge, right: box.right + edge, top: home ? box.top - edge : -1000, bottom: home ? box.bottom + edge : 100000 };
     for (const [side, at] of Object.entries(words)) document.documentElement.style.setProperty(`--clear-${side}`, `${Math.round(at)}px`);
+    placeMoon();
+  }
+  /** The moon: on the right, or beside the box that would hide it there (Live, the scoreboard's country; gap: the room between
+      the columns). None behind the flame's words on a profile. On phones' main page: at the headline's end. */
+  let moon = { x: 0, y: 175, r: 17 }, beside = null;
+  function placeMoon() {
+    const box = document.querySelector("main :is(.live, .board-country-button, .streak-words)"), at = box?.getBoundingClientRect(), old = JSON.stringify(moon);
+    if (box && box !== beside) watch.observe(beside = box);   // (it can come later than the page)
+    const gap = (box?.matches(".live") && parseFloat(getComputedStyle(box.parentElement).columnGap)) || 88, top = (at?.top ?? 0) + scrollY;
+    const hidden = innerWidth >= 700 && at?.width && at.right > innerWidth * 0.93 - 17 && top < 200 && top + at.height > 150;
+    const small = innerWidth < 700, lead = small && document.querySelector(".is-home .hero-tagline-lead")?.getBoundingClientRect();
+    moon = { x: innerWidth * 0.93, y: lead ? lead.top + scrollY + lead.height / 2 : small ? 88 : 175, r: small ? 11 : 17 };
+    if (hidden) Object.assign(moon, box.matches(".streak-words") ? { r: 0 } : { x: at.left - gap / 2, r: Math.min(17, gap / 2 - 4) });
+    sky.style.setProperty("--moon-x", `${Math.round(moon.x)}px`);
+    sky.style.setProperty("--moon", `${Math.round(moon.y)}px`);
+    if (calm.matches && !sky.hidden && JSON.stringify(moon) !== old) go();   // (it isn't drawn all the time then)
   }
   const overWords = (x, y) => x > words.left && x < words.right && y > words.top && y < words.bottom;
   const watch = new ResizeObserver(findWords);
@@ -56,8 +72,9 @@
       for (const star of stars) { if (overWords(star.x, star.y)) continue; ink.globalAlpha = 0.28 + 0.22 * Math.sin(now / 1400 + star.at); ink.beginPath(); ink.arc(star.x, star.y, star.size, 0, 6.28); ink.fill(); }
     }
     if (sky.dataset.phase === "night") {   // the moon: a thin one, on the right
-      const r = wide < 700 ? 11 : 17, x = wide * 0.93, y = wide < 700 ? 88 : 175;
-      ink.globalAlpha = 0.8; ink.fillStyle = "#dfe4fb"; ink.beginPath(); ink.arc(x, y, r, -1.9, 1.24); ink.arc(x - r * 0.42, y + r * 0.14, r * 0.92, 1.0, -1.66, true); ink.fill();
+      const { x, y, r } = moon;
+      ink.save(); ink.translate(2 * x, 0); ink.scale(-1, 1);   // (open to the right)
+      ink.globalAlpha = 0.8; ink.fillStyle = "#dfe4fb"; ink.beginPath(); ink.arc(x, y, r, -1.9, 1.24); ink.arc(x - r * 0.42, y + r * 0.14, r * 0.92, 1.0, -1.66, true); ink.fill(); ink.restore();
     }
     for (const one of bits) {
       one.at += step;
@@ -97,6 +114,7 @@
     sky.dataset.phase = phaseAt(now.getHours());
     season = seasonAt(now.getMonth());
     size();
+    placeMoon();
     go();
   }
   addEventListener("resize", apply);
