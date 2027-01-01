@@ -2537,13 +2537,6 @@
     document.addEventListener("keydown", arrows);
     closeProfileMenu = dropUnder(pill, menu, () => { document.removeEventListener("keydown", arrows); closeProfileMenu = null; });
   }
-  // --- The help chat: two friends, about one game one of them asked help with -------------------------
-  const CHAT_MAX = 500;       // characters a message (worker/social.js has it too)
-  const CHAT_EVERY = 5000;    // ms between two looks for new messages while it's open
-  const CHAT_IDLE = 20000;    // and once nothing new came for CHAT_QUIET
-  const CHAT_QUIET = 3 * 60000;
-  const CHAT_QUICK = [["I'm free tonight", "I'm free tonight."], ["This weekend?", "How about this weekend?"], ["Add me on Steam", ""], ["Thanks, got it!", "Thanks, got it! 🎉"]];
-
   /** A button that opens the help chat with `name` about `appid`. */
   function makeChatButton(chat, label, className = "button button--small") {
     const button = make("button", className, label);
@@ -2551,181 +2544,10 @@
     if (chat.unread) button.appendChild(make("span", "help-unread", format.number(chat.unread)));
     button.addEventListener("click", () => {
       button.querySelector(".help-unread")?.remove();
-      openHelpChat(chat);
+      closeAlerts?.();   // (opened from the bell)
+      window.cheevio.chats?.open({ help: chat.appid, name: chat.name, onDone: chat.onDone });
     });
     return button;
-  }
-
-  function openHelpChat({ name, appid, onDone = null }) {
-    const box = make("dialog", "chat");
-    box.setAttribute("aria-label", `Chat with ${name}`);
-    const head = make("header", "chat-head");
-    const body = make("div", "chat-body");
-    const foot = make("div", "chat-foot");
-    const close = make("button", "chat-close", "×");
-    close.type = "button";
-    close.setAttribute("aria-label", "Close the chat");
-    close.addEventListener("click", () => box.close());
-    box.addEventListener("click", (event) => { if (event.target === box) box.close(); });
-    let timer = 0;
-    let newest = Date.now();   // when something new last came
-    box.addEventListener("close", () => { clearTimeout(timer); box.remove(); });
-    box.append(head, body, foot);
-    head.append(make("strong", "chat-with", name), close);
-    showLoading(body);
-    document.body.appendChild(box);
-    box.showModal();
-
-    let chat = null;
-    const drawHead = () => {
-      const who = make("div", "chat-who");
-      const names = make("div", "chat-names");
-      names.append(makePersonLink(chat.who, "social-person social-person--inline"),
-        make("span", "chat-sub", chat.done ? "Done" : chat.over ? "This request is over" : chat.asked ? `offered to help you` : `needs your help`));
-      who.append(makeAvatar(chat.who, "comment-avatar"), names);
-      const more = make("button", "chat-more", "⋯");
-      more.type = "button";
-      more.setAttribute("aria-label", "More");
-      more.setAttribute("aria-expanded", "false");
-      const menu = make("div", "chat-menu");
-      menu.hidden = true;
-      const item = (label, work) => {
-        const button = make("button", "", label);
-        button.type = "button";
-        button.addEventListener("click", work);
-        menu.appendChild(button);
-      };
-      const ask = (text, yes, work) => {
-        const line = make("div", "chat-ask");
-        const go = make("button", "button button--small button--primary", yes), no = make("button", "button button--small", "Cancel");
-        go.type = no.type = "button";
-        const words = make("p", "", text);
-        no.addEventListener("click", drawHead);
-        go.addEventListener("click", async () => {
-          go.disabled = true;
-          try { await work(line); } catch (error) { words.textContent = error.message; go.disabled = false; }
-        });
-        line.append(words, go, no);
-        menu.replaceChildren(line);
-      };
-      item("Report this chat", () => ask(`Report this chat? Cheevio's owner can then read it. ${name} won't know.`, "Report", async (line) => {
-        await api.account("chat-report", { name, appid });
-        line.replaceChildren(make("p", "", "Reported. Thank you, it'll be looked at."));
-      }));
-      item(`Block ${name}`, () => ask(`Block ${name}? The chat and your friendship end.`, "Block", async () => { await api.account("block", { name }); box.close(); }));
-      more.addEventListener("click", () => { menu.hidden = !menu.hidden; more.setAttribute("aria-expanded", String(!menu.hidden)); });
-      const game = make("div", "chat-game");
-      const about = make("div", "chat-about");
-      about.appendChild(make("strong", "chat-game-name", chat.game.name));
-      for (const want of chat.wants ?? []) {
-        const line = make("span", "chat-want");
-        if (want.icon) line.appendChild(makeImage("chat-want-icon", want.icon));
-        line.append(want.name);
-        line.title = want.text ?? "";
-        about.appendChild(line);
-      }
-      game.append(makeArt("nearly-icon", chat.game.appid), about);
-      if (chat.asked && !chat.done && !chat.over && !chat.closed) {
-        const done = make("button", "button button--small chat-done", "We did it");
-        done.type = "button";
-        done.title = `Close the request and thank ${name}`;
-        done.addEventListener("click", async () => {
-          done.disabled = true;
-          try { chat = (await api.account("chat-done", { name, appid })).chat; draw(); onDone?.(); } catch (error) { said(error.message); done.disabled = false; }
-        });
-        game.appendChild(done);
-      }
-      head.replaceChildren(who, more, close, menu, game);
-    };
-    const toEnd = () => { body.scrollTop = body.scrollHeight; };
-    const drawBody = () => {
-      // (Reading further up: new messages don't pull them down.)
-      const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 80;
-      const list = make("ol", "chat-list");
-      let day = "";
-      for (const message of chat.messages) {
-        const when = new Date(message.at * 1000);
-        const today = when.toDateString() === new Date().toDateString();
-        const label = today ? "Today" : when.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
-        if (label !== day) { day = label; list.appendChild(make("li", "chat-day", label)); }
-        const row = make("li", `chat-message${message.mine ? " is-mine" : ""}`);
-        const words = makeCommentText(message.text, "chat-text");
-        const time = make("time", "chat-time", format.time(when));
-        time.dateTime = when.toISOString();
-        row.append(make("span", "sr-only", message.mine ? "You: " : `${name}: `), words, time);
-        list.appendChild(row);
-      }
-      if (!chat.messages.length) list.appendChild(make("li", "chat-empty", chat.asked ? `${name} can help. Say hi and pick a time.` : `Say hi to ${name} and pick a time.`));
-      if (chat.done) {
-        const done = make("li", "chat-finished");
-        done.append(make("strong", "", "🎉 You did it together"), make("span", "", chat.asked ? `${name} got your thanks.` : `${name} thanks you for the help.`));
-        list.appendChild(done);
-      }
-      body.replaceChildren(list);
-      if (atEnd) toEnd();
-    };
-    const said = (text) => { const line = foot.querySelector(".chat-error"); if (line) line.textContent = text; };
-    const drawFoot = () => {
-      if (chat.closed) return foot.replaceChildren(make("p", "chat-note", chat.closed));
-      const kept = foot.querySelector("textarea")?.value ?? "";
-      const quick = make("div", "chat-quick");
-      const form = make("form", "chat-form");
-      const text = make("textarea", "chat-box");
-      Object.assign(text, { rows: 1, maxLength: CHAT_MAX, placeholder: `Write to ${name}`, value: kept });
-      text.setAttribute("aria-label", `Write to ${name}`);
-      const send = make("button", "button button--small button--primary", "Send");
-      send.type = "submit";
-      const fit = () => { text.style.height = "auto"; text.style.height = `${Math.min(text.scrollHeight + 2, 140)}px`; send.disabled = !text.value.trim(); };
-      text.addEventListener("input", fit);
-      text.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); form.requestSubmit(); } });
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const words = text.value.trim();
-        if (!words || send.disabled) return;
-        send.disabled = true;
-        said("");
-        try {
-          chat = (await api.account("chat-say", { name, appid, text: words })).chat;
-          text.value = "";
-          newest = Date.now();
-          drawBody();
-          toEnd();
-        } catch (error) { said(error.message); }
-        fit();
-        text.focus();
-      });
-      for (const [label, words] of CHAT_QUICK) {
-        if (label === "Add me on Steam" && !chat.mySteam) continue;
-        if (label === "Thanks, got it!" && !chat.asked) continue;
-        const chip = make("button", "social-pick-chip", label);
-        chip.type = "button";
-        chip.addEventListener("click", () => { text.value = words || `Add me on Steam: https://steamcommunity.com/profiles/${chat.mySteam}`; fit(); text.focus(); });
-        quick.appendChild(chip);
-      }
-      form.append(text, send);
-      const error = make("p", "chat-error");
-      error.setAttribute("role", "status");
-      foot.replaceChildren(...(chat.done ? [] : [quick]), form, error, make("p", "chat-note", "Only you two see this. It's deleted 30 days after the last message."));
-      fit();
-    };
-    const draw = () => { drawHead(); drawBody(); drawFoot(); toEnd(); };
-    const load = async (first = false) => {
-      try {
-        const next = (await api.account("chat", { name, appid })).chat;
-        if (!box.isConnected) return;
-        const news = !chat || next.messages.at(-1)?.id !== chat.messages.at(-1)?.id || next.done !== chat.done || next.closed !== chat.closed;
-        const closing = chat && (next.closed !== chat.closed || next.done !== chat.done || next.over !== chat.over);
-        if (news) newest = Date.now();
-        chat = next;
-        if (first || closing) draw(); else if (news) drawBody();
-        if (first && !chat.closed && !matchMedia("(hover: none)").matches) foot.querySelector("textarea")?.focus();
-      } catch (error) { if (first) body.replaceChildren(make("p", "chat-empty", error.message)); }
-    };
-    const again = () => {
-      if (!box.isConnected) return;
-      timer = setTimeout(async () => { if (!document.hidden && chat) await load(); again(); }, Date.now() - newest > CHAT_QUIET ? CHAT_IDLE : CHAT_EVERY);
-    };
-    load(true).then(again);
   }
 
   // The bell's list as last asked for, on this device: shown at once while the new one is on its way. { me, items }
@@ -2762,7 +2584,7 @@
         const when = new Date(Number(alert.place) * 1000), past = when < new Date();
         const open = make("button", "alert-link alert-chat", "Open the chat →");
         open.type = "button";
-        open.addEventListener("click", () => window.cheevio.chats.open({ id: Number(alert.item) }));
+        open.addEventListener("click", () => { closeAlerts?.(); window.cheevio.chats.open({ id: Number(alert.item) }); });
         words.append(make("strong", "", alert.text), ` ${past ? "was planned for" : "starts at"} ${format.time(when)}. `, open, make("span", "social-event-when", format.ago(alert.at)));
         row.appendChild(words);
         list.appendChild(row);
@@ -5141,6 +4963,13 @@
     open.title = "Add an emoji";
     open.setAttribute("aria-label", "Add an emoji");
     open.textContent = "😊";
+    open.addEventListener("click", () => wrap.classList.toggle("is-open"));
+    wrap.addEventListener("mouseleave", () => wrap.classList.remove("is-open"));
+    wrap.append(open, makeEmojiPop(box));
+    return wrap;
+  }
+  /** The emojis themselves: a click puts one in `box`, where you were typing. (js/chats.js too.) */
+  function makeEmojiPop(box) {
     const pop = make("div", "emoji-pop emoji-pop--write");
     fillEmojiPop(pop, WRITE_EMOJIS, (glyph) => glyph, (glyph) => {
       const pick = makeEmojiText("button", "emoji-pick", glyph);
@@ -5149,14 +4978,11 @@
         if (box.value.length + glyph.length > box.maxLength) return;
         const start = box.selectionStart ?? box.value.length, end = box.selectionEnd ?? start;
         box.setRangeText(glyph, start, end, "end");
-        box.focus();
+        if (!matchMedia("(hover: none)").matches) box.focus();   // (phones: their keyboard would cover the emojis)
       });
       return pick;
     });
-    open.addEventListener("click", () => wrap.classList.toggle("is-open"));
-    wrap.addEventListener("mouseleave", () => wrap.classList.remove("is-open"));
-    wrap.append(open, pop);
-    return wrap;
+    return pop;
   }
 
   /** A profile photo's picture. (A waiting one comes as its own bytes, a data: address, which makeImage doesn't take.) */
@@ -8467,7 +8293,7 @@
   // --- Features (?features) ------------------------------------------------------------------------------------
 
   // What Cheevio does differently. What it says of Cheevio is what the code does; what it says of other
-  // sites comes from their own pages, checked December 2026: if either changes, change this.
+  // sites comes from their own pages, checked January 2027: if either changes, change this.
   const whyIcon = (body) => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" `
     + `stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 
@@ -8517,36 +8343,59 @@
     challenge: [1984, 1580], social: [1984, 1774], feed: [1984, 1210], cheevos: [1984, 1290], account: [1184, 1214],
   };
 
-  // One row per site: [site, flags or bans players, rarity from, ads, paid tier, without an
-  // account]. "–": their own pages don't say. Notes under it: WHY_NOTES.
-  const WHY_COLUMNS = ["Can flag or ban you", "Rarity based on", "Ads", "Paid tier", "Use it without an account"];
+  // The comparison: [group, [[question, Cheevio's answer, then WHY_SITES' answers in order]]]. "–": we couldn't find it on their pages.
+  const WHY_SITES = ["Steam Hunters", "Exophase", "MetaGamer\u200bScore", "AStats", "TrueSteam\u200bAchievements", "Completionist\u200b.me"];
   const WHY_COMPARE = [
-    ["Cheevio", "No, never", "Every Steam player", "None", "None. Maybe voluntary support one day: any amount, nothing locked", "Yes"],
-    ["Steam Hunters", "Yes", "Its own players (by default)", "–", "Supporter perks, from $1 a month", "Sign in once to add yourself"],
-    ["Exophase", "Yes", "Its own players", "Yes, Premium removes them", "Premium, $12 a year", "Account needed"],
-    ["MetaGamerScore", "Yes", "–", "Yes, Patreon removes them", "Patreon, from $3 a month", "Account needed"],
-    ["AStats", "Yes", "–", "–", "–", "Most features"],
-    ["TrueSteamAchievements", "–", "Its own players", "Yes, Pro removes them", "Pro subscription", "Account needed"],
-    ["Completionist.me", "Not for now", "–", "–", "Patreon and donations", "Sign in for some stats"],
-  ];
-  // Under the table: [mark, text]. The mark is shown in a small badge.
-  const WHY_NOTES = [
-    ["i", "Rarity from a site's own players changes with who uses that site. Cheevio uses Steam's own numbers, from everyone who owns the game."],
-    ["–", "Not stated on their own pages."],
+    ["Fair play", [
+      ["Can flag or ban you", "No, never", "Yes", "Yes", "Yes", "Yes", "–", "Not for now"],
+      ["Rarity comes from", "Every Steam player", "Its own players, or Steam's", "Its own players", "–", "–", "Its own players", "–"],
+      ["You can see how the score works", "Yes", "–", "–", "No, it's secret", "–", "Yes", "–"],
+    ]],
+    ["Price", [
+      ["Ads", "None", "–", "Yes, Premium removes them", "Yes, Patreon removes them", "–", "Yes, Pro removes them", "–"],
+      ["Paid plan", "None, and nothing locked", "Extras from $1 a month", "$12 a year", "From $3 a month", "–", "$40 a year", "Donations"],
+    ]],
+    ["Getting started", [
+      ["Use it without an account", "Yes", "Sign in once to add yourself", "Account needed", "Account needed", "Most features", "Account needed", "Sign in for some stats"],
+      ["Platforms", "Steam", "Steam", "Steam, PlayStation, Xbox and more", "Steam, PlayStation, Xbox and more", "Steam", "Steam", "Steam, Retro\u200bAchievements"],
+    ]],
+    ["While you hunt", [
+      ["Guides", "Links to Steam's", "Its own", "–", "–", "Its own, with an account", "Its own walkthroughs", "–"],
+      ["How long a game takes", "Hunters vote", "Fastest and typical time", "–", "–", "Yes", "Hunters vote", "Average time"],
+      ["How hard a game is", "Hunters vote", "–", "–", "–", "–", "–", "–"],
+      ["Warns about broken ones", "Yes", "Yes", "–", "–", "Yes", "Yes", "–"],
+    ]],
+    ["Other hunters", [
+      ["Places to talk", "Chats, groups, guestbooks", "–", "Forum, chat", "Forum", "Forum", "Forum", "–"],
+      ["Scoreboards", "World, country, friends", "World, by year", "Yes", "World, country", "Yes", "–", "None for now"],
+    ]],
   ];
   // Questions people have before pasting their profile: [question, answer]. An answer may end in a
   // link: [text, address]. Keep them true to what the site and worker/cheevio.js do.
-  // The honest part: what Cheevio can't do (yet), or does slower than you might like. Keep it true:
-  // when a limit changes (worker/cheevio.js), change it here too.
+  // The honest part: what Cheevio can't do (yet), or does slower than you might like: [group, [[what, about it, what helps]]].
+  // Keep it true: when a limit changes (worker/), change it here too.
   const WHY_DOWNSIDES = [
-    ["Still in development", "Cheevio is new and made by one person. Now and then something breaks, changes, or looks a little off."],
-    ["Not live to the second", "To go easy on Steam, answers are kept for a while: Refresh waits a few minutes (10 for libraries of 1,000+ games), and those load every game fully once a day."],
-    ["Huge libraries take a while", "2,500+ games are explored a stretch a day, and it keeps going overnight while you're away. "
-      + "The full map takes a few days, about a week for the very biggest."],
-    ["Busy days happen", "Everyone shares one daily allowance from Steam. On a busy day, some games wait until the next one."],
-    ["Your saved stats live in one browser", `Loaded profiles are kept in the browser you used. An account carries ${ACCOUNT_SYNCS} to every device, `
-      + "but a new device loads your Steam stats fresh. The scoreboard still remembers your score."],
-    ["Only as good as Steam's data", "Rarity updates on Steam's schedule, and a few games never answer on Steam's side."],
+    ["Small and new", [
+      ["Still in development", "One person makes Cheevio. Now and then something breaks, changes, or looks a little off.", "What's new lists every change and fix."],
+      ["Not many hunters yet", "A lot of games have no votes on how hard they are, and no warnings from other hunters.", "Vote on a game you perfected. The next hunter sees it."],
+      ["Steam only", "No PlayStation, Xbox, Epic or GOG.", "Exophase and MetaGamerScore put many platforms in one place."],
+      ["No guides of its own", "Cheevio links to the guides on Steam instead.", "Steam Hunters, AStats and TrueSteamAchievements have their own."],
+      ["The app needs Windows", "The Companion app shows what's left while you play, but there's no Mac or Linux version.", "The website works everywhere, phones too."],
+    ]],
+    ["Up to Steam", [
+      ["Your profile has to be public", "Cheevio sees only what Steam shows to everyone. Private game details can't be read.", "The home page links straight to the right settings."],
+      ["Not live to the second", "To go easy on Steam, answers are kept for a while. Refresh waits a few minutes, or 10 for libraries of 1,000+ games, and those load every game fully once a day.", "The Companion app shows your unlocks while you play."],
+      ["Huge libraries take a while", "2,500+ games are explored a stretch a day. The full map takes a few days, about a week for the very biggest.", "You can leave. It goes on overnight without you."],
+      ["Busy days happen", "Steam answers Cheevio 100,000 times a day, shared by everyone. When that runs out, some games wait until the next day.", "Server load in the menu shows how much is used."],
+      ["Only as good as Steam's data", "Rarity updates when Steam updates it, and a few games never answer on Steam's side."],
+    ]],
+    ["Choices that cost something", [
+      ["Nobody checks for cheats", "Cheevio doesn't ask how you got an achievement. That keeps honest hunters safe, but a cheated score can be on the scoreboard too.", "The friends scoreboard has only people you know."],
+      ["No email, so no reset link", "If you forget your password, only your recovery code or a passkey gets you back in.", "Keep the code from when you signed up somewhere safe."],
+      ["Your saved stats live in one browser", "A new device loads your Steam stats fresh. The scoreboard still remembers your score.", `With an account, ${ACCOUNT_SYNCS} come along.`],
+      ["Photos wait for a person", "Every profile photo is looked at before others can see it. That can take a while."],
+      ["Chats don't last", "A chat is deleted 30 days after its last message. Nobody else can read it, unless someone in it reports it: then Cheevio's owner can.", "Download your data to keep a copy."],
+    ]],
   ];
 
   const WHY_FAQ = [
@@ -11029,56 +10878,51 @@
     const compare = make("section", "why-compare");
     compare.append(
       make("h2", "why-heading", "How Cheevio compares"),
-      make("p", "why-compare-text", "No ban hammer, no paywall, no sign-up. See for yourself."),
+      make("p", "why-compare-text", "What matters to a hunter, side by side. Where another site does more, it says so."),
     );
-    const scroller = make("div", "why-table-wrap");
-    const table = make("table", "why-table");
-    const head = make("tr");
-    head.appendChild(make("th", "", ""));
-    for (const column of WHY_COLUMNS) {
-      const cell = make("th", "", column);
-      cell.scope = "col";
-      head.appendChild(cell);
+    const table = make("table", "why-table"), head = make("tr"), pick = make("div", "why-pick");
+    head.append(make("td"), ...["Cheevio", ...WHY_SITES].map((site, i) => Object.assign(make("th", i ? "" : "is-cheevio", site), { scope: "col" })));
+    table.appendChild(make("thead")).appendChild(head);
+    for (const [group, rows] of WHY_COMPARE) {
+      const body = table.appendChild(make("tbody")), title = make("th", "why-table-group", group);
+      Object.assign(title, { colSpan: WHY_SITES.length + 2, scope: "colgroup" });
+      body.appendChild(make("tr")).appendChild(title);
+      for (const [question, ...answers] of rows) {
+        const row = body.appendChild(make("tr"));
+        row.append(Object.assign(make("th", "", question), { scope: "row" }), ...answers.map((answer, i) => make("td", i ? "" : "is-cheevio", answer)));
+        for (const cell of row.cells) if (cell.textContent === "–") { cell.classList.add("is-unknown"); cell.replaceChildren(make("span", "sr-only", "Not found")); }
+      }
     }
-    const thead = make("thead");
-    thead.appendChild(head);
-    const body = make("tbody");
-    for (const [site, ...answers] of WHY_COMPARE) {
-      const row = make("tr", site === "Cheevio" ? "why-cheevio" : "");
-      const label = make("th", "", site);
-      label.scope = "row";
-      row.appendChild(label);
-      for (const answer of answers) row.appendChild(make("td", "", answer));
-      body.appendChild(row);
-    }
-    table.append(thead, body);
-    scroller.appendChild(table);
-    compare.appendChild(scroller);
-
-    // The legend, then where to say if something changed.
-    const notes = make("div", "why-notes");
-    const legend = make("ul", "why-legend");
-    for (const [mark, text] of WHY_NOTES) {
-      const item = make("li", "why-legend-item");
-      item.append(make("span", "why-legend-mark", mark), make("span", "", text));
-      legend.appendChild(item);
-    }
-    const report = make("p", "why-sources-report");
-    report.textContent = "Checked December 2026";
-    notes.append(legend, report);
-    compare.appendChild(notes);
+    // Phones: Cheevio and one other site at a time.
+    const show = (site) => {
+      for (const row of table.rows) [...row.cells].slice(2).forEach((cell, i) => cell.classList.toggle("is-other", i !== site));
+      [...pick.children].forEach((button, i) => button.setAttribute("aria-pressed", String(i === site)));
+    };
+    pick.setAttribute("role", "group");
+    pick.setAttribute("aria-label", "Compare Cheevio with");
+    pick.append(...WHY_SITES.map((site, i) => {
+      const button = make("button", "", site.replace("\u200b", ""));
+      button.type = "button";
+      button.addEventListener("click", () => show(i));
+      return button;
+    }));
+    show(0);
+    compare.append(pick, table, make("p", "why-table-note", "– means we couldn't find it on their own pages. Rarity from a site's own players changes with who uses that site; Steam's counts everyone who owns the game. Checked January 2027."));
 
     // The honest part: the trade-offs, said plainly.
     const honest = make("section", "why-honest");
     honest.append(make("h2", "why-heading", "The honest part"),
-      make("p", "why-honest-text", "Every site has trade-offs. Here are ours, so nothing catches you by surprise."));
-    const downsides = make("ul", "why-downsides");
-    for (const [title, text] of WHY_DOWNSIDES) {
-      const item = make("li", "why-downside");
-      item.append(make("h3", "why-downside-title", title), make("p", "why-downside-text", text));
-      downsides.appendChild(item);
+      make("p", "why-honest-text", "Every site has trade-offs. Here are all of ours, and what helps."));
+    for (const [group, items] of WHY_DOWNSIDES) {
+      const list = make("ul", "why-honest-list");
+      for (const [title, text, help] of items) {
+        const item = make("li", "");
+        item.append(make("h4", "", title), make("p", "", text));
+        if (help) item.appendChild(make("p", "why-honest-help", help));
+        list.appendChild(item);
+      }
+      honest.append(make("h3", "why-honest-group", group), list);
     }
-    honest.appendChild(downsides);
 
     // Questions, each one opening on a click.
     const faq = make("section", "why-faq");
@@ -11917,7 +11761,8 @@
       const box = make("div", "higher-card");
       const text = make("div", "higher-text");
       text.append(make("h2", "", game.name), ...under);
-      box.append(game.picture ? makeImage("", game.picture) : "", text);
+      const picture = (matchMedia("(min-width: 761px)").matches && game.wide) || game.picture;   // (phones: two upright cards)
+      box.append(picture ? makeImage("", picture) : "", text);
       return box;
     };
     const count = (game) => [make("strong", "higher-count", format.number(game.players)), make("p", "", "people playing now")];
@@ -13805,7 +13650,7 @@
     return known ?? mine;
   }
   window.cheevio.myProfile = myProfile;   // (for js/menu.js and js/flame-life.js)
-  window.cheevio.parts = { makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makeNavLink, makePersonLink, myHunter, openHelpChat, hunterTo, go, appBridgeChats };   // (for js/chats.js)
+  window.cheevio.parts = { makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makeNavLink, makePersonLink, makeEmojiPop, makeLink, myHunter, hunterTo, go, appBridgeChats };   // (for js/chats.js)
 
   /** Note a profile that was just shown, at the top of the recent ones (and refresh "My profile"'s name). */
   function rememberProfile(profile, input = player.input) {

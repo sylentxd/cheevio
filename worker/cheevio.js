@@ -1831,8 +1831,8 @@ const PLAY_SECONDS = 600;
 
 /**
  * GET /play
- *   { games: [{ appid, name, players, picture }] }: Steam's 100 most played right now (no key), without the
- *   programs, demos and adult-only games on that list. picture: the upright box art (or the header).
+ *   { games: [{ appid, name, players, picture, wide }] }: Steam's 100 most played right now (no key), without the
+ *   programs, demos and adult-only games on that list. picture: the upright box art (or the header); wide: the wide art, without words on it.
  */
 async function playersNow(ctx, cors) {
   const found = await cached(ctx, "play", async () => {
@@ -1850,8 +1850,8 @@ async function playersNow(ctx, cors) {
       const descriptors = (item?.content_descriptorids ?? []).map(Number);
       // (type 0: a game.)
       if (item?.success !== 1 || item.type !== 0 || !item.name || !(players > 0) || descriptors.includes(3) || descriptors.includes(4)) return [];
-      const { box, header } = picturesOf(item);
-      return [{ appid, name: String(item.name), players, picture: box || header }];
+      const { box, header, hero } = picturesOf(item);
+      return [{ appid, name: String(item.name), players, picture: box || header, wide: hero || header }];
     });
     return games.length ? { games } : null;
   }, PLAY_SECONDS);

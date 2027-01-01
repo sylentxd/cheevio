@@ -5,6 +5,16 @@
 
 window.cheevio.news = [
   ["2027-01-01", [
+    ["Better", "Notices stay out of the way", "A notice at the top of the home page no longer pushes everything down.", "./"],
+    ["Better", "How Cheevio compares", "More questions, side by side, and where other sites do more.", "?features"],
+    ["Better", "The honest part", "Every trade-off in one place, with what helps.", "?features"],
+    ["Better", "Higher or lower shows the whole picture", "The game art isn't cut off anymore.", "?play=higher"],
+    ["New", "Emojis in chats", "Press the smiley where you write. Cheevio's own emojis are there too.", "?account"],
+    ["New", "Tidy up your chats", "Remove a chat from your list. It comes back when one of you writes again.", "?account"],
+    ["New", "See where you stopped reading", "A thin line in a chat shows which messages are new.", "?account"],
+    ["Better", "Shared games open", "Click a game or an achievement in a chat to go to it.", "?account"],
+    ["Better", "Help chats stand on their own", "A chat about a game has its own row in the Chats list, and opens in the same small window as the others.", "?account"],
+    ["Better", "Find a friend faster", "With many friends, New chat has a search box.", "?account"],
     ["New", "Chats", "Write to your friends, any time. The Chats button is next to the bell, and the chat stays open while you look around.", "?account"],
     ["New", "More than words", "In a chat, press + to share a game or an achievement, or to plan a time to play. You get a reminder 30 minutes before.", "?account"],
     ["New", "Group chats", "Put up to five friends in one chat. Press New chat, then New group.", "?account"],

@@ -15,7 +15,7 @@
      help_offers  a friend's "I can help" on one of those
      helped     who offered whom help with what, kept after the request is taken out (Better Together)
      chats      the help chat of two friends (a < b) about one game (asker: whose request it was; read_a, read_b: the last
-                message each has seen), and chat_messages in it. Gone CHAT_DAYS after the last message (tidy).
+                message each has seen; hide_a, hide_b: up to where it's off their list), and chat_messages in it. Gone CHAT_DAYS after the last message (tidy).
      chat_reports  who reported which chat: only then the owner can read it, up to when it was reported (adminChats)
      thanks     who thanked whom for the help with which game ("We did it": Helped N hunters on a profile)
      hunt_votes  how hard a game is (1 to 10) and the hours it took, by those who have it perfect: one per Steam profile
@@ -66,6 +66,7 @@
                                        a friend about a game (chatWith), and its messages seen from now on
      chat-say { name, appid, text } → { chat }       a message in it (at most CHAT_MAX characters)
      chat-done { name, appid }      → { chat }       "We did it", by the one who asked: the request goes, and the helper is thanked
+     chat-hide { name, appid }      → {}             off your list, until someone writes again
      chat-report { name, appid }    → {}             the chat shown to the owner, as it is now
      buddies  {}                    → { items, linked, listed }   friends' games that need help, and that you own (accounts.js)
      my-games {}                    → { linked, games }   every game on your Steam account: [{ appid, name }] (accounts.js; null: couldn't be read)
@@ -153,8 +154,8 @@ const BACKUP_STEP = 1e12;     // a part's number: its table × this, plus the la
 // What a frozen account (adminFreeze) can still do, past the public looks: look around, take its own things back, and
 // choose who sees it. Not its sign-ins, its name or its deletion: it may be frozen because someone else has it.
 const FROZEN_CAN = ["me", "save", "passkeys", "devices", "export", "logout", "friends", "here", "feed", "buddies", "my-games", "alerts", "alerts-mute",
-  "online", "steam-show", "board-hide", "unfollow", "friend-remove", "block", "unblock", "comment-delete", "ach-comment-delete", "help-remove", "chat", "chat-report", "photo-remove",
-  "rooms", "room", "room-mute", "room-leave", "room-report", "room-delete", "chat-from"];
+  "online", "steam-show", "board-hide", "unfollow", "friend-remove", "block", "unblock", "comment-delete", "ach-comment-delete", "help-remove", "chat", "chat-hide", "chat-report", "photo-remove",
+  "rooms", "room", "room-mute", "room-hide", "room-leave", "room-report", "room-delete", "chat-from"];
 export const SHOWCASE = 6;
 // The banner colours an account can pick (js/app.js: BANNERS has the colours themselves).
 const BANNERS = ["crimson", "ember", "gold", "forest", "teal", "ocean", "violet", "plum", "slate", "midnight", "aurora", "dusk",
@@ -212,7 +213,7 @@ const ALERTS_SHOWN = 60;
 const ALERT_READS = ["profile", "people", "by-steam", "who-online", "friends", "feed", "here", "online", "banner", "showcase",
   "favorite-add", "favorite-remove", "buddies", "my-games", "gg-list", "comment-pin", "layout", "steam-show", "steam-code", "steam-verify", "steam-unlink", "board-hide",
   "hunt-add", "hunt-remove", "hunt-wants", "perfects-show", "ach-comments", "ach-counts", "comments-older", "comment-report", "ach-comment-helped",
-  "hunt-notes", "hunt-vote", "hunt-miss", "chat", "chat-report"];   // (chat, chat-report: they clear what they change)
+  "hunt-notes", "hunt-vote", "hunt-miss", "chat", "chat-hide", "chat-report"];   // (chat, chat-hide, chat-report: they clear what they change)
 // What an account can turn off (js/app.js: ALERT_GROUPS names them), and the notifications (ALERTS) in each.
 const ALERT_GROUPS = { follows: ["follow"], requests: ["request", "friend"], guestbook: ["comment"], replies: ["reply", "ach-reply"],
   mentions: ["mention"], reactions: ["gg", "emoji"], help: ["offer", "thanks"], plans: ["plan"] };
@@ -390,6 +391,9 @@ export function socialTables(sql) {
   sql.exec("CREATE INDEX IF NOT EXISTS help_offers_author ON help_offers (author)");
   sql.exec(`CREATE TABLE IF NOT EXISTS chats (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT, b TEXT, appid INTEGER, asker TEXT, name TEXT, header TEXT, wants TEXT,
     created INTEGER, last INTEGER, done INTEGER DEFAULT 0, read_a INTEGER DEFAULT 0, read_b INTEGER DEFAULT 0, UNIQUE (a, b, appid))`);
+  for (const column of ["hide_a", "hide_b"]) {
+    if (!sql.exec("SELECT 1 FROM pragma_table_info('chats') WHERE name = ?", column).toArray().length) sql.exec(`ALTER TABLE chats ADD COLUMN ${column} INTEGER DEFAULT 0`);
+  }
   sql.exec("CREATE INDEX IF NOT EXISTS chats_b ON chats (b)");
   sql.exec("CREATE INDEX IF NOT EXISTS chats_last ON chats (last)");
   sql.exec("CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER, author TEXT, text TEXT, created INTEGER)");
@@ -501,7 +505,7 @@ const SIGNED_IN_ACTIONS = ["follow", "unfollow", "friend-add", "friend-remove", 
   "favorite-add", "favorite-remove", "help-add", "help-remove", "help-offer", "buddies", "my-games", "alerts", "comment-pin", "layout", "steam-show",
   "board-hide", "hunt-add", "hunt-remove", "hunt-wants", "perfects-show",
   "ach-comment", "ach-comment-edit", "ach-comment-delete", "ach-comment-react", "comment-report",
-  "comment-edit", "ach-comment-helped", "alerts-mute", "hunt-vote", "hunt-miss", "chat", "chat-say", "chat-done", "chat-report", "photo", "photo-remove"];
+  "comment-edit", "ach-comment-helped", "alerts-mute", "hunt-vote", "hunt-miss", "chat", "chat-say", "chat-done", "chat-hide", "chat-report", "photo", "photo-remove"];
 export const isSocialAction = (action) => PUBLIC_ACTIONS.includes(action) || SIGNED_IN_ACTIONS.includes(action);
 export const isPublicSocialAction = (action) => PUBLIC_ACTIONS.includes(action);
 
@@ -729,6 +733,7 @@ export const socialMethods = {
       case "chat": return this.chatWith(me, other, body);
       case "chat-say": return this.chatSay(me, other, body, now);
       case "chat-done": return this.chatDone(me, other, body, now);
+      case "chat-hide": return this.chatHide(me, other, body);
       case "chat-report": return this.chatReport(me, other, body, now);
       default: return { status: 404, body: { error: "No such thing." } };
     }
@@ -1048,13 +1053,13 @@ export const socialMethods = {
     const { error, row, help, friends, asker } = this.chatStand(me, other, appid);
     if (error) return error;
     const messages = row ? this.sql.exec("SELECT id, author, text, created FROM chat_messages WHERE chat = ? ORDER BY id DESC LIMIT ?", row.id, CHAT_SHOWN).toArray().reverse() : [];
-    const seen = messages.at(-1)?.id ?? 0;
-    if (row && seen > (row.a === me.id ? row.read_a : row.read_b)) {
-      this.sql.exec(`UPDATE chats SET ${row.a === me.id ? "read_a" : "read_b"} = ? WHERE id = ?`, seen, row.id);
+    const last = messages.at(-1)?.id ?? 0, seen = (row?.a === me.id ? row?.read_a : row?.read_b) ?? 0;   // (seen: before this look)
+    if (row && last > seen) {
+      this.sql.exec(`UPDATE chats SET ${row.a === me.id ? "read_a" : "read_b"} = ? WHERE id = ?`, last, row.id);
       this.alertCounts?.delete(me.id);
     }
     const done = !help && Boolean(row?.done);
-    return { body: { chat: { who: this.card(other, me), game: { appid, name: help?.name ?? row.name, header: help?.header ?? row.header }, wants: wantsOf(help ?? row),
+    return { body: { chat: { who: this.card(other, me), online: this.onlineOf(other, me, Math.floor(Date.now() / 1000)), seen, game: { appid, name: help?.name ?? row.name, header: help?.header ?? row.header }, wants: wantsOf(help ?? row),
       asked: asker === me.id, done, over: !help && !done, closed: friends ? "" : `You and ${other.name} aren't friends, so this chat has ended.`, mySteam: me.steamid || "",
       messages: messages.map((message) => ({ id: message.id, mine: message.author === me.id, at: message.created, text: message.text })) } } };
   },
@@ -1100,6 +1105,15 @@ export const socialMethods = {
     this.sql.exec("DELETE FROM help WHERE account = ? AND appid = ?", me.id, appid);
     this.sql.exec("DELETE FROM help_offers WHERE account = ? AND appid = ?", me.id, appid);
     return this.chatAnswer(me, other, appid);
+  },
+  chatHide(me, other, body) {
+    const row = this.chatRow(me, other.id, gameId(body.appid));
+    if (row) {
+      const side = row.a === me.id ? "a" : "b", { top } = this.sql.exec("SELECT COALESCE(MAX(id), 0) AS top FROM chat_messages WHERE chat = ?", row.id).one();
+      this.sql.exec(`UPDATE chats SET hide_${side} = ?1, read_${side} = ?1 WHERE id = ?2`, top, row.id);
+      this.alertCounts?.delete(me.id);
+    }
+    return { body: {} };
   },
   chatReport(me, other, body, now) {
     const row = this.chatRow(me, other.id, gameId(body.appid));

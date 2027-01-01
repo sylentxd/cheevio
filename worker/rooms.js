@@ -4,7 +4,8 @@
 
      rooms           state "open", "ask" (a message request, by `asker`, not answered yet) or "ignored" (still "waiting" to its asker);
                      accepted: a request that was, so those two can write without being friends; rev: goes up with every change
-     room_people     who's in it: the last message they've seen, muted, and since which message they're in it (they see nothing older)
+     room_people     who's in it: the last message they've seen, muted, and since which message they're in it (they see nothing older);
+                     hidden: taken off their list up to that message, back with the next one
      room_messages   kind "" (words), "game" or "ach" (shared: data), "plan" (a planned time; data.off: cancelled), or what someone
                      did: "start", "join", "leave", "title", "moved" or "off" (a plan). reply: the message it answers; gone: when its
                      writer deleted it (its words go at once, or while the chat waits with a report: when the owner is done with it)
@@ -28,12 +29,13 @@
      room-add    { id, names }       → { room }
      room-title  { id, title }       → { room }
      room-leave  { id }              → {}
+     room-hide   { id }              → {}                off your list, until someone writes again
      room-report { id }              → {}
      chat-from   { who }             → { chatFrom }      who can write to you: "everyone" (others ask first), "friends" (the usual) or "nobody" */
 
 import { cleanText } from "./social.js";
 
-const ACTIONS = ["rooms", "room", "room-say", "room-react", "room-in", "room-delete", "room-plan", "room-answer", "room-mute", "room-group", "room-add", "room-title", "room-leave", "room-report", "chat-from"];
+const ACTIONS = ["rooms", "room", "room-say", "room-react", "room-in", "room-delete", "room-plan", "room-answer", "room-mute", "room-group", "room-add", "room-title", "room-leave", "room-hide", "room-report", "chat-from"];
 export const isRoomAction = (action) => ACTIONS.includes(action);
 
 const MESSAGE_MAX = 500;      // characters (js/chats.js has it too)
@@ -62,6 +64,7 @@ export function roomTables(sql) {
   sql.exec("CREATE INDEX IF NOT EXISTS rooms_last ON rooms (last)");
   sql.exec("CREATE INDEX IF NOT EXISTS rooms_asker ON rooms (asker, created)");
   sql.exec("CREATE TABLE IF NOT EXISTS room_people (room INTEGER, account TEXT, seen INTEGER DEFAULT 0, muted INTEGER DEFAULT 0, since INTEGER DEFAULT 0, PRIMARY KEY (room, account))");
+  if (!sql.exec("SELECT 1 FROM pragma_table_info('room_people') WHERE name = 'hidden'").toArray().length) sql.exec("ALTER TABLE room_people ADD COLUMN hidden INTEGER DEFAULT 0");
   sql.exec("CREATE INDEX IF NOT EXISTS room_people_account ON room_people (account)");
   sql.exec("CREATE TABLE IF NOT EXISTS room_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, room INTEGER, author TEXT, kind TEXT DEFAULT '', text TEXT, data TEXT, created INTEGER)");
   for (const column of ["reply INTEGER", "gone INTEGER DEFAULT 0"]) {
@@ -121,6 +124,10 @@ export const roomMethods = {
       case "room-add": return this.roomAdd(me, room, body, now);
       case "room-title": return this.roomTitle(me, room, body, now);
       case "room-leave": return this.roomLeave(me, room, now);
+      case "room-hide":
+        this.sql.exec("UPDATE room_people SET hidden = m.top, seen = m.top FROM (SELECT COALESCE(MAX(id), 0) AS top FROM room_messages WHERE room = ?1) m WHERE room = ?1 AND account = ?2", room.id, me.id);
+        this.alertCounts?.delete(me.id);
+        return { body: {} };
       case "room-report": return this.roomReport(me, room, now);
       default: return no(404, "No such thing.");
     }
@@ -176,7 +183,7 @@ export const roomMethods = {
     return { hints: { mine: me.steamid || "", theirs: other.steamid && this.seesSteam(other, me) ? other.steamid : "" } };
   },
 
-  /** A chat as the page draws it, and seen by `me` from now on. */
+  /** A chat as the page draws it, and seen by `me` from now on (seen: up to which message they had before). */
   roomShow(me, room, now) {
     const others = this.roomOthers(me, room);
     const cards = new Map([me, ...others].map((row) => [row.id, row]));
@@ -218,7 +225,7 @@ export const roomMethods = {
     const stand = room.pair ? (other ? this.pairStand(me, other, room) : { can: false, why: "This chat has ended." }) : others.length ? { can: true } : { can: false, why: "Everyone else left this group." };
     const shared = messages.some((message) => message.kind === "game" || message.kind === "ach");
     return { body: { room: { id: room.id, rev: room.rev, group: !room.pair, title: room.pair ? other?.name ?? "" : room.title || others.map((row) => row.name).join(", ") || "Group",
-      people: others.map((row) => this.roomFace(row, me, now)), messages, muted: Boolean(room.muted), can: stand.can, waiting: Boolean(stand.waiting), why: stand.why ?? "",
+      people: others.map((row) => this.roomFace(row, me, now)), messages, muted: Boolean(room.muted), seen: room.seen, can: stand.can, waiting: Boolean(stand.waiting), why: stand.why ?? "",
       request: room.state === "ask" && room.asker !== me.id && !this.areFriends(me.id, room.asker), full: others.length + 1 >= GROUP_MAX },
       // (For the progress on shared games, accounts.js: only of those who show `me` their Steam side. Taken out there.)
       ...(shared ? { steamids: Object.fromEntries([me, ...others].filter((row) => row.steamid && (row.id === me.id || this.seesSteam(row, me))).map((row) => [row.name, row.steamid])) } : {}) } };
@@ -432,7 +439,8 @@ export const roomMethods = {
     const rows = this.sql.exec(`SELECT r.*, p.seen, p.muted, p.since,
         (SELECT COUNT(*) FROM room_messages m WHERE m.room = r.id AND m.id > p.seen AND m.gone = 0 AND m.author <> ?1) AS fresh,
         (SELECT MAX(id) FROM room_messages m WHERE m.room = r.id AND m.id > p.since) AS top
-      FROM room_people p JOIN rooms r ON r.id = p.room WHERE p.account = ?1 AND NOT (r.state = 'ignored' AND r.asker <> ?1) ORDER BY r.last DESC LIMIT ?2`, me.id, LISTED).toArray();
+      FROM room_people p JOIN rooms r ON r.id = p.room WHERE p.account = ?1 AND NOT (r.state = 'ignored' AND r.asker <> ?1)
+        AND (p.hidden = 0 OR EXISTS (SELECT 1 FROM room_messages m WHERE m.room = r.id AND m.id > p.hidden)) ORDER BY r.last DESC LIMIT ?2`, me.id, LISTED).toArray();
     const list = rows.map((room) => {
       const others = this.roomOthers(me, room);
       if (room.pair && (!others.length || this.blocks(me.id, others[0].id))) return null;
@@ -443,7 +451,7 @@ export const roomMethods = {
         request: room.state === "ask" && room.asker !== me.id && !this.areFriends(me.id, room.asker),
         last: last && !veiled ? { kind: last.kind, text: last.text ?? "", mine: last.author === me.id, who: others.find((row) => row.id === last.author)?.name ?? this.nameOf(last.author) ?? "Someone", name: last.kind === "gone" ? "" : parse(last.data).name ?? "", ...(last.kind === "moved" ? { planned: parse(last.data).at } : {}) } : null };
     }).filter(Boolean);
-    const help = this.sql.exec(`SELECT c.*, CASE WHEN a = ?1 THEN b ELSE a END AS other FROM chats c WHERE (a = ?1 OR b = ?1) AND EXISTS (SELECT 1 FROM chat_messages WHERE chat = c.id) ORDER BY last DESC LIMIT 20`, me.id).toArray().map((chat) => {
+    const help = this.sql.exec(`SELECT c.*, CASE WHEN a = ?1 THEN b ELSE a END AS other FROM chats c WHERE (a = ?1 OR b = ?1) AND EXISTS (SELECT 1 FROM chat_messages WHERE chat = c.id AND id > CASE WHEN c.a = ?1 THEN c.hide_a ELSE c.hide_b END) ORDER BY last DESC LIMIT 20`, me.id).toArray().map((chat) => {
       const other = this.sql.exec("SELECT * FROM accounts WHERE id = ?", chat.other).toArray()[0];
       if (!other || this.blocks(me.id, other.id)) return null;
       const last = this.sql.exec("SELECT author, text FROM chat_messages WHERE chat = ? ORDER BY id DESC LIMIT 1", chat.id).one();

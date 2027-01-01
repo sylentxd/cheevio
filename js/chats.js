@@ -1,12 +1,12 @@
 /* Cheevio: chats.js
    Chats between hunters (worker/rooms.js): the Chats button beside the bell with its list, and one small chat window in the
-   corner that stays while you go from page to page (phones: the whole screen). Help chats (js/app.js: openHelpChat) are in
-   the list too. js/app.js calls count(), open() and back(); what it lends is in window.cheevio.parts. */
+   corner that stays while you go from page to page (phones: the whole screen). Help chats (worker/social.js: about one
+   game, no sharing or reactions) are in the list and the window too. js/app.js calls count(), open() and back(); what it lends is in window.cheevio.parts. */
 
 (() => {
   "use strict";
   const { make, api, format, memory } = window.cheevio;
-  const { makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makePersonLink, makeNavLink, myHunter, openHelpChat, hunterTo, go, appBridgeChats } = window.cheevio.parts;
+  const { makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makePersonLink, makeNavLink, makeEmojiPop, makeLink, myHunter, hunterTo, go, appBridgeChats } = window.cheevio.parts;
   const { sound } = window.cheevio;
   const MESSAGE_MAX = 500;    // characters (worker/rooms.js has it too)
   const GROUP_FRIENDS = 5;
@@ -16,7 +16,12 @@
   const DRAFTS = "cheevio.chatDrafts";   // words not sent yet: { a friend's name or a group's id: words }, in this tab only
   const RUNG = "cheevio.chatRung";       // how many were new when the sound last played (kept: once for all tabs)
   const EMOJIS = [["gg", "GG"], ["thumbsup", "👍"], ["laugh", "😂"], ["heart", "❤️"], ["fire", "🔥"], ["wow", "😮"]];
+  const MANY = 8;   // friends, for a search box over them
+  // A help chat: the words its buttons put in the box, and its own actions on the server.
+  const HELP_SAYS = [["I'm free tonight", "I'm free tonight."], ["This weekend?", "How about this weekend?"], ["Add me on Steam", ""], ["Thanks, got it!", "Thanks, got it! 🎉"]];
+  const HELP_ACTIONS = { room: "chat", "room-say": "chat-say", "room-done": "chat-done", "room-hide": "chat-hide", "room-report": "chat-report" };
   const ICONS = {
+    out: '<path d="M4 5h16v11H9l-5 4Z"/><path d="M9 10.500h6"/>', open: '<path d="M8 16L16 8M9 8h7v7"/>',
     chat: '<path d="M4 5h16v11H9l-5 4Z"/>', small: '<path d="M6 12h12"/>', big: '<path d="M6 14l6-6 6 6"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', send: '<path d="M12 19V5M6 11l6-6 6 6"/>', back: '<path d="M15 5l-7 7 7 7"/>', smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14a4 4 0 0 0 7 0M9 9.500h.01M15 9.500h.01"/>',
     game: '<rect x="3" y="7" width="18" height="11" rx="5"/><path d="M8 11v3M6.500 12.500h3M15.500 12h.01M17.500 14h.01"/>', ach: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/>',
@@ -37,6 +42,16 @@
     box.append(...people.slice(0, 2).map((person) => face({ ...person, online: null })));
     return box;
   };
+  /** A help chat's picture: the game, with their face in the corner. */
+  const gameFace = (room) => { const box = make("span", "cgame"); box.append(makeArt("cgame-art", room.help), face({ ...room.people[0], online: null })); return box; };
+  /** A game's name as a link: its page on Cheevio (ach: that achievement), or on Steam while no profile here is yours. */
+  function gameLink(className, { appid, name, ach }) {
+    const mine = window.cheevio.myProfile(), input = mine?.input || mine?.steamid;
+    const link = input ? makeNavLink(className, { u: input, app: appid, ...(ach?.id ? { ach: ach.id } : {}) }) : makeLink(className, `https://store.steampowered.com/app/${Number(appid)}/`, "");
+    link.textContent = ach?.name ?? name;
+    link.title = `Open ${ach?.name ?? name}${input ? "" : " on Steam"}`;
+    return link;
+  }
   const since = (at) => { const m = Math.max(0, Math.round(Date.now() / 60000 - at / 60)); return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
   const dayTime = (at) => { const when = new Date(at * 1000); return `${when.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}, ${format.time(when)}`; };
   const drafts = () => { try { return JSON.parse(sessionStorage.getItem(DRAFTS) || "{}"); } catch { return {}; } };
@@ -95,39 +110,16 @@
     if (last.kind) return `${by}🎮 ${last.name}`;
     return by + last.text.replace(/\|\|.*?\|\|/g, "(spoiler)");
   }
-  /** One row for each friend: their help chats go under it. */
-  function byFriend(rooms) {
-    const rows = rooms.filter((room) => room.group || !room.help), helps = new Map();
-    for (const room of rooms) if (room.help) helps.set(room.title, [...(helps.get(room.title) ?? []), room]);
-    for (const [name, list] of helps) {
-      const row = rows.find((room) => !room.group && !room.request && room.title === name);
-      if (row) Object.assign(row, { helps: list, at: Math.max(row.at, list[0].at) });
-      else if (list.length === 1) rows.push(list[0]);
-      else rows.push({ name, title: name, people: list[0].people, at: list[0].at, unread: 0, last: null, helps: list });
-    }
-    return rows.sort((a, b) => b.at - a.at);
-  }
-  function makeItem(room) {
-    const row = makeRow(room);
-    if (!room.helps) return row;
-    const item = make("div", "chats-item");
-    item.append(row, ...room.helps.map((help) => {
-      const line = pressable(`chats-help${help.unread ? " is-new" : ""}`, "", () => { showList(false); openHelpChat({ name: help.title, appid: help.help }); });
-      line.append(make("span", "chats-line", `Help with ${help.game}: ${lineOf(help)}`), ...(help.unread ? [make("span", "chats-count", String(help.unread))] : []));
-      return line;
-    }));
-    return item;
-  }
   function makeRow(room) {
     const row = pressable(`chats-row${room.unread ? " is-new" : ""}`, "", () => {
       showList(false);
-      if (room.help) openHelpChat({ name: room.title, appid: room.help }); else open(room.id ? { id: room.id } : { name: room.name });
+      open(room.help ? { help: room.help, name: room.title } : { id: room.id });
     });
     const words = make("span", "chats-words"), side = make("span", "chats-side");
-    words.append(make("b", "", room.title), make("span", "chats-line", room.help ? `Help with ${room.game}: ${lineOf(room)}` : lineOf(room)));
+    words.append(make("b", "", room.help ? `Help with ${room.game}` : room.title), makeEmojiText("span", "chats-line", room.help ? `${room.title} · ${lineOf(room)}` : lineOf(room)));
     side.append(make("span", "chats-when", since(room.at)));
     if (room.muted) side.insertAdjacentHTML("beforeend", icon("mute")); else if (room.unread) side.append(make("span", "chats-count", room.unread > 99 ? "99+" : String(room.unread)));
-    row.append(facesOf(room.people, room.group), words, side);
+    row.append(room.help ? gameFace(room) : facesOf(room.people, room.group), words, side);
     return row;
   }
   async function drawList(asksOnly = false) {
@@ -140,8 +132,8 @@
       if (!rows.isConnected) return;
       recount(rooms);
       const waiting = rooms.filter((room) => room.request);
-      const shown = asksOnly ? waiting : byFriend(rooms.filter((room) => !room.request));
-      rows.replaceChildren(...shown.map(makeItem));
+      const shown = asksOnly ? waiting : rooms.filter((room) => !room.request);
+      rows.replaceChildren(...shown.map(makeRow));
       if (asks && !asksOnly) {
         const ask = pressable("chats-ask", "", () => (asks === 1 ? (showList(false), open({ id: waiting[0].id })) : drawList(true)));
         ask.append(make("b", "", `${asks} message ${asks === 1 ? "request" : "requests"}`), make("span", "", asks === 1 ? "See it" : "See them"));
@@ -149,6 +141,24 @@
       }
       if (!shown.length && !asks) rows.append(make("p", "chats-none", "No chats yet. Press New chat and say hi to a friend."));
     } catch (error) { rows.replaceChildren(make("p", "chats-none", error.message)); }
+  }
+  /** With many friends: a search box over `rows`. Enter takes the first one. */
+  function addFinder(rows, n) {
+    if (n < MANY) return;
+    const find = make("input", "account-input chats-find"), none = make("p", "chats-none", "No friend with that name.");
+    Object.assign(find, { type: "search", placeholder: "Search friends", autocomplete: "off", spellcheck: false });
+    find.setAttribute("aria-label", find.placeholder);
+    none.hidden = true;
+    const all = [...rows.querySelectorAll("button")];
+    find.addEventListener("input", () => {
+      const text = find.value.trim().toLowerCase();
+      for (const row of all) row.hidden = !row.querySelector("b").textContent.toLowerCase().includes(text);
+      none.hidden = all.some((row) => !row.hidden);
+    });
+    find.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); all.find((row) => !row.hidden)?.click(); } });
+    rows.before(find);
+    rows.append(none);
+    if (!touch.matches) find.focus();
   }
   const friendsOf = async () => (await api.account("people", { name: myHunter(), kind: "friends" })).people;
   async function newChat() {
@@ -166,6 +176,7 @@
         return row;
       }));
       if (!friends.length) rows.append(make("p", "chats-none", "You have no friends on Cheevio yet. Open a hunter's profile and press Add friend."));
+      addFinder(rows, friends.length);
     } catch (error) { rows.replaceChildren(make("p", "chats-none", error.message)); }
   }
 
@@ -183,7 +194,7 @@
     if (win?.back()) mark(); else win?.close();
     return true;
   }
-  /** Opens a chat: { id }, { name } (the one with them) or { group: true } (a new group). */
+  /** Opens a chat: { id }, { name } (the one with them), { group: true } (a new group) or { help: a game's appid, name, onDone } (the help chat with them about it). */
   function open(what, { small = false } = {}) {
     win?.close(true);
     win = makeWindow(what, small);
@@ -192,16 +203,22 @@
 
   function makeWindow(what, startSmall) {
     const box = make("section", "cwin"), head = make("header", "cwin-head"), body = make("div", "cwin-body"), foot = make("div", "cwin-foot");
-    let room = null, timer = 0, newest = Date.now(), looks = 0, small = false, drawnFoot = "", picking = 0, deleting = 0, replying = null, panel = null, menu = null, gone = false;
+    let room = null, timer = 0, newest = Date.now(), looks = 0, small = false, drawnFoot = "", picking = 0, deleting = 0, replying = null, panel = null, menu = null, gone = false, away = true, newFrom = 0;   // away: not looked at just now; newFrom: the first message that was new then
     box.setAttribute("role", "dialog");
     const fresh = pressable("cwin-fresh", "", () => { toEnd(); fresh.hidden = true; });   // (something new came while reading further up)
     fresh.innerHTML = icon("down"); fresh.append("New messages"); fresh.hidden = true;
     body.addEventListener("scroll", () => { if (atEnd()) fresh.hidden = true; }, { passive: true });
     box.append(head, body, fresh, foot);
     const close = (another = false) => { gone = true; if (another !== true) unmark(); clearTimeout(timer); box.remove(); if (win?.close === close) win = null; try { sessionStorage.removeItem(KEPT); } catch {} };
-    const keep = () => { try { if (room) sessionStorage.setItem(KEPT, JSON.stringify(room.id ? { id: room.id, small } : { name: room.title, small })); } catch {} };
-    const where = () => (room?.id ? { id: room.id } : { name: room?.title ?? what.name });
-    const ask = async (action, more) => (await api.account(action, { ...where(), ...more })).room;
+    const keep = () => { try { if (room) sessionStorage.setItem(KEPT, JSON.stringify(what.help ? { help: what.help, name: room.title, small } : room.id ? { id: room.id, small } : { name: room.title, small })); } catch {} };
+    const where = () => (what.help ? { name: what.name, appid: what.help } : room?.id ? { id: room.id } : { name: room?.title ?? what.name });
+    /** A help chat in the shape of the others. */
+    const asRoom = (chat) => ({ ...chat, id: 0, help: what.help, title: chat.who.name, people: [{ ...chat.who, online: chat.online }], can: !chat.closed, why: chat.closed,
+      messages: chat.messages.map((message) => ({ ...message, who: message.mine ? myHunter() : chat.who.name })) });
+    const ask = async (action, more) => {
+      const answer = await api.account(what.help ? HELP_ACTIONS[action] : action, { ...where(), ...more });
+      return answer.chat ? asRoom(answer.chat) : answer.room;
+    };
     const closeMenu = () => { menu?.remove(); menu = null; for (const it of box.querySelectorAll('[aria-haspopup="menu"]')) it.setAttribute("aria-expanded", "false"); };
     box.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
@@ -232,15 +249,36 @@
       const more = iconButton("cwin-tool cwin-more", "more", "More", () => (menu ? closeMenu() : showMenu(more, moreItems(), "is-top")));
       more.setAttribute("aria-haspopup", "menu"); more.setAttribute("aria-expanded", "false");
       head.replaceChildren(...(room ? [facesOf(room.people, room.group)] : []), who, ...(unread ? [make("span", "chats-count", String(unread))] : []),
-        ...(room?.id && !small && !room.request && !room.waiting ? [more] : []), resize, iconButton("cwin-tool", "close", "Close the chat", close));
-      box.setAttribute("aria-label", room?.group ? `Group chat: ${room.title}` : `Chat with ${name.textContent}`);
+        ...((room?.id || room?.help) && !small && !room.request && !room.waiting ? [more] : []), resize, iconButton("cwin-tool", "close", "Close the chat", close), ...(room?.help ? [makeGameLine()] : []));
+      box.setAttribute("aria-label", room?.group ? `Group chat: ${room.title}` : `Chat with ${name.textContent}${room?.help ? ` about ${room.game.name}` : ""}`);
+    }
+    /** A help chat's game, under the head: what's wanted there, and "We did it" for who asked. */
+    function makeGameLine() {
+      const line = make("div", "cwin-game"), words = make("div", "cwin-game-words");
+      words.append(gameLink("cwin-game-name", room.game), make("span", "cwin-game-what", room.done ? "Done" : room.over ? "This request is over" : room.asked ? `${room.title} can help you` : `${room.title} needs help`));
+      for (const want of room.wants ?? []) {
+        const item = make("span", "cwin-want");
+        if (want.icon) item.appendChild(window.cheevio.makeImage("", want.icon));
+        item.append(want.name); item.title = want.text ?? "";
+        words.appendChild(item);
+      }
+      line.append(makeArt("cwin-game-art", room.game.appid), words);
+      if (room.asked && !room.done && !room.over && room.can) {
+        const done = pressable("button button--small cwin-done", "We did it", async () => {
+          done.disabled = true;
+          try { take(await ask("room-done")); toEnd(); what.onDone?.(); } catch (error) { say(error.message); done.disabled = false; }
+        });
+        done.title = `Close the request and thank ${room.title}`;
+        line.appendChild(done);
+      }
+      return line;
     }
     head.addEventListener("click", (event) => { if (small && !event.target.closest("button, a")) setSmall(false); });
     function setSmall(on) {
       small = on && !phone.matches;
       box.classList.toggle("is-small", small);
       closeMenu(); drawHead(); keep();
-      if (!small) { look(true); toEnd(); }
+      if (!small) { away = true; look(true); toEnd(); }
     }
 
     function showMenu(button, items, className = "") {
@@ -273,16 +311,20 @@
         words.textContent = "Reported. Thank you, it'll be looked at."; words.nextElementSibling.remove(); words.nextElementSibling.textContent = "Close";
       }); }];
       const mute = [room.muted ? "bell" : "mute", room.muted ? "Turn the mute off" : "Mute this chat", async () => { closeMenu(); try { take(await ask("room-mute", { on: !room.muted })); } catch (error) { say(error.message); } }];
+      const hide = ["out", "Remove from my list", () => sure("Remove this chat from your list? It comes back when one of you writes. Nothing is deleted.", "Remove", async () => { await ask("room-hide"); close(); })];
+      const block = ["ban", `Block ${other}`, () => sure(`Block ${other}? The chat and your friendship end.`, "Block", async () => { await api.account("block", { name: other }); close(); }), true];
+      if (room.help) return [hide, report, block];
       return room.group ? [mute, ...(room.full ? [] : [["people", "Add friends", () => groupPanel(true)]]), ["name", "Name the group", namePanel], report,
         ["leave", "Leave the group", () => sure("Leave this group? You can't read it anymore, unless someone adds you again.", "Leave", async () => { await api.account("room-leave", where()); close(); }), true]]
-        : [mute, ...(room.can ? [["people", "Make it a group", () => groupPanel(false)]] : []), report,
-          ...(other ? [["ban", `Block ${other}`, () => sure(`Block ${other}? The chat and your friendship end.`, "Block", async () => { await api.account("block", { name: other }); close(); }), true]] : [])];
+        : [mute, ...(room.can ? [["people", "Make it a group", () => groupPanel(false)]] : []), hide, report, ...(other ? [block] : [])];
     }
 
     // The messages.
     const toEnd = () => { body.scrollTop = body.scrollHeight; };
+    /** Where you stopped reading, or the end. */
+    const toNew = () => { const line = body.querySelector(".cnew"); if (line) body.scrollTop = line.offsetTop - body.offsetTop - 8; else toEnd(); };
     const atEnd = () => body.scrollHeight - body.scrollTop - body.clientHeight < 80;
-    const draftKey = () => (room.group ? room.id : room.title);
+    const draftKey = () => (room.group ? room.id : room.help ? `${room.title} ${room.help}` : room.title);
     const dayOf = (when) => (when.toDateString() === new Date().toDateString() ? "Today" : when.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
     async function act(action, more) {
       picking = deleting = 0;
@@ -300,10 +342,11 @@
       if (kind === "ach") {
         const top = make("div", "ccard-ach"), words = make("div", "");
         if (data.ach.icon) top.appendChild(window.cheevio.makeImage("ccard-icon", data.ach.icon));
-        words.append(make("b", "", data.ach.name), make("span", "", data.name));
+        words.append(gameLink("ccard-link", data), make("span", "", data.name));
         top.appendChild(words); inside.appendChild(top);
         if (data.ach.text) inside.appendChild(make("p", "ccard-text", data.ach.text));
-      } else { card.appendChild(makeArt("ccard-art", data.appid)); inside.appendChild(make("b", "", data.name)); }
+      } else { card.appendChild(makeArt("ccard-art", data.appid)); inside.appendChild(gameLink("ccard-link", data)); }
+      card.insertAdjacentHTML("beforeend", icon("open"));
       for (const person of message.progress ?? []) inside.appendChild(makeProgress(person));
       card.appendChild(inside);
       if (message.text) inside.appendChild(makeCommentText(message.text, "ccard-said"));
@@ -341,7 +384,7 @@
         there?.classList.add("is-shown");
         setTimeout(() => there?.classList.remove("is-shown"), 1200);
       });
-      quote.append(make("b", "", reply.who === myHunter() ? "You" : reply.who), make("span", "", reply.text));
+      quote.append(make("b", "", reply.who === myHunter() ? "You" : reply.who), makeEmojiText("span", "", reply.text));
       return quote;
     }
     /** Answering this message (null: none). */
@@ -350,7 +393,7 @@
       foot.querySelector(".cwin-reply")?.remove();
       if (!message) return;
       const line = make("div", "cwin-reply"), words = make("p", "");
-      words.append(make("b", "", `Reply to ${message.who}`), make("span", "", message.text));
+      words.append(make("b", "", `Reply to ${message.who}`), makeEmojiText("span", "", message.text));
       line.append(words, iconButton("cwin-tool", "close", "Don't reply", () => answer(null)));
       foot.prepend(line);
       foot.querySelector("textarea")?.focus();
@@ -379,7 +422,7 @@
       time.dateTime = when.toISOString();
       row.append(stack);
       const side = make("div", "cside"), tools = make("div", "ctools");
-      if (room.can && message.kind !== "gone") {
+      if (room.can && !room.help && message.kind !== "gone") {
         const smile = iconButton("csmile", "smile", "React", () => { picking = picking === message.id ? 0 : message.id; drawBody(); box.querySelector(".cpick button")?.focus(); });
         smile.setAttribute("aria-expanded", String(picking === message.id));
         tools.append(smile);
@@ -395,7 +438,7 @@
         }
       }
       // (Your own: gone for everyone, after a second click. A plan still to come is cancelled on its card.)
-      if (message.mine && message.kind !== "gone" && !(message.kind === "plan" && !message.data.off && message.data.at * 1000 > Date.now())) {
+      if (message.mine && !room.help && message.kind !== "gone" && !(message.kind === "plan" && !message.data.off && message.data.at * 1000 > Date.now())) {
         const sure = deleting === message.id;
         const trash = sure ? pressable("csmile is-sure", "Delete?", () => act("room-delete", { message: message.id })) : iconButton("csmile", "trash", "Delete for everyone", () => {
           deleting = message.id; picking = 0;
@@ -413,16 +456,22 @@
     function drawBody() {
       if (panel) return;
       const end = atEnd(), top = body.scrollTop;   // (reading further up: new messages don't pull them down)
-      if (!room.messages.length) return drawEmpty();
+      if (!room.messages.length && !room.done) return drawEmpty();
       const messages = make("ol", "cmsgs");
       let day = "", before = null;
       for (const message of room.messages) {
         const label = dayOf(new Date(message.at * 1000));
+        if (message.id === newFrom) { messages.appendChild(make("li", "cnew", "New")); before = null; }
         if (label !== day) { day = label; messages.appendChild(make("li", "cday", label)); before = null; }
         if (["start", "join", "leave", "title", "moved", "off"].includes(message.kind)) { messages.appendChild(make("li", "cday", lineOf({ last: { ...message, name: message.data?.name, planned: message.data?.at } }))); before = null; continue; }
         messages.appendChild(makeMessage(message, room.group && before !== message.who));
         if (room.group && before === message.who && !message.mine) messages.lastChild.classList.add("is-more");
         before = message.who;
+      }
+      if (room.done) {
+        const done = make("li", "cdone");
+        done.append(make("strong", "", "🎉 You did it together"), make("span", "", room.asked ? `${room.title} got your thanks.` : `${room.title} thanks you for the help.`));
+        messages.appendChild(done);
       }
       body.replaceChildren(messages);
       if (end) toEnd(); else body.scrollTop = top;
@@ -432,7 +481,8 @@
       const empty = make("div", "cempty"), says = make("div", "csay"), { perfect, both } = room.start ?? {};
       empty.append(facesOf(room.people, room.group), make("strong", "", room.title));
       if (both) empty.appendChild(make("p", "", `You both play ${both}.`));
-      if (room.can && !room.ask) {
+      if (room.help) empty.append(make("p", "", room.asked ? `${room.title} can help. Say hi and pick a time.` : `Say hi to ${room.title} and pick a time.`), make("p", "", "Only you two see this. It's deleted 30 days after the last message."));
+      else if (room.can && !room.ask) {
         for (const text of [...(perfect ? [`GG on perfecting ${perfect}! 🎉`] : []), "Want to play something together?", "What are you hunting now?", ...(perfect ? [] : ["Hi! 👋"])]) {
           const it = pressable("", "", () => send(text));
           it.appendChild(makeEmojiText("span", "", text));
@@ -446,10 +496,10 @@
     // Below them: writing, answering a request, or why you can't write.
     async function send(text) {
       say("");
-      try { const next = await ask("room-say", { text, ...(replying ? { reply: replying.id } : {}) }); answer(null); keepDraft(draftKey(), ""); take(next); newest = Date.now(); toEnd(); return true; } catch (error) { say(error.message); return false; }
+      try { const next = await ask("room-say", { text, ...(replying ? { reply: replying.id } : {}) }); answer(null); closeMenu(); keepDraft(draftKey(), ""); newFrom = 0; take(next); newest = Date.now(); toEnd(); return true; } catch (error) { say(error.message); return false; }
     }
     function drawFoot() {
-      const key = JSON.stringify([room.id > 0, room.request, room.can, room.ask, room.why, room.group, room.title]);
+      const key = JSON.stringify([room.id > 0, room.request, room.can, room.ask, room.why, room.group, room.title, room.done, room.asked]);
       if (key === drawnFoot) return;
       drawnFoot = key;
       const error = make("p", "cwin-error");
@@ -481,8 +531,25 @@
       });
       const plus = iconButton("cwin-plus", "plus", "Share or plan", () => (menu ? closeMenu() : showMenu(plus, [["game", "Share a game", () => sharePanel("game")], ["ach", "Share an achievement", () => sharePanel("ach")], ["plan", "Plan a time", () => sharePanel("plan")]], "is-low")));
       plus.setAttribute("aria-haspopup", "menu"); plus.setAttribute("aria-expanded", "false");
-      form.append(...(room.ask ? [] : [plus]), text, go);
-      foot.replaceChildren(...(room.ask ? [make("p", "cwin-note", `You're not friends, so you can send one message. ${room.title} can accept it or not.`)] : []), form, error);
+      const field = make("div", "cwin-field"), smile = iconButton("cwin-smile", "smile", "Add an emoji", () => {
+        if (menu) return closeMenu();
+        menu = makeEmojiPop(text);
+        menu.className = "cmenu cemoji";
+        menu.addEventListener("click", () => { fit(); keepDraft(draftKey(), text.value); });
+        smile.setAttribute("aria-expanded", "true");
+        box.appendChild(menu);
+        menu.style.bottom = `${foot.offsetHeight + 6}px`;
+        menu.querySelector("button").focus();
+      });
+      smile.setAttribute("aria-haspopup", "menu"); smile.setAttribute("aria-expanded", "false");
+      field.append(text, smile);
+      form.append(...(room.ask || room.help ? [] : [plus]), field, go);
+      const says = make("div", "cwin-says");
+      if (room.help && !room.done) for (const [label, words] of HELP_SAYS) {
+        if (label === "Add me on Steam" ? !room.mySteam : label === "Thanks, got it!" && !room.asked) continue;
+        says.appendChild(pressable("", label, () => { text.value = words || `Add me on Steam: https://steamcommunity.com/profiles/${room.mySteam}`; fit(); keepDraft(draftKey(), text.value); text.focus(); }));
+      }
+      foot.replaceChildren(...(room.ask ? [make("p", "cwin-note", `You're not friends, so you can send one message. ${room.title} can accept it or not.`)] : []), ...(says.childElementCount ? [says] : []), form, error);
       fit();
       if (replying) answer(replying);
     }
@@ -582,6 +649,7 @@
           return row;
         }));
         if (!friends.length) rows.append(make("p", "chats-none", "No friends to add."));
+        addFinder(rows, friends.length);
         tell();
       } catch (error) { rows.replaceChildren(); fail(error); }
     }
@@ -613,17 +681,22 @@
           const { rooms } = await api.account("rooms");
           if (gone || !small) return;
           recount(rooms, true);
-          return drawHead(rooms.find((other) => other.id === room?.id)?.unread ?? 0);
+          return drawHead(rooms.find((other) => (what.help ? other.help === what.help && other.title === room?.title : other.id === room?.id))?.unread ?? 0);
         }
         const first = !room;
-        if (!first && !room.id) return;   // (nobody wrote yet)
-        const next = await api.account("room", { ...(room ? where() : what), rev: whole || first || ++looks % WHOLE === 0 ? 0 : room.rev });
+        if (!first && !room.id && !room.help) return;   // (nobody wrote yet)
+        const next = what.help ? { room: await ask("room") } : await api.account("room", { ...(room ? where() : what), rev: whole || first || ++looks % WHOLE === 0 ? 0 : room.rev });
         if (gone || small || !next.room || menu || picking || deleting || panel) return;   // (not under what they're doing: the next look)
+        const back = away;
+        away = false;
+        if (back) newFrom = next.room.seen ? next.room.messages.find((message) => message.id > next.room.seen && !message.mine)?.id ?? 0 : 0;   // (never opened before: all of it is new, no line)
+        else if (what.help && JSON.stringify({ ...next.room, seen: 0 }) === JSON.stringify({ ...room, seen: 0 })) return;
         take(next.room);
-        if (first) { toEnd(); count(0); if (next.room.can && !touch.matches) foot.querySelector("textarea")?.focus(); api.account("rooms").then(({ rooms }) => recount(rooms), () => {}); }
+        if (back && (first || newFrom)) { toNew(); fresh.hidden = true; }
+        if (first) { count(0); if (next.room.can && !touch.matches) foot.querySelector("textarea")?.focus(); api.account("rooms").then(({ rooms }) => recount(rooms), () => {}); }
       } catch (error) { if (!room && !gone) body.replaceChildren(make("p", "chats-none", error.message)); }
     }
-    const again = () => { if (!gone) timer = setTimeout(async () => { if (!document.hidden) await look(); again(); }, small || Date.now() - newest > QUIET ? IDLE : EVERY); };
+    const again = () => { if (!gone) timer = setTimeout(async () => { if (document.hidden) away = true; else await look(); again(); }, small || Date.now() - newest > QUIET ? IDLE : EVERY); };
 
     drawHead();
     document.body.appendChild(box);
@@ -635,5 +708,5 @@
   window.cheevio.chats = { open, count, back, total: () => total };
   if (Number.isFinite(window.cheevio.parts.chatsNew)) count(window.cheevio.parts.chatsNew, true); else count();
   // The chat that was open before a reload.
-  try { const kept = JSON.parse(sessionStorage.getItem(KEPT) || "null"); if (kept && signedIn() && !phone.matches) open(kept.id ? { id: kept.id } : { name: kept.name }, { small: kept.small }); } catch {}
+  try { const kept = JSON.parse(sessionStorage.getItem(KEPT) || "null"); if (kept && signedIn() && !phone.matches) open(kept.help ? { help: kept.help, name: kept.name } : kept.id ? { id: kept.id } : { name: kept.name }, { small: kept.small }); } catch {}
 })();
