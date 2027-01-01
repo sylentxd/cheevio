@@ -5155,21 +5155,101 @@
   const makePhoto = (className, src) => (/^data:image\/jpeg;base64,/.test(src) ? Object.assign(makeImage(className), { src }) : makeImage(className, src));
   const PHOTO_MB = 5;       // the biggest file to pick (only the small square is sent)
   const PHOTO_SIDE = 256;   // (worker/social.js takes exactly this)
-  /** A picture file as a profile photo: its middle square, small, as a JPEG in base64. Drawn anew, so nothing else in the file (where it was taken) goes along. */
+  const PHOTO_ZOOM = 4;     // the closest the crop goes
+  /** Which square of a picture becomes the photo: dragged and zoomed in a small window. → a function that draws it on a canvas, or null when cancelled. */
+  function cropPhoto(picture) {
+    return new Promise((resolve) => {
+      const most = Math.min(picture.width, picture.height);
+      let zoom = 1, x = picture.width / 2, y = picture.height / 2, answer = null;   // (x, y: the square's middle, in the picture)
+      const draw = (canvas) => {
+        const side = most / zoom;
+        x = Math.min(Math.max(x, side / 2), picture.width - side / 2);
+        y = Math.min(Math.max(y, side / 2), picture.height - side / 2);
+        const pen = canvas.getContext("2d");
+        pen.fillStyle = "#111";   // (behind a see-through picture)
+        pen.fillRect(0, 0, canvas.width, canvas.height);
+        pen.imageSmoothingQuality = "high";
+        pen.drawImage(picture, x - side / 2, y - side / 2, side, side, 0, 0, canvas.width, canvas.height);
+      };
+      const dialog = make("dialog", "account-dialog leaving photo-crop");
+      dialog.setAttribute("aria-labelledby", "photo-crop-title");
+      const title = make("h2", "leaving-title", "Crop your photo");
+      title.id = "photo-crop-title";
+      const view = make("canvas", "photo-crop-view");
+      view.width = view.height = 640;
+      view.tabIndex = 0;
+      view.setAttribute("role", "img");
+      view.setAttribute("aria-label", "Your photo. The arrow keys move it.");
+      const slider = make("input", "photo-crop-zoom");
+      Object.assign(slider, { type: "range", min: 1, max: PHOTO_ZOOM, step: 0.01, value: 1 });
+      slider.setAttribute("aria-label", "Zoom");
+      const zoomTo = (to) => {
+        zoom = Math.min(Math.max(to, 1), PHOTO_ZOOM);
+        slider.value = zoom;
+        draw(view);
+      };
+      /** By how much of the square's width and height. */
+      const move = (right, down) => {
+        x -= right * most / zoom;
+        y -= down * most / zoom;
+        draw(view);
+      };
+      slider.addEventListener("input", () => zoomTo(Number(slider.value)));
+      view.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        zoomTo(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1));
+      }, { passive: false });
+      view.addEventListener("keydown", (event) => {
+        const step = { ArrowLeft: [0.05, 0], ArrowRight: [-0.05, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        move(...step);
+      });
+      // One finger (or the mouse) moves it, two also zoom.
+      const fingers = new Map();
+      const apart = () => { const [a, b] = [...fingers.values()]; return b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0; };
+      view.addEventListener("pointerdown", (event) => {
+        if (event.button || fingers.size === 2) return;
+        view.setPointerCapture(event.pointerId);
+        fingers.set(event.pointerId, [event.clientX, event.clientY]);
+      });
+      view.addEventListener("pointermove", (event) => {
+        const was = fingers.get(event.pointerId);
+        if (!was) return;
+        const before = apart();
+        fingers.set(event.pointerId, [event.clientX, event.clientY]);
+        if (before) zoomTo(zoom * apart() / before);
+        const size = view.clientWidth * fingers.size;
+        move((event.clientX - was[0]) / size, (event.clientY - was[1]) / size);
+      });
+      for (const end of ["pointerup", "pointercancel"]) view.addEventListener(end, (event) => fingers.delete(event.pointerId));
+      const cancel = make("button", "button", "Cancel"), use = make("button", "button button--primary", "Use photo");
+      cancel.type = use.type = "button";
+      cancel.addEventListener("click", () => dialog.close());
+      use.addEventListener("click", () => { answer = draw; dialog.close(); });
+      const buttons = make("div", "leaving-buttons");
+      buttons.append(cancel, use);
+      const box = make("div", "leaving-box");
+      box.append(title, make("p", "leaving-text", "Drag it to move it. Use the slider to zoom."), view, slider, buttons);
+      dialog.appendChild(box);
+      dialog.addEventListener("close", () => { dialog.remove(); resolve(answer); });   // (a click beside it doesn't close it: a drag can end there)
+      document.body.appendChild(dialog);
+      draw(view);
+      dialog.showModal();
+      use.focus();
+    });
+  }
+  /** A picture file as a profile photo: the square you pick, small, as a JPEG in base64 (null: cancelled). Drawn anew, so nothing else in the file (where it was taken) goes along. */
   async function photoSquare(file) {
     if (file.size > PHOTO_MB * 1024 * 1024) throw new Error(`This file is too big (${Math.ceil(file.size / 1024 / 1024)} MB). The most is ${PHOTO_MB} MB.`);
     const picture = await createImageBitmap(file).catch(() => null);
     if (!picture) throw new Error("This picture can't be opened here. Try a JPG or PNG.");
-    const side = Math.min(picture.width, picture.height);
+    const draw = await cropPhoto(picture);
     const canvas = make("canvas");
     canvas.width = canvas.height = PHOTO_SIDE;
-    const pen = canvas.getContext("2d");
-    pen.fillStyle = "#111";   // (behind a see-through picture)
-    pen.fillRect(0, 0, PHOTO_SIDE, PHOTO_SIDE);
-    pen.imageSmoothingQuality = "high";
-    pen.drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, PHOTO_SIDE, PHOTO_SIDE);
+    draw?.(canvas);
     picture.close();
-    return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+    return draw && canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
   }
 
   /** Under Edit: your photo, with Add (or Change) and Remove. A new one waits for Cheevio's owner. `redraw`: the banner, after. */
@@ -5189,19 +5269,22 @@
     };
     const send = async (action, body) => {
       for (const button of row.querySelectorAll("button")) button.disabled = true;
-      note.textContent = action === "photo" ? "Sending…" : "";
       try {
-        Object.assign(profile, await api.account(action, await body()));
-        noteAccount({ ...accountInfo, name: profile.name, photo: profile.photo });
+        const what = await body();
+        if (what) {
+          note.textContent = action === "photo" ? "Sending…" : "";
+          Object.assign(profile, await api.account(action, what));
+          noteAccount({ ...accountInfo, name: profile.name, photo: profile.photo });
+        }
         draw();
-        redraw();
+        if (what) redraw();
       } catch (error) {
         draw();
         note.textContent = error.message;
       }
       file.value = "";
     };
-    file.addEventListener("change", () => { if (file.files[0]) send("photo", async () => ({ jpeg: await photoSquare(file.files[0]) })); });
+    file.addEventListener("change", () => { if (file.files[0]) send("photo", async () => { const jpeg = await photoSquare(file.files[0]); return jpeg && { jpeg }; }); });
     draw();
     return [row, note];
   }
@@ -5860,28 +5943,37 @@
       join.textContent = "Sign in to follow";
       actions.appendChild(join);
     }
+    /** A button as an icon, its name in a bubble when you point at it (phones show both; css: .hunter-side .action-label). → the name's label. */
+    const iconed = (button, name, icon) => {
+      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" '
+        + `stroke-linecap="round" stroke-linejoin="round">${icon}</svg>`;   // our own SVG
+      button.classList.add("hunter-icon");
+      return button.appendChild(make("span", "action-label", name));
+    };
     // (Their Steam stats: the full page, every game. Only for those they show it to: profile.steam is null for the rest.)
     if (steam) {
       const stats = makeNavLink("button button--small social-stats-button", { u: steam.steamid });
-      stats.textContent = "Full stats →";
-      stats.title = `${steam.name || profile.name}'s Steam stats on Cheevio`;
+      iconed(stats, "Full stats", '<path d="M4 20V11M10 20V4M16 20v-7M21 20H3"/>');
       actions.appendChild(stats);
     }
-    const share = make("button", "button button--small", "Copy link");
+    const share = make("button", "button button--small");
     share.type = "button";
+    const shareLabel = iconed(share, "Copy link", '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>');
     share.addEventListener("click", async () => {
       await navigator.clipboard.writeText(shareLink({ p: profile.name })).catch(() => {});
-      share.textContent = "Copied!";
+      shareLabel.textContent = "Copied!";
+      setTimeout(() => { shareLabel.textContent = "Copy link"; }, 1500);
     });
     actions.appendChild(share);
     if (self) {
-      const edit = make("button", "button button--small", "Edit");
+      const edit = make("button", "button button--small");
       edit.type = "button";
+      const editLabel = iconed(edit, "Edit", '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>');
       edit.setAttribute("aria-expanded", "false");
       let panel = null;
       edit.addEventListener("click", () => {
         if (panel) { panel.remove(); panel = null; } else { panel = makeEditPanel(); banner.after(panel); }
-        edit.textContent = panel ? "Done" : "Edit";
+        editLabel.textContent = panel ? "Done" : "Edit";
         edit.setAttribute("aria-expanded", String(Boolean(panel)));
       });
       actions.appendChild(edit);

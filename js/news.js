@@ -5,6 +5,8 @@
 
 window.cheevio.news = [
   ["2027-01-01", [
+    ["Better", "Smaller buttons on profiles", "Full stats, Copy link and Edit are small icons now. Point at one to see its name.", "?account"],
+    ["Better", "Crop your photo", "Pick a photo, then move and zoom it until it fits.", "?account"],
     ["New", "Your photo in links", "Share a link to your Cheevio profile in a chat like Discord, and it shows your photo.", "?account"],
     ["New", "Your own photo", "Add a photo to your Cheevio profile, under Edit. It gets a quick check first, then everyone can see it.", "?account"],
     ["Better", "Notices are easier to read", "Notices at the top of the page stay still on phones, unless they're very long.", "./"],
