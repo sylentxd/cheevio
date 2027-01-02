@@ -1,4 +1,4 @@
-/* Chats between hunters (js/chats.js): the button, its list, and the window in the corner. Where the button sits in the top bar: css/menu.css. */
+/* Chats between hunters (js/chats.js): the button, its list (the Notifications window, js/app.js: makeAlerts, looks the same), and the window in the corner. Where the button sits in the top bar: css/menu.css. */
 .chats-button{position:relative;flex:none;display:inline-grid;place-items:center;width:1.9rem;height:1.9rem;padding:0;border:1px solid var(--line);border-radius:50%;background:none;color:var(--text-soft);cursor:pointer}
 .chats-button[hidden],.chats-new[hidden],.chats-box[hidden]{display:none}
 .chats-button:is(:hover,:focus-visible,[aria-expanded="true"]){border-color:var(--line-hover);color:var(--text)}
@@ -16,6 +16,15 @@
 .chats-side{display:grid;justify-items:end;gap:.25rem}.chats-side svg{width:.9rem;height:.9rem;color:var(--text-muted)}
 .chats-when{color:var(--text-muted);font-size:.7rem}.chats-count{min-width:1.15rem;height:1.15rem;box-sizing:border-box;padding:0 .25rem;border-radius:99px;background:var(--brand);color:#fff;font-size:.66rem;font-weight:700;line-height:1.15rem;text-align:center}
 .chats-none{margin:.3rem .7rem .8rem;color:var(--text-muted);font-size:.82rem;line-height:1.5}
+/* the Notifications window: the same box and rows, with links in the words, which may take more lines */
+a.chats-add{display:inline-flex;align-items:center;box-sizing:border-box;text-decoration:none}.chats-add.is-main{border-color:var(--brand);background:var(--brand);color:#fff}.chats-add:disabled{opacity:.55;cursor:default}
+.bell-panel:focus{outline:0}.alerts{margin:0;padding:0;list-style:none}a.chats-ask{box-sizing:border-box;text-decoration:none}.chats-ask b{min-width:0;overflow-wrap:anywhere}.chats-ask small{display:block;margin-top:.1rem;color:var(--text-muted);font-size:.74rem}.chats-ask span{flex:none}
+.alert{align-items:start;cursor:default}.alert:not(.is-open):hover{background:none}.alert.is-open{cursor:pointer}.alert .chats-side{justify-items:end;padding-top:.15rem}.chats-dot{width:.5rem;height:.5rem;border-radius:50%;background:var(--brand)}
+.chats-name{display:block;width:fit-content;max-width:100%;color:inherit;text-decoration:none}.chats-name:is(:hover,:focus-visible){text-decoration:underline}
+.alert .chats-line{line-height:1.4;overflow-wrap:anywhere;white-space:normal}.alert .chats-line strong{font-weight:500}.alert .alert-link{color:var(--text-soft);font-size:inherit;text-decoration:none}.alert .alert-link:is(:hover,:focus-visible){color:#fff;text-decoration:underline}
+.alert .alert-quote{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;margin:.15rem 0 0;color:var(--text-soft);font-size:.79rem;line-height:1.4}.alert-quote .own-emoji{width:15px;height:15px;vertical-align:-2px}
+.alert-message{margin:.1rem 0 0;color:var(--text-soft);font-size:.79rem;line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap}.alert-answer{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.45rem}.alert-answer .social-error{flex-basis:100%}
+.cface-in.is-icon{background:#212126;color:var(--text-soft)}.cface-in.is-icon svg{width:1.2rem;height:1.2rem}.cface-in.is-warning{background:rgba(245,197,66,.14);color:var(--legendary)}
 /* the desktop app: the button is at the bottom of its side menu, and it has a bar along the bottom */
 .in-app .chats-box{inset:auto auto calc(var(--app-status-h,30px) + .7rem) calc(var(--app-side-w,232px) + .6rem)}.in-app .cwin{bottom:var(--app-status-h,30px)}.in-app :is(.cbub,.ccard,.cplan){user-select:text}@media(max-width:760px){.in-app .cwin{top:var(--app-title-h,36px);height:auto}}
 .cgame{position:relative;flex:none;display:block;width:2.4rem;height:2.4rem}.cgame-art{display:block;width:100%;height:100%;border-radius:12px;background:#212126;object-fit:cover}.cgame-art.is-broken{visibility:hidden}.cgame .cface{position:absolute;right:-.3rem;bottom:-.3rem;width:1.3rem;height:1.3rem}.cgame .cface-in{border-radius:7px;font-size:.6rem;box-shadow:0 0 0 2px #121214}

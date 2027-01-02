@@ -106,6 +106,12 @@ window.cheevio = {};
     /** A Date → "7:47 PM" or "19:47". */
     time: (date) => date.toLocaleTimeString(undefined, clock()),
 
+    /** Unix seconds → "now", "5m", "2h", "14d" (the Chats and Notifications windows). */
+    since(seconds) {
+      const m = Math.max(0, Math.round(Date.now() / 60000 - seconds / 60));
+      return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+    },
+
     /** Unix seconds → "3 days ago", "2 years ago". */
     ago(seconds) {
       if (!(seconds > 0)) return "";

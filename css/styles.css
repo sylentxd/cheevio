@@ -97,9 +97,9 @@ img.is-broken { visibility: hidden; }
 .loading-inline-ring { display: inline-flex; flex: none; color: var(--brand); }
 .loading-inline-ring svg { width: 1.05em; height: 1.05em; overflow: visible; }
 @media (prefers-reduced-motion: reduce) { .loading-inline-ring svg { animation: loader-fade 2.4s ease-in-out infinite; } }
-.share-preview .loading, .account-devices .loading, .social-faces .loading, .bell-panel-list .loading, .want-list .loading {
+.share-preview .loading, .account-devices .loading, .social-faces .loading, .chats-rows .loading, .want-list .loading {
   flex-direction: row; justify-content: center; gap: 0.5rem; }
-.share-preview .loading-ring svg, .account-devices .loading-ring svg, .social-faces .loading-ring svg, .bell-panel-list .loading-ring svg,
+.share-preview .loading-ring svg, .account-devices .loading-ring svg, .social-faces .loading-ring svg, .chats-rows .loading-ring svg,
 .want-list .loading-ring svg { width: 1.15em; height: 1.15em; }
 
 .topbar {
@@ -2395,10 +2395,7 @@ a.duel-side:hover .duel-name { color: var(--text); }
 .duel-swords { font-size: 1.7rem; line-height: 1; }
 .duel-lead { color: var(--text-soft); font-size: 0.8rem; text-align: center; }
 .duel-emblem { height: 3.5rem; font-size: 2.2rem; }
-.duel .duel-emblem--flame { color: #ff6a3d; }
-.duel .duel-emblem--frost { color: #7cc8ff; }
 .duel .duel-emblem--usual { color: var(--text-muted); }
-.duel-side--mine .duel-name { color: var(--text); font-weight: 700; }
 .duel-note { grid-column: 1 / -1; margin: 0; color: var(--text-muted); font-size: 0.82rem; text-align: center; }
 /* Lucky three: your games, side by side (phones: under each other). */
 .lucky { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; margin: 0.9rem 0; }
@@ -4576,18 +4573,7 @@ button.want:disabled { opacity: 0.45; cursor: default; }
 .bell svg { width: 1rem; height: 1rem; }
 .bell-count { position: absolute; top: -0.35rem; right: -0.4rem; min-width: 1.05rem; height: 1.05rem; box-sizing: border-box; padding: 0 0.25rem; border-radius: 999px;
   background: var(--brand); color: #fff; font-size: 0.62rem; font-weight: 700; line-height: 1.05rem; text-align: center; font-variant-numeric: tabular-nums; }
-.bell-panel { position: fixed; z-index: 60; width: min(25rem, calc(100vw - 1rem)); box-sizing: border-box; padding: 1rem 0.6rem 0.6rem; border: 1px solid var(--line-hover); border-radius: 14px;
-  background: #0d0d0d; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6); }
-.bell-panel .social-card-title { margin: 0 0.6rem 0.6rem; }
-.bell-panel-list { max-height: min(28rem, calc(100vh - 11rem)); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.bell-panel-list .loading { margin: 0.4rem 0.6rem 0.8rem; text-align: left; font-size: 0.85rem; }
-.bell-panel-list .social-empty { margin: 0.2rem 0.6rem 0.6rem; }
-.bell-panel-list .social-event { flex-wrap: wrap; padding-right: 0.6rem; }
-.bell-panel-list .social-event:last-child { border-bottom: 0; }
-.bell-panel-list .social-event-words { flex: 1 1 100%; }
-.alert { padding-left: 0.8rem; }
 .social-event-words:has(> .social-person) { align-items: center; }
-.alert.is-new { background: color-mix(in srgb, var(--brand) 12%, transparent); }
 .alert-link { color: var(--text); }
 .alert-quote { flex-basis: 100%; margin: 0.15rem 0 0; color: var(--text-muted); font-size: 0.82rem; overflow-wrap: anywhere; }
 
@@ -4785,9 +4771,6 @@ button.comment-reaction:hover, button.comment-reaction:focus-visible { border-co
   .comment-react-add .emoji-pop { max-width: 100%; box-sizing: border-box; }
   .comment-foot, .comment-replies, .comment-error, .social-comment .composer { margin-left: 0; }
 }
-.bell-panel-top { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
-.bell-settings { color: var(--text-muted); font-size: 0.78rem; text-underline-offset: 0.2em; }
-.bell-settings:hover, .bell-settings:focus-visible { color: var(--text); }
 
 /* --- People -------------------------------------------------------------------------------------------- */
 .people-tabs { display: flex; width: fit-content; max-width: 100%; box-sizing: border-box; margin: 0 auto 1rem; }
@@ -4864,8 +4847,6 @@ span.helped { padding-left: 0; border-color: transparent; color: var(--text-mute
   .comment-reply .comment-avatar { margin-left: -2.2rem; }
 }
 
-/* A long comment in the bell: its first lines (the whole of it is a click away). */
-.bell-panel-list .alert-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 /* Phones: achievement rows take the page's whole width, with their numbers on a line under the words
    instead of in a column beside them. (Nothing important ends up at the right edge, where the back-to-top button floats.) */
 @media (max-width: 560px) {
@@ -4970,8 +4951,6 @@ body:has(.board-stick--on) .unlock-toast { bottom: calc(5rem + env(safe-area-ins
 @media (max-width: 560px) { .stats--profile { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* The owner's page: one person's comments, bans, freezing, hidden players, growth, the log (js/app.js: showAdmin) */
-.alert--watch { background: color-mix(in srgb, var(--brand) 22%, transparent); border-left: 3px solid var(--perfect); }
-.alert--watch .social-event-words { justify-content: space-between; }
 .admin-comment-find { margin-bottom: 0.75rem; }
 .admin-person { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 0.75rem; padding: 0.7rem 0.9rem; border: 1px solid var(--line-hover); border-radius: 12px; }
 .admin-comment .admin-row-tools { flex: none; max-width: 15rem; justify-content: flex-end; }
@@ -5034,8 +5013,6 @@ body:has(.board-stick--on) .unlock-toast { bottom: calc(5rem + env(safe-area-ins
 .admin-problem-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; }
 .admin-problem-head .admin-flag { margin: 0; }
 .admin-problem-text { margin: 0.3rem 0; color: var(--text-soft); font-size: 0.85rem; overflow-wrap: anywhere; }
-.alert--owner .social-event-words { justify-content: space-between; }
-.alert-message { flex-basis: 100%; margin: 0.15rem 0 0; color: var(--text); font-size: 0.88rem; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 @media (max-width: 560px) { .admin-words .vip-row { flex-wrap: wrap; } .admin-word { flex-basis: 100%; } }
 
 /* The owner's page: today, the bin, warnings, notes, cheevos, a planned notice (js/app.js) */
@@ -5125,7 +5102,6 @@ a.admin-today-row:hover .admin-today-arrow { color: var(--text); }
 .admin-problem-more summary:hover { color: var(--text); }
 .admin-problem-raw { margin: 0.4rem 0; padding: 0.5rem 0.7rem; border-radius: 8px; background: #111; color: var(--text-soft); font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .admin-columns { grid-template-columns: minmax(0, 1fr); } }
-.alert--warning { border-left: 3px solid var(--legendary); background: rgba(245, 197, 66, 0.07); }
 @media (max-width: 560px) { .admin-finder { flex: 1 0 100%; } .admin-spark { width: 3.7rem; } .admin-page { position: relative; } .admin-help { position: absolute; top: 0.3rem; right: 0; } .admin-tab-row .admin-tab { padding-inline: 0.3rem; font-size: 0.84rem; } .admin-tab-row .admin-tab-count { margin-left: 0.2rem; padding: 0 0.32rem; } .admin-tab-row .admin-tabs { justify-content: space-between; } .admin-today-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .admin-planned .vip-row { flex-wrap: wrap; } }
 
 /* "Just unlocked" (Live on Cheevio): the Companion app's unlocks, told the moment they happen. */

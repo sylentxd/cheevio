@@ -2481,6 +2481,7 @@
     addEventListener("resize", close);
     button.setAttribute("aria-expanded", "true");
     document.body.appendChild(box);
+    if (box.classList.contains("chats-box")) return close;   // (its place: css/chats.css)
     // Its right edge under the button's, or further right when that puts its left edge off a narrow screen.
     const at = button.getBoundingClientRect(), wide = document.documentElement.clientWidth;
     // (Over the button instead, with little room under it.)
@@ -2573,22 +2574,41 @@
     memory.set(ALERTS_KEY, { me: myHunter(), items: answer.items, watch: answer.watch });
     return answer;
   }
+  // The pictures of the notifications that aren't from a person (our own SVGs).
+  const ALERT_ICONS = {
+    owner: '<path d="M4 5h16v11H9l-5 4Z"/>', warning: '<path d="M12 4 3 19.5h18ZM12 10v4M12 16.800h.01"/>',
+    plan: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+  };
+  function makeAlertIcon(kind) {
+    const icon = make("span", `cface-in is-icon is-${kind}`);
+    icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ALERT_ICONS[kind]}</svg>`;
+    return icon;
+  }
   /** The bell's list: what others did about you, the new ones (after `seen`) marked. */
   function makeAlerts(answer) {
     const me = myHunter();
-    const list = make("ul", "social-events");
+    const list = make("ul", "alerts");
     if (answer.watch) list.appendChild(makeWatchRow(answer.watch));
     for (const alert of answer.items) {
-      const row = make("li", `social-event alert${alert.at > answer.seen && !alert.read ? " is-new" : ""}`);
-      const words = make("div", "social-event-words");
-      const what = make("span", "social-event-text");
+      const fresh = alert.at > answer.seen && !alert.read;
+      const row = make("li", `chats-row alert${fresh ? " is-new" : ""}`);
+      const words = make("div", "chats-words");
+      const what = make("span", "chats-line");
+      /** The row: a picture, `more` (the words), and how long ago. A click beside its links opens the first of them. */
+      const put = (picture, ...more) => {
+        const face = make("span", "cface"), side = make("span", "chats-side"), when = make("span", "chats-when", format.since(alert.at));
+        when.title = format.ago(alert.at);
+        face.appendChild(picture);
+        side.append(when, ...(fresh ? [make("span", "chats-dot")] : []));
+        words.append(...more);
+        row.append(face, words, side);
+        const main = row.querySelector(".alert-link") ?? row.querySelector("a");
+        if (main) { row.classList.add("is-open"); row.addEventListener("click", (event) => { if (!event.target.closest("a, button")) main.click(); }); }
+        list.appendChild(row);
+      };
       const toBook = (name, label) => { const link = makeNavLink("alert-link", hunterTo(name, { tab: "guestbook" })); link.textContent = label; return link; };
       if (alert.kind === "owner" || alert.kind === "warning") {   // a note from Cheevio's owner: no one to open, only its words
-        row.classList.add("alert--owner");
-        if (alert.kind === "warning") row.classList.add("alert--warning");
-        words.append(make("strong", "", alert.kind === "warning" ? "Warning from Cheevio" : "Message from Cheevio"), make("span", "social-event-when", format.ago(alert.at)), make("p", "alert-message", alert.text));
-        row.appendChild(words);
-        list.appendChild(row);
+        put(makeAlertIcon(alert.kind), make("b", "", alert.kind === "warning" ? "Warning from Cheevio" : "Message from Cheevio"), make("p", "alert-message", alert.text));
         continue;
       }
       if (alert.kind === "plan") {   // something you're in, in half an hour. place: when; item: the chat
@@ -2596,9 +2616,8 @@
         const open = make("button", "alert-link alert-chat", "Open the chat →");
         open.type = "button";
         open.addEventListener("click", () => { closeAlerts?.(); window.cheevio.chats.open({ id: Number(alert.item) }); });
-        words.append(make("strong", "", alert.text), ` ${past ? "was planned for" : "starts at"} ${format.time(when)}. `, open, make("span", "social-event-when", format.ago(alert.at)));
-        row.appendChild(words);
-        list.appendChild(row);
+        what.append(`${past ? "Was planned for" : "Starts at"} ${format.time(when)}. `, open);
+        put(makeAlertIcon("plan"), make("b", "", alert.text), what);
         continue;
       }
       if (alert.kind === "follow") what.append("followed you");
@@ -2651,20 +2670,21 @@
         if (!name) continue;
         what.append("gave you a GG for ", make("strong", "", name));
       } else continue;
-      words.append(makePersonLink(alert.who, "social-person social-person--inline"), what, make("span", "social-event-when", format.ago(alert.at)));
-      if (["comment", "reply", "emoji", "ach-reply", "mention"].includes(alert.kind)) words.appendChild(makeCommentText(alert.text, "alert-quote"));
-      row.appendChild(words);
+      const who = makeNavLink("chats-name", hunterTo(alert.who.name));
+      who.appendChild(make("b", "", alert.who.name));
+      addPersonCard(who, alert.who.name);
+      put(makeAvatar(alert.who, "cface-in"), who, what, ...(["comment", "reply", "emoji", "ach-reply", "mention"].includes(alert.kind) ? [makeCommentText(alert.text, "alert-quote")] : []));
       if (alert.kind === "request") {
-        const buttons = make("div", "account-actions");
+        const buttons = make("div", "alert-answer");
         for (const [label, action, primary] of [["Accept", "friend-add", true], ["Decline", "friend-remove", false]]) {
-          const button = make("button", `button button--small${primary ? " button--primary" : ""}`, label);
+          const button = make("button", `chats-add${primary ? " is-main" : ""}`, label);
           button.type = "button";
           button.addEventListener("click", async () => {
             for (const other of buttons.querySelectorAll("button")) other.disabled = true;
             buttons.querySelector(".social-error")?.remove();
             try {
               noteEarned(await api.account(action, { name: alert.who.name }));
-              buttons.replaceChildren(make("span", "social-event-when", primary ? "Friends ✓" : "Declined"));
+              buttons.replaceChildren(make("span", "chats-line", primary ? "Friends ✓" : "Declined"));
             } catch (error) {
               for (const other of buttons.querySelectorAll("button")) other.disabled = false;
               buttons.appendChild(make("span", "social-error", error.message));
@@ -2672,30 +2692,29 @@
           });
           buttons.appendChild(button);
         }
-        row.appendChild(buttons);
+        words.appendChild(buttons);
       }
-      list.appendChild(row);
     }
     return list.children.length ? list
-      : make("p", "social-empty", "Nothing yet. Follows, friend requests, GGs, guestbook messages and offers to help show up here.");
+      : make("p", "chats-none", "Nothing yet. Follows, friend requests, GGs, guestbook messages and offers to help show up here.");
   }
 
   /** The owner's own row, first in the bell while something waits: { reports, flagged, help } (worker/social.js: watchOf). */
   function makeWatchRow({ reports = 0, flagged = 0, help = 0, chats = 0, problems = 0, photos = 0, photoFrom = [] }) {
-    const row = make("li", "social-event alert alert--watch");
-    const words = make("div", "social-event-words");
+    const row = make("li", "alert--watch");
     const facts = [reports ? `${format.number(reports)} reported by people` : "", flagged ? `${format.number(flagged)} flagged by the word filter` : "",
       help ? `${format.number(help)} help ${help === 1 ? "note" : "notes"} flagged` : ""].filter(Boolean);
     const n = reports + flagged + help;
-    const link = (params) => { const go = makeNavLink("alert-link", params); go.textContent = "Take a look →"; return go; };
-    if (n) {
-      words.append(make("strong", "", `${counted(n, "message", "messages")} ${n === 1 ? "needs" : "need"} a look`),
-        link({ admin: "comments", show: reports || flagged ? "flagged" : "help" }), make("span", "alert-quote", facts.join(" · ")));
-    }
-    if (chats) words.append(make("strong", "", `${counted(chats, "chat", "chats")} reported`), link({ admin: "comments", show: "chats" }));
-    if (photos) words.append(make("strong", "", `${photos === 1 ? photoFrom[0] : photos === 2 ? photoFrom.join(" and ") : `${photoFrom[0]} and ${photos - 1} others`} ${photos === 1 ? "wants" : "want"} to add a photo`), link({ admin: "photos" }));
-    if (problems) words.append(make("strong", "", `${counted(problems, "server problem", "server problems")}`), link({ admin: "problems" }));
-    row.appendChild(words);
+    const add = (title, params, more = "") => {
+      const link = makeNavLink("chats-ask", params), words = make("b", "", title);
+      if (more) words.appendChild(make("small", "", more));
+      link.append(words, make("span", "", "Take a look"));
+      row.appendChild(link);
+    };
+    if (n) add(`${counted(n, "message", "messages")} ${n === 1 ? "needs" : "need"} a look`, { admin: "comments", show: reports || flagged ? "flagged" : "help" }, facts.join(" · "));
+    if (chats) add(`${counted(chats, "chat", "chats")} reported`, { admin: "comments", show: "chats" });
+    if (photos) add(`${photos === 1 ? photoFrom[0] : photos === 2 ? photoFrom.join(" and ") : `${photoFrom[0]} and ${photos - 1} others`} ${photos === 1 ? "wants" : "want"} to add a photo`, { admin: "photos" });
+    if (problems) add(counted(problems, "server problem", "server problems"), { admin: "problems" });
     return row;
   }
 
@@ -2705,27 +2724,27 @@
     const bell = event.target.closest?.("[data-bell]");
     if (!bell) return;
     if (closeAlerts) return closeAlerts();
-    const box = make("div", "bell-panel");
+    const box = make("div", "chats-box bell-panel");   // (the look of the Chats window: css/chats.css)
     box.setAttribute("role", "dialog");
     box.setAttribute("aria-label", "Notifications");
     box.tabIndex = -1;
-    const body = make("div", "bell-panel-list");
+    const body = make("div", "chats-rows");
     const kept = memory.get(ALERTS_KEY, null);
     if (kept?.items && kept.me === myHunter()) {
       body.appendChild(makeAlerts({ items: kept.items, watch: kept.watch, seen: Infinity }));
       // (Not to answer a friend request that may be answered already: in a moment, from the new list.)
       for (const button of body.querySelectorAll("button")) button.disabled = true;
     } else body.appendChild(makeLoading());
-    const choose = makeNavLink("bell-settings", { settings: "" });
+    const choose = makeNavLink("chats-add", { settings: "" });
     choose.textContent = "Choose";
     choose.addEventListener("click", () => { settingsGroup = "Notifications"; });
     choose.title = "Choose which notifications you get";
-    const top = make("div", "bell-panel-top");
-    top.append(make("h2", "social-card-title", "Notifications"), choose);
+    const top = make("div", "chats-head");
+    top.append(make("strong", "", "Notifications"), choose);
     box.append(top, body);
     closeAlerts = dropUnder(bell, box, () => { closeAlerts = null; });
     box.focus({ preventScroll: true });
-    try { body.replaceChildren(makeAlerts(await loadAlerts())); } catch (error) { body.replaceChildren(make("p", "social-empty", error.message)); }
+    try { body.replaceChildren(makeAlerts(await loadAlerts())); } catch (error) { body.replaceChildren(make("p", "chats-none", error.message)); }
   });
   // Keyboard shortcuts: "/" jumps to the profile search, Escape closes the open panels (the top menu
   // closes itself; the bell and the profile menu are closed here). Never while typing in a field.
@@ -4855,7 +4874,9 @@
   const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "love", "blush", "cry", "sad", "angry",
     "surprised", "sleepy", "think", "dead", "skull", "party", "zip", "gg", "fire", "trophy", "medal", "diamond", "perfect",
     "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken",
-    "sweat", "facepalm", "sus", "ghost", "heart", "crown", "gem", "coin", "dice", "sword", "bug", "popcorn", "coffee", "check", "progress", "f"];
+    "sweat", "facepalm", "sus", "ghost", "heart", "crown", "gem", "coin", "dice", "sword", "bug", "popcorn", "coffee", "check", "progress", "f",
+    // (Newer ones: in the menu and in texts, but Full Set doesn't ask for them: worker/social.js has the list it does.)
+    "pog", "kappa", "ez", "sadge", "clown", "salt", "w", "l"];
   // The old set's (until 2026-12-16), in what was written before: drawn as the new one nearest (worker/social.js too).
   const OLD_EMOJIS = { rage: "angry", shock: "surprised", champ: "trophy" };
   // Their address with this build's id (index.html's cheevio-build, stamped by the deploy): a changed emoji keeps
@@ -8336,7 +8357,7 @@
     ["wrapped", "Your year's Hunt", "Every year in achievements: your rarest unlock, game of the year, longest streak and more, ready to share."],
     ["share", "Share images", "Your profile or your year's Hunt as a picture, in one click."],
     ["country", "Scoreboards", "Rank against everyone, your country, your Steam friends or Cheevio's Steam group, all by Hunt Score, and see who moved up or down this week."],
-    ["challenge", "Weekly challenge", "A new goal every Monday, from perfect games to the rarest unlocks. Open to members of Cheevio's Steam group: play anything you like and climb the week's board."],
+    ["challenge", "Weekly challenge", "A new goal every Monday, from your biggest day to your rarest unlock. Open to members of Cheevio's Steam group: play anything you like and climb the week's board."],
     ["social", "Your Cheevio profile", "A page at your own name with your photo, your cheevos, a showcase, your favorite and perfect games, laid out the way you like. "
       + "Link your Steam profile for the verified mark, and choose who sees your Steam stats: everyone, friends or nobody."],
     ["feed", "Hunt together", "Follow hunters, add friends and see what they unlock and perfect. Say GG, sign guestbooks, "
@@ -12053,7 +12074,7 @@
     section("On Cheevio's helper (a Cloudflare Worker)",
       "Steam's answers, so Steam isn't asked again: a profile for a few minutes to a day, each player's achievements for up to 30 days.",
       "The scoreboard: every public profile looked up on Cheevio gets a place, with its Steam ID, name, avatar, level, the country shown on Steam, and its Hunt Score over time.",
-      "For the weekly challenge: what you unlocked each week, for 8 weeks. In a \"Most hours\" week also how long you had played each game when it began, for two weeks. In a \"Team week\" your team, in a \"Lucky three\" week the three games drawn for you.",
+      "For the weekly challenge: what you unlocked each week, for 8 weeks. In a \"Most hours\" week also how long you had played each game when it began, for two weeks. In a \"Lucky three\" week the three games drawn for you.",
       "Your connection's IP address (on IPv6, its /64 network), to count requests and new profiles for the daily limits. Forgotten at midnight UTC.",
       "Who used Cheevio's daily share of Steam calls, and for which profiles: your account's name when you're signed in, otherwise a code made from that address. Only Cheevio's owner sees it. Deleted after midnight UTC.",
       "Wrong passwords or recovery codes tried for an account, counted by that same address, so a guesser elsewhere can't lock you out. Forgotten after a day.",
@@ -19321,20 +19342,15 @@
     group: '<path d="M12 3.2l7.5 2.9v5.4c0 4.5-3 7.7-7.5 9.3-4.5-1.6-7.5-4.8-7.5-9.3V6.1Z"/>',
     gains: '<path d="M3.5 17l6-6 4 4 7-7.5M15.5 7.5h5v5"/>',
     unlocks: '<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 7.7-1.4M12 14.8v2"/>',
-    variety: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.7 8.7h.01M15.3 8.7h.01M12 12h.01M8.7 15.3h.01M15.3 15.3h.01" stroke-width="2.6"/>',
     perfects: '<path d="M12 4l2.5 5.2 5.7.7-4.2 3.9 1.1 5.7L12 16.7l-5.1 2.8L8 13.8 3.8 9.9l5.7-.7Z"/>',
     rare: '<path d="M7 4.5h10l4 5.2L12 20 3 9.7ZM3 9.7h18M12 20 8.5 9.7 12 4.5l3.5 5.2Z"/>',
     deep: '<path d="M12 3v9M8.5 8.7 12 12.2l3.5-3.5M3 16c1.5 0 1.5 1.1 3 1.1S7.5 16 9 16s1.5 1.1 3 1.1 1.5-1.1 3-1.1 1.5 1.1 3 1.1 1.5-1.1 3-1.1M6 20.2c1.5 0 1.5-1.1 3-1.1s1.5 1.1 3 1.1 1.5-1.1 3-1.1 1.5 1.1 3 1.1"/>',
     allin: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.3"/><path d="M12 12h.01" stroke-width="2.8"/>',
     day: '<path d="M13.2 3 5 13.4h5.9L10 21l8.6-10.6h-6Z"/>',
-    old: '<path d="M6 21V4M6 5c4-2 8 2 12 0v8.5c-4 2-8-2-12 0"/>',
     duel: '<path d="M4 4l11.5 11.5M20 4 8.5 15.5M12.5 18.5l6-6M5.5 12.5l6 6M16 16l4 4M8 16l-4 4"/>',
     hours: '<circle cx="12" cy="13.5" r="7.3"/><path d="M12 9.8v3.9l2.4 1.8M9.6 3h4.8M12 3v3.2"/>',
-    team: '<circle cx="7.5" cy="9" r="2.8"/><circle cx="16.5" cy="9" r="2.8"/><path d="M2.5 18.5a5 5 0 0 1 9.5-2 5 5 0 0 1 9.5 2"/>',
     self: '<circle cx="9" cy="8" r="3.4"/><path d="M3 19.5a6 6 0 0 1 12 0M19 15V6M16 9l3-3 3 3"/>',
     lucky: '<circle cx="8.9" cy="7" r="3.1"/><circle cx="15.1" cy="7" r="3.1"/><circle cx="8.9" cy="13.2" r="3.1"/><circle cx="15.1" cy="13.2" r="3.1"/><path d="M12 10.1c0 4.6 1 8 3.6 10.9"/>',
-    flame: '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2Z"/>',
-    frost: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.6 4.4 12 6.8l2.4-2.4M9.6 19.6l2.4-2.4 2.4 2.4"/>',
     usual: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   };
   /** One of BOARD_ICONS (one it doesn't know, a newer Worker's: the rising line). */
@@ -19429,9 +19445,6 @@
     const duel = challenge.id === "duel";
     const rivalOf = (entry) => (entry.rival ? entry.rival.name || "A hidden hunter" : "Waiting");
     if (duel) extra.splice(0, 2, ["Rival", rivalOf], ["Points", (entry) => entry.points]);
-    const teams = challenge.id === "team" && data.teams;
-    const teamOf = (entry) => (TEAMS[entry.team] ? `Team ${TEAMS[entry.team].name}` : "No team yet");
-    if (teams) extra.splice(0, 2, ["Team", teamOf], ["Unlocks", (entry) => entry.unlocks]);
     const self = challenge.id === "self";
     if (self) extra.splice(0, 2, ["Usual week", (entry) => entry.usual ?? "New here"], ["Points", (entry) => entry.points]);
     const lucky = challenge.id === "lucky";
@@ -19442,29 +19455,27 @@
       heads: [...extra.map(([head]) => head), challenge.label],
       value: valueOf,
       cells: (entry) => [...extra.map(([, of]) => (of(entry) == null ? "" : typeof of(entry) === "string" ? of(entry) : format.number(of(entry)))), self ? (entry.usual == null ? "–" : percent(valueOf(entry))) : shown(challenge, valueOf(entry))],
-      small: (entry) => (duel ? `vs ${rivalOf(entry)}` : teams ? teamOf(entry) : self ? (entry.usual == null ? "New here" : `usually ${counted(entry.usual, "point")}`)
+      small: (entry) => (duel ? `vs ${rivalOf(entry)}` : self ? (entry.usual == null ? "New here" : `usually ${counted(entry.usual, "point")}`)
         : lucky ? (entry.hits == null ? hitsOf(entry) : `${hitsOf(entry)} lucky games`) : `${counted(entry.unlocks, "unlock")} in ${counted(entry.games, "game")}`),
       mine: (value) => units(challenge, value),
       gap: (value) => (self ? percent(value) : counted(value, ...challenge.unit)),
     };
     const board = makeBoard(players, kind, mine?.steamid);
-    if (teams) intro.appendChild(makeTeams(teams, players[index]));
     if (lucky && me?.member) intro.appendChild(makeLucky(me.lucky, mine.steamid));
     if (index >= 0) {
       if (duel) intro.appendChild(makeDuel(players[index]));
       if (self) intro.appendChild(makeUsual(players[index]));
-      // (Not in a team week: the team's points decide, not your own place.)
-      if (!teams) intro.appendChild(makeMyPlace(board, kind, { ...players[index], rank: index + 1 }, players[index - 1], players[index + 1]));
+      intro.appendChild(makeMyPlace(board, kind, { ...players[index], rank: index + 1 }, players[index - 1], players[index + 1]));
     } else if (me && !me.member && valueOf(me) > 0) {
       // Not in the group, but gaining: where they'd stand among the members. The pull to join.
       const place = players.filter((entry) => valueOf(entry) > valueOf(me)).length + 1;
       const nudge = make("div", "challenge-nudge");
       const text = make("div", "challenge-nudge-text");
-      text.append(make("p", "challenge-nudge-title", teams ? "A team could use you this week." : `You'd be ${ordinal(place)} this week.`),
+      text.append(make("p", "challenge-nudge-title", `You'd be ${ordinal(place)} this week.`),
         make("p", "challenge-nudge-meta", `${challenge.label}: ${units(challenge, valueOf(me))}, from ${format.number(me.unlocks)} `
           + `${me.unlocks === 1 ? "unlock" : "unlocks"} in ${format.number(me.games)} ${me.games === 1 ? "game" : "games"}. `
           + "Join Cheevio's Steam group to enter, and to win the crown and rosettes."));
-      nudge.append(teams ? makeBoardIcon("challenge-nudge-place", "team") : make("span", "challenge-nudge-place", `#${format.number(place)}`), text,
+      nudge.append(make("span", "challenge-nudge-place", `#${format.number(place)}`), text,
         makeLink("button button--primary", GROUP_URL, "Join the group"));
       intro.appendChild(nudge);
     } else {
@@ -19479,28 +19490,11 @@
     tabs.scrollLeft = tabs.scrollWidth;   // (phones: the tabs are one row that scrolls, this one is the last)
   }
 
-  const TEAMS = [{ name: "Flame", icon: "flame" }, { name: "Frost", icon: "frost" }];   // (the Worker's teams 0 and 1)
   /** A half of a card of two (the CSS of .duel): a picture, a name, a number. */
-  function makeSide(icon, name, number, extra = "") {
-    const half = make("div", `duel-side${extra}`);
+  function makeSide(icon, name, number) {
+    const half = make("div", "duel-side");
     half.append(makeBoardIcon(`duel-emblem duel-emblem--${icon}`, icon), make("span", "duel-name", name), make("span", "duel-points", number));
     return half;
-  }
-
-  /** "Team week": both teams' points, who's ahead, and which one is yours (`me`: your row, if you have one). */
-  function makeTeams(teams, me) {
-    const box = make("div", "duel");
-    const side = (i) => {
-      const half = makeSide(TEAMS[i].icon, `Team ${TEAMS[i].name}`, format.number(teams[i].points), me?.team === i ? " duel-side--mine" : "");
-      half.appendChild(make("span", "duel-lead", counted(teams[i].hunters, "hunter")));
-      return half;
-    };
-    const lead = teams[0].points - teams[1].points;
-    const middle = make("div", "duel-middle");
-    middle.append(makeBoardIcon("duel-swords", "team"), make("span", "duel-lead", !lead ? "Even" : `${TEAMS[lead > 0 ? 0 : 1].name} leads by ${format.number(Math.abs(lead))}`));
-    box.append(side(0), middle, side(1));
-    if (TEAMS[me?.team]) box.appendChild(make("p", "duel-note", `You're in Team ${TEAMS[me.team].name}. You brought ${counted(me.points, "point")}.`));
-    return box;
   }
 
   /** "Beat yourself": your usual week against this one. */

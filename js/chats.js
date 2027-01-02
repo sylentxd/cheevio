@@ -72,7 +72,7 @@
     link.title = `Open ${ach?.name ?? name}${input ? "" : " on Steam"}`;
     return link;
   }
-  const since = (at) => { const m = Math.max(0, Math.round(Date.now() / 60000 - at / 60)); return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
+  const since = format.since;
   const dayTime = (at) => { const when = new Date(at * 1000); return `${when.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}, ${format.time(when)}`; };
   const drafts = () => { try { return JSON.parse(sessionStorage.getItem(DRAFTS) || "{}"); } catch { return {}; } };
   const keepDraft = (key, text) => { const all = drafts(); if (text.trim()) all[key] = text; else delete all[key]; try { sessionStorage.setItem(DRAFTS, JSON.stringify(all)); } catch {} };

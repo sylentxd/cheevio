@@ -8,7 +8,7 @@
 window.cheevio.news = [
   ["2027-01-02", [
     ["cup", "Chat cheevos", "Seven new ones to find.", "?achievements"],
-    ["bars", "Weekly challenge", "Eight new ones, from January 11.", "?board&among=challenge"],
+    ["bars", "Weekly challenge", "Six new ones, from January 11.", "?board&among=challenge"],
   ], true],
   ["2027-01-01", [
     ["chat", "Chats", "Write to your friends, alone or in a group.", "?account"],

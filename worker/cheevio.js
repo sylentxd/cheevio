@@ -158,11 +158,10 @@
            at random by challengeOf: the same for everyone, never the same twice in a row). The members of
            Cheevio's Steam group ranked by `value`, this week's measure of their week (Monday 00:00 UTC on):
            Hunt Score gained ("Biggest gains": the points of every achievement unlocked this week, by its
-           unlock time, plus the perfect bonus of a game completed this week), unlocks, games, perfect
-           games, the rarest unlock, the best single game, the most unlocks in one game or on one day, old games finished,
+           unlock time, plus the perfect bonus of a game completed this week), the rarest unlock,
+           the best single game, the most unlocks in one game or on one day,
            the lead over a rival ("Duel week": the rows then carry "rival": { steamid, name, avatar, points }), or hours
-           played ("Most hours": a Steam call a member when that week begins and ends), two teams' points ("Team week": "teams":
-           [{ points, hunters } of Flame, of Frost], and "team" 0 or 1 in the rows), percent of their own usual week ("Beat
+           played ("Most hours": a Steam call a member when that week begins and ends), percent of their own usual week ("Beat
            yourself": "usual" in the rows), or points in three drawn games ("Lucky three": "hits" in the rows, and me's
            "lucky": [{ appid, name, points, unlocks }], drawn when a member's profile is opened). By unlock time, not by comparing scores, so
            counting more of a library, or rarity drifting, isn't "gain". From the /progress answers the page
@@ -2217,17 +2216,16 @@ export class Scoreboard extends DurableObject {
       week TEXT, steamid TEXT, appid INTEGER, points INTEGER, unlocks INTEGER, last INTEGER,
       PRIMARY KEY (week, steamid, appid))`);
     // For the rotating challenges (added later: older rows have 0): whether the game became perfect that
-    // week, and the points of its rarest unlock that week; whether it was begun before it, the unlocks of each
+    // week, and the points of its rarest unlock that week; the unlocks of each
     // of its days (d0: Monday), and the minutes played in it ("Most hours": see noteHours).
-    for (const column of ["perfect", "best", "old", "minutes", "d0", "d1", "d2", "d3", "d4", "d5", "d6"]) {
+    for (const column of ["perfect", "best", "minutes", "d0", "d1", "d2", "d3", "d4", "d5", "d6"]) {
       if (!this.sql.exec("SELECT 1 FROM pragma_table_info('gains') WHERE name = ?", column).toArray().length) {
         this.sql.exec(`ALTER TABLE gains ADD COLUMN ${column} INTEGER DEFAULT 0`);
       }
     }
     // "Duel week": who's against whom, a row for each of the two.
     this.sql.exec("CREATE TABLE IF NOT EXISTS duels (week TEXT, steamid TEXT, rival TEXT, PRIMARY KEY (week, steamid))");
-    // "Team week": who's in which team (0 Flame, 1 Frost). "Lucky three": a player's games, [{ appid, name }].
-    this.sql.exec("CREATE TABLE IF NOT EXISTS teams (week TEXT, steamid TEXT, team INTEGER, PRIMARY KEY (week, steamid))");
+    // "Lucky three": a player's games, [{ appid, name }].
     this.sql.exec("CREATE TABLE IF NOT EXISTS lucky (week TEXT, steamid TEXT, games TEXT, PRIMARY KEY (week, steamid))");
     // "Most hours": a player's minutes in each game ({ appid: minutes }) when the week began, and the latest seen;
     // closed: 1 once the week's end was noted.
@@ -2343,20 +2341,20 @@ export class Scoreboard extends DurableObject {
    */
   gainsNote(week, steamid, games) {
     if (this.sql.exec("SELECT 1 FROM hidden WHERE steamid = ?", steamid).toArray().length) return;
-    for (const { appid, points, unlocks, last, perfect = 0, best = 0, old = 0, days = [0, 0, 0, 0, 0, 0, 0] } of games) {
-      this.sql.exec(`INSERT INTO gains (week, steamid, appid, points, unlocks, last, perfect, best, old, d0, d1, d2, d3, d4, d5, d6)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    for (const { appid, points, unlocks, last, perfect = 0, best = 0, days = [0, 0, 0, 0, 0, 0, 0] } of games) {
+      this.sql.exec(`INSERT INTO gains (week, steamid, appid, points, unlocks, last, perfect, best, d0, d1, d2, d3, d4, d5, d6)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (week, steamid, appid) DO UPDATE SET points = excluded.points, unlocks = excluded.unlocks,
-          last = excluded.last, perfect = excluded.perfect, best = excluded.best, old = excluded.old, d0 = excluded.d0, d1 = excluded.d1,
+          last = excluded.last, perfect = excluded.perfect, best = excluded.best, d0 = excluded.d0, d1 = excluded.d1,
           d2 = excluded.d2, d3 = excluded.d3, d4 = excluded.d4, d5 = excluded.d5, d6 = excluded.d6`,
-        week, steamid, appid, points, unlocks, last, perfect, best, old, ...days);
+        week, steamid, appid, points, unlocks, last, perfect, best, ...days);
     }
     this.fillMinutes(week, steamid);
     for (const { appid, last, perfect = 0, finished = 0 } of games) if (perfect) this.noteFinish(appid, steamid, finished || last);
     // Weeks older than CHALLENGE_WEEKS: not shown any more.
     const oldest = new Date(Date.parse(week) - CHALLENGE_WEEKS * 7 * DAY * 1000).toISOString().slice(0, 10);
     this.sql.exec("DELETE FROM gains WHERE week < ?", oldest);
-    for (const table of ["duels", "teams", "lucky"]) this.sql.exec(`DELETE FROM ${table} WHERE week < ?`, oldest);
+    for (const table of ["duels", "lucky"]) this.sql.exec(`DELETE FROM ${table} WHERE week < ?`, oldest);
   }
 
   /**
@@ -2399,27 +2397,6 @@ export class Scoreboard extends DurableObject {
     for (let i = 0; i + 1 < waiting.length; i += 2) {
       this.sql.exec("INSERT INTO duels (week, steamid, rival) VALUES (?, ?, ?), (?, ?, ?)", week, waiting[i], waiting[i + 1], week, waiting[i + 1], waiting[i]);
     }
-  }
-
-  /** "Team week": the members with an unlock this week and no team yet join the smaller one; as big: the one behind; level: either. */
-  joinTeams(week, members) {
-    const waiting = this.sql.exec(`SELECT DISTINCT g.steamid FROM gains g JOIN players p ON p.steamid = g.steamid
-      WHERE g.week = ? AND g.unlocks > 0 AND g.steamid IN (SELECT value FROM json_each(?)) AND g.${SHOWN}
-        AND g.steamid NOT IN (SELECT steamid FROM teams WHERE week = ?) ORDER BY RANDOM()`, week, JSON.stringify(members), week).toArray().map((row) => row.steamid);
-    for (const steamid of waiting) {
-      const [flame, frost] = this.teamsOf(week).sides;
-      const gap = flame.hunters - frost.hunters || flame.points - frost.points || Math.random() - 0.5;
-      this.sql.exec("INSERT INTO teams (week, steamid, team) VALUES (?, ?, ?)", week, steamid, gap > 0 ? 1 : 0);
-    }
-  }
-
-  /** The week's teams: { sides: [{ points, hunters }, { points, hunters }] (Flame, Frost), of: { steamid: 0 | 1 } }. */
-  teamsOf(week) {
-    const rows = this.sql.exec(`SELECT t.steamid, t.team, (SELECT COALESCE(SUM(points), 0) FROM gains WHERE week = t.week AND steamid = t.steamid) AS points
-      FROM teams t WHERE t.week = ?`, week).toArray();
-    const side = (team) => rows.filter((row) => row.team === team);
-    return { sides: [0, 1].map((team) => ({ points: side(team).reduce((sum, row) => sum + row.points, 0), hunters: side(team).length })),
-      of: Object.fromEntries(rows.map((row) => [row.steamid, row.team])) };
   }
 
   /** "Beat yourself": the usual week of each player with unlocks this week and two earlier weeks, { steamid: points }. */
@@ -2618,7 +2595,7 @@ export class Scoreboard extends DurableObject {
       FROM gains g JOIN players p ON p.steamid = g.steamid
       WHERE g.week = ? AND g.steamid IN (SELECT value FROM json_each(?)) AND g.${SHOWN}
       GROUP BY g.steamid
-      ORDER BY ${challengeById(kind).order ? `${challengeById(kind).order}, ` : ""}6 DESC, points DESC, unlocks DESC, last ASC LIMIT ?`, week, JSON.stringify(steamids), limit).toArray();
+      ORDER BY 6 DESC, points DESC, unlocks DESC, last ASC LIMIT ?`, week, JSON.stringify(steamids), limit).toArray();
   }
 
   /** The cycle (its start, ISO) in which the spending guard switched the Worker off; "" when it didn't. */
@@ -3069,7 +3046,7 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("DELETE FROM gains WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM hours WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM duels WHERE steamid = ? OR rival = ?", steamid, steamid);   // (the rival gets a new one)
-    for (const table of ["teams", "lucky"]) this.sql.exec(`DELETE FROM ${table} WHERE steamid = ?`, steamid);
+    this.sql.exec("DELETE FROM lucky WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM finishes WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM honours WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM expeditions WHERE steamid = ?", steamid);
@@ -3755,10 +3732,9 @@ const USUAL_WEEK = "(SELECT 1.0 * SUM(e.points) / COUNT(DISTINCT e.week) FROM ga
 const CHALLENGES = [
   { id: "gains", name: "Biggest gains", emblem: "📈", label: "Gained", unit: ["point", "points"], plus: true, value: "SUM(g.points)",
     rule: "every achievement you unlock adds its Hunt Score points, rarer ones more, and finishing a game or one of its DLC sets adds its bonus" },
+  // (Unlock spree and Perfect week aren't dealt any more, only their past weeks need them: DEALS.)
   { id: "unlocks", name: "Unlock spree", emblem: "🔓", label: "Unlocks", unit: ["unlock", "unlocks"], value: "SUM(g.unlocks)",
     rule: "every achievement you unlock counts as one, rare or common: the most unlocks wins" },
-  { id: "variety", name: "Variety pack", emblem: "🎲", label: "Games", unit: ["game", "games"], value: "COUNT(*)",
-    rule: "every game you unlock at least one achievement in counts as one: the most different games wins" },
   { id: "perfects", name: "Perfect week", emblem: "💯", label: "Perfects", unit: ["perfect game", "perfect games"], value: "SUM(g.perfect)",
     rule: "every game you finish counts as one (★: the last achievement of its main set unlocked this week, DLC not needed): the most perfect games wins" },
   { id: "rare", name: "Rare hunt", emblem: "💎", label: "Rarest", unit: ["point", "points"], value: "MAX(g.best)",
@@ -3770,8 +3746,6 @@ const CHALLENGES = [
   { id: "day", name: "Big day", emblem: "⚡", label: "Best day", unit: ["unlock", "unlocks"],
     value: `MAX(${[0, 1, 2, 3, 4, 5, 6].map((i) => `SUM(g.d${i})`).join(", ")})`,
     rule: "only your best day counts: the most achievements unlocked in one day, midnight to midnight UTC" },
-  { id: "old", name: "Finish what you started", emblem: "🏁", label: "Finished", unit: ["old game", "old games"], value: "SUM(g.perfect * g.old)",
-    rule: "every game you finish counts as one, if you got your first achievement in it before this week (DLC not needed): the most old games wins" },
   // (value: how far ahead of the rival, under 0 when behind; 0 without one. The page adds the + itself: an older app would write "+-5".)
   { id: "duel", name: "Duel week", emblem: "⚔️", label: "Lead", unit: ["point", "points"],
     value: `CASE WHEN EXISTS (SELECT 1 FROM duels d WHERE d.week = g.week AND d.steamid = g.steamid) THEN SUM(g.points)
@@ -3779,12 +3753,6 @@ const CHALLENGES = [
     rule: "your first unlock of the week gets you a rival, another hunter picked at random. Gain more Hunt Score than they do: the biggest lead wins" },
   { id: "hours", name: "Most hours", emblem: "⏱️", label: "Hours", unit: ["hour", "hours"], value: "ROUND(SUM(g.minutes) / 60.0, 1)",
     rule: "the hours you play count, in games where you also unlock at least one achievement this week, so leaving a game running isn't enough: the most hours wins" },
-  // (`order`: ranks before the value: the winning team's hunters come first.)
-  { id: "team", name: "Team week", emblem: "🤝", label: "Points", unit: ["point", "points"], plus: true, value: "SUM(g.points)",
-    order: `(SELECT SUM(r.points) FROM teams t JOIN gains r ON r.week = t.week AND r.steamid = t.steamid
-      WHERE t.week = g.week AND t.team = (SELECT team FROM teams WHERE week = g.week AND steamid = g.steamid)) DESC,
-      (SELECT team FROM teams WHERE week = g.week AND steamid = g.steamid)`,
-    rule: "your first unlock of the week puts you in Team Flame or Team Frost, always as many hunters in each. Every point helps your team: the team with the most Hunt Score wins, and its best three get the rosettes" },
   // (value: percent of the average of their earlier weeks with unlocks; 0 before they have two. Under 100 points a week counts as 100.)
   { id: "self", name: "Beat yourself", emblem: "🪞", label: "Of usual", unit: ["% of a usual week", "% of a usual week"],
     value: `CASE WHEN ${EARLIER_WEEKS} >= 2 THEN ROUND(100.0 * SUM(g.points) / MAX(100.0, ${USUAL_WEEK})) ELSE 0 END`,
@@ -3796,26 +3764,27 @@ const CHALLENGES = [
 ];
 const challengeById = (id) => CHALLENGES.find((item) => item.id === id) ?? CHALLENGES[0];
 /** A challenge as the page gets it (without its SQL). */
-const challengeInfo = ({ value, order, ...info }) => info;
+const challengeInfo = ({ value, ...info }) => info;
 
 const WEEK_ZERO = Date.UTC(2024, 0, 1) / 1000;   // a Monday, 00:00 UTC: weeks count from here
-// When the challenges were first dealt, and again when there were more of them: [the first week, how many of CHALLENGES
-// (new ones go at the end), the rounds' seed]. Never change a line whose weeks began: past winners keep their challenge.
+// Which challenges are dealt, from which week on: [the first week, their ids, the rounds' seed]. For other challenges add a
+// line from a week still to come; never change one whose weeks began: past winners keep their challenge.
 const DEALS = [
-  [154, 6, 0],     // 2026-12-14 (every week before was "Biggest gains")
-  [158, 11, 684274],   // 2027-01-11
-  [164, 14, 1916245],   // 2027-02-22
+  [154, ["unlocks", "rare", "perfects", "deep"], null],   // 2026-12-14, in this order (every week before was "Biggest gains")
+  [158, ["duel", "hours", "day", "gains", "deep", "lucky", "rare", "allin", "self"], 2276],   // 2027-01-11
 ];
 const CHALLENGE_WEEKS = 8;        // weeks of results kept
 
 /**
- * Week `index`'s challenge, the same for everyone: the challenges are dealt in rounds, each round all of
+ * Week `index`'s challenge, the same for everyone: its line's challenges (DEALS) are dealt in rounds, each round all of
  * them in a random order (seeded by the round), so each comes up once a round; never twice in a row,
  * even where two rounds meet.
  */
 function challengeOf(index) {
-  const [from, count, start] = DEALS.findLast(([first]) => index >= first) ?? [];
+  const [from, ids, start] = DEALS.findLast(([first]) => index >= first) ?? [];
   if (!from) return CHALLENGES[0];
+  if (start === null) return challengeById(ids[(index - from) % ids.length]);
+  const count = ids.length;
   const deal = (round) => {
     let seed = ((round + start) * 2654435761 + 0x9e3779b9) >>> 0;   // mulberry32
     const random = () => {
@@ -3833,9 +3802,9 @@ function challengeOf(index) {
   };
   const round = Math.floor((index - from) / count);
   const order = deal(round);
-  const before = round > 0 ? CHALLENGES[deal(round - 1)[count - 1]] : challengeOf(from - 1);
-  if (CHALLENGES[order[0]] === before) [order[0], order[1]] = [order[1], order[0]];
-  return CHALLENGES[order[(index - from) % count]];
+  const before = round > 0 ? ids[deal(round - 1)[count - 1]] : challengeOf(from - 1).id;
+  if (ids[order[0]] === before) [order[0], order[1]] = [order[1], order[0]];
+  return challengeById(ids[order[(index - from) % count]]);
 }
 
 /** The week around `at` (Unix seconds): { key (its Monday, "2026-12-07"), start, end, index, challenge }. */
@@ -3864,12 +3833,10 @@ function weekGain(achievements, week) {
   let unlocks = 0;
   let last = 0;
   let best = 0;
-  let old = 0;   // 1: something in it was unlocked before this week ("Finish what you started")
   const days = [0, 0, 0, 0, 0, 0, 0];   // the unlocks of each day, Monday first ("Big day")
   for (const item of achievements) {
     if (!item.achieved) continue;
     const worth = achievementPoints(item.percent);
-    if (item.time > 0 && item.time < week.start) old = 1;
     if (item.time >= week.start && item.time < week.end) {
       days[Math.floor((item.time - week.start) / DAY)]++;
       points += worth;
@@ -3881,7 +3848,7 @@ function weekGain(achievements, week) {
   const finished = finishedSets(achievements).filter((set) => set.newest >= week.start && set.newest < week.end);
   points += finished.reduce((sum, set) => sum + set.bonus, 0);
   const main = finished.find((set) => set.main);
-  return { points, unlocks, last, perfect: main ? 1 : 0, best, old, days, finished: main?.newest ?? 0 };
+  return { points, unlocks, last, perfect: main ? 1 : 0, best, days, finished: main?.newest ?? 0 };
 }
 
 // Nobody's gains were noted from 2026-12-13 until the fix of 2026-12-17, and the page doesn't ask again for a
@@ -3930,17 +3897,16 @@ async function drawLucky(env, ctx, week, steamid, games) {
 const HOURS_PLAYERS = 40;   // players a run notes the hours of (a Steam call each)
 
 /**
- * What some of the challenges need every 15 minutes. "Duel week": rivals for those without one. "Team week": a team. "Most hours": the members'
+ * What some of the challenges need every 15 minutes. "Duel week": rivals for those without one. "Most hours": the members'
  * hours when its week begins and when it ends, so what they played counts whenever they open Cheevio.
  */
 async function challengeChores(env, ctx) {
   const week = challengeWeek();
   const before = challengeWeek(week.start - 1);
   const closing = before.challenge.id === "hours" && Date.now() / 1000 < week.start + HONOURS_GRACE;
-  if (!["duel", "team", "hours"].includes(week.challenge.id) && !closing) return;
+  if (!["duel", "hours"].includes(week.challenge.id) && !closing) return;
   const { ids } = await groupIds(env, ctx);
   if (week.challenge.id === "duel") await board(env, (it) => it.pairDuels(week.key, ids));
-  if (week.challenge.id === "team") await board(env, (it) => it.joinTeams(week.key, ids));
   if (week.challenge.id !== "hours" && !closing) return;
   const key = closing ? before.key : week.key;
   for (const steamid of (await board(env, (it) => it.hoursOwed(key, ids, closing, HOURS_PLAYERS))) ?? []) {
@@ -3966,11 +3932,6 @@ async function challenge(url, env, ctx, cors) {
     cached(ctx, `challenge/${week.key}/${kind}`, async () => {
       // (Each row with what its challenge shows beside the value.)
       const rows = async (add) => (await it().gainsBoard(week.key, members.ids, 100, kind)).map((row) => ({ ...row, ...add(row.steamid) }));
-      if (kind === "team") {
-        await it().joinTeams(week.key, members.ids);
-        const teams = await it().teamsOf(week.key);
-        return { teams: teams.sides, players: await rows((steamid) => ({ team: teams.of[steamid] ?? null })) };
-      }
       if (kind === "self") {
         const usual = await it().usualOf(week.key);
         return { players: await rows((steamid) => ({ usual: usual[steamid] ?? null })) };
@@ -3990,12 +3951,11 @@ async function challenge(url, env, ctx, cors) {
     /^7656\d{13}$/.test(me) ? cached(ctx, `challenge/${week.key}/${kind}/${me}`, () => it().gainsOf(week.key, me, kind), 60) : null,
     kind === "lucky" && members.ids.includes(me) ? it().luckyOf(week.key, me) : null,
   ]);
-  const { players, teams } = Array.isArray(shown) ? { players: shown } : shown ?? {};
+  const players = (Array.isArray(shown) ? shown : shown?.players) ?? [];
   return reply({
     week: { start: week.start, end: week.end },
     challenge: challengeInfo(week.challenge),
-    players: withHonours(players ?? [], honours),
-    ...(teams ? { teams } : {}),
+    players: withHonours(players, honours),
     last: { challenge: challengeInfo(before.challenge), players: (winners ?? []).filter((row) => row.value > 0) },
     me: mine ? { ...mine, member: members.ids.includes(me), ...(lucky ? { lucky } : {}) } : null,
   }, 200, { ...cors, "Cache-Control": "no-store" });

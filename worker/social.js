@@ -182,7 +182,7 @@ const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy"
   "own-trophy", "own-medal", "own-diamond", "own-perfect", "own-levelup", "own-unlocked", "own-locked", "own-gamepad", "own-hourglass", "own-broken",
   "own-sleepy", "own-tongue", "own-heart", "own-sweat", "own-facepalm", "own-sus", "own-ghost", "own-crown", "own-gem", "own-coin", "own-dice",
   "own-sword", "own-bug", "own-popcorn", "own-coffee", "own-check", "own-progress", "own-f"];
-// Cheevio's own emojis, ":name:" in texts (js/app.js: OWN_EMOJIS): Full Set takes them all.
+// Cheevio's own emojis, ":name:" in texts (js/app.js: OWN_EMOJIS, which has a few newer ones too): Full Set takes all of these.
 const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "love", "blush", "cry", "sad", "angry",
   "surprised", "sleepy", "think", "dead", "skull", "party", "zip", "gg", "fire", "trophy", "medal", "diamond", "perfect",
   "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken",
