@@ -4876,7 +4876,8 @@
     "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken",
     "sweat", "facepalm", "sus", "ghost", "heart", "crown", "gem", "coin", "dice", "sword", "bug", "popcorn", "coffee", "check", "progress", "f",
     // (Newer ones: in the menu and in texts, but Full Set doesn't ask for them: worker/social.js has the list it does.)
-    "pog", "kappa", "ez", "sadge", "clown", "salt", "w", "l"];
+    "pog", "kappa", "ez", "sadge", "clown", "salt", "w", "l",
+    "99", "1hp", "backlog", "touchgrass", "missable", "lag", "flamey", "rng", "sniped", "loot", "potion", "brb"];
   // The old set's (until 2026-12-16), in what was written before: drawn as the new one nearest (worker/social.js too).
   const OLD_EMOJIS = { rage: "angry", shock: "surprised", champ: "trophy" };
   // Their address with this build's id (index.html's cheevio-build, stamped by the deploy): a changed emoji keeps

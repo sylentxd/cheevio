@@ -180,7 +180,7 @@ const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "
   "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken",
   "sweat", "facepalm", "sus", "ghost", "heart", "crown", "gem", "coin", "dice", "sword", "bug", "popcorn", "coffee", "check", "progress", "f"];
 // The ones added since: Full Set doesn't ask for them.
-const NEWER_EMOJIS = ["pog", "kappa", "ez", "sadge", "clown", "salt", "w", "l"];
+const NEWER_EMOJIS = ["pog", "kappa", "ez", "sadge", "clown", "salt", "w", "l", "99", "1hp", "backlog", "touchgrass", "missable", "lag", "flamey", "rng", "sniped", "loot", "potion", "brb"];
 // The emojis a guestbook entry, comment or chat message (rooms.js) can get, each once per person: all that can be written (js/app.js: WRITE_EMOJIS and
 // COMMENT_EMOJIS). The first ones have a name, the other standard ones are their own; "gg" is the old text.
 export const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy", "clap", "thumbsup", "hundred", "skull", "eyes", "sob",
