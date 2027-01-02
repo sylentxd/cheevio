@@ -9,7 +9,7 @@
      room_messages   kind "" (words), "game" or "ach" (shared: data), "plan" (a planned time; data.off: cancelled), or what someone
                      did: "start", "join", "leave", "title", "moved" or "off" (a plan). reply: the message it answers; gone: when its
                      writer deleted it (its words go at once, or while the chat waits with a report: when the owner is done with it)
-     room_reactions  an emoji on a message, each once a person
+     room_reactions  an emoji on a message (social.js: COMMENT_EMOJIS), each once a person
      room_plans      when a plan is; room_answers: who's in (yes) or can't
      room_reports    who reported which chat: only then the owner can read it, up to when it was reported (adminRooms)
 
@@ -33,7 +33,7 @@
      room-report { id }              → {}
      chat-from   { who }             → { chatFrom }      who can write to you: "everyone" (others ask first), "friends" (the usual) or "nobody" */
 
-import { cleanText } from "./social.js";
+import { cleanText, COMMENT_EMOJIS } from "./social.js";
 
 const ACTIONS = ["rooms", "room", "room-say", "room-react", "room-in", "room-delete", "room-plan", "room-answer", "room-mute", "room-group", "room-add", "room-title", "room-leave", "room-hide", "room-report", "chat-from"];
 export const isRoomAction = (action) => ACTIONS.includes(action);
@@ -48,7 +48,6 @@ const GROUPS_A_DAY = 10;
 const ASKS_A_DAY = 3;         // message requests by one account
 const TITLE_MAX = 40;
 const CHAT_FROM = ["everyone", "friends", "nobody"];
-const EMOJIS = ["gg", "thumbsup", "laugh", "heart", "fire", "wow"];   // (js/chats.js draws these)
 const PLAN_SOON = 5 * 60, PLAN_FAR = 60 * 86400;
 export const PLAN_BEFORE = 30 * 60;   // the reminder comes this long before
 const LINK = /https?:|www\.|\b[a-z0-9-]+\.[a-z]{2,}\/|\b[a-z0-9-]+\.(?:com|net|org|gg|io|ru|xyz|me|tv|co|link|site|online|shop|top|info|app|dev|eu|uk|de)\b/i;
@@ -216,7 +215,7 @@ export const roomMethods = {
       const given = reactions.get(row.id) ?? [], said = answers.get(row.id) ?? [];
       return { id: row.id, mine: row.author === me.id, who: nameOf(row.author), at: row.created, ...(row.kind ? { kind: row.kind } : {}), text: row.text ?? "",
         ...(row.data ? { data: parse(row.data) } : {}), ...(row.reply ? { reply: answered(row.reply) } : {}),
-        ...(given.length ? { reactions: EMOJIS.map((emoji) => ({ emoji, who: given.filter((item) => item.emoji === emoji) })).filter((item) => item.who.length)
+        ...(given.length ? { reactions: COMMENT_EMOJIS.map((emoji) => ({ emoji, who: given.filter((item) => item.emoji === emoji) })).filter((item) => item.who.length)
           .map(({ emoji, who }) => ({ emoji, count: who.length, mine: who.some((item) => item.account === me.id), names: who.map((item) => nameOf(item.account)) })) } : {}),
         ...(row.kind === "plan" ? { in: said.filter((item) => item.yes).map((item) => nameOf(item.account)), out: said.filter((item) => !item.yes).map((item) => nameOf(item.account)),
           yes: said.find((item) => item.account === me.id)?.yes ?? null } : {}) };
@@ -344,7 +343,7 @@ export const roomMethods = {
     const shut = this.mayNotWrite(me, now, "write messages", "Chats") ?? this.roomShut(me, room);
     if (shut) return shut;
     const message = this.roomMessage(room, body.message);
-    if (!message || !EMOJIS.includes(body.emoji)) return no(404, "That message is gone.");
+    if (!message || !COMMENT_EMOJIS.includes(body.emoji)) return no(404, "That message is gone.");
     if (body.on) this.sql.exec("INSERT OR IGNORE INTO room_reactions (message, account, emoji) VALUES (?, ?, ?)", message.id, me.id, body.emoji);
     else this.sql.exec("DELETE FROM room_reactions WHERE message = ? AND account = ? AND emoji = ?", message.id, me.id, body.emoji);
     this.roomChanged(room);

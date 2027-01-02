@@ -4883,21 +4883,17 @@
   // its file name, and browsers keep files a while, so without it the old one could still show.
   const BUILD_ID = document.querySelector('meta[name="cheevio-build"]')?.content ?? "dev";
   const emojiSrc = (name) => `assets/emojis/${name}.svg${/^\d+$/.test(BUILD_ID) ? `?v=${BUILD_ID}` : ""}`;
-  // Emojis on guestbook entries (worker/social.js: COMMENT_EMOJIS), each once per person.
-  const COMMENT_EMOJIS = [["gg", "GG"], ["heart", "❤️"], ["fire", "🔥"], ["laugh", "😂"], ["party", "🎉"], ["wow", "😮"],
-    ["trophy", "🏆"], ["clap", "👏"], ["thumbsup", "👍"], ["hundred", "💯"], ["skull", "💀"], ["eyes", "👀"], ["sob", "😭"],
-    ["sunglasses", "😎"], ["salute", "🫡"], ["rocket", "🚀"],
-    ...["gg", "lol", "laugh", "grin", "love", "cool", "surprised", "cry", "angry",
-      "sad", "think", "blush", "dead", "skull", "party", "fire",
-      "trophy", "medal", "diamond", "perfect", "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken",
-      "sleepy", "tongue", "heart", "sweat", "facepalm", "sus", "ghost", "crown", "gem", "coin", "dice", "sword", "bug", "popcorn", "coffee",
-      "check", "progress", "f"].map((name) => [`own-${name}`, `:${name}:`])];
-  // Emojis to put in what you write.
+  // Emojis to put in what you write, and to react with (worker/social.js: COMMENT_EMOJIS has the same).
   const WRITE_EMOJIS = [...OWN_EMOJIS.map((name) => `:${name}:`),
     "😀", "😂", "🤣", "😊", "😍", "😎", "🤔", "😮", "😢", "😭", "😡", "💀", "👀", "👍", "👏", "🙌",
     "🔥", "🎉", "🏆", "🥇", "💯", "⭐", "✨", "❤️", "🎮", "🕹️", "👾", "🤝", "🫡", "😤",
     "😅", "😉", "😇", "🥰", "😜", "🥳", "🤩", "🤯", "😱", "🥶", "😴", "🙄", "😬", "🥲", "😈", "🤡",
     "👻", "🤖", "💪", "🙏", "👋", "🤞", "🫶", "💔", "🚀", "🎯", "👑", "💎", "⚔️", "🎲"];
+  // Reactions on guestbook entries, comments and chat messages, [id, glyph], each once per person. A standard emoji's id is itself, but these
+  // have had a name from the start; the old text "GG" is only in what was given before.
+  const REACTION_IDS = { "❤️": "heart", "🔥": "fire", "😂": "laugh", "🎉": "party", "😮": "wow", "🏆": "trophy", "👏": "clap", "👍": "thumbsup",
+    "💯": "hundred", "💀": "skull", "👀": "eyes", "😭": "sob", "😎": "sunglasses", "🫡": "salute", "🚀": "rocket" };
+  const COMMENT_EMOJIS = [["gg", "GG"], ...WRITE_EMOJIS.map((glyph) => [glyph.startsWith(":") ? `own-${glyph.slice(1, -1)}` : REACTION_IDS[glyph] ?? glyph, glyph])];
 
   /** An element with this text, our own emojis (":name:") drawn as pictures. */
   function makeEmojiText(tag, className, text) {
@@ -4922,6 +4918,20 @@
     }
   }
 
+  /** The emojis to react with: isMine(id) says which are yours already, give(id, on) is what a click does. (js/chats.js too.) */
+  function makeReactPop(isMine, give) {
+    const pop = make("div", "emoji-pop");
+    // (Not the old text "GG": the pixel one is there. What has it still shows it, and yours can be taken back.)
+    fillEmojiPop(pop, COMMENT_EMOJIS.filter(([id]) => id !== "gg"), ([, glyph]) => glyph, ([id, glyph]) => {
+      const pick = makeEmojiText("button", "emoji-pick", glyph);
+      pick.type = "button";
+      pick.setAttribute("aria-pressed", String(isMine(id)));
+      pick.addEventListener("click", () => give(id, !isMine(id)));
+      return pick;
+    });
+    return pop;
+  }
+
   /** A guestbook entry's emojis: one chip per emoji it has (yours lit), and "+" for the rest (signed in). */
   function makeCommentReactions(comment, canReact, action = "comment-react") {
     const row = make("div", "comment-reactions");
@@ -4944,14 +4954,7 @@
       open.type = "button";
       open.setAttribute("aria-label", "React with an emoji");   // (no hover title: it would sit over the picker's heading)
       open.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="12" r="8"/><path d="M8 14.5c1.6 1.6 4.4 1.6 6 0"/><path d="M8.5 9.5h.01M13.5 9.5h.01"/><path d="M20 3v5M17.5 5.5h5"/></svg>';   // our own SVG
-      const pop = make("div", "emoji-pop");
-      // (Not the old text "GG": the pixel one is there. Entries that have it still show it, and yours can be taken back.)
-      fillEmojiPop(pop, COMMENT_EMOJIS.filter(([id]) => id !== "gg"), ([, glyph]) => glyph, ([id, glyph]) => {
-        const pick = makeEmojiText("button", `emoji-pick${id === "gg" ? " emoji-pick--gg" : ""}`, glyph);
-        pick.type = "button";
-        pick.addEventListener("click", () => { add.classList.remove("is-open"); toggle(id, !comment.reactions?.[id]?.mine); });
-        return pick;
-      });
+      const pop = makeReactPop((id) => Boolean(comment.reactions?.[id]?.mine), (id, on) => { add.classList.remove("is-open"); toggle(id, on); });
       // The picker opens below the button, or above it when the window has more room there; either way no taller than
       // that room (it scrolls), so no row of it is ever off-screen.
       const place = () => {
@@ -4959,9 +4962,9 @@
         const gap = 12;
         const below = window.innerHeight - box.bottom - gap;
         const above = box.top - gap;
-        const up = pop.scrollHeight > below && above > below;
+        const up = Math.min(216, pop.scrollHeight) > below && above > below;
         add.classList.toggle("opens-up", up);
-        pop.style.maxHeight = `${Math.max(120, Math.floor(up ? above : below))}px`;
+        pop.style.maxHeight = `${Math.min(216, Math.max(120, Math.floor(up ? above : below)))}px`;   // (13.5rem, as the writing menu: .emoji-pop--write)
       };
       add.addEventListener("mouseenter", place);
       add.addEventListener("focusin", place);
@@ -13713,7 +13716,7 @@
     return known ?? mine;
   }
   window.cheevio.myProfile = myProfile;   // (for js/menu.js and js/flame-life.js)
-  window.cheevio.parts = { unlockSite, makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makeNavLink, makePersonLink, makeEmojiPop, makeLink, myHunter, hunterTo, go, appBridgeChats };   // (for js/chats.js)
+  window.cheevio.parts = { unlockSite, makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makeNavLink, makePersonLink, makeEmojiPop, makeReactPop, COMMENT_EMOJIS, makeLink, myHunter, hunterTo, go, appBridgeChats };   // (for js/chats.js)
 
   /** Note a profile that was just shown, at the top of the recent ones (and refresh "My profile"'s name). */
   function rememberProfile(profile, input = player.input) {

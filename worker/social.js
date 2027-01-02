@@ -174,19 +174,21 @@ const FOLLOWS_MAX = 500;
 const FRIENDS_MAX = 300;
 const FEED_DAYS = 30;
 const FEED_ITEMS = 80;
-// The emojis a guestbook entry can get (js/app.js: COMMENT_EMOJIS draws them), each once per person.
-const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy", "clap",
-  "thumbsup", "hundred", "skull", "eyes", "sob", "sunglasses", "salute", "rocket",
-  "own-gg", "own-lol", "own-laugh", "own-grin", "own-love", "own-cool", "own-surprised", "own-cry", "own-angry",
-  "own-sad", "own-think", "own-blush", "own-dead", "own-skull", "own-party", "own-fire",
-  "own-trophy", "own-medal", "own-diamond", "own-perfect", "own-levelup", "own-unlocked", "own-locked", "own-gamepad", "own-hourglass", "own-broken",
-  "own-sleepy", "own-tongue", "own-heart", "own-sweat", "own-facepalm", "own-sus", "own-ghost", "own-crown", "own-gem", "own-coin", "own-dice",
-  "own-sword", "own-bug", "own-popcorn", "own-coffee", "own-check", "own-progress", "own-f"];
 // Cheevio's own emojis, ":name:" in texts (js/app.js: OWN_EMOJIS, which has a few newer ones too): Full Set takes all of these.
 const OWN_EMOJIS = ["smile", "grin", "laugh", "lol", "wink", "tongue", "cool", "love", "blush", "cry", "sad", "angry",
   "surprised", "sleepy", "think", "dead", "skull", "party", "zip", "gg", "fire", "trophy", "medal", "diamond", "perfect",
   "levelup", "unlocked", "locked", "gamepad", "hourglass", "broken",
   "sweat", "facepalm", "sus", "ghost", "heart", "crown", "gem", "coin", "dice", "sword", "bug", "popcorn", "coffee", "check", "progress", "f"];
+// The ones added since: Full Set doesn't ask for them.
+const NEWER_EMOJIS = ["pog", "kappa", "ez", "sadge", "clown", "salt", "w", "l"];
+// The emojis a guestbook entry, comment or chat message (rooms.js) can get, each once per person: all that can be written (js/app.js: WRITE_EMOJIS and
+// COMMENT_EMOJIS). The first ones have a name, the other standard ones are their own; "gg" is the old text.
+export const COMMENT_EMOJIS = ["gg", "heart", "fire", "laugh", "party", "wow", "trophy", "clap", "thumbsup", "hundred", "skull", "eyes", "sob",
+  "sunglasses", "salute", "rocket", ...[...OWN_EMOJIS, ...NEWER_EMOJIS].map((name) => `own-${name}`),
+  "😀", "🤣", "😊", "😍", "🤔", "😢", "😡", "🙌", "🥇", "⭐", "✨", "🎮", "🕹️", "👾",
+  "🤝", "😤", "😅", "😉", "😇", "🥰", "😜", "🥳", "🤩", "🤯", "😱", "🥶", "😴", "🙄",
+  "😬", "🥲", "😈", "🤡", "👻", "🤖", "💪", "🙏", "👋", "🤞", "🫶", "💔", "🎯", "👑",
+  "💎", "⚔️", "🎲"];
 // The old set's (until 2026-12-16), on guestbook entries: as the new one nearest (js/app.js: OLD_EMOJIS too).
 const OLD_EMOJIS = { rage: "angry", shock: "surprised", champ: "trophy" };
 const LEFT_ON_READ = 30 * 86400;      // seconds a friend request waited (Left on Read)

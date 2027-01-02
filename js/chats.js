@@ -6,7 +6,7 @@
 (() => {
   "use strict";
   const { make, api, format, memory } = window.cheevio;
-  const { makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makePersonLink, makeNavLink, makeEmojiPop, makeLink, unlockSite, myHunter, hunterTo, go, appBridgeChats } = window.cheevio.parts;
+  const { makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makePersonLink, makeNavLink, makeEmojiPop, makeReactPop, COMMENT_EMOJIS, makeLink, unlockSite, myHunter, hunterTo, go, appBridgeChats } = window.cheevio.parts;
   const { sound } = window.cheevio;
   const MESSAGE_MAX = 500;    // characters (worker/rooms.js has it too)
   const GROUP_FRIENDS = 5;
@@ -15,7 +15,6 @@
   const KEPT = "cheevio.chatOpen";   // the open chat, for a reload: { id or name, small }
   const DRAFTS = "cheevio.chatDrafts";   // words not sent yet: { a friend's name or a group's id: words }, in this tab only
   const RUNG = "cheevio.chatRung";       // how many were new when the sound last played (kept: once for all tabs)
-  const EMOJIS = [["gg", "GG"], ["thumbsup", "👍"], ["laugh", "😂"], ["heart", "❤️"], ["fire", "🔥"], ["wow", "😮"]];
   const MANY = 8;   // friends, for a search box over them
   // A help chat: the words its buttons put in the box, and its own actions on the server.
   const HELP_SAYS = [["I'm free tonight", "I'm free tonight."], ["This weekend?", "How about this weekend?"], ["Add me on Steam", ""], ["Thanks, got it!", "Thanks, got it! 🎉"]];
@@ -223,7 +222,7 @@
 
   function makeWindow(what, startSmall) {
     const box = make("section", "cwin"), head = make("header", "cwin-head"), body = make("div", "cwin-body"), foot = make("div", "cwin-foot");
-    let room = null, timer = 0, newest = Date.now(), looks = 0, small = false, drawnFoot = "", picking = 0, deleting = 0, replying = null, panel = null, menu = null, gone = false, away = true, newFrom = 0;   // away: not looked at just now; newFrom: the first message that was new then
+    let room = null, timer = 0, newest = Date.now(), looks = 0, small = false, drawnFoot = "", deleting = 0, replying = null, panel = null, menu = null, gone = false, away = true, newFrom = 0;   // away: not looked at just now; newFrom: the first message that was new then
     box.setAttribute("role", "dialog");
     const fresh = pressable("cwin-fresh", "", () => { toEnd(); fresh.hidden = true; });   // (something new came while reading further up)
     fresh.innerHTML = icon("down"); fresh.append("New messages"); fresh.hidden = true;
@@ -239,10 +238,15 @@
       const answer = await api.account(what.help ? HELP_ACTIONS[action] : action, { ...where(), ...more });
       return answer.chat ? asRoom(answer.chat) : answer.room;
     };
-    const closeMenu = () => { menu?.remove(); menu = null; for (const it of box.querySelectorAll('[aria-haspopup="menu"]')) it.setAttribute("aria-expanded", "false"); };
+    const closeMenu = () => {
+      menu?.remove(); menu = null;
+      for (const it of box.querySelectorAll('[aria-haspopup="menu"]')) it.setAttribute("aria-expanded", "false");
+      box.querySelector(".cmsg.is-picked")?.classList.remove("is-picked");
+      body.style.paddingBottom = "";
+    };
     box.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
-      if (menu) closeMenu(); else if (picking || deleting) { picking = deleting = 0; drawBody(); } else if (replying) answer(null); else if (panel && room) closePanel(); else close();
+      if (menu) closeMenu(); else if (deleting) { deleting = 0; drawBody(); } else if (replying) answer(null); else if (panel && room) closePanel(); else close();
       event.stopPropagation();
     });
     box.addEventListener("pointerdown", (event) => { if (menu && !menu.contains(event.target) && !event.target.closest('[aria-haspopup="menu"]')) closeMenu(); });
@@ -313,6 +317,15 @@
       box.appendChild(menu);
       menu.querySelector("button")?.focus();
     }
+    /** The emojis, over the writing box: to write, or to react with. */
+    function showEmojis(button, pop) {
+      menu = pop;
+      menu.className = "cmenu cemoji";
+      button.setAttribute("aria-expanded", "true");
+      box.appendChild(menu);
+      menu.style.bottom = `${foot.offsetHeight + 6}px`;
+      menu.querySelector("button").focus();
+    }
     /** Asks once more, in the menu's place. */
     function sure(text, yes, run) {
       const words = make("p", "", text), go = pressable("button button--small button--primary", yes, async () => {
@@ -347,7 +360,7 @@
     const draftKey = () => (room.group ? room.id : room.help ? `${room.title} ${room.help}` : room.title);
     const dayOf = (when) => (when.toDateString() === new Date().toDateString() ? "Today" : when.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
     async function act(action, more) {
-      picking = deleting = 0;
+      deleting = 0;
       try { take(await ask(action, more)); } catch (error) { say(error.message); drawBody(); }
     }
     function makeProgress({ name, got, total, has }) {
@@ -431,7 +444,7 @@
         const given = make("div", "creact");
         for (const { emoji, count: n, mine, names: who } of message.reactions) {
           const it = pressable("", "", () => give(emoji, mine));
-          it.append(makeEmojiText("span", "", EMOJIS.find(([id]) => id === emoji)[1]), String(n));
+          it.append(makeEmojiText("span", "", COMMENT_EMOJIS.find(([id]) => id === emoji)?.[1] ?? ""), String(n));
           it.title = who.map((name) => (name === myHunter() ? "You" : name)).join(", ");
           it.setAttribute("aria-pressed", String(mine)); it.disabled = !room.can;
           given.appendChild(it);
@@ -443,25 +456,25 @@
       row.append(stack);
       const side = make("div", "cside"), tools = make("div", "ctools");
       if (room.can && !room.help && message.kind !== "gone") {
-        const smile = iconButton("csmile", "smile", "React", () => { picking = picking === message.id ? 0 : message.id; drawBody(); box.querySelector(".cpick button")?.focus(); });
-        smile.setAttribute("aria-expanded", String(picking === message.id));
+        const smile = iconButton("csmile", "smile", "React", () => {
+          if (row.classList.contains("is-picked")) return closeMenu();
+          closeMenu();
+          showEmojis(smile, makeReactPop((id) => Boolean(message.reactions?.find((item) => item.emoji === id)?.mine), (id, on) => { closeMenu(); give(id, !on); }));
+          // (Room under the messages for it, so it never covers the one you react to.)
+          body.style.paddingBottom = `${menu.offsetHeight + 16}px`;
+          row.classList.add("is-picked");
+          const at = row.getBoundingClientRect(), over = at.bottom + 8 - menu.getBoundingClientRect().top, under = body.getBoundingClientRect().top + 8 - at.top;
+          if (over > 0) body.scrollTop += over; else if (under > 0) body.scrollTop -= under;
+        });
+        smile.setAttribute("aria-haspopup", "menu"); smile.setAttribute("aria-expanded", "false");
         tools.append(smile);
         if (!message.mine) tools.append(iconButton("csmile", "reply", "Reply", () => answer({ id: message.id, who: message.who, text: lineOf({ last: { ...message, name: message.data?.name } }) })));
-        if (picking === message.id) {
-          const pick = make("div", "cpick");
-          for (const [id, glyph] of EMOJIS) {
-            const mine = message.reactions?.find((item) => item.emoji === id)?.mine, it = pressable("", "", () => give(id, mine));
-            it.append(makeEmojiText("span", "", glyph)); it.setAttribute("aria-label", id === "gg" ? "GG" : `React ${glyph}`); it.setAttribute("aria-pressed", String(Boolean(mine)));
-            pick.appendChild(it);
-          }
-          stack.prepend(pick);
-        }
       }
       // (Your own: gone for everyone, after a second click. A plan still to come is cancelled on its card.)
       if (message.mine && !room.help && message.kind !== "gone" && !(message.kind === "plan" && !message.data.off && message.data.at * 1000 > Date.now())) {
         const sure = deleting === message.id;
         const trash = sure ? pressable("csmile is-sure", "Delete?", () => act("room-delete", { message: message.id })) : iconButton("csmile", "trash", "Delete for everyone", () => {
-          deleting = message.id; picking = 0;
+          deleting = message.id;
           drawBody();
           box.querySelector(".csmile.is-sure")?.focus();
           setTimeout(() => { if (deleting === message.id && !gone) { deleting = 0; drawBody(); } }, 5000);
@@ -553,13 +566,8 @@
       plus.setAttribute("aria-haspopup", "menu"); plus.setAttribute("aria-expanded", "false");
       const field = make("div", "cwin-field"), smile = iconButton("cwin-smile", "smile", "Add an emoji", () => {
         if (menu) return closeMenu();
-        menu = makeEmojiPop(text);
-        menu.className = "cmenu cemoji";
+        showEmojis(smile, makeEmojiPop(text));
         menu.addEventListener("click", () => { fit(); keepDraft(draftKey(), text.value); });
-        smile.setAttribute("aria-expanded", "true");
-        box.appendChild(menu);
-        menu.style.bottom = `${foot.offsetHeight + 6}px`;
-        menu.querySelector("button").focus();
       });
       smile.setAttribute("aria-haspopup", "menu"); smile.setAttribute("aria-expanded", "false");
       field.append(text, smile);
@@ -707,7 +715,7 @@
         const first = !room;
         if (!first && !room.id && !room.help) return;   // (nobody wrote yet)
         const next = what.help ? { room: await ask("room") } : await api.account("room", { ...(room ? where() : what), rev: whole || first || ++looks % WHOLE === 0 ? 0 : room.rev });
-        if (gone || small || !next.room || menu || picking || deleting || panel) return;   // (not under what they're doing: the next look)
+        if (gone || small || !next.room || menu || deleting || panel) return;   // (not under what they're doing: the next look)
         const back = away;
         away = false;
         if (back) newFrom = next.room.seen ? next.room.messages.find((message) => message.id > next.room.seen && !message.mine)?.id ?? 0 : 0;   // (never opened before: all of it is new, no line)

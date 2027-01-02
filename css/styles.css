@@ -4643,7 +4643,7 @@ button.comment-reaction { cursor: pointer; transition: border-color 0.15s, backg
 button.comment-reaction:hover, button.comment-reaction:focus-visible { border-color: var(--text-muted); }
 .comment-reaction.is-mine { border-color: color-mix(in srgb, #5ce1ff 55%, transparent); background: color-mix(in srgb, #3a8dff 16%, transparent); color: var(--text); }
 .comment-reaction-glyph { font-size: 0.95rem; line-height: 1; }
-.comment-reaction--gg .comment-reaction-glyph, .emoji-pick--gg { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.04em; color: #ff5c86; }
+.comment-reaction--gg .comment-reaction-glyph { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.04em; color: #ff5c86; }
 .comment-reaction-count { font-variant-numeric: tabular-nums; font-weight: 600; }
 .comment-react-add, .emoji-insert { position: relative; }
 .comment-react-open, .emoji-insert-open { display: inline-grid; place-items: center; width: 1.75rem; height: 1.6rem; padding: 0; border: 1px dashed var(--line-hover);
@@ -4660,17 +4660,19 @@ button.comment-reaction:hover, button.comment-reaction:focus-visible { border-co
 .comment-react-add:hover .emoji-pop, .comment-react-add.is-open .emoji-pop, .comment-react-add:focus-within .emoji-pop { transform: none; }
 .comment-react-add::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 0.45rem; }   /* (the hover stays on the way down) */
 /* …or above it, when the window has more room there (makeCommentReactions: place). It scrolls past the room it has. */
-.comment-react-add .emoji-pop { overflow-y: auto; overscroll-behavior: contain; }
+.comment-react-add .emoji-pop { overflow: hidden scroll; overscroll-behavior: contain; scrollbar-width: thin; }
 .comment-react-add.opens-up .emoji-pop { top: auto; bottom: calc(100% + 0.35rem); transform: translateY(4px); }
 .comment-react-add.opens-up:hover .emoji-pop, .comment-react-add.opens-up.is-open .emoji-pop, .comment-react-add.opens-up:focus-within .emoji-pop { transform: none; }
 .comment-react-add.opens-up::after { top: auto; bottom: 100%; }
 .emoji-pick { width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 8px; background: none; font-size: 1.1rem; line-height: 1; cursor: pointer; transition: background 0.12s, transform 0.12s; }
+.emoji-pick[aria-pressed="true"] { background: rgba(170, 0, 48, 0.45); }
 .emoji-pick:hover, .emoji-pick:focus-visible { background: rgba(255, 255, 255, 0.09); transform: scale(1.15); }
 /* The writing box: the emoji button next to Post, its picker opening above, to the right. */
 .social-write-tools { display: flex; align-items: center; gap: 0.5rem; }
 .emoji-insert-open { width: 2rem; height: 2rem; border-style: solid; font-size: 1rem; filter: grayscale(0.6); }
 .emoji-insert-open:hover, .emoji-insert.is-open .emoji-insert-open { filter: none; border-color: var(--text-muted); }
-.emoji-pop--write { left: auto; right: 0; grid-template-columns: repeat(6, 2rem); max-height: 13.5rem; overflow: hidden scroll; overscroll-behavior: contain; scrollbar-width: thin; }
+.emoji-pop--write { left: auto; right: 0; max-height: 13.5rem; overflow: hidden scroll; overscroll-behavior: contain; scrollbar-width: thin; }
+@media (max-width: 370px) { .emoji-pop { grid-template-columns: repeat(6, 2rem); } }
 .emoji-pop-title { grid-column: 1 / -1; padding: 0.25rem 0.3rem 0.1rem; color: var(--text-muted); font-size: 0.7rem; font-weight: 600; line-height: 1.3; }
 /* Our own emojis (makeEmojiText). */
 /* Our own emojis: 15×15 pixel art, so whole multiples of 15px (every pixel the same size, none blurred). */
