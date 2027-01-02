@@ -2311,7 +2311,7 @@ a.journal-game-link:hover { text-decoration: underline; }
 }
 .board-country-button:hover, .board-country-button:focus-visible, .board-country-button[aria-expanded="true"] { border-color: var(--line-hover); color: var(--text); }
 .board-country-caret { color: var(--text-muted); font-size: 0.7rem; }
-.board-country-globe { font-size: 0.95rem; line-height: 1; }
+.board-country-globe { font-size: 0.95rem; }
 .board-country-list {
   position: absolute;
   top: calc(100% + 0.4rem);
@@ -2394,7 +2394,26 @@ a.duel-side:hover .duel-name { color: var(--text); }
 .duel-middle { display: grid; justify-items: center; gap: 0.35rem; }
 .duel-swords { font-size: 1.7rem; line-height: 1; }
 .duel-lead { color: var(--text-soft); font-size: 0.8rem; text-align: center; }
+.duel-emblem { height: 3.5rem; font-size: 2.2rem; }
+.duel .duel-emblem--flame { color: #ff6a3d; }
+.duel .duel-emblem--frost { color: #7cc8ff; }
+.duel .duel-emblem--usual { color: var(--text-muted); }
+.duel-side--mine .duel-name { color: var(--text); font-weight: 700; }
 .duel-note { grid-column: 1 / -1; margin: 0; color: var(--text-muted); font-size: 0.82rem; text-align: center; }
+/* Lucky three: your games, side by side (phones: under each other). */
+.lucky { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; margin: 0.9rem 0; }
+.lucky--none { grid-template-columns: 1fr; justify-items: center; padding: 1rem; border: 1px solid var(--line-hover); border-radius: 12px; background: var(--panel); }
+.lucky-game { display: grid; align-content: start; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); text-decoration: none; }
+.lucky-game:hover { border-color: var(--line-hover); }
+.lucky-game--on { border-color: var(--progress); }
+.lucky-art { width: 100%; aspect-ratio: 460 / 215; object-fit: cover; }
+.lucky-text { display: grid; gap: 0.15rem; min-width: 0; padding: 0.6rem 0.75rem 0.7rem; }
+.lucky-name { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.lucky-points { color: var(--text-soft); font-size: 0.82rem; }
+@media (max-width: 600px) {
+  .lucky { grid-template-columns: 1fr; }
+  .lucky-game { grid-template-columns: 8rem minmax(0, 1fr); align-items: center; }
+}
 /* Not in the group, but gaining this week: where they'd place, and the way in. */
 .challenge-nudge {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.1rem; margin: 0.9rem 0;
@@ -2461,7 +2480,9 @@ a.duel-side:hover .duel-name { color: var(--text); }
 }
 .board-where { display: flex; align-items: center; gap: 0.45rem; margin: 0; color: var(--text-muted); font-size: 0.875rem; }
 .board-where-name { color: var(--text-soft); font-weight: 500; }
-.board-where-globe { font-size: 1rem; line-height: 1; }
+/* The scoreboard's line icons (js/app.js: BOARD_ICONS), as big as the text beside them. */
+.board-icon { display: inline-grid; place-items: center; flex: none; color: #ff5c86; }
+.board-icon svg { display: block; width: 1.15em; height: 1.15em; }
 .board-where .flag { cursor: inherit; }
 .board-ranked-by { margin-left: -0.45rem; }   /* (it follows its comma: not the gap) */
 /* Your own strip above a board (js/app.js: makeMyPlace). */
@@ -2634,7 +2655,11 @@ a.duel-side:hover .duel-name { color: var(--text); }
   .board-step--1 .board-name { font-size: 0.95rem; }
   .board-card .board-score { font-size: 1.02rem; }
   .board-step--1 .board-score { font-size: 1.2rem; }
-  .board-small, .board-tags :is(.level-badge, .flair) { display: none; }
+  .board-small, .board-tags .flair { display: none; }
+  /* (So the level always fits: the flag alone, no empty rosettes, and a second line when it must.) */
+  .board-tags { flex-wrap: wrap; }
+  .board-tags .country-badge { gap: 0; font-size: 0; }
+  .board-tags .medal--empty { display: none; }
   .board-card .board-moved { top: 0.45rem; right: 0.45rem; font-size: 0.62rem; }
 }
 

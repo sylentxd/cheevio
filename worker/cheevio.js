@@ -161,7 +161,10 @@
            unlock time, plus the perfect bonus of a game completed this week), unlocks, games, perfect
            games, the rarest unlock, the best single game, the most unlocks in one game or on one day, old games finished,
            the lead over a rival ("Duel week": the rows then carry "rival": { steamid, name, avatar, points }), or hours
-           played ("Most hours": a Steam call a member when that week begins and ends). By unlock time, not by comparing scores, so
+           played ("Most hours": a Steam call a member when that week begins and ends), two teams' points ("Team week": "teams":
+           [{ points, hunters } of Flame, of Frost], and "team" 0 or 1 in the rows), percent of their own usual week ("Beat
+           yourself": "usual" in the rows), or points in three drawn games ("Lucky three": "hits" in the rows, and me's
+           "lucky": [{ appid, name, points, unlocks }], drawn when a member's profile is opened). By unlock time, not by comparing scores, so
            counting more of a library, or rarity drifting, isn't "gain". From the /progress answers the page
            asks anyway: no Steam calls of its own.
            Honours: HONOURS_GRACE after each week ends, its top 3 (group members only) are kept for good
@@ -254,12 +257,13 @@
 
    Spending guard: Workers Paid bills usage past its included amounts (INCLUDED) with no cap of its
    own. Every 15 minutes (the cron trigger in wrangler.toml) the Worker reads the whole account's
-   usage this billing cycle from Cloudflare's analytics; at GUARD_SHARE of any included amount it
-   switches off its own workers.dev address, so no request reaches it (and none is billed) until
+   usage this billing cycle from Cloudflare's analytics; just before it would cost more than EXTRA_MAX
+   past the plan, it switches off its own workers.dev address, so no request reaches it (and none is billed) until
    the next cycle, when it switches it back on. It needs two secrets: CF_ACCOUNT_ID, and CF_API_TOKEN
    (a token with Account Analytics: Read and Workers Scripts: Edit). BILLING_DAY (wrangler.toml) is
    the day of the month the plan was bought, when Cloudflare's billing cycle starts. Without the
-   secrets the guard does nothing. A wrangler deploy switches the address back on.
+   secrets the guard does nothing. A wrangler deploy switches the address back on (still
+   too dear: until the next check).
 
    Setup: npx wrangler deploy in this folder. The API key is the STEAM_API_KEY secret; ALLOWED_ORIGINS lists the
    sites that may use the Worker. */
@@ -791,6 +795,7 @@ async function profile(url, env, ctx, cors, { free, visitor, unlimited, owner, u
     })));
     const week = challengeWeek();
     if (week.challenge.id === "hours") ctx.waitUntil(board(env, (it) => it.noteHours(week.key, steamid, minutesIn(fromSteam.games))));
+    if (week.challenge.id === "lucky") ctx.waitUntil(drawLucky(env, ctx, week.key, steamid, fromSteam.games).catch((error) => trouble("lucky three:", error)));
   }
   // Its games are for friends only (see ownedGames): off the scoreboard, until they're public.
   if (fromSteam?.games.hidden) ctx.waitUntil(board(env, (it) => it.unrank(steamid)));
@@ -2221,6 +2226,9 @@ export class Scoreboard extends DurableObject {
     }
     // "Duel week": who's against whom, a row for each of the two.
     this.sql.exec("CREATE TABLE IF NOT EXISTS duels (week TEXT, steamid TEXT, rival TEXT, PRIMARY KEY (week, steamid))");
+    // "Team week": who's in which team (0 Flame, 1 Frost). "Lucky three": a player's games, [{ appid, name }].
+    this.sql.exec("CREATE TABLE IF NOT EXISTS teams (week TEXT, steamid TEXT, team INTEGER, PRIMARY KEY (week, steamid))");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS lucky (week TEXT, steamid TEXT, games TEXT, PRIMARY KEY (week, steamid))");
     // "Most hours": a player's minutes in each game ({ appid: minutes }) when the week began, and the latest seen;
     // closed: 1 once the week's end was noted.
     this.sql.exec("CREATE TABLE IF NOT EXISTS hours (week TEXT, steamid TEXT, began TEXT, latest TEXT, closed INTEGER DEFAULT 0, PRIMARY KEY (week, steamid))");
@@ -2348,7 +2356,7 @@ export class Scoreboard extends DurableObject {
     // Weeks older than CHALLENGE_WEEKS: not shown any more.
     const oldest = new Date(Date.parse(week) - CHALLENGE_WEEKS * 7 * DAY * 1000).toISOString().slice(0, 10);
     this.sql.exec("DELETE FROM gains WHERE week < ?", oldest);
-    this.sql.exec("DELETE FROM duels WHERE week < ?", oldest);
+    for (const table of ["duels", "teams", "lucky"]) this.sql.exec(`DELETE FROM ${table} WHERE week < ?`, oldest);
   }
 
   /**
@@ -2391,6 +2399,54 @@ export class Scoreboard extends DurableObject {
     for (let i = 0; i + 1 < waiting.length; i += 2) {
       this.sql.exec("INSERT INTO duels (week, steamid, rival) VALUES (?, ?, ?), (?, ?, ?)", week, waiting[i], waiting[i + 1], week, waiting[i + 1], waiting[i]);
     }
+  }
+
+  /** "Team week": the members with an unlock this week and no team yet join the smaller one; as big: the one behind; level: either. */
+  joinTeams(week, members) {
+    const waiting = this.sql.exec(`SELECT DISTINCT g.steamid FROM gains g JOIN players p ON p.steamid = g.steamid
+      WHERE g.week = ? AND g.unlocks > 0 AND g.steamid IN (SELECT value FROM json_each(?)) AND g.${SHOWN}
+        AND g.steamid NOT IN (SELECT steamid FROM teams WHERE week = ?) ORDER BY RANDOM()`, week, JSON.stringify(members), week).toArray().map((row) => row.steamid);
+    for (const steamid of waiting) {
+      const [flame, frost] = this.teamsOf(week).sides;
+      const gap = flame.hunters - frost.hunters || flame.points - frost.points || Math.random() - 0.5;
+      this.sql.exec("INSERT INTO teams (week, steamid, team) VALUES (?, ?, ?)", week, steamid, gap > 0 ? 1 : 0);
+    }
+  }
+
+  /** The week's teams: { sides: [{ points, hunters }, { points, hunters }] (Flame, Frost), of: { steamid: 0 | 1 } }. */
+  teamsOf(week) {
+    const rows = this.sql.exec(`SELECT t.steamid, t.team, (SELECT COALESCE(SUM(points), 0) FROM gains WHERE week = t.week AND steamid = t.steamid) AS points
+      FROM teams t WHERE t.week = ?`, week).toArray();
+    const side = (team) => rows.filter((row) => row.team === team);
+    return { sides: [0, 1].map((team) => ({ points: side(team).reduce((sum, row) => sum + row.points, 0), hunters: side(team).length })),
+      of: Object.fromEntries(rows.map((row) => [row.steamid, row.team])) };
+  }
+
+  /** "Beat yourself": the usual week of each player with unlocks this week and two earlier weeks, { steamid: points }. */
+  usualOf(week) {
+    return Object.fromEntries(this.sql.exec(`SELECT g.steamid, ROUND(${USUAL_WEEK}) AS usual FROM gains g WHERE g.week = ? AND ${EARLIER_WEEKS} >= 2
+      GROUP BY g.steamid`, week).toArray().map((row) => [row.steamid, row.usual]));
+  }
+
+  /** "Lucky three": a player's games, kept as drawn first. */
+  setLucky(week, steamid, games) {
+    if (this.sql.exec("SELECT 1 FROM hidden WHERE steamid = ?", steamid).toArray().length) return;
+    this.sql.exec("INSERT OR IGNORE INTO lucky (week, steamid, games) VALUES (?, ?, ?)", week, steamid, JSON.stringify(games));
+  }
+
+  /** A player's lucky games with what they gained in each, [{ appid, name, points, unlocks }]; null: not drawn yet. */
+  luckyOf(week, steamid) {
+    const row = this.sql.exec("SELECT games FROM lucky WHERE week = ? AND steamid = ?", week, steamid).toArray()[0];
+    if (!row) return null;
+    const gained = new Map(this.sql.exec("SELECT appid, points, unlocks FROM gains WHERE week = ? AND steamid = ?", week, steamid).toArray().map((game) => [game.appid, game]));
+    return JSON.parse(row.games).map((game) => ({ ...game, points: gained.get(game.appid)?.points ?? 0, unlocks: gained.get(game.appid)?.unlocks ?? 0 }));
+  }
+
+  /** In how many of their lucky games each player unlocked something: { steamid: n } (only those whose games are drawn). */
+  luckyHits(week) {
+    return Object.fromEntries(this.sql.exec(`SELECT l.steamid, (SELECT COUNT(*) FROM gains g WHERE g.week = l.week AND g.steamid = l.steamid
+        AND g.appid IN (SELECT json_extract(value, '$.appid') FROM json_each(l.games))) AS hits
+      FROM lucky l WHERE l.week = ?`, week).toArray().map((row) => [row.steamid, row.hits]));
   }
 
   /** The week's rivals: { steamid: { steamid, name, avatar, points } } (one who hid themselves since: only the points). */
@@ -2562,7 +2618,7 @@ export class Scoreboard extends DurableObject {
       FROM gains g JOIN players p ON p.steamid = g.steamid
       WHERE g.week = ? AND g.steamid IN (SELECT value FROM json_each(?)) AND g.${SHOWN}
       GROUP BY g.steamid
-      ORDER BY 6 DESC, points DESC, unlocks DESC, last ASC LIMIT ?`, week, JSON.stringify(steamids), limit).toArray();
+      ORDER BY ${challengeById(kind).order ? `${challengeById(kind).order}, ` : ""}6 DESC, points DESC, unlocks DESC, last ASC LIMIT ?`, week, JSON.stringify(steamids), limit).toArray();
   }
 
   /** The cycle (its start, ISO) in which the spending guard switched the Worker off; "" when it didn't. */
@@ -3013,6 +3069,7 @@ export class Scoreboard extends DurableObject {
     this.sql.exec("DELETE FROM gains WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM hours WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM duels WHERE steamid = ? OR rival = ?", steamid, steamid);   // (the rival gets a new one)
+    for (const table of ["teams", "lucky"]) this.sql.exec(`DELETE FROM ${table} WHERE steamid = ?`, steamid);
     this.sql.exec("DELETE FROM finishes WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM honours WHERE steamid = ?", steamid);
     this.sql.exec("DELETE FROM expeditions WHERE steamid = ?", steamid);
@@ -3688,6 +3745,10 @@ async function liveExtras(shared, env, ctx) {
 
 // --- Weekly challenge (/challenge) ------------------------------------------------------------------
 
+// "Beat yourself": how many earlier weeks with unlocks a player has (the gains of CHALLENGE_WEEKS are kept), and their average points.
+const EARLIER_WEEKS = "(SELECT COUNT(DISTINCT e.week) FROM gains e WHERE e.steamid = g.steamid AND e.week < g.week)";
+const USUAL_WEEK = "(SELECT 1.0 * SUM(e.points) / COUNT(DISTINCT e.week) FROM gains e WHERE e.steamid = g.steamid AND e.week < g.week)";
+
 // The challenges, one a week (see challengeOf): each ranks the week by one measure, any game counts.
 // `value`: its SQL over the week's gains rows (g), one per game (see weekGain). `label`: the board's
 // column; `unit`: [one, many]; `plus`: shown as a gain (+12). `rule`: the page's explanation.
@@ -3718,10 +3779,24 @@ const CHALLENGES = [
     rule: "your first unlock of the week gets you a rival, another hunter picked at random. Gain more Hunt Score than they do: the biggest lead wins" },
   { id: "hours", name: "Most hours", emblem: "⏱️", label: "Hours", unit: ["hour", "hours"], value: "ROUND(SUM(g.minutes) / 60.0, 1)",
     rule: "the hours you play count, in games where you also unlock at least one achievement this week, so leaving a game running isn't enough: the most hours wins" },
+  // (`order`: ranks before the value: the winning team's hunters come first.)
+  { id: "team", name: "Team week", emblem: "🤝", label: "Points", unit: ["point", "points"], plus: true, value: "SUM(g.points)",
+    order: `(SELECT SUM(r.points) FROM teams t JOIN gains r ON r.week = t.week AND r.steamid = t.steamid
+      WHERE t.week = g.week AND t.team = (SELECT team FROM teams WHERE week = g.week AND steamid = g.steamid)) DESC,
+      (SELECT team FROM teams WHERE week = g.week AND steamid = g.steamid)`,
+    rule: "your first unlock of the week puts you in Team Flame or Team Frost, always as many hunters in each. Every point helps your team: the team with the most Hunt Score wins, and its best three get the rosettes" },
+  // (value: percent of the average of their earlier weeks with unlocks; 0 before they have two. Under 100 points a week counts as 100.)
+  { id: "self", name: "Beat yourself", emblem: "🪞", label: "Of usual", unit: ["% of a usual week", "% of a usual week"],
+    value: `CASE WHEN ${EARLIER_WEEKS} >= 2 THEN ROUND(100.0 * SUM(g.points) / MAX(100.0, ${USUAL_WEEK})) ELSE 0 END`,
+    rule: "you play against your own usual week, the average Hunt Score of your last weeks on Cheevio (8 at most, you need two): the biggest jump over it wins" },
+  { id: "lucky", name: "Lucky three", emblem: "🍀", label: "Points", unit: ["point", "points"], plus: true,
+    value: `SUM(CASE WHEN g.appid IN (SELECT json_extract(j.value, '$.appid') FROM lucky l, json_each(l.games) j
+      WHERE l.week = g.week AND l.steamid = g.steamid) THEN g.points ELSE 0 END)`,
+    rule: "Cheevio draws three games from your library, at random, ones you haven't finished. Only the Hunt Score you gain in those three counts" },
 ];
 const challengeById = (id) => CHALLENGES.find((item) => item.id === id) ?? CHALLENGES[0];
 /** A challenge as the page gets it (without its SQL). */
-const challengeInfo = ({ value, ...info }) => info;
+const challengeInfo = ({ value, order, ...info }) => info;
 
 const WEEK_ZERO = Date.UTC(2024, 0, 1) / 1000;   // a Monday, 00:00 UTC: weeks count from here
 // When the challenges were first dealt, and again when there were more of them: [the first week, how many of CHALLENGES
@@ -3729,6 +3804,7 @@ const WEEK_ZERO = Date.UTC(2024, 0, 1) / 1000;   // a Monday, 00:00 UTC: weeks c
 const DEALS = [
   [154, 6, 0],     // 2026-12-14 (every week before was "Biggest gains")
   [158, 11, 684274],   // 2027-01-11
+  [164, 14, 1916245],   // 2027-02-22
 ];
 const CHALLENGE_WEEKS = 8;        // weeks of results kept
 
@@ -3835,19 +3911,36 @@ async function catchUpGains(env, ctx) {
 /** { appid: minutes played } of a library (listedGames), for "Most hours": the games played at all. */
 const minutesIn = (games) => Object.fromEntries(games.filter((item) => item.playtime > 0).map((item) => [item.appid, item.playtime]));
 
+const LUCKY_GAMES = 3;
+const LUCKY_TRIES = 12;      // games looked at for them: some have no achievements
+
+/** "Lucky three": draw a group member's games for the week, once, from `games` (their library): at random, with achievements and not finished. */
+async function drawLucky(env, ctx, week, steamid, games) {
+  if (!env.ACHIEVEMENTS || !(await groupIds(env, ctx)).ids.includes(steamid) || await board(env, (it) => it.luckyOf(week, steamid))) return;
+  const out = new Set(await achievementStore(env, steamid).nothingLeft());
+  const left = games.filter((item) => !out.has(item.appid));
+  const drawn = [];
+  for (let tries = 0; tries < LUCKY_TRIES && left.length && drawn.length < LUCKY_GAMES; tries++) {
+    const [{ appid, name }] = left.splice(Math.floor(Math.random() * left.length), 1);
+    if (Object.keys((await globalPercents(appid, ctx).catch(() => null)) ?? {}).length) drawn.push({ appid, name });
+  }
+  if (drawn.length) await board(env, (it) => it.setLucky(week, steamid, drawn));
+}
+
 const HOURS_PLAYERS = 40;   // players a run notes the hours of (a Steam call each)
 
 /**
- * What two of the challenges need every 15 minutes. "Duel week": rivals for those without one. "Most hours": the members'
+ * What some of the challenges need every 15 minutes. "Duel week": rivals for those without one. "Team week": a team. "Most hours": the members'
  * hours when its week begins and when it ends, so what they played counts whenever they open Cheevio.
  */
 async function challengeChores(env, ctx) {
   const week = challengeWeek();
   const before = challengeWeek(week.start - 1);
   const closing = before.challenge.id === "hours" && Date.now() / 1000 < week.start + HONOURS_GRACE;
-  if (week.challenge.id !== "duel" && week.challenge.id !== "hours" && !closing) return;
+  if (!["duel", "team", "hours"].includes(week.challenge.id) && !closing) return;
   const { ids } = await groupIds(env, ctx);
   if (week.challenge.id === "duel") await board(env, (it) => it.pairDuels(week.key, ids));
+  if (week.challenge.id === "team") await board(env, (it) => it.joinTeams(week.key, ids));
   if (week.challenge.id !== "hours" && !closing) return;
   const key = closing ? before.key : week.key;
   for (const steamid of (await board(env, (it) => it.hoursOwed(key, ids, closing, HOURS_PLAYERS))) ?? []) {
@@ -3869,8 +3962,23 @@ async function challenge(url, env, ctx, cors) {
   // &me=: that player's own week, member or not (a non-member sees where they'd place: the page's nudge to join).
   const me = url.searchParams.get("me") ?? "";
   const kind = week.challenge.id, lastKind = before.challenge.id;
-  const [players, winners, honours, mine] = await Promise.all([
+  const [shown, winners, honours, mine, lucky] = await Promise.all([
     cached(ctx, `challenge/${week.key}/${kind}`, async () => {
+      // (Each row with what its challenge shows beside the value.)
+      const rows = async (add) => (await it().gainsBoard(week.key, members.ids, 100, kind)).map((row) => ({ ...row, ...add(row.steamid) }));
+      if (kind === "team") {
+        await it().joinTeams(week.key, members.ids);
+        const teams = await it().teamsOf(week.key);
+        return { teams: teams.sides, players: await rows((steamid) => ({ team: teams.of[steamid] ?? null })) };
+      }
+      if (kind === "self") {
+        const usual = await it().usualOf(week.key);
+        return { players: await rows((steamid) => ({ usual: usual[steamid] ?? null })) };
+      }
+      if (kind === "lucky") {
+        const hits = await it().luckyHits(week.key);
+        return { players: await rows((steamid) => ({ hits: hits[steamid] ?? null })) };
+      }
       if (kind !== "duel") return it().gainsBoard(week.key, members.ids, 100, kind);
       // (The rivals first: a new pair's leads and names then show together.)
       await it().pairDuels(week.key, members.ids);
@@ -3880,13 +3988,16 @@ async function challenge(url, env, ctx, cors) {
     cached(ctx, `challenge/${before.key}/${lastKind}`, () => it().gainsBoard(before.key, members.ids, 3, lastKind), 3600),
     honoursMap(env, ctx),
     /^7656\d{13}$/.test(me) ? cached(ctx, `challenge/${week.key}/${kind}/${me}`, () => it().gainsOf(week.key, me, kind), 60) : null,
+    kind === "lucky" && members.ids.includes(me) ? it().luckyOf(week.key, me) : null,
   ]);
+  const { players, teams } = Array.isArray(shown) ? { players: shown } : shown ?? {};
   return reply({
     week: { start: week.start, end: week.end },
     challenge: challengeInfo(week.challenge),
     players: withHonours(players ?? [], honours),
+    ...(teams ? { teams } : {}),
     last: { challenge: challengeInfo(before.challenge), players: (winners ?? []).filter((row) => row.value > 0) },
-    me: mine ? { ...mine, member: members.ids.includes(me) } : null,
+    me: mine ? { ...mine, member: members.ids.includes(me), ...(lucky ? { lucky } : {}) } : null,
   }, 200, { ...cors, "Cache-Control": "no-store" });
 }
 
@@ -4408,6 +4519,12 @@ export class AchievementStore extends DurableObject {
         AND EXISTS (SELECT 1 FROM json_each(games.data) WHERE json_extract(value, '$.achieved'))
       ORDER BY (SELECT MAX(json_extract(value, '$.time')) FROM json_each(games.data)) DESC LIMIT ?`, limit).toArray()
       .map((row) => ({ appid: row.appid, data: JSON.parse(row.data).map(({ id, achieved, time }) => ({ id, achieved, time })) }));
+  }
+
+  /** The app ids of the kept games with nothing left to unlock: finished (the main set), or without achievements. */
+  async nothingLeft() {
+    return this.sql.exec(`SELECT appid FROM games WHERE NOT EXISTS (SELECT 1 FROM json_each(games.data) WHERE NOT json_extract(value, '$.achieved'))
+      UNION SELECT appid FROM xp WHERE main = 1`).toArray().map((row) => row.appid);
   }
 
   /** Kept games with an unlock since `start` (Unix seconds): [{ appid, data }] (see catchUpGains). */
@@ -5652,24 +5769,39 @@ const INCLUDED = {
   rowsRead: 25_000_000_000,      // Durable Object SQLite rows read
   rowsWritten: 50_000_000,       // Durable Object SQLite rows written
 };
-// Where the guard may go past that: another million of these costs about $0.15, no reason to switch Cheevio off. So at
-// most about $1.35 a cycle.
-const GUARD_ALLOWED = { ...INCLUDED, objectRequests: 10_000_000 };
-const GUARD_SHARE = 0.9;         // switch off at 90% of any of them: room for the 15 minutes between checks
+// What each million past that costs, in dollars. A million begun is billed whole (pricing, 2027-01-02), so the first
+// GB-second too many costs $12.50.
+const MILLION_COSTS = { requests: 0.3, cpuMs: 0.02, objectRequests: 0.15, objectGbSeconds: 12.5, rowsRead: 0.001, rowsWritten: 1 };
+const EXTRA_MAX = 1.5;           // dollars past the plan the guard allows a cycle: the owner pays 2 euros at most, tax included
+const GUARD_SHARE = 0.9;         // it counts the usage as if this were 90% of it: room for the 15 minutes between checks
 const GUARD_SCRIPT = "cheevio";  // this Worker's name (wrangler.toml)
 
-/** Check this cycle's usage: switch the Worker off past GUARD_SHARE, back on in a new cycle. */
+/** What `usage` costs past the plan, in dollars: { extra: { name: dollars } (those over), total }. */
+function extraCost(usage) {
+  const extra = {};
+  for (const [name, included] of Object.entries(INCLUDED)) {
+    const over = (usage[name] ?? 0) - included;
+    if (over > 0) extra[name] = Math.ceil(over / 1e6) * MILLION_COSTS[name];
+  }
+  return { extra, total: Math.round(Object.values(extra).reduce((sum, cost) => sum + cost, 0) * 1000) / 1000 };
+}
+
+/** Whether the bill is about to go past EXTRA_MAX: the usage's cost with GUARD_SHARE's room on top. */
+const overBudget = (usage) => extraCost(Object.fromEntries(Object.entries(usage).map(([name, n]) => [name, n / GUARD_SHARE]))).total > EXTRA_MAX;
+
+/** Check this cycle's usage: switch the Worker off before it costs more than EXTRA_MAX extra, back on in a new cycle. */
 async function guardSpending(env) {
   if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID) return;   // not set up
   const cycle = cycleStart(env.BILLING_DAY);
   const usage = await accountUsage(env, cycle);
-  const over = overIncluded(usage);
+  const over = overBudget(usage);
   const off = (await board(env, (it) => it.guardOff())) ?? "";
-  if (over.length && !off) {
+  // (Off already, yet reachable: a deploy switched it on again. Off once more, else nothing would hold the costs.)
+  if (over && (!off || await isReachable(env))) {
     await setReachable(env, false);
     await board(env, (it) => it.setGuardOff(cycle.toISOString()));
-    trouble("spending guard: switched off, near the included", over.join(", "), JSON.stringify(usage));
-  } else if (!over.length && off) {
+    trouble("spending guard: switched off, the extra costs near", `$${EXTRA_MAX}`, JSON.stringify(usage));
+  } else if (!over && off) {
     // Only what the guard itself switched off, and (usage only grows within a cycle) in a new cycle.
     await setReachable(env, true);
     await board(env, (it) => it.setGuardOff(""));
@@ -5718,16 +5850,13 @@ async function guardReport(env, cors, owner) {
     return reply({
       steam, preload,
       cycleStart: cycle.toISOString(), usage, included: INCLUDED, share: GUARD_SHARE,
-      over: overIncluded(usage), off: (await board(env, (it) => it.guardOff())) ?? "",
+      ...extraCost(usage), extraMax: EXTRA_MAX, off: (await board(env, (it) => it.guardOff())) ?? "",
       reachable: await isReachable(env),   // whether the workers.dev address is on (and the token can see it)
     }, 200, { ...cors, "Cache-Control": "no-store" });
   } catch (error) {
     return reply({ steam, preload, error: String(error.message ?? error) }, 502, cors);
   }
 }
-
-/** The included amounts `usage` has reached GUARD_SHARE of. */
-const overIncluded = (usage) => Object.keys(GUARD_ALLOWED).filter((name) => usage[name] >= GUARD_ALLOWED[name] * GUARD_SHARE);
 
 /** When the current billing cycle began: the last BILLING_DAY (1–28; else the 1st) at midnight UTC. */
 function cycleStart(billingDay) {

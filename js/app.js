@@ -8125,13 +8125,13 @@
     // Around Cheevio
     if (answer.challenge?.name) {
       around.push(liveRow({ to: { board: "", among: "challenge" }, icon: liveEmoji(answer.challenge.emblem ?? "📈"),
-        label: "This week's challenge", main: answer.challenge.name, meta: `Ends in ${shortUntil(answer.challenge.end)} · any game counts` }));
+        label: "This week's challenge", main: answer.challenge.name, meta: `Ends in ${shortUntil(answer.challenge.end)}${answer.challenge.name === "Lucky three" ? "" : " · any game counts"}` }));
     }
     if (facts.winner?.steamid) {
       const { steamid, name, points, challenge } = facts.winner;
       const unit = challenge?.unit?.[points === 1 ? 0 : 1] ?? "points";
       around.push(liveRow({ to: { u: steamid }, icon: liveEmoji("🥇"), label: "Latest challenge winner", main: name,
-        meta: `${challenge?.name ?? "Weekly challenge"} · ${challenge?.plus ? "+" : ""}${format.number(points)} ${unit}` }));
+        meta: `${challenge?.name ?? "Weekly challenge"} · ${challenge?.plus ? "+" : ""}${format.number(points)}${unit.startsWith("%") ? "" : " "}${unit}` }));
     }
     const pulseRow = liveRow({ icon: make("span", "live-big"), label: "Hunting right now", main: "", meta: " " });
     pulseRow.dataset.liveOnline = "";
@@ -9236,16 +9236,16 @@
       const [guard, run] = await Promise.all([costs, deploy]);
       const steam = guard?.steam;
       steamTile.replaceWith(adminTile("Steam calls", steam ? format.number(steam.calls ?? 0) : "?", steam?.limit ? { used: (steam.calls ?? 0) / steam.limit } : {}));
-      const used = guard?.usage && guard?.included ? Math.max(...Object.keys(guard.included).map((key) => (guard.usage[key] ?? 0) / guard.included[key])) : null;
+      const used = guard?.extraMax ? guard.total / guard.extraMax : null;   // (of the extra the guard allows)
       costTile.replaceWith(used === null ? adminTile("Costs this month", "?", { note: "Couldn't ask Cloudflare" })
-        : adminTile("Costs this month", used < 1 ? "In the plan" : "Over the plan", { used }));
+        : adminTile("Costs this month", guard.total ? `${dollars(guard.total)} extra` : "In the plan", { used, note: `of ${dollars(guard.extraMax)} extra at most` }));
       const ok = run?.status === "completed" && run.conclusion === "success";
       const failed = run?.status === "completed" && !ok;
       const tile = adminTile("Last deploy", !run?.id ? "?" : ok ? "Worked" : failed ? "Failed" : "Running", run?.id ? { note: format.ago(Math.floor(Date.parse(run.started) / 1000)) } : {});
       if (run?.id) tile.querySelector(".admin-tile-value").classList.add(`admin-deploy--${ok ? "ok" : failed ? "failed" : "running"}`);
       deployTile.replaceWith(tile);
       if (failed) line(waiting, "The last deploy failed", "The site still shows the version from before it.", { admin: "site" }, true);
-      if (used >= 0.7) line(waiting, "Costs are getting close to the plan's limit", `${Math.round(used * 100)}% used`, { admin: "steam" }, true);
+      if (used >= 0.7) line(waiting, "Costs are getting close to your limit", `${dollars(guard.total)} extra of ${dollars(guard.extraMax)}`, { admin: "steam" }, true);
       drawCalm();
     };
     const comingPart = make("div");
@@ -9782,13 +9782,15 @@
   }
 
   // --- Steam & costs: the /guard report, readable --------------------------------------------------------------
-  /** A stat tile: a label, the number, and (with a limit) a meter of how much of it is used, with a word for its state. */
-  function adminTile(label, value, { used = null, note = "" } = {}) {
+  /** An amount of dollars: "$0.15", a tiny one "under $0.01". */
+  const dollars = (amount) => (amount > 0 && amount < 0.01 ? "under $0.01" : `$${amount.toFixed(2)}`);
+  /** A stat tile: a label, the number, and (with a limit) a meter of how much of it is used, with a word for its state (`extra`: what it costs past the limit, in dollars). */
+  function adminTile(label, value, { used = null, note = "", extra = null } = {}) {
     const tile = make("div", "admin-tile");
     tile.append(make("span", "admin-tile-label", label), make("strong", "admin-tile-value", value));
     if (used !== null && Number.isFinite(used)) {
       const share = Math.max(0, Math.min(1, used));
-      const level = share >= 0.9 ? "high" : share >= 0.7 ? "warn" : "ok";
+      const level = extra !== null ? "warn" : share >= 0.9 ? "high" : share >= 0.7 ? "warn" : "ok";
       const meter = make("div", `admin-meter admin-meter--${level}`);
       meter.setAttribute("role", "meter");
       meter.setAttribute("aria-valuemin", "0");
@@ -9798,7 +9800,7 @@
       const fill = make("span", "admin-meter-fill");
       fill.style.width = `${share * 100}%`;
       meter.appendChild(fill);
-      tile.append(meter, make("span", "admin-tile-note", `${Math.round(share * 100)}% used${level === "high" ? " · near the limit" : level === "warn" ? " · getting close" : ""}`));
+      tile.append(meter, make("span", "admin-tile-note", extra !== null ? `${dollars(extra)} extra` : `${Math.round(share * 100)}% used${level === "high" ? " · near the limit" : level === "warn" ? " · getting close" : ""}`));
     }
     if (note) tile.appendChild(make("span", "admin-tile-note", note));
     return tile;
@@ -9885,13 +9887,14 @@
         parts.push(make("h3", "admin-sub", "Cloudflare this month"));
         if (report.usage && report.included) {
           const cost = make("div", "admin-tiles");
+          if (report.extraMax) cost.appendChild(adminTile("Extra this month", dollars(report.total), { used: report.total / report.extraMax, note: `of ${dollars(report.extraMax)} at most` }));
           for (const [key, label] of Object.entries(USAGE)) {
             const used = Number(report.usage[key]) || 0;
             const included = Number(report.included[key]) || 0;
-            cost.appendChild(adminTile(label, format.number(Math.round(used)), { used: included ? used / included : null, note: `of ${format.number(included)} included` }));
+            cost.appendChild(adminTile(label, format.number(Math.round(used)), { used: included ? used / included : null, note: `of ${format.number(included)} included`, extra: report.extra?.[key] ?? null }));
           }
           parts.push(cost, make("p", "vip-panel-text", `${report.off ? "The spending guard switched the helper off this cycle." : "The spending guard hasn't switched anything off."} `
-            + `It switches off at ${Math.round((report.share ?? 0.9) * 100)}% of any of these, but for Durable Object requests: those at 9,000,000, as an extra million costs about $0.15. Cycle from ${report.cycleStart ? format.date(Math.floor(Date.parse(report.cycleStart) / 1000)) : "?"}.`));
+            + `It switches the helper off just before the extra would pass ${dollars(report.extraMax ?? 0)}. Cloudflare bills every million begun, before tax. One GB-s over the plan already costs $12.50, so that one never goes over. Cycle from ${report.cycleStart ? format.date(Math.floor(Date.parse(report.cycleStart) / 1000)) : "?"}.`));
         } else {
           parts.push(make("p", "vip-panel-text", typeof report.spending === "string" ? report.spending : report.error || "Not available."));
         }
@@ -12050,7 +12053,7 @@
     section("On Cheevio's helper (a Cloudflare Worker)",
       "Steam's answers, so Steam isn't asked again: a profile for a few minutes to a day, each player's achievements for up to 30 days.",
       "The scoreboard: every public profile looked up on Cheevio gets a place, with its Steam ID, name, avatar, level, the country shown on Steam, and its Hunt Score over time.",
-      "For the weekly challenge: what you unlocked each week, for 8 weeks. In a \"Most hours\" week also how long you had played each game when it began, for two weeks.",
+      "For the weekly challenge: what you unlocked each week, for 8 weeks. In a \"Most hours\" week also how long you had played each game when it began, for two weeks. In a \"Team week\" your team, in a \"Lucky three\" week the three games drawn for you.",
       "Your connection's IP address (on IPv6, its /64 network), to count requests and new profiles for the daily limits. Forgotten at midnight UTC.",
       "Who used Cheevio's daily share of Steam calls, and for which profiles: your account's name when you're signed in, otherwise a code made from that address. Only Cheevio's owner sees it. Deleted after midnight UTC.",
       "Wrong passwords or recovery codes tried for an account, counted by that same address, so a guesser elsewhere can't lock you out. Forgotten after a day.",
@@ -19298,17 +19301,47 @@
   const makeRankedBy = () => make("span", "board-ranked-by", ", ranked by Hunt Score");
 
   /** The title for the friends or group board: the trophy, "Scoreboard", and whose board it is
-   *  (`emblem`: the weekly challenge's own, this week's). */
-  function makeBoardHeading(among, players, emblem) {
+   *  (`challenge`: this week's, its id). */
+  function makeBoardHeading(among, players, challenge) {
     const heading = makeBoardTitle("", [], null);
     const where = heading.querySelector(".board-where");
-    where.replaceChildren(make("span", "board-where-globe", emblem ?? { friends: "👥", group: "🛡️", challenge: "📈" }[among]),
+    where.replaceChildren(makeBoardIcon("board-where-icon", challenge ?? among),
       make("span", "board-where-name", BOARD_CIRCLES[among]));
     if (players) where.append(` · ${counted(players, "hunter")}`);
     if (players && among !== "challenge") where.appendChild(makeRankedBy());
     const row = make("div", "board-title-row");
     row.appendChild(heading);
     return row;
+  }
+
+  // The scoreboard's line icons: where you are, each weekly challenge (by its id in the Worker's CHALLENGES), and its cards'.
+  const BOARD_ICONS = {
+    global: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.4 3.8 5.2 3.8 8.5s-1.3 6.1-3.8 8.5c-2.5-2.4-3.8-5.2-3.8-8.5s1.3-6.1 3.8-8.5"/>',
+    friends: '<circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 6.5a3 3 0 0 1 0 5.5M17.5 14.5a5.5 5.5 0 0 1 3.5 4.5"/>',
+    group: '<path d="M12 3.2l7.5 2.9v5.4c0 4.5-3 7.7-7.5 9.3-4.5-1.6-7.5-4.8-7.5-9.3V6.1Z"/>',
+    gains: '<path d="M3.5 17l6-6 4 4 7-7.5M15.5 7.5h5v5"/>',
+    unlocks: '<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 7.7-1.4M12 14.8v2"/>',
+    variety: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.7 8.7h.01M15.3 8.7h.01M12 12h.01M8.7 15.3h.01M15.3 15.3h.01" stroke-width="2.6"/>',
+    perfects: '<path d="M12 4l2.5 5.2 5.7.7-4.2 3.9 1.1 5.7L12 16.7l-5.1 2.8L8 13.8 3.8 9.9l5.7-.7Z"/>',
+    rare: '<path d="M7 4.5h10l4 5.2L12 20 3 9.7ZM3 9.7h18M12 20 8.5 9.7 12 4.5l3.5 5.2Z"/>',
+    deep: '<path d="M12 3v9M8.5 8.7 12 12.2l3.5-3.5M3 16c1.5 0 1.5 1.1 3 1.1S7.5 16 9 16s1.5 1.1 3 1.1 1.5-1.1 3-1.1 1.5 1.1 3 1.1 1.5-1.1 3-1.1M6 20.2c1.5 0 1.5-1.1 3-1.1s1.5 1.1 3 1.1 1.5-1.1 3-1.1 1.5 1.1 3 1.1"/>',
+    allin: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.3"/><path d="M12 12h.01" stroke-width="2.8"/>',
+    day: '<path d="M13.2 3 5 13.4h5.9L10 21l8.6-10.6h-6Z"/>',
+    old: '<path d="M6 21V4M6 5c4-2 8 2 12 0v8.5c-4 2-8-2-12 0"/>',
+    duel: '<path d="M4 4l11.5 11.5M20 4 8.5 15.5M12.5 18.5l6-6M5.5 12.5l6 6M16 16l4 4M8 16l-4 4"/>',
+    hours: '<circle cx="12" cy="13.5" r="7.3"/><path d="M12 9.8v3.9l2.4 1.8M9.6 3h4.8M12 3v3.2"/>',
+    team: '<circle cx="7.5" cy="9" r="2.8"/><circle cx="16.5" cy="9" r="2.8"/><path d="M2.5 18.5a5 5 0 0 1 9.5-2 5 5 0 0 1 9.5 2"/>',
+    self: '<circle cx="9" cy="8" r="3.4"/><path d="M3 19.5a6 6 0 0 1 12 0M19 15V6M16 9l3-3 3 3"/>',
+    lucky: '<circle cx="8.9" cy="7" r="3.1"/><circle cx="15.1" cy="7" r="3.1"/><circle cx="8.9" cy="13.2" r="3.1"/><circle cx="15.1" cy="13.2" r="3.1"/><path d="M12 10.1c0 4.6 1 8 3.6 10.9"/>',
+    flame: '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2Z"/>',
+    frost: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.6 4.4 12 6.8l2.4-2.4M9.6 19.6l2.4-2.4 2.4 2.4"/>',
+    usual: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  };
+  /** One of BOARD_ICONS (one it doesn't know, a newer Worker's: the rising line). */
+  function makeBoardIcon(className, name) {
+    const icon = make("span", `board-icon ${className}`);
+    icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${BOARD_ICONS[name] ?? BOARD_ICONS.gains}</svg>`;   // our own SVG
+    return icon;
   }
 
   /** "1st", "2nd", "3rd", "4th", "11th", "22nd". */
@@ -19354,20 +19387,20 @@
     const challenge = data.challenge ?? gains;
     const valueOf = (entry) => Number(entry?.value ?? entry?.points) || 0;
     const shown = (kind, value) => `${kind.plus || (kind.id === "duel" && value > 0) ? "+" : ""}${format.number(value)}`;
-    const units = (kind, value) => `${shown(kind, value)} ${value === 1 ? kind.unit[0] : kind.unit[1]}`;
+    const units = (kind, value) => `${shown(kind, value)}${kind.unit[1].startsWith("%") ? "" : " "}${value === 1 ? kind.unit[0] : kind.unit[1]}`;
     const intro = make("header", "board-intro");
-    intro.append(makeBoardHeading("challenge", players.length, challenge.emblem), tabs);
+    intro.append(makeBoardHeading("challenge", players.length, challenge.id), tabs);
 
     const card = make("div", `challenge-game challenge-game--${challenge.id}`);
     const text = make("div", "challenge-text");
     text.append(make("p", "challenge-kicker", "This week's challenge · Steam group members"),
       make("p", "challenge-name", challenge.name),
-      make("p", "challenge-meta", `Any game counts · a new challenge in ${timeUntil(data.week.end)}`));
-    card.append(make("span", "challenge-emblem", challenge.emblem), text);
+      make("p", "challenge-meta", `${challenge.id === "lucky" ? "Only your three games count" : "Any game counts"} · a new challenge in ${timeUntil(data.week.end)}`));
+    card.append(makeBoardIcon("challenge-emblem", challenge.id), text);
     intro.appendChild(card);
 
     const about = make("p", "board-about");
-    about.append(`Play whatever you like this week (Monday to Sunday, UTC): ${challenge.rule}. Every Monday brings a new challenge, `,
+    about.append(`${challenge.id === "lucky" ? "Play your three games" : "Play whatever you like"} this week (Monday to Sunday, UTC): ${challenge.rule}. Every Monday brings a new challenge, `,
       "picked at random. Open to members of ",
       makeLink("", GROUP_URL, "Cheevio's Steam group"), ": your unlocks count whenever you open your profile on Cheevio.");
     intro.appendChild(about);
@@ -19375,7 +19408,7 @@
     if (last?.players?.length) {
       const winners = make("p", "challenge-last");
       const lastKind = last.challenge ?? gains;
-      winners.append(`Last week, ${lastKind.emblem} ${lastKind.name}: `);
+      winners.append(`Last week, ${lastKind.name}: `);
       last.players.forEach((entry, i) => {
         if (i) winners.append(" · ");
         const link = makeNavLink("", { u: entry.steamid });
@@ -19396,28 +19429,42 @@
     const duel = challenge.id === "duel";
     const rivalOf = (entry) => (entry.rival ? entry.rival.name || "A hidden hunter" : "Waiting");
     if (duel) extra.splice(0, 2, ["Rival", rivalOf], ["Points", (entry) => entry.points]);
+    const teams = challenge.id === "team" && data.teams;
+    const teamOf = (entry) => (TEAMS[entry.team] ? `Team ${TEAMS[entry.team].name}` : "No team yet");
+    if (teams) extra.splice(0, 2, ["Team", teamOf], ["Unlocks", (entry) => entry.unlocks]);
+    const self = challenge.id === "self";
+    if (self) extra.splice(0, 2, ["Usual week", (entry) => entry.usual ?? "New here"], ["Points", (entry) => entry.points]);
+    const lucky = challenge.id === "lucky";
+    const hitsOf = (entry) => (entry.hits == null ? "Not drawn yet" : `${entry.hits} of 3`);
+    if (lucky) extra.splice(0, 2, ["", () => null], ["Lucky games", hitsOf]);
+    const percent = (value) => `${format.number(value)}%`;
     const kind = {
       heads: [...extra.map(([head]) => head), challenge.label],
       value: valueOf,
-      cells: (entry) => [...extra.map(([, of]) => (of(entry) == null ? "" : typeof of(entry) === "string" ? of(entry) : format.number(of(entry)))), shown(challenge, valueOf(entry))],
-      small: (entry) => (duel ? `vs ${rivalOf(entry)}` : `${counted(entry.unlocks, "unlock")} in ${counted(entry.games, "game")}`),
+      cells: (entry) => [...extra.map(([, of]) => (of(entry) == null ? "" : typeof of(entry) === "string" ? of(entry) : format.number(of(entry)))), self ? (entry.usual == null ? "–" : percent(valueOf(entry))) : shown(challenge, valueOf(entry))],
+      small: (entry) => (duel ? `vs ${rivalOf(entry)}` : teams ? teamOf(entry) : self ? (entry.usual == null ? "New here" : `usually ${counted(entry.usual, "point")}`)
+        : lucky ? (entry.hits == null ? hitsOf(entry) : `${hitsOf(entry)} lucky games`) : `${counted(entry.unlocks, "unlock")} in ${counted(entry.games, "game")}`),
       mine: (value) => units(challenge, value),
-      gap: (value) => counted(value, ...challenge.unit),
+      gap: (value) => (self ? percent(value) : counted(value, ...challenge.unit)),
     };
     const board = makeBoard(players, kind, mine?.steamid);
+    if (teams) intro.appendChild(makeTeams(teams, players[index]));
+    if (lucky && me?.member) intro.appendChild(makeLucky(me.lucky, mine.steamid));
     if (index >= 0) {
       if (duel) intro.appendChild(makeDuel(players[index]));
-      intro.appendChild(makeMyPlace(board, kind, { ...players[index], rank: index + 1 }, players[index - 1], players[index + 1]));
+      if (self) intro.appendChild(makeUsual(players[index]));
+      // (Not in a team week: the team's points decide, not your own place.)
+      if (!teams) intro.appendChild(makeMyPlace(board, kind, { ...players[index], rank: index + 1 }, players[index - 1], players[index + 1]));
     } else if (me && !me.member && valueOf(me) > 0) {
       // Not in the group, but gaining: where they'd stand among the members. The pull to join.
       const place = players.filter((entry) => valueOf(entry) > valueOf(me)).length + 1;
       const nudge = make("div", "challenge-nudge");
       const text = make("div", "challenge-nudge-text");
-      text.append(make("p", "challenge-nudge-title", `You'd be ${ordinal(place)} this week.`),
+      text.append(make("p", "challenge-nudge-title", teams ? "A team could use you this week." : `You'd be ${ordinal(place)} this week.`),
         make("p", "challenge-nudge-meta", `${challenge.label}: ${units(challenge, valueOf(me))}, from ${format.number(me.unlocks)} `
           + `${me.unlocks === 1 ? "unlock" : "unlocks"} in ${format.number(me.games)} ${me.games === 1 ? "game" : "games"}. `
           + "Join Cheevio's Steam group to enter, and to win the crown and rosettes."));
-      nudge.append(make("span", "challenge-nudge-place", `#${format.number(place)}`), text,
+      nudge.append(teams ? makeBoardIcon("challenge-nudge-place", "team") : make("span", "challenge-nudge-place", `#${format.number(place)}`), text,
         makeLink("button button--primary", GROUP_URL, "Join the group"));
       intro.appendChild(nudge);
     } else {
@@ -19432,6 +19479,60 @@
     tabs.scrollLeft = tabs.scrollWidth;   // (phones: the tabs are one row that scrolls, this one is the last)
   }
 
+  const TEAMS = [{ name: "Flame", icon: "flame" }, { name: "Frost", icon: "frost" }];   // (the Worker's teams 0 and 1)
+  /** A half of a card of two (the CSS of .duel): a picture, a name, a number. */
+  function makeSide(icon, name, number, extra = "") {
+    const half = make("div", `duel-side${extra}`);
+    half.append(makeBoardIcon(`duel-emblem duel-emblem--${icon}`, icon), make("span", "duel-name", name), make("span", "duel-points", number));
+    return half;
+  }
+
+  /** "Team week": both teams' points, who's ahead, and which one is yours (`me`: your row, if you have one). */
+  function makeTeams(teams, me) {
+    const box = make("div", "duel");
+    const side = (i) => {
+      const half = makeSide(TEAMS[i].icon, `Team ${TEAMS[i].name}`, format.number(teams[i].points), me?.team === i ? " duel-side--mine" : "");
+      half.appendChild(make("span", "duel-lead", counted(teams[i].hunters, "hunter")));
+      return half;
+    };
+    const lead = teams[0].points - teams[1].points;
+    const middle = make("div", "duel-middle");
+    middle.append(makeBoardIcon("duel-swords", "team"), make("span", "duel-lead", !lead ? "Even" : `${TEAMS[lead > 0 ? 0 : 1].name} leads by ${format.number(Math.abs(lead))}`));
+    box.append(side(0), middle, side(1));
+    if (TEAMS[me?.team]) box.appendChild(make("p", "duel-note", `You're in Team ${TEAMS[me.team].name}. You brought ${counted(me.points, "point")}.`));
+    return box;
+  }
+
+  /** "Beat yourself": your usual week against this one. */
+  function makeUsual(me) {
+    const box = make("div", "duel");
+    const middle = make("div", "duel-middle");
+    middle.append(makeBoardIcon("duel-swords", "self"), make("span", "duel-lead", me.usual == null ? "Not yet" : `${format.number(me.value)}% of usual`));
+    box.append(makeSide("usual", "Your usual week", me.usual == null ? "–" : format.number(me.usual)), middle, makeSide("gains", "This week", format.number(me.points)));
+    if (me.usual == null) box.appendChild(make("p", "duel-note", "You need two earlier weeks with unlocks on Cheevio. This one counts as one of them."));
+    return box;
+  }
+
+  /** "Lucky three": your games and what you gained in each; not drawn yet: the way to get them. */
+  function makeLucky(games, steamid) {
+    const box = make("div", "lucky");
+    if (!games?.length) {
+      box.classList.add("lucky--none");
+      const open = makeNavLink("button button--primary", { u: steamid });
+      open.textContent = "Open my profile";
+      box.append(make("p", "duel-note", "Open your profile and Cheevio draws your three games. Then come back here."), open);
+      return box;
+    }
+    for (const { appid, name, points, unlocks } of games) {
+      const game = makeNavLink(`lucky-game${unlocks ? " lucky-game--on" : ""}`, { u: steamid, app: appid });
+      const text = make("span", "lucky-text");
+      text.append(make("span", "lucky-name", name), make("span", "lucky-points", unlocks ? `+${counted(points, "point")} · ${counted(unlocks, "unlock")}` : "Nothing yet"));
+      game.append(makeArt("lucky-art", appid), text);
+      box.appendChild(game);
+    }
+    return box;
+  }
+
   /** "Duel week": you against your rival, the points of both and who's ahead (no rival yet: that one's coming). */
   function makeDuel(me) {
     const box = make("div", "duel");
@@ -19444,7 +19545,7 @@
     };
     const lead = rival ? me.points - rival.points : 0;
     const middle = make("div", "duel-middle");
-    middle.append(make("span", "duel-swords", "⚔️"), make("span", "duel-lead", !rival ? "Waiting" : !lead ? "Even" : `${counted(Math.abs(lead), "point")} ${lead > 0 ? "ahead" : "behind"}`));
+    middle.append(makeBoardIcon("duel-swords", "duel"), make("span", "duel-lead", !rival ? "Waiting" : !lead ? "Even" : `${counted(Math.abs(lead), "point")} ${lead > 0 ? "ahead" : "behind"}`));
     box.append(side(me, me.name || "You"), middle, side(rival, rival ? rival.name || "A hidden hunter" : "Your rival"));
     if (!rival) box.appendChild(make("p", "duel-note", "You get a rival as soon as another hunter unlocks something."));
     return box;
@@ -19463,7 +19564,7 @@
     const where = make("p", "board-where");
     const flag = country ? makeFlag(country, "board-where-flag") : null;
     if (flag) { flag.alt = ""; flag.removeAttribute("title"); where.appendChild(flag); }
-    if (!country) where.appendChild(make("span", "board-where-globe", "🌍"));
+    if (!country) where.appendChild(makeBoardIcon("board-where-icon", "global"));
     where.appendChild(make("span", "board-where-name", country ? countryName(country) : "Global"));
     const players = country ? (countries ?? []).find((entry) => entry.code === country)?.players : total;
     if (players) {
@@ -19489,7 +19590,7 @@
     button.setAttribute("aria-expanded", "false");
     button.setAttribute("aria-controls", "board-country-list");
     const label = (code) => {
-      const flag = code ? makeFlag(code) : make("span", "board-country-globe", "🌍");
+      const flag = code ? makeFlag(code) : makeBoardIcon("board-country-globe", "global");
       if (flag) flag.removeAttribute("title");
       return [flag, make("span", "board-country-name", code ? countryName(code) : "Global")];
     };
@@ -19705,10 +19806,10 @@
     more.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); open(true); });
   }
 
-  /** A row's tags, calmer: the country, one flair (the champion's first) and "You"; the rest behind "+3" (never behind "+1"). */
+  /** A row's tags, calmer: the country, the level (always), one flair (the champion's first) and "You"; the rest behind "+3" (never behind "+1"). */
   function calmTags(pills) {
     const main = pills.querySelector(".flair--champion") ?? pills.querySelector(".flair");
-    const rest = [...pills.children].filter((tag) => tag !== main && !tag.matches(".country-badge, .board-you"));
+    const rest = [...pills.children].filter((tag) => tag !== main && !tag.matches(".country-badge, .level-badge, .board-you"));
     if (rest.length < 2) return;
     for (const tag of rest) tag.classList.add("board-extra");
     const more = make("span", "board-more", `+${rest.length}`);
