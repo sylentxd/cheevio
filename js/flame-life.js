@@ -733,7 +733,6 @@
       box.classList.toggle("loading-flame--tapping", i === 1);
       aside.textContent = text;
       if (!i) tell("wait");
-      if (i === steps.length - 1) tell("waited");
     }
   }
 
@@ -741,8 +740,6 @@
 
   const DROPS = [[2905, -430], [3270, -430], [2935, -330], [3245, -330], [2880, -250], [3290, -250]];
   const NERVES = [[6, "shy", 6], [3, "awake", 3], [1, "awake", 1], [0, "awake", 0]];   // [from this streak, face, drops]
-
-  const FAINTS_FROM = 10;   // Lights Out: a lost streak of this many
 
   /** It watches along, some of the times: { box, streak(n), lost() }, or null. */
   function nerves() {
@@ -759,7 +756,6 @@
       box,
       streak(count) {
         run = count;
-        if (run >= NERVES[0][0]) tell("sweat");
         const now = NERVES.find(([from]) => count >= from);
         if (now === drawn) return;
         fell?.cancel();
@@ -770,7 +766,6 @@
       },
       lost() {
         drawn = null;
-        if (run >= FAINTS_FROM) setTimeout(tell, 1600, "faint");   // (once it's down)
         body.className = "nerves-flame";
         body.innerHTML = flame("lost");   // our own SVG
         fell = body.animate([{ transform: "none" }, { transform: "rotate(-9deg)", offset: 0.3 }, { transform: "rotate(84deg)", offset: 0.75, easing: "ease-in" }, { transform: "rotate(78deg)", offset: 0.87 }, { transform: "rotate(84deg)" }],

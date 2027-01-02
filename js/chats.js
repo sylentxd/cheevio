@@ -41,24 +41,42 @@
     box.append(...people.slice(0, 2).map((person) => face({ ...person, online: null })));
     return box;
   };
+  // Comedy Gold: the reactions that are a laugh (ids as in js/app.js: COMMENT_EMOJIS).
+  const LAUGHS = new Set(["laugh", "skull", "🤣", "😅", "😜", "🤡", ...["laugh", "lol", "tongue", "dead", "skull", "clown", "kappa"].map((name) => `own-${name}`)]);
   /** The cheevos this chat shows you've earned (js/app.js: "Chats"). */
   function earned(room) {
     const ids = [], me = myHunter(), DAY = 86400, LONG = 200;   // (LONG: a very long message)
     if (room.group && room.people.length >= GROUP_FRIENDS) ids.push("avengers-assemble");
     let before = null;   // the message before this one
+    // Crickets: yours in a group, without an answer or a reaction a whole day later.
+    const crickets = (at) => { if (room.group && room.people.length && before?.mine && !["plan", "gone"].includes(before.kind) && !before.reactions && at - before.at >= DAY) ids.push("crickets"); };
     for (const message of room.messages) {
       const { mine, kind = "", data, text = "" } = message;
       if (mine && kind === "start" && room.group) ids.push("group-chat");
       if (!["", "game", "ach", "plan", "gone"].includes(kind)) continue;   // (what someone did, not wrote)
+      crickets(message.at);
       if (mine && kind !== "gone") {
         ids.push("you-there");
         if (kind === "plan" && !data.off && message.in.some((name) => name !== me)) ids.push("its-a-date");
         if (kind === "ach" && message.progress?.some(({ name, has }) => name === me && has) && message.progress.some(({ name, has }) => name !== me && !has)) ids.push("show-and-tell");
+        const laughed = (message.reactions ?? []).filter(({ emoji }) => LAUGHS.has(emoji)).flatMap(({ names }) => names).filter((name) => name !== me);
+        if (room.group && new Set(laughed).size >= 3) ids.push("comedy-gold");
+        // (A plan gets its answers in the plan, so it isn't waiting for one.)
+        if (!room.group && before?.mine && !["plan", "gone"].includes(before.kind) && message.at - before.at >= DAY) ids.push("gentle-reminder");
         if (before && message.at - before.at >= 14 * DAY) ids.push("long-time-no-see");
+        // (Keys held down to walk: "wwww", "wwwaad", "wasd"; not a word like "dada".)
+        if (!kind && /^(?=.*(www|wasd))[wasd]{4,}$/i.test(text.trim())) ids.push("wasd");
+        if (!kind && /^[?？]+$/.test(text.trim())) ids.push("question-mark");
+        // (20 letters or more, and not one small one.)
+        if (!kind && (text.match(/\p{Lu}/gu) ?? []).length >= 20 && !/\p{Ll}/u.test(text.replace(/:[a-z0-9]+:/g, ""))) ids.push("yelling");
+        // ("*you're" or "you're*", after a message of yours; "*waves*" isn't one.)
+        if (!kind && before?.mine && !before.kind && /^(\*\p{L}[\p{L}'’ ]{0,30}|\p{L}[\p{L}'’ ]{0,30}\*)$/u.test(text.trim())) ids.push("grammar-police");
+        if (!room.group && !kind && /^we need to talk[.!…]*$/i.test(text.trim())) ids.push("need-to-talk");
         if (/^k[.!]?$/i.test(text.trim()) && before && !before.mine && !before.kind && before.text.length >= LONG) ids.push("one-letter");
       }
       before = message;
     }
+    crickets(Date.now() / 1000);
     return new Set(ids);
   }
   /** A help chat's picture: the game, with their face in the corner. */

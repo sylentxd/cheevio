@@ -584,17 +584,18 @@ const plainCode = (code) => String(code ?? "").toUpperCase().replace(/[^0-9A-Z]/
 // The cheevos earned from the ♡ profile's Steam stats or its place on the boards: kept in step with
 // PROVEN_FEATS in js/app.js (the "Your Steam profile" group, and the board ones). See save().
 const PROVEN_FEATS = new Set(("perfectionist perfectionist-2 full-stack perfectionist-3 needle addict fresh-unlock weekend-warrior on-fire grand-collector "
-  + "saving-people over-9000 bay-harbor pure quality-time necromancer pile-of-shame bundle-victim window-shopper valve-time new-game-plus "
+  + "saving-people over-9000 bay-harbor quality-time necromancer pile-of-shame bundle-victim window-shopper new-game-plus "
   + "pixel-perfect early-bird instant-classic birthday-gift free-spirit castaway butterfly-effect glass-half-full im-back-baby friday-hunter "
   + "day-one frank-castle fight-club float-down-here speed-freak one-more-run absolute-cinema coin carl long-haul so-close baby-steps "
-  + "achievement-diet snowball speedrun zero-to-hero overkill balanced-diet night-shift insomniac jack-of-all-trades jack-of-all-trades-2 jack-of-all-trades-3 "
+  + "achievement-diet snowball speedrun zero-to-hero overkill not-quite-my-tempo balanced-diet night-shift insomniac jack-of-all-trades jack-of-all-trades-2 jack-of-all-trades-3 "
   + "commitment-issues tutorial-expert alpha-omega sequel-hunter mastered-remaster deja-vu all-year-round combo-breaker library-card "
   + "main-character two-weeks-notice free-trial trusted-dealer patient-gamer short-king simulation-theory big-spender biome-hopper "
   + "old-faithful second-chance for-the-plot franchise-fan moving-target "
-  + "peaceful-life five-more-minutes half-a-day nice-run welcome-back one-more-turn "
-  + "triple-digits honest-work year-of-my-life wrong-button no-thoughts "
+  + "peaceful-life five-more-minutes nice-run welcome-back one-more-turn "
+  + "triple-digits honest-work year-of-my-life wrong-button no-thoughts final-boss still-refundable six-seven you-died perfectly-balanced working-from-home pspspsps long-distance beast beta-tester smooth-operator farm-work pi "
   + "among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us squad-goals "
-  + "among-the-best very-best prime-asset champion podium group-effort aura-farming paul-allen").split(" "));
+  + "among-the-best very-best prime-asset champion podium group-effort aura-farming paul-allen "
+  + "fate-accepted iron-will window-shopping peer-pressure last-mile").split(" "));
 
 /**
  * How a name looks: lower case, capital I, small l, 1 and | as one letter, O and 0 as one, and - and _ left out.

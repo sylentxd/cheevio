@@ -13,11 +13,9 @@
     "rise-and-shine": "<g transform=\"translate(2.4 5) scale(.8)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\" fill=\"currentColor\" fill-opacity=\".3\"/><path d=\"M9.8 14.8v.8M14.2 14.8v.8\" stroke-width=\"2.4\"/></g><path d=\"M12 1.8v2M4.6 4.2l1.4 1.5M19.4 4.2L18 5.7M1.8 11h2M20.2 11h2\"/>",
     "handle-with-care": "<g transform=\"translate(4.2 -.6) scale(.65)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\" fill=\"currentColor\" fill-opacity=\".3\"/></g><path d=\"M2.5 16.5h3l3 1.8h4a1.5 1.5 0 0 1 0 3H9M13.8 19.4l5-2.6a1.5 1.5 0 0 1 1.6 2.5l-5.6 3.2H8l-2.5-1h-3\"/>",
     "old-flame": "<path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\"/><path d=\"M12 18.6s-2.9-1.6-2.9-3.5a1.4 1.4 0 0 1 2.9-.6 1.4 1.4 0 0 1 2.9.6c0 1.9-2.9 3.5-2.9 3.5z\" fill=\"currentColor\" stroke=\"none\"/>",
-    "slow-burn": "<path d=\"M5.5 2.5h13M5.5 21.5h13M7 2.5c0 5 3.8 6.5 3.8 9.500S7 16.500 7 21.500M17 2.5c0 5-3.800 6.500-3.800 9.500s3.800 4.500 3.800 9.500\"/><g transform=\"translate(7.6 12.6) scale(.37)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\" fill=\"currentColor\" stroke=\"none\"/></g><path d=\"M9.500 6h5\"/>",
     "fus-ro-dah": "<g transform=\"translate(8.500 1.500) rotate(24 8 12) scale(.8)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\" fill=\"currentColor\" fill-opacity=\".3\"/></g><path d=\"M2.500 8.500c1.300 2.300 1.300 4.700 0 7M5.500 6.500c2 3.600 2 7.400 0 11\"/>",
     "under-pressure": "<path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\"/><path d=\"M9.800 15v.8M14.200 15v.8\" stroke-width=\"2.200\"/><path d=\"M10.500 18.500c1-.8 2-.8 3 0\"/><path d=\"M4 5.500c1 1.400 1.500 2.100 1.500 2.900a1.500 1.500 0 0 1-3 0c0-.8.5-1.500 1.500-2.900zM20 3.500c1 1.400 1.500 2.100 1.500 2.900a1.500 1.500 0 0 1-3 0c0-.8.5-1.500 1.500-2.900z\" fill=\"currentColor\" stroke=\"none\"/>",
     "lights-out": "<g transform=\"translate(23.500 4.500) rotate(90) scale(.88)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\"/><path d=\"M8.800 13.800l1.800 1.800M10.600 13.800l-1.800 1.800M13.400 13.800l1.800 1.800M15.200 13.800l-1.800 1.800\"/></g><path d=\"M2.500 21.500h19\"/>",
-    "extinguished": "<path d=\"M8.500 21.500v-9h7v9M5.500 21.500h13M12 12.500V10\"/><path d=\"M12 7.500c-2-1.500 2-2.800 0-5M15.500 7c-1-.9 1-1.700 0-3\" opacity=\".7\"/>",
     "fireborn": "<g transform=\"translate(3 2.200) scale(.75)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\" fill=\"currentColor\" fill-opacity=\".3\"/></g><path d=\"M6.500 17.500C3 16.500 1.500 13 2 8c1.300 1.500 2.500 2.200 4 2.500M17.500 17.500c3.500-1 5-4.500 4.500-9.500-1.300 1.500-2.500 2.200-4 2.500M8 21.500h8\"/>",
     // A pet rock with a little face, on the ground: the friend of everyone with nothing to do (You Bored?).
     // Zero to Hero: a line climbing to a star. Hall of Fame: a message with a pin. Mixed Feelings: half happy, half sad.
@@ -48,8 +46,6 @@
     "dethroned": "<g transform=\"rotate(-18 12 12)\"><path d=\"M5 16L4 8l4 3 4-5 4 5 4-3-1 8z\"/></g><path d=\"M4 21h16\"/><path d=\"M19.5 4.5l1.5-1.5M20.5 8H22\"/>",
     "friday-13": "<rect x=\"4\" y=\"4\" width=\"16\" height=\"17\" rx=\"2\"/><path d=\"M4 8.5h16M8 2.5v3M16 2.5v3\"/><text x=\"12\" y=\"18.3\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"8\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">13</text>",
     "hello-there": "<path d=\"M4 5h12a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 16 14H9l-3.5 3v-3H4a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 4 5z\"/><path d=\"M6 9.5h.01M10 9.5h.01M14 9.5h.01\"/><path d=\"M20 15c1 1 1 3 0 4M21.5 12.5c2 2 2 6.5 0 8.5\"/>",
-    "speedy-delivery": "<rect x=\"9\" y=\"7\" width=\"12\" height=\"11\" rx=\"1.5\"/><path d=\"M9 11.5h12M15 7v4.5\"/><path d=\"M2 9h4.5M3 12.5h4.5M2 16h4.5\"/>",
-    "ghost-town": "<path d=\"M6 20V11a6 6 0 0 1 12 0v9l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5z\"/><path d=\"M10 11h.01M14 11h.01\"/>",
     "imposter": "<path d=\"M3.5 20.5h17l-1.8-4.5H5.3z\"/><path d=\"M7 16v-4h10v4\" fill=\"currentColor\" fill-opacity=\".3\"/><ellipse cx=\"12\" cy=\"12\" rx=\"5\" ry=\"1.9\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M12 3v2.5M6.2 5l1.4 1.8M17.8 5l-1.4 1.8\"/>",
     "im-back-baby": "<path d=\"M9 4h8v5a4 4 0 0 1-8 0z\"/><path d=\"M9 6H6.5c0 2.5 1.2 4 3 4.5M17 6h2.5c0 2.5-1.2 4-3 4.5M13 13v3M9.5 20h7M10.5 17h5\"/><path d=\"M2.5 13.5a5 5 0 0 0 4 5M2.5 13.5l-.8 2.2M2.5 13.5l2.2.6\"/>",
     "friday-hunter": "<rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15\" rx=\"2\"/><path d=\"M3.5 10h17M8 3v4M16 3v4\"/><circle cx=\"12\" cy=\"15\" r=\"2.6\"/><path d=\"M12 11.5v1.2M12 17.3v1.2M8.5 15h1.2M14.3 15h1.2\"/>",
@@ -58,20 +54,16 @@
     weekend: "<rect x=\"3\" y=\"5\" width=\"18\" height=\"15\" rx=\"2\"/><path d=\"M3 10h18M8 3v4M16 3v4\"/><path d=\"M6.5 13.5h.01M9.5 13.5h.01M12.5 13.5h.01M6.5 16.5h.01M9.5 16.5h.01M12.5 16.5h.01\"/><path d=\"M15.5 13l3.5 4M19 13l-3.5 4\"/>",
     gamepadheart: "<path d=\"M7 9h10a4 4 0 0 1 3.9 4.9l-.9 4a2.5 2.5 0 0 1-4.3 1.1L14 17h-4l-1.7 2a2.5 2.5 0 0 1-4.3-1.1l-.9-4A4 4 0 0 1 7 9z\"/><path d=\"M8 12v3M6.5 13.5h3\"/><path d=\"M16 14.6s-1.8-1-1.8-2.2a.9.9 0 0 1 1.8-.4.9.9 0 0 1 1.8.4c0 1.2-1.8 2.2-1.8 2.2z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M12 3v3M8.5 4l1 2M15.5 4l-1 2\"/>",
     bars: "<path d=\"M4 20h16\"/><rect x=\"5\" y=\"11\" width=\"4\" height=\"9\" rx=\"1\"/><rect x=\"10\" y=\"6\" width=\"4\" height=\"14\" rx=\"1\"/><rect x=\"15\" y=\"14\" width=\"4\" height=\"6\" rx=\"1\"/>",
-    book: "<path d=\"M4 5.5A1.5 1.5 0 0 1 5.5 4H11v15H5.5A1.5 1.5 0 0 0 4 20.5z\"/><path d=\"M20 5.5A1.5 1.5 0 0 0 18.5 4H13v15h5.5a1.5 1.5 0 0 1 1.5 1.5z\"/>",
     cake: "<path d=\"M4 20.5h16M5 20.5v-7a1.5 1.5 0 0 1 1.5-1.5h11a1.5 1.5 0 0 1 1.5 1.5v7\"/><path d=\"M5 15.5c2.3 1.5 4.7 1.5 7 0s4.7-1.5 7 0\"/><path d=\"M12 12V8.5M12 6.5c-.8-.8-.8-1.9 0-3 .8 1.1.8 2.2 0 3z\"/>",
     calendar: "<rect x=\"4\" y=\"5\" width=\"16\" height=\"15\" rx=\"2\"/><path d=\"M4 10h16M9 3v4M15 3v4\"/><path d=\"M8.5 14h.01M12 14h.01M15.5 14h.01M8.5 17h.01M12 17h.01\"/>",
     camera: "<path d=\"M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z\"/><circle cx=\"12\" cy=\"13\" r=\"3.2\"/>",
     cat: "<path d=\"M5 20v-8.5L4 4l4.5 3.5h7L20 4l-1 7.5V20\"/><path d=\"M5 20h14\"/><path d=\"M9.5 12.5h.01M14.5 12.5h.01\"/><path d=\"M11 15.5l1 .8 1-.8\"/>",
-    compass: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M15.5 8.5l-2 5-5 2 2-5z\"/>",
     crowd: "<circle cx=\"12\" cy=\"7.5\" r=\"2.5\"/><circle cx=\"5.5\" cy=\"10\" r=\"2\"/><circle cx=\"18.5\" cy=\"10\" r=\"2\"/><path d=\"M7.5 19a4.5 4.5 0 0 1 9 0M2 18a3.5 3.5 0 0 1 5-3.2M22 18a3.5 3.5 0 0 0-5-3.2\"/>",
     crown: "<path d=\"M4 17.5L3 7.5l5 4 4-6 4 6 5-4-1 10z\"/><path d=\"M5 20.5h14\"/>",
     cursor: "<path d=\"M6 4l12 6.5-5.2 1.5L10.5 17z\"/><path d=\"M13 13l4.5 4.5\"/>",
-    eye: "<path d=\"M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
     firework: "<path d=\"M12 12V21\"/><path d=\"M12 3v3M12 12l-5-5M12 12l5-5M12 12H4.5M12 12h7.5M7 17l-2 2M17 17l2 2\"/>",
     flame: "<path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\"/><path d=\"M12 21c-1.6 0-2.7-1.1-2.7-2.6 0-1.6 1.4-2.5 2.7-4.4 1.3 1.9 2.7 2.8 2.7 4.4 0 1.5-1.1 2.6-2.7 2.6z\"/>",
     gamepad: "<path d=\"M7 8h10a4 4 0 0 1 3.9 4.9l-.9 4a2.5 2.5 0 0 1-4.3 1.1L14 16h-4l-1.7 2a2.5 2.5 0 0 1-4.3-1.1l-.9-4A4 4 0 0 1 7 8z\"/><path d=\"M8 11v3M6.5 12.5h3M15.5 11.5h.01M17.5 13h.01\"/>",
-    gift: "<rect x=\"4\" y=\"9\" width=\"16\" height=\"4\" rx=\"1\"/><path d=\"M5.5 13v7.5h13V13M12 9v11.5\"/><path d=\"M12 9C10.5 5 7 5 7 7.2S12 9 12 9zm0 0c1.5-4 5-4 5-1.8S12 9 12 9z\"/>",
     heart: "<path d=\"M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z\"/>",
     snail: "<circle cx=\"10\" cy=\"12.6\" r=\"5.8\"/><path d=\"M10 13a1.2 1.2 0 0 1 1.2 1.2 2.4 2.4 0 0 1-2.4 2.4 3.6 3.6 0 0 1-3.6-3.6 4.8 4.8 0 0 1 4.8-4.8\"/><path d=\"M2 20.2h15.2a3.6 3.6 0 0 0 3.6-3.6v-4.4\"/><path d=\"M20.8 12.2l-1.4-3.2M20.8 12.2l1.5-3\"/>",
     "short-king": "<path d=\"M3 9v11M2 9h2M2 20h2\"/><path d=\"M7.5 19l-1.2-7 4.2 3 3.5-5.2 3.5 5.2 4.2-3-1.2 7z\"/>",
@@ -82,7 +74,6 @@
     blade66: "<path d=\"M8 2.5l1.7 2.2V16H6.3V4.7z\"/><path d=\"M3.8 16h8.4M8 16v3.6\"/><circle cx=\"8\" cy=\"20.9\" r=\"1.2\"/><text x=\"23\" y=\"15\" text-anchor=\"end\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"8.6\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">66</text>",
     "shooting-star": "<path d=\"M15 3l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5z\"/><path d=\"M3 21l7.5-7.5M3 16.5l4.5-4.5M7.5 21l4.5-4.5\"/>",
     "no-signal": "<path d=\"M2 8.6a15 15 0 0 1 20 0M5.2 12.1a10.5 10.5 0 0 1 13.6 0M8.6 15.6a5.5 5.5 0 0 1 6.8 0\"/><circle cx=\"12\" cy=\"19.2\" r=\"1.1\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M3.5 3.5l17 17\"/>",
-    "valve-clock": "<circle cx=\"10\" cy=\"13.5\" r=\"7.5\"/><path d=\"M10 9.2v4.3l2.8 1.8\"/><text x=\"23.2\" y=\"8.6\" text-anchor=\"end\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"8\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">3?</text>",
     "ng-plus": "<path d=\"M4 5v14l10.5-7z\"/><path d=\"M19.5 9v6M16.5 12h6\"/>",
     "pixel-heart": "<path d=\"M6 4h4v2h4V4h4v2h2v6h-2v2h-2v2h-2v2h-4v-2H8v-2H6v-2H4V6h2z\"/><path d=\"M7 8h2v2H7z\" fill=\"currentColor\" stroke=\"none\"/>",
     sunrise: "<path d=\"M2.5 20h19M7 20a5 5 0 0 1 10 0M12 13.2v-1.6M6.3 15.3l-1.1-1.1M17.7 15.3l1.1-1.1\"/><path d=\"M4.5 8.5c1.3-1 2.7-1 3.5 0 .8-1 2.2-1 3.5 0M13 5c1-.8 2.2-.8 2.8 0 .6-.8 1.8-.8 2.8 0\"/>",
@@ -108,7 +99,6 @@
     hourglass: "<path d=\"M6.5 3.5h11M6.5 20.5h11\"/><path d=\"M8 3.5c0 4.5 8 5 8 8.5s-8 4-8 8.5M16 3.5c0 4.5-8 5-8 8.5s8 4 8 8.5\"/>",
     hundred: "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M6.5 9.5l1.5-1v7\"/><ellipse cx=\"12\" cy=\"12\" rx=\"1.7\" ry=\"3.5\"/><ellipse cx=\"17\" cy=\"12\" rx=\"1.7\" ry=\"3.5\"/>",
     letter: "<rect x=\"3.5\" y=\"6\" width=\"17\" height=\"13\" rx=\"2\"/><path d=\"M4 7l8 6 8-6\"/><path d=\"M12 17.5s-2.5-1.4-2.5-3a1.3 1.3 0 0 1 2.5-.6 1.3 1.3 0 0 1 2.5.6c0 1.6-2.5 3-2.5 3z\" fill=\"currentColor\" stroke=\"none\"/>",
-    magnifydoc: "<path d=\"M13 20H6.5A1.5 1.5 0 0 1 5 18.5v-13A1.5 1.5 0 0 1 6.5 4h7.5l4 4v3\"/><path d=\"M14 4v4h4\"/><circle cx=\"16\" cy=\"16\" r=\"2.5\"/><path d=\"M18 18l2.5 2.5\"/>",
     map: "<path d=\"M3.5 6.5l5-2 7 2.5 5-2v13l-5 2-7-2.5-5 2z\"/><path d=\"M8.5 4.5v13M15.5 7v13\"/>",
     medal: "<path d=\"M8 3l2.5 6M16 3l-2.5 6\"/><circle cx=\"12\" cy=\"14.5\" r=\"5.5\"/><path d=\"M12 12v5M10.8 12.7L12 12\"/>",
     moon: "<path d=\"M19 14.5A7.5 7.5 0 1 1 9.5 5a6 6 0 0 0 9.5 9.5z\"/><path d=\"M17 4v2M16 5h2\"/>",
@@ -119,7 +109,6 @@
     pin: "<path d=\"M9 3.5h6l-1 5 3.5 3.5h-11L10 8.5z\"/><path d=\"M12 12v8.5\"/>",
     question: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 16.8h.01\"/>",
     redacted: "<path d=\"M14 3.5H6.5A1.5 1.5 0 0 0 5 5v14a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19V8.5z\"/><rect x=\"8\" y=\"10\" width=\"8\" height=\"2.2\" rx=\".5\" fill=\"currentColor\"/><rect x=\"8\" y=\"14.5\" width=\"5\" height=\"2.2\" rx=\".5\" fill=\"currentColor\"/>",
-    rewind: "<path d=\"M4 12a8 8 0 1 0 2.4-5.7L4 8.5\"/><path d=\"M4 4v4.5h4.5\"/><path d=\"M12 8v4l3 2\"/>",
     scroll: "<path d=\"M7 4h10.5A2.5 2.5 0 0 1 20 6.5V7h-3v11.5a2.5 2.5 0 0 1-5 0V17H4v1.5A2.5 2.5 0 0 0 6.5 21H15\"/><path d=\"M7 4a2.5 2.5 0 0 0-2.5 2.5V17M9.5 9h4M9.5 12.5h4\"/>",
     search: "<circle cx=\"10.5\" cy=\"10.5\" r=\"6\"/><path d=\"M15 15l5.5 5.5\"/>",
     seedling: "<path d=\"M12 21v-8\"/><path d=\"M12 13c0-4-2.5-6.5-7-6.5 0 4 2.5 6.5 7 6.5zM12 11c0-3.5 2-6 6.5-6 0 3.5-2 6-6.5 6z\"/>",
@@ -153,13 +142,9 @@
     "full-house": "<path d=\"M3 11l9-7 9 7\"/><path d=\"M5 9.5V20h14V9.5\"/><path d=\"M9 20v-5h6v5\"/><path d=\"M12 7.6l.7 1.4 1.5.2-1.1 1 .3 1.5-1.4-.7-1.4.7.3-1.5-1.1-1 1.5-.2z\" fill=\"currentColor\" stroke=\"none\"/>",
     stack: "<rect x=\"6\" y=\"8\" width=\"13\" height=\"12\" rx=\"2\"/><path d=\"M8.5 5h9.5a2 2 0 0 1 2 2v9.5M4 11v7\"/>",
     star: "<path d=\"M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z\"/>",
-    stopwatch: "<circle cx=\"12\" cy=\"13.5\" r=\"7\"/><path d=\"M12 13.5V9.5M10 3h4M12 3v3.5M18 7l1.5-1.5\"/>",
-    tag: "<path d=\"M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-9 9z\"/><circle cx=\"8.5\" cy=\"8.5\" r=\"1.5\"/>",
-    tank: "<rect x=\"3\" y=\"13\" width=\"18\" height=\"5\" rx=\"2.5\"/><path d=\"M6.5 13v-2.5a1.5 1.5 0 0 1 1.5-1.5h6.5l1.5 4\"/><path d=\"M14 10.5h7\"/><path d=\"M7 15.5h.01M10.5 15.5h.01M14 15.5h.01M17.5 15.5h.01\"/>",
     tree: "<path d=\"M12 3l5 6h-2.5l4 5.5h-3l3.5 4.5H5l3.5-4.5h-3l4-5.5H7z\"/><path d=\"M12 19v2.5\"/>",
     trophy: "<path d=\"M8 4h8v6a4 4 0 0 1-8 0z\"/><path d=\"M8 6H5c0 3 1.5 4.5 3.5 5M16 6h3c0 3-1.5 4.5-3.5 5M12 14v3.5M8.5 20.5h7M9.5 17.5h5\"/>",
     versus: "<path d=\"M4 8h13l-3-3M20 16H7l3 3\"/>",
-    // Deal Hunter: a crosshair, its bullseye a price tag.
     // Their own (once shared with another cheevo), and the Companion app's.
     "stopwatch-plus": "<circle cx=\"11\" cy=\"12.5\" r=\"7.5\"/><path d=\"M11 8.5v4l2.5 1.5M9 3h4M11 3v2\"/><path d=\"M19.5 3v5M17 5.5h5\"/>",
     "mouse-right": "<rect x=\"3.5\" y=\"3\" width=\"11\" height=\"17\" rx=\"5.5\"/><path d=\"M9 3v6.5M3.5 9.5h11\"/><path d=\"M9 3a5.5 5.5 0 0 1 5.5 5.5v1H9z\" fill=\"currentColor\" fill-opacity=\".45\"/><rect x=\"15\" y=\"11\" width=\"6.5\" height=\"9\" rx=\"1\"/><path d=\"M16.8 13.5h3M16.8 15.5h3M16.8 17.5h2\"/>",
@@ -198,7 +183,6 @@
     "stopwatch-flag": "<circle cx=\"10\" cy=\"13.5\" r=\"7\"/><path d=\"M10 13.5V10M8 3.5h4M10 3.5v3\"/><path d=\"M17.5 2.5v7.5M17.5 2.5h4l-1 1.7 1 1.7h-4\" fill=\"currentColor\" fill-opacity=\".3\"/>",
     "calendar-seasons": "<rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15.5\" rx=\"2\"/><path d=\"M3.5 9.5h17M8 3v4M16 3v4\"/><circle cx=\"8.5\" cy=\"15\" r=\"1.8\"/><path d=\"M8.5 11.8v.8M8.5 17.4v.8M5.3 15h.8M10.9 15h.8\"/><path d=\"M15.5 12.4v5.2M13.3 13.7l4.4 2.6M13.3 16.3l4.4-2.6\"/>",
     "calendar-heart": "<rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15.5\" rx=\"2\"/><path d=\"M3.5 9.5h17M8 3v4M16 3v4\"/><path d=\"M12 18.2s-3.2-1.9-3.2-4a1.6 1.6 0 0 1 3.2-.8 1.6 1.6 0 0 1 3.2.8c0 2.1-3.2 4-3.2 4z\" fill=\"currentColor\" fill-opacity=\".3\"/>",
-    "deal-hunter": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><circle cx=\"12\" cy=\"12\" r=\"4.5\"/><path d=\"M12 9.5l2.5 2.5-2.5 2.5-2.5-2.5z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M12 1v3M12 20v3M1 12h3M20 12h3\"/>",
   };
 
   /** Which line icon each everyday achievement uses. */
@@ -237,7 +221,6 @@
   LINE["tails"] = "<ellipse cx=\"12\" cy=\"18\" rx=\"7\" ry=\"2.800\"/><path d=\"M5 14.500c0 1.500 3.100 2.800 7 2.800s7-1.300 7-2.800\"/><circle cx=\"12\" cy=\"7\" r=\"4.500\"/><path d=\"M10.300 5.600h3.400M12 5.600v3.300\"/>";
   LINE["peaceful-life"] = "<path d=\"M3.500 11.500L12 4l8.500 7.500M6 9.800V20h12V9.800\"/><path d=\"M12 20v-5M12 15c0-2 1.300-3 3.200-3 0 2-1.200 3-3.200 3zM12 16.500c0-1.600-1-2.500-2.700-2.500 0 1.600 1 2.500 2.700 2.500z\"/>";
   LINE["five-more-minutes"] = "<circle cx=\"12\" cy=\"13\" r=\"7.500\"/><path d=\"M12 8.800V13M4 5.500L6.800 3M20 5.500L17.200 3M12 13l2.700 1.700\"/>";
-  LINE["half-a-day"] = "<path d=\"M20.800 10A9 9 0 1 1 16.500 4.200\"/><path d=\"M16.800 1.500v3.200h-3.200\" /><text x=\"12\" y=\"15.500\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"9.500\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">12</text>";
   LINE["nice-run"] = "<circle cx=\"12\" cy=\"13.500\" r=\"8\"/><path d=\"M12 5.500V2.500M9.500 2.500h5M18.500 7l1.500-1.500\"/><text x=\"12\" y=\"16.800\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"8.500\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">69</text>";
   LINE["welcome-back"] = "<path d=\"M13 3.500h6v17h-6\"/><path d=\"M4 12h10.500M10.500 8l4 4-4 4\"/>";
   LINE["one-more-turn"] = "<path d=\"M12 2.500l8.200 4.750v9.500L12 21.500l-8.200-4.750v-9.500z\"/><path d=\"M15.700 12a3.700 3.700 0 1 1-1.200-2.700M15.500 7v2.700h-2.700\"/>";
@@ -250,18 +233,14 @@
   LINE["witness-protection"] = "<path d=\"M2.5 10.5h19\"/><path d=\"M6 10.5l1.5-5.5c.3-1 1-1.5 2-1.2L12 4.6l2.5-.8c1-.3 1.7.2 2 1.2l1.5 5.5\"/><circle cx=\"8\" cy=\"15.5\" r=\"2.6\" fill=\"currentColor\" fill-opacity=\".35\"/><circle cx=\"16\" cy=\"15.5\" r=\"2.6\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M10.6 15.2h2.8M5.4 15h-2M18.6 15h2\"/>";
   LINE["rebrand"] = "<rect x=\"2.5\" y=\"6.5\" width=\"15\" height=\"11\" rx=\"2\"/><path d=\"M2.5 10h15\"/><path d=\"M6 13.8h5\" stroke-dasharray=\"1.4 1.4\"/><path d=\"M15 19.5l6-6-1.8-1.8-6 6-.5 2.3z\"/>";
   LINE["three-am"] = "<path d=\"M4 6h11a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 15 16H9l-3.5 3v-3H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 6z\"/><path d=\"M6 11h.01M9.5 11h.01M13 11h.01\"/><path d=\"M21.5 7.5a3.6 3.6 0 1 1-3.9-4.8 2.8 2.8 0 0 0 3.9 4.8z\"/>";
-  // The wheel: Wheel of Fortune (the wheel and its pointer), Spin Doctor (the wheel, turning), Fate Accepted (the pointer
-  // over a tick), Gambler (two dice).
-  LINE["wheel-of-fortune"] = "<circle cx=\"12\" cy=\"13.5\" r=\"8\"/><path d=\"M12 5.5v16M4 13.5h16M6.3 7.8l11.4 11.4M17.7 7.8L6.3 19.2\"/><circle cx=\"12\" cy=\"13.5\" r=\"1.6\" fill=\"currentColor\"/><path d=\"M9.8 1.8h4.4L12 5z\" fill=\"currentColor\" fill-opacity=\".35\"/>";
-  LINE["spin-doctor"] = "<circle cx=\"12\" cy=\"12\" r=\"5\"/><path d=\"M12 7v10M7 12h10\"/><path d=\"M20.3 9.2A8.8 8.8 0 0 0 5 6.2M3.7 14.8A8.8 8.8 0 0 0 19 17.8\"/><path d=\"M4.6 2.6v3.9h3.9M19.4 21.4v-3.9h-3.9\"/>";
+  // What next?: Fate Accepted (the pointer
+  // over a tick).
   LINE["fate-accepted"] = "<path d=\"M9.5 2h5L12 5.5z\" fill=\"currentColor\" fill-opacity=\".35\"/><circle cx=\"12\" cy=\"14\" r=\"7.5\"/><path d=\"M8.5 14l2.5 2.5 4.5-5\"/>";
-  LINE["gambler"] = "<rect x=\"2.5\" y=\"9.5\" width=\"10\" height=\"10\" rx=\"2\"/><path d=\"M14.2 4.2l5.9 1.3a2 2 0 0 1 1.5 2.4l-1.3 5.9a2 2 0 0 1-2.4 1.5l-1.4-.3\"/><circle cx=\"5.5\" cy=\"12.5\" r=\".9\" fill=\"currentColor\"/><circle cx=\"7.5\" cy=\"14.5\" r=\".9\" fill=\"currentColor\"/><circle cx=\"9.5\" cy=\"16.5\" r=\".9\" fill=\"currentColor\"/><circle cx=\"16.4\" cy=\"7.6\" r=\".9\" fill=\"currentColor\"/><circle cx=\"18.2\" cy=\"11.4\" r=\".9\" fill=\"currentColor\"/>";
   // Iron Will (a shield on the wheel's pointer), Window Shopping (a price tag and a heart), Peer Pressure (two people, one
-  // pushing), Blind Date (a gift box with a question mark), Last Mile (a flag at the end of a road), DJ (a record and a note).
+  // pushing), Last Mile (a flag at the end of a road), DJ (a record and a note).
   LINE["iron-will"] = "<path d=\"M12 2.5l7.5 3v5.5c0 5-3.3 8.6-7.5 10.5C7.8 19.6 4.5 16 4.5 11V5.5z\"/><path d=\"M9 9.5h6L12 14z\" fill=\"currentColor\" fill-opacity=\".35\"/>";
   LINE["window-shopping"] = "<path d=\"M3 12.2V4.5A1.5 1.5 0 0 1 4.5 3h7.7l9 9-9.2 9.2z\"/><circle cx=\"7.5\" cy=\"7.5\" r=\"1.4\"/><path d=\"M12.3 16.2l-2.6-2.5a1.5 1.5 0 0 1 2.1-2.2l.5.5.5-.5a1.5 1.5 0 0 1 2.1 2.2z\" fill=\"currentColor\" fill-opacity=\".35\"/>";
   LINE["peer-pressure"] = "<circle cx=\"8\" cy=\"6.5\" r=\"2.5\"/><circle cx=\"16.5\" cy=\"6.5\" r=\"2.5\"/><path d=\"M3.5 20.5v-3.5a4.5 4.5 0 0 1 9 0v3.5M14 11.5c2.7.2 5 2.4 5 5.2v3.8\"/><path d=\"M11.5 13.5h5M14.5 11.5l2 2-2 2\"/>";
-  LINE["blind-date"] = "<rect x=\"3.5\" y=\"9\" width=\"17\" height=\"12\" rx=\"1.5\"/><path d=\"M2.5 6.5h19V9h-19zM12 6.5V21\"/><path d=\"M12 6.5C10 3 7 3.5 7.5 5.5S12 6.5 12 6.5zM12 6.5c2-3.5 5-3 4.5-1S12 6.5 12 6.5z\"/><path d=\"M15.3 12.8a1.6 1.6 0 1 1 2.2 1.5c-.5.2-.8.6-.8 1.1M16.7 18h.01\"/>";
   LINE["last-mile"] = "<path d=\"M3 21.5L9 3.5M21 21.5L15 3.5M12 6v2.5M12 12v2.5M12 18v3\"/><path d=\"M15.5 2.5v6\"/><path d=\"M15.5 2.5h5l-1.3 1.6 1.3 1.6h-5\" fill=\"currentColor\" fill-opacity=\".35\"/>";
   LINE["dj"] = "<circle cx=\"10\" cy=\"13\" r=\"8\"/><circle cx=\"10\" cy=\"13\" r=\"2.5\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M10 7.5a5.5 5.5 0 0 1 5.5 5.5\"/><path d=\"M19.5 2.5v6.2\"/><circle cx=\"18\" cy=\"9\" r=\"1.6\" fill=\"currentColor\"/><path d=\"M19.5 2.5l2.5 1\"/>";
   // The Play pages' and the library's, the flame's mail, and the last of the 333.
@@ -270,7 +249,6 @@
   LINE["eagle-eye"] = "<path d=\"M2.500 14S6 8.500 12 8.500s9.500 5.500 9.500 5.500-3.500 5.500-9.500 5.500S2.500 14 2.500 14z\"/><circle cx=\"12\" cy=\"14\" r=\"3\" fill=\"currentColor\" fill-opacity=\".35\"/><circle cx=\"12\" cy=\"14\" r=\".9\" fill=\"currentColor\"/><path d=\"M2.800 7.500L9.800 4.200M21.200 7.500l-7-3.300\"/>";
   LINE["higher-ground"] = "<path d=\"M2 20.500L9 9.500l3.700 5.600 2.600-3.600 6.700 9z\" fill=\"currentColor\" fill-opacity=\".25\"/><path d=\"M9 9.500V2.500l5.500 2L9 6.500\"/>";
   LINE["s-tier"] = "<rect x=\"2.500\" y=\"2.500\" width=\"8\" height=\"8\" rx=\"1.500\" fill=\"currentColor\" fill-opacity=\".3\"/><path d=\"M7.900 5.100c-.6-.8-2.900-.8-2.900.4 0 1.400 3 .7 3 2.100 0 1.200-2.400 1.200-3 .3\"/><path d=\"M13.500 6.500h8M2.500 14.500h4M9.500 14.500h9M2.500 19.500h4M9.500 19.500h6\"/>";
-  LINE["eighty-eight"] = "<rect x=\"2.500\" y=\"2.500\" width=\"19\" height=\"19\" rx=\"3\"/><path d=\"M12 12.500v4M12 12.500L8.500 8.700M12 12.500l3.500-3.800\"/><circle cx=\"7.300\" cy=\"7.400\" r=\"1.700\" fill=\"currentColor\" fill-opacity=\".5\"/><circle cx=\"16.700\" cy=\"7.400\" r=\"1.700\" fill=\"currentColor\" fill-opacity=\".5\"/><circle cx=\"12\" cy=\"17.900\" r=\"1.700\" fill=\"currentColor\" fill-opacity=\".5\"/>";
   LINE["half-evil"] = "<circle cx=\"12\" cy=\"14\" r=\"7.500\"/><path d=\"M12 6.500a7.500 7.500 0 0 0 0 15z\" fill=\"currentColor\" fill-opacity=\".4\"/><path d=\"M5.800 9.700C3.900 8 3.300 5.500 3.900 3c2.100.3 4.100 1.700 5.100 4\" fill=\"currentColor\" fill-opacity=\".4\"/><ellipse cx=\"17\" cy=\"4\" rx=\"4\" ry=\"1.600\"/><path d=\"M8 11.500l2 1.200M15 12v1.200M9 17.200c2 1.400 4 1.400 6 0\"/>";
   LINE["dust-collector"] = "<path d=\"M2.500 21h19\"/><rect x=\"3.500\" y=\"9\" width=\"4\" height=\"12\" rx=\".8\"/><rect x=\"7.500\" y=\"11.500\" width=\"3.500\" height=\"9.500\" rx=\".8\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M12.300 13l3.300-1 2.700 8.500-3.300.5z\"/><path d=\"M21.500 2.500h-10M21.500 2.500V13M21.500 2.500l-7 7M14.500 2.500c.1 2.200.8 3.600 2 4.900 1.200 1.300 2.800 2 5 2.100\" stroke-width=\"1.300\"/>";
   LINE["hot-take"] = "<path d=\"M4 3h16a1.500 1.500 0 0 1 1.500 1.500v11.500a1.500 1.500 0 0 1-1.500 1.500h-8L7.500 21.500v-4H4A1.500 1.500 0 0 1 2.500 16V4.500A1.500 1.500 0 0 1 4 3z\"/><g transform=\"translate(4.800 2.300) scale(.6)\"><path d=\"M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.6 3-5.3 3.5-9.3 2.5 1.6 3.6 3.6 3.8 6 1-1 1.6-2.3 1.7-3.7 2.3 2 4 4.4 4 7 0 3.6-2.6 6.2-6.5 6.2z\" fill=\"currentColor\" stroke=\"none\"/></g>";
@@ -282,23 +260,57 @@
   LINE["show-and-tell"] = "<path d=\"M4.5 4h15A1.5 1.5 0 0 1 21 5.5v9a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 4v-4h-2A1.5 1.5 0 0 1 3 14.5v-9A1.5 1.5 0 0 1 4.5 4z\"/><path d=\"M9.3 6.8h5.4v2.4a2.7 2.7 0 0 1-5.4 0z\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M9.3 7.5H7.8c0 1.5.6 2.3 1.7 2.5M14.7 7.5h1.5c0 1.5-.6 2.3-1.7 2.5M12 12v1.6M10.3 13.7h3.4\"/>";
   LINE["long-time-no-see"] = "<path d=\"M4.5 4h15A1.5 1.5 0 0 1 21 5.5v9a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 4v-4h-2A1.5 1.5 0 0 1 3 14.5v-9A1.5 1.5 0 0 1 4.5 4z\"/><circle cx=\"12\" cy=\"10\" r=\"3.9\"/><path d=\"M12 7.8V10l1.6 1\"/>";
   LINE["one-letter"] = "<path d=\"M4.5 4h15A1.5 1.5 0 0 1 21 5.5v9a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 4v-4h-2A1.5 1.5 0 0 1 3 14.5v-9A1.5 1.5 0 0 1 4.5 4z\"/><path d=\"M10 6.8v6.4M14 6.8l-3.8 3.6M11.4 9.4l2.9 3.8\" stroke-width=\"2\"/>";
+  // A boss, and two more of the chats'.
+  LINE["final-boss"] = "<path d=\"M7.5 7.5C4.5 7.5 3 5.5 3 2.5c1.5 1.8 3.5 2 5.8 2.3M16.5 7.5c3 0 4.5-2 4.5-5-1.5 1.8-3.5 2-5.8 2.3\"/><path d=\"M12 4.5c-4 0-6.5 2.8-6.5 6.5 0 2.3 1 3.9 2.5 4.9V19h8v-3.1c1.5-1 2.5-2.6 2.5-4.9 0-3.7-2.5-6.5-6.5-6.5z\" fill=\"currentColor\" fill-opacity=\".18\"/><path d=\"M8.3 10l2.7 1.3c0 1.5-2.5 1.7-2.7-1.3zM15.7 10L13 11.3c0 1.5 2.5 1.7 2.7-1.3z\" fill=\"currentColor\"/><path d=\"M10.7 19v-2.3M13.3 19v-2.3M8 21.5h8\"/>";
+  LINE["comedy-gold"] = "<path d=\"M4.5 4h15A1.5 1.5 0 0 1 21 5.5v9a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 4v-4h-2A1.5 1.5 0 0 1 3 14.5v-9A1.5 1.5 0 0 1 4.5 4z\"/><path d=\"M7.8 8.3l2 .9-2 .9M16.2 8.3l-2 .9 2 .9\"/><path d=\"M8.8 11.5h6.4c-.3 1.9-1.5 2.9-3.2 2.9s-2.9-1-3.2-2.9z\" fill=\"currentColor\" fill-opacity=\".45\"/><path d=\"M12 6V5.9\" stroke=\"none\"/>";
+  LINE["gentle-reminder"] = "<path d=\"M4.5 4h15A1.5 1.5 0 0 1 21 5.5v9a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 4v-4h-2A1.5 1.5 0 0 1 3 14.5v-9A1.5 1.5 0 0 1 4.5 4z\"/><path d=\"M8.8 12.2c.8-.7 1-1.5 1-2.7a2.2 2.2 0 0 1 4.4 0c0 1.2.2 2 1 2.7z\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M11.3 14h1.4M6.7 7.3c-.5.9-.6 1.8-.4 2.8M17.3 7.3c.5.9.6 1.8.4 2.8\"/>";
+  // The funny ones.
+  LINE["read-and-agree"] = "<path d=\"M9 3h8.5l3 3v13.5A1.5 1.5 0 0 1 19 21H9a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 9 3z\" fill=\"currentColor\" fill-opacity=\".15\"/><path d=\"M11 13.2l2.2 2.3 4-4.7\" stroke-width=\"2\"/><path d=\"M11 7h4M1.8 8h3M1 12h3.8M1.8 16h3\"/>";
+  LINE["skill-issue"] = "<path d=\"M7.5 6.5h9a5 5 0 0 1 4.9 6l-.7 3.7a2.5 2.5 0 0 1-4.3 1.2L14.3 15H9.7l-2.1 2.4a2.5 2.5 0 0 1-4.3-1.2l-.7-3.7a5 5 0 0 1 4.9-6z\" fill=\"currentColor\" fill-opacity=\".15\"/><path d=\"M6.8 9.3l2 2M8.8 9.3l-2 2M15.2 9.3l2 2M17.2 9.3l-2 2M10.3 13.2c1-.9 2.4-.9 3.4 0\"/>";
+  LINE["task-failed"] = "<rect x=\"2.5\" y=\"4\" width=\"19\" height=\"16\" rx=\"1.8\"/><path d=\"M2.5 8.2h19M17 6.1h.01M19 6.1h.01\"/><path d=\"M5.8 11.5l4 4.5M9.8 11.5l-4 4.5M13.3 14l1.9 2 3.3-4.3\" stroke-width=\"2\"/>";
+  LINE["big-brain"] = "<path d=\"M12 5.2C11.3 3.3 8.7 2.9 7.7 4.7 5.5 4.5 4.3 6.5 5 8.2 2.9 9 2.7 12 4.5 13c-.5 2.2 1.5 3.9 3.3 3.4.7 1.8 3.4 1.9 4.2.1z\" fill=\"currentColor\" fill-opacity=\".2\"/><path d=\"M12 5.2c.7-1.9 3.3-2.3 4.3-.5 2.2-.2 3.4 1.8 2.7 3.5 2.1.8 2.3 3.8.5 4.8.5 2.2-1.5 3.9-3.3 3.4-.7 1.8-3.4 1.9-4.2.1z\" fill=\"currentColor\" fill-opacity=\".2\"/><path d=\"M8 8c1.3-.1 2 .6 2 1.8M7.5 13c.3-1.2 1.2-1.7 2.3-1.5M16 8c-1.3-.1-2 .6-2 1.8M16.5 13c-.3-1.2-1.2-1.7-2.3-1.5M9 21h6M12 18.5V21\"/>";
+  LINE["crickets"] = "<circle cx=\"13.5\" cy=\"12\" r=\"7.3\" fill=\"currentColor\" fill-opacity=\".15\"/><path d=\"M7 9.5c4-3 10-1.5 12.8 5M8 17c1-5 6-9.5 11.5-9M13 4.7c-4 4-3.5 11 1.5 14.5M6.5 13.5c4 2.5 9.5 2 13.8-2.3M10 6c5 .5 8.5 5 7.5 11.5\" stroke-width=\"1.3\"/><path d=\"M1.5 9h2.5M1 13h2.8M2 17h3M4 21.5h17\"/>";
+  LINE["still-refundable"] = "<path d=\"M5 2.8l2 1.4 2.3-1.4L11.7 4.2 14 2.8l2 1.4V12M5 2.8v18.4l2-1.4 2.3 1.4 1.7-1\" /><path d=\"M8 8h5M8 11.5h3\"/><path d=\"M13.5 17.5a4 4 0 1 1 1.2 2.8\" /><path d=\"M12 15.3l1.5 2.4 2.4-1.3M17.5 15.7v1.9l1.3.8\" stroke-width=\"1.4\"/>";
+  LINE["its-complicated"] = "<path d=\"M12 20.5C6.5 16.8 3 13.3 3 9.2A4.7 4.7 0 0 1 12 7a4.7 4.7 0 0 1 9 2.2c0 4.1-3.5 7.6-9 11.3z\" fill=\"currentColor\" fill-opacity=\".2\"/><path d=\"M12 7l-2 3.2 3.5 2L11.3 15.5\"/><path d=\"M15.8 3.5c.5-1.3 2-1.8 3-1M6 2.5c1-.6 2.4 0 2.7 1.2\" stroke-width=\"1.3\"/>";
+  LINE["six-seven"] = "<path d=\"M5 9V2.8M2.7 5L5 2.7 7.3 5M19 15v6.2M16.7 19l2.3 2.3 2.3-2.3\"/><text x=\"12\" y=\"16.2\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"12\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">67</text>";
+  LINE["you-died"] = "<path d=\"M5.5 20V10a6.5 6.5 0 0 1 13 0v10\" fill=\"currentColor\" fill-opacity=\".2\"/><path d=\"M2.5 20.5h19\"/><text x=\"12\" y=\"10.8\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"5.2\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">RIP</text><text x=\"12\" y=\"17.3\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"6.2\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">×99</text>";
+  LINE["perfectly-balanced"] = "<path d=\"M12 3v17.5M7.5 20.5h9M4.5 6.5h15\"/><path d=\"M4.5 6.5L1.8 13h5.4zM19.5 6.5L16.8 13h5.4z\" stroke-width=\"1.3\"/><path d=\"M1.8 13a2.7 2.7 0 0 0 5.4 0zM16.8 13a2.7 2.7 0 0 0 5.4 0z\" fill=\"currentColor\"/><circle cx=\"12\" cy=\"3.5\" r=\"1\" fill=\"currentColor\"/>";
+  LINE["never-again"] = "<path d=\"M5 11.5l1.2 9.5h11.6L19 11.5\" fill=\"currentColor\" fill-opacity=\".2\"/><path d=\"M3.5 11.5h17M9.7 14.5l.4 3.7M14.3 14.5l-.4 3.7\"/><g transform=\"rotate(-14 12 6)\"><path d=\"M9 3.2h6a2.7 2.7 0 0 1 2.7 3l-.3 2a1.4 1.4 0 0 1-2.4.7l-1-1.2h-4l-1 1.2a1.4 1.4 0 0 1-2.4-.7l-.3-2A2.7 2.7 0 0 1 9 3.2z\" fill=\"currentColor\" fill-opacity=\".45\" stroke-width=\"1.4\"/></g>";
+  LINE["too-many-tabs"] = "<path d=\"M2.5 21v-9.5h13V21z\" fill=\"currentColor\" fill-opacity=\".25\"/><path d=\"M2.5 14.3h13M4.8 12.9h.01M5.3 11.5V8.7h13v9.3h-2.8M8.3 8.7V5.8h13v9.3h-3M11 5.8V3h11.5v8\"/>";
+  LINE["working-from-home"] = "<path d=\"M4.5 15.5v-10A1.5 1.5 0 0 1 6 4h12a1.5 1.5 0 0 1 1.5 1.5v10z\" fill=\"currentColor\" fill-opacity=\".15\"/><path d=\"M2 15.5h20l-1.2 3.3a1.5 1.5 0 0 1-1.4 1H4.6a1.5 1.5 0 0 1-1.4-1z\"/><path d=\"M9.7 6.5h4.6v2.3a2.3 2.3 0 0 1-4.6 0z\" fill=\"currentColor\"/><path d=\"M9.7 7H8.2c0 1.4.6 2.2 1.7 2.3M14.3 7h1.5c0 1.4-.6 2.2-1.7 2.3M12 11.2v1.6M10.3 13h3.4\" stroke-width=\"1.3\"/>";
+  LINE["pspspsps"] = "<path d=\"M5 20.5c-1.6-1.3-2.3-3.2-2.3-5.5L3.3 5.5l4.2 3a11 11 0 0 1 7 0l4.2-3 .6 9.5c0 2.3-.7 4.2-2.3 5.5a10.5 10.5 0 0 1-12 0z\" fill=\"currentColor\" fill-opacity=\".2\"/><path d=\"M7.8 13v1.3M14.2 13v1.3\" stroke-width=\"2.2\"/><path d=\"M10.3 16.3h1.4L11 17.2zM11 17.2c-.3 1.2-1.8 1.4-2.4.5M11 17.2c.3 1.2 1.8 1.4 2.4.5M5 16.5l-3.5-.4M5 18l-3 .8M17 16.5l3.5-.4M17 18l3 .8\" stroke-width=\"1.2\"/>";
+  LINE["need-to-talk"] = "<path d=\"M4.5 4h15A1.5 1.5 0 0 1 21 5.5v9a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 4v-4h-2A1.5 1.5 0 0 1 3 14.5v-9A1.5 1.5 0 0 1 4.5 4z\"/><circle cx=\"11.3\" cy=\"11.3\" r=\"3.1\" fill=\"currentColor\"/><path d=\"M13.3 9l1.3-1.3c.8-.8 1.7-.3 1.9.5\" stroke-width=\"1.4\"/><path d=\"M17.8 6.2v.01M18.3 8.6v.01M15.6 5.9v.01\" stroke-width=\"1.5\"/>";
+  LINE["yelling"] = "<path d=\"M12 2l2 2.6 3-1.7.6 3.2 3.7-.3-1.3 3.2 3 1.9-3 2 1.2 3.4-3.7-.4-.9 3-3.1-1.7L9 21.5l-1-4-3.4.7.7-3.2-3.3-1.3 2.5-2.6L2.2 8l3.6-.3-.2-3.6 3.3 1.2z\" fill=\"currentColor\" fill-opacity=\".15\"/><text x=\"12\" y=\"14.8\" font-size=\"8.5\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">AA</text>";
+  LINE["grammar-police"] = "<path d=\"M4.5 4h15A1.5 1.5 0 0 1 21 5.5v9a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 4v-4h-2A1.5 1.5 0 0 1 3 14.5v-9A1.5 1.5 0 0 1 4.5 4z\"/><path d=\"M12 6.3v7.4M8.8 8.1l6.4 3.7M15.2 8.1l-6.4 3.7\" stroke-width=\"2.2\"/>";
+  LINE["long-distance"] = "<path d=\"M6.3 12.5C3.8 10.8 2 9 2 6.9a2.2 2.2 0 0 1 4.3-.8 2.2 2.2 0 0 1 4.3.8c0 2.1-1.8 3.9-4.3 5.6z\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M15 14.5h4.5a2.2 2.2 0 0 1 2.2 2.5l-.4 2.5a1.2 1.2 0 0 1-2.1.5l-.7-.9h-2.5l-.7.9a1.2 1.2 0 0 1-2.1-.5l-.4-2.5a2.2 2.2 0 0 1 2.2-2.5z\" fill=\"currentColor\" fill-opacity=\".35\"/><path d=\"M6.3 15.5v.5c0 2 1.2 3 3 3M14 5.5c2.2 0 3.5 1.2 3.5 3.3v2\" stroke-dasharray=\"1.5 2.8\"/>";
+  LINE["beast"] = "<circle cx=\"12\" cy=\"12\" r=\"10\" fill=\"currentColor\" fill-opacity=\".12\"/><path d=\"M12.0 21.0L6.7 4.7L20.6 14.8L3.4 14.8L17.3 4.7z\" stroke-width=\"1.5\"/>";
+  LINE["beta-tester"] = "<path d=\"M9 2.5h6M10 2.5v6.3L4.3 18a2.3 2.3 0 0 0 2 3.5h11.4a2.3 2.3 0 0 0 2-3.5L14 8.8V2.5\"/><path d=\"M7.3 14.5h9.4l2 3.6a1.5 1.5 0 0 1-1.3 2.2H6.6a1.5 1.5 0 0 1-1.3-2.2z\" fill=\"currentColor\" fill-opacity=\".45\" stroke=\"none\"/><path d=\"M10 17.5h.01M13.5 16.5h.01M12 11.5h.01\" stroke-width=\"2\"/>";
+  LINE["sound-check"] = "<rect x=\"8.5\" y=\"2.5\" width=\"7\" height=\"11.5\" rx=\"3.5\" fill=\"currentColor\" fill-opacity=\".25\"/><path d=\"M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7M8.5 7h2.5M8.5 9.8h2.5\"/><path d=\"M2.3 5.5c-.5 1.8-.5 3.5 0 5.3M21.7 5.5c.5 1.8.5 3.5 0 5.3\" stroke-width=\"1.4\"/>";
+  LINE["part-time"] = "<rect x=\"2.5\" y=\"7.5\" width=\"19\" height=\"13\" rx=\"2\" fill=\"currentColor\" fill-opacity=\".15\"/><path d=\"M8.5 7.5V5.3A1.3 1.3 0 0 1 9.8 4h4.4a1.3 1.3 0 0 1 1.3 1.3v2.2M6.7 14h3.6M8.5 12.2v3.6M14.7 15h.01M17 13h.01\"/>";
+  LINE["wasd"] = "<rect x=\"8.7\" y=\"3.5\" width=\"6.6\" height=\"7.4\" rx=\"1.5\" fill=\"currentColor\" fill-opacity=\".4\"/><rect x=\"1.5\" y=\"12.6\" width=\"6.6\" height=\"7.4\" rx=\"1.5\"/><rect x=\"8.7\" y=\"12.6\" width=\"6.6\" height=\"7.4\" rx=\"1.5\"/><rect x=\"15.9\" y=\"12.6\" width=\"6.6\" height=\"7.4\" rx=\"1.5\"/><text x=\"12\" y=\"8.9\" font-size=\"4.8\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">W</text><text x=\"4.8\" y=\"18\" font-size=\"4.8\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">A</text><text x=\"12\" y=\"18\" font-size=\"4.8\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">S</text><text x=\"19.2\" y=\"18\" font-size=\"4.8\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">D</text>";
+  LINE["question-mark"] = "<circle cx=\"10\" cy=\"14\" r=\"7.8\" fill=\"currentColor\" fill-opacity=\".15\"/><path d=\"M7.3 13.8v.6M12.7 13.8v.6\" stroke-width=\"2.2\"/><path d=\"M5.8 11.8h2.7M11.3 10.3l2.8-1M7.8 18l4.4-.8\"/><text x=\"20\" y=\"9.5\" font-size=\"10.5\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-weight=\"800\" fill=\"currentColor\" stroke=\"none\">?</text>";
+  LINE["smooth-operator"] = "<path d=\"M12 11.5C8.8 9.3 6.8 7.3 6.8 5a2.8 2.8 0 0 1 5.2-1.4A2.8 2.8 0 0 1 17.2 5c0 2.3-2 4.3-5.2 6.5z\" fill=\"currentColor\" fill-opacity=\".45\"/><rect x=\"2\" y=\"13.5\" width=\"20\" height=\"8\" rx=\"1.8\" fill=\"currentColor\" fill-opacity=\".12\"/><path d=\"M5.3 16.2l1.3 1.2-1.3 1.2M9.3 16.3h9M9.3 18.8h5.5\" stroke-width=\"1.4\"/>";
+  LINE["pi"] = "<path d=\"M12 3a9 9 0 1 0 9 9\" fill=\"currentColor\" fill-opacity=\".15\"/><path d=\"M12 3v3.3M21 12h-3.3\"/><path d=\"M15 2.5a9 9 0 0 1 6.5 6.5L15 9z\" fill=\"currentColor\" fill-opacity=\".45\"/><path d=\"M7 10.8h8M9.3 10.8v5.7M12.8 10.8v4.2c0 1 .6 1.5 1.7 1.4\" stroke-width=\"2\"/>";
+  LINE["time-lord"] = "<path d=\"M7.5 7L6.5 2l3 2L12 1.5 14.5 4l3-2-1 5z\" fill=\"currentColor\" fill-opacity=\".45\"/><circle cx=\"12\" cy=\"14.8\" r=\"7.2\" fill=\"currentColor\" fill-opacity=\".15\"/><path d=\"M12 10.8v4l2.7 1.7\" stroke-width=\"2\"/>";
   const FEAT_LINE = {
+    "time-lord": "time-lord",
+    "farm-work": "honest-work", "wasd": "wasd", "question-mark": "question-mark", "smooth-operator": "smooth-operator", "pi": "pi",
+    "yelling": "yelling", "grammar-police": "grammar-police", "long-distance": "long-distance", "beast": "beast", "beta-tester": "beta-tester", "sound-check": "sound-check",
+    "too-many-tabs": "too-many-tabs", "working-from-home": "working-from-home", "pspspsps": "pspspsps", "need-to-talk": "need-to-talk",
+    "read-and-agree": "read-and-agree", "skill-issue": "skill-issue", "task-failed": "task-failed", "big-brain": "big-brain", "crickets": "crickets", "still-refundable": "still-refundable", "its-complicated": "its-complicated", "six-seven": "six-seven", "you-died": "you-died", "perfectly-balanced": "perfectly-balanced", "never-again": "never-again",
+    "final-boss": "final-boss", "comedy-gold": "comedy-gold", "gentle-reminder": "gentle-reminder",
     "you-there": "you-there", "group-chat": "group-chat", "avengers-assemble": "avengers-assemble", "its-a-date": "its-a-date", "show-and-tell": "show-and-tell", "long-time-no-see": "long-time-no-see", "one-letter": "one-letter",
-    "first-try": "first-try", "eagle-eye": "eagle-eye", "higher-ground": "higher-ground", "s-tier": "s-tier", "hot-take": "hot-take", "dust-collector": "dust-collector", "eighty-eight": "eighty-eight", "youve-got-mail": "youve-got-mail", "half-evil": "half-evil",
+    "first-try": "first-try", "eagle-eye": "eagle-eye", "higher-ground": "higher-ground", "s-tier": "s-tier", "hot-take": "hot-take", "dust-collector": "dust-collector", "youve-got-mail": "youve-got-mail", "half-evil": "half-evil",
     "you-bored": "bored",
-    "wink-wink": "wink-wink", "rise-and-shine": "rise-and-shine", "handle-with-care": "handle-with-care", "old-flame": "old-flame", "slow-burn": "slow-burn",
-    "fus-ro-dah": "fus-ro-dah", "under-pressure": "under-pressure", "lights-out": "lights-out", "extinguished": "extinguished", "fireborn": "fireborn",
+    "wink-wink": "wink-wink", "rise-and-shine": "rise-and-shine", "handle-with-care": "handle-with-care", "old-flame": "old-flame",
+    "fus-ro-dah": "fus-ro-dah", "under-pressure": "under-pressure", "lights-out": "lights-out", "fireborn": "fireborn",
     "you-spin-me-round": "question",   // (a question mark, even unlocked: the secret stays a secret)
     "iron-will": "iron-will",
     "window-shopping": "window-shopping",
     "peer-pressure": "peer-pressure",
-    "blind-date": "blind-date",
     "last-mile": "last-mile",
     "dj": "dj",
-    "wheel-of-fortune": "wheel-of-fortune",
-    "spin-doctor": "spin-doctor",
     "fate-accepted": "fate-accepted",
-    "gambler": "gambler",
     "witness-protection": "witness-protection",
     "rebrand": "rebrand",
     "three-am-thoughts": "three-am",
@@ -306,12 +318,11 @@
     "tails": "tails",
     "peaceful-life": "peaceful-life",
     "five-more-minutes": "five-more-minutes",
-    "half-a-day": "half-a-day",
     "nice-run": "nice-run",
     "welcome-back": "welcome-back",
     "one-more-turn": "one-more-turn",
     "triple-digits": "triple-digits",
-    "honest-work": "honest-work",
+    "honest-work": "part-time",
     "year-of-my-life": "year-of-my-life",
     "wrong-button": "wrong-button",
     "no-thoughts": "no-thoughts",
@@ -361,8 +372,6 @@
     "dethroned": "dethroned",
     "friday-13": "friday-13",
     "hello-there": "hello-there",
-    "speedy-delivery": "speedy-delivery",
-    "ghost-town": "ghost-town",
     "imposter": "imposter",
     "im-back-baby": "im-back-baby",
     "friday-hunter": "friday-hunter",
@@ -375,12 +384,9 @@
     "collector": "stack",
     "rival": "versus",
     "lurker": "bars",
-    "look-back": "rewind",
-    "explorer": "compass",
     "regular": "calendar",
     "show-off": "camera",
     "night-owl": "owl",
-    "spoiler": "eye",
     "among-friends": "people",
     "curious": "cursor",
     "grinder": "cursor-fire",
@@ -390,8 +396,6 @@
     "group-activity": "crowd",
     "credits": "pen",
     "meow": "cat",
-    "ball-knower": "tag",
-    "tanker": "tank",
     "perfectionist": "star",
     "perfectionist-2": "star",
     "perfectionist-3": "hundred",
@@ -410,16 +414,12 @@
     "podium": "medal",
     "one-of-us": "crowd-you",
     "together": "pair",
-    "scholar": "book",
     "fine-print": "scroll",
-    "detective": "magnifydoc",
-    "speedrunner": "stopwatch",
     "picking-favorites": "pin",
     "patience": "hourglass",
     "self-love": "mirror-heart",
     "redacted": "redacted",
     "thank-you": "letter",
-    "wishful-thinking": "gift",
     "ho-ho-ho": "tree",
     "new-year": "firework",
     "early-adopter": "seedling",
@@ -460,7 +460,6 @@
     "biome-hopper": "biomes",
     "window-shopper": "shooting-star",
     "offline-mode": "no-signal",
-    "valve-time": "valve-clock",
     "new-game-plus": "ng-plus",
     "pixel-perfect": "pixel-heart",
     "early-bird": "sunrise",
@@ -488,7 +487,6 @@
     "big-spender": "moneybag",
     "old-faithful": "faithful",
     "second-chance": "second-chance",
-    "deal-hunter": "deal-hunter",
     "second-screen": "second",
     "sync-or-swim": "sync-swim",
     "target-acquired": "target-star",
@@ -524,6 +522,7 @@
     "precious": ["The Lord of the Rings", "<ellipse class=\"a\" cx=\"16\" cy=\"18\" rx=\"10\" ry=\"9\"/><ellipse cx=\"16\" cy=\"18\" rx=\"6\" ry=\"5.2\"/><path d=\"M9 12c2-2 4.5-3 7-3\" stroke-dasharray=\"1 2\"/><path d=\"M24 4l.8 1.8 1.8.8-1.8.8-.8 1.8-.8-1.8-1.8-.8 1.8-.8z\"/>"],
     "fellowship": ["The Lord of the Rings", "<path class=\"a\" d=\"M16 3c5 3 8 8 8 13s-3 10-8 13c-5-3-8-8-8-13s3-10 8-13z\"/><path d=\"M16 7v18M11 12l5 4 5-4M11 19l5 4 5-4\"/>"],
     "high-noon": ["Overwatch", "<circle class=\"a\" cx=\"16\" cy=\"16\" r=\"11\"/><path d=\"M16 16V7.5M16 16l.01.01\"/><path d=\"M16 3v2M29 16h-2M16 29v-2M3 16h2\"/><path class=\"s\" d=\"M14.6 6h2.8l-1.4 3z\"/>"],
+    "great-success": ["Borat", "<path class=\"a\" d=\"M6.5 31c.2-5 2.8-7.3 6.4-8.5l3.1 2.7 3.1-2.7c3.6 1.2 6.2 3.5 6.4 8.5\"/><path class=\"s\" d=\"M15 25.6h2l.9 5.4h-3.8z\"/><path d=\"M10.7 9.5v5c0 4.5 2.3 7.3 5.3 7.3s5.3-2.8 5.3-7.3v-5\"/><path class=\"s\" d=\"M10 13.3C7.8 12.8 7 10.7 8.2 9.2 7 7.3 8.2 5.2 10.1 5.1 10.4 3 12.7 1.9 14.3 2.8 15.7 1.3 18.1 1.4 19.1 2.9 21.2 2.4 23 4 22.6 5.9 24.5 6.8 24.8 9 23.5 10.2 24.1 11.7 23.3 13 22 13.3L21.3 9.3C19.7 8.4 18.3 9 16.8 8.2 14.9 9.2 12.3 8.3 10.7 9.3Z\"/><path d=\"M12.3 11.6l2.3-.3M19.7 11.6l-2.3-.3\" stroke-width=\"1.5\"/><path d=\"M13.6 13.3v.1M18.4 13.3v.1\" stroke-width=\"1.5\"/><path d=\"M16 12.8v2.3\" stroke-width=\"1.2\"/><path class=\"s\" d=\"M16 15.9c-1.3-1-4.1-.8-4.7 2.2 1.7.7 3.5.5 4.7-.5 1.2 1 3 1.2 4.7.5-.6-3-3.4-3.2-4.7-2.2z\"/><path d=\"M14.2 19.6c1.1.6 2.5.6 3.6 0\" stroke-width=\"1.2\"/><path class=\"a\" d=\"M2.3 20.8h4.5a1.2 1.2 0 0 1 1.2 1.2v2.8a1.4 1.4 0 0 1-1.4 1.4H2.3a.9.9 0 0 1-.9-.9v-3.6a.9.9 0 0 1 .9-.9zM3.2 20.8l.7-3.7c.3-1.3 2.2-1 2.1.3l-.2 3.4M5.3 23.5H8\" stroke-width=\"1.3\"/><path class=\"a\" d=\"M2.3 20.8h4.5a1.2 1.2 0 0 1 1.2 1.2v2.8a1.4 1.4 0 0 1-1.4 1.4H2.3a.9.9 0 0 1-.9-.9v-3.6a.9.9 0 0 1 .9-.9zM3.2 20.8l.7-3.7c.3-1.3 2.2-1 2.1.3l-.2 3.4M5.3 23.5H8\" stroke-width=\"1.3\" transform=\"translate(32) scale(-1 1)\"/>"],
     "great-sportsmanship": ["Rocket League", "<path class=\"s\" d=\"M1.5 11.5l4.5-1.5 3.5 10.5-4.5 1.5zM30.5 11.5L26 10l-3.5 10.5 4.5 1.5z\"/><path class=\"a\" d=\"M8.6 12.2l5-2.4c1.5-.7 3.1-.6 4.4.2l5.2 3.2 1.5 6.2-3 2.4-6.6 3.2c-1 .5-2.1 0-2.4-1L8.9 20z\"/><path d=\"M17 10l-4.2 4a1.6 1.6 0 0 0 2.2 2.3l3-2.4 4.4 4M14.5 19.5l3 2.4M12.4 21.8l2 1.6\"/>"],
     "not-entertained": ["Gladiator", "<path class=\"a\" d=\"M3 11.5v13c0 2.5 5.8 4.5 13 4.5s13-2 13-4.5v-13c0 2.5-5.8 4.5-13 4.5S3 14 3 11.5z\"/><path d=\"M3 11.5C3 9 8.8 7 16 7s13 2 13 4.5M3 18.5c0 2.5 5.8 4.5 13 4.5s13-2 13-4.5\"/><path d=\"M7.5 14.8v4.4M12 15.7v4.6M16 16v4.6M20 15.7v4.6M24.5 14.8v4.4M7.5 21.8v4.4M12 22.7v4.8M16 23v5M20 22.7v4.8M24.5 21.8v4.4\"/><path d=\"M22 7.4l1.5-3 1.6 1.4 1.2-1.8.7 4\"/>"],
     "this-is-the-way": ["The Mandalorian", "<path class=\"a\" d=\"M7 15C7 8.5 11 4 16 4s9 4.5 9 11v8.5c0 1.8-1 2.8-2.5 3.3L20 28.5h-8l-2.5-1.7C8 26.3 7 25.3 7 23.5z\"/><path class=\"s\" d=\"M9.5 12.5h13v3.2H18v8.6h-4v-8.6H9.5z\"/><path d=\"M9 20.5l2.5 1.6M23 20.5l-2.5 1.6M7 10.5L4.5 9.5V18\"/>"],
@@ -533,7 +532,6 @@
     "absolute-cinema": ["Absolute Cinema", "<g fill=\"currentColor\" stroke=\"none\" font-family=\"Geom, system-ui, sans-serif\" text-anchor=\"middle\"><text x=\"16\" y=\"7.2\" font-size=\"5\" font-weight=\"700\" letter-spacing=\".4\">ABSOLUTE</text><text x=\"16\" y=\"14.6\" font-size=\"7.6\" font-weight=\"900\" letter-spacing=\".2\">CINEMA</text></g><g class=\"a\" stroke-width=\"2\"><path transform=\"translate(-.6 8.4) scale(.74)\" d=\"M4.5 30v-3.5L2.2 21.4a1.3 1.3 0 0 1 2.3-1.1l1.7 2.8V15.5a1.2 1.2 0 0 1 2.4 0V21v-7a1.2 1.2 0 0 1 2.4 0v7-6a1.2 1.2 0 0 1 2.4 0v6.5-4.5a1.2 1.2 0 0 1 2.4 0v7c0 3-1.2 5.3-3 7z\"/><path transform=\"translate(32.6 8.4) scale(-.74 .74)\" d=\"M4.5 30v-3.5L2.2 21.4a1.3 1.3 0 0 1 2.3-1.1l1.7 2.8V15.5a1.2 1.2 0 0 1 2.4 0V21v-7a1.2 1.2 0 0 1 2.4 0v7-6a1.2 1.2 0 0 1 2.4 0v6.5-4.5a1.2 1.2 0 0 1 2.4 0v7c0 3-1.2 5.3-3 7z\"/></g>"],
     "the-purge": ["The Purge", "<path class=\"a\" d=\"M16 3c6 0 9.5 4.5 9.5 11S21.5 29 16 29 6.5 21 6.5 14 10 3 16 3z\"/><path d=\"M10.5 12.5l3 1.2M21.5 12.5l-3 1.2\"/><circle class=\"s\" cx=\"12\" cy=\"15\" r=\"1.2\"/><circle class=\"s\" cx=\"20\" cy=\"15\" r=\"1.2\"/><path d=\"M11 21c3 2.2 7 2.2 10 0\"/><path d=\"M12 20.6v1.6M14.5 21.6v1.8M17.5 21.6v1.8M20 20.6v1.6\"/><path d=\"M16 7v2\"/>"],
     "home-alone": ["Home Alone", "<path d=\"M21 9V4.5h3.5v7.5\"/><path class=\"a\" d=\"M6 13.5L16 5l10 8.5V28H6z\"/><path d=\"M3 16L16 4.5 29 16\"/><path d=\"M3 28h26\"/><path d=\"M13 28v-7a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v7\"/><circle cx=\"16\" cy=\"23.3\" r=\"1.4\"/><rect class=\"s\" x=\"8\" y=\"15\" width=\"3.5\" height=\"3.5\" rx=\".5\"/><rect x=\"20.5\" y=\"15\" width=\"3.5\" height=\"3.5\" rx=\".5\"/>"],
-    "best-user": ["The Dark Knight", "<circle class=\"a\" cx=\"25\" cy=\"6.5\" r=\"3\"/><path class=\"a\" d=\"M12 12.5C9.5 18 7.5 23 6 27h5.5M16 12.5c3 3 7 5.5 11 7-2 1.2-4.5 1.3-6.5.6L19.5 27H15\"/><circle cx=\"14\" cy=\"9\" r=\"2.5\"/><rect x=\"11.5\" y=\"12.5\" width=\"5\" height=\"8\" rx=\"1.5\"/><path d=\"M13 20.5V27M15.5 20.5V27M3 28h26\"/>"],
     "carl": ["Deep Rock Galactic", "<path class=\"a\" d=\"M7 15a9 9 0 0 1 18 0z\"/><path d=\"M5 15h22\"/><circle cx=\"16\" cy=\"9\" r=\"2\"/><path d=\"M14 6.5l-2-2M18 6.5l2-2M16 6V4\"/><path d=\"M8 15c0 8 3.5 13 8 13s8-5 8-13\"/><path d=\"M11.5 18h.01M20.5 18h.01\"/><path d=\"M12 21c2.5 1.5 5.5 1.5 8 0\"/><path d=\"M14 24v3M18 24v3\"/>"],
     "lost": ["Lost", "<path d=\"M11 28c0-8 1-14 3.5-18\"/><path class=\"a\" d=\"M14.5 10c-3-3-8-3-11-.5 3 0 6 .5 8 2.5M14.5 10c1-4 5.5-6 9-5-2.5 1-4.5 2.5-5.5 4.5M14.5 10c4-1 8.5 1 10 4.5-3-1.5-6-1.5-8.5-.5M14.5 10c-2 3-2.5 7-1.5 10\"/><path d=\"M2 28c4-3 24-3 28 0\"/><circle cx=\"25\" cy=\"23\" r=\"1\"/>"],
     "gta": ["Grand Theft Auto: San Andreas", "<circle cx=\"8\" cy=\"22\" r=\"5\"/><circle cx=\"24\" cy=\"22\" r=\"5\"/><path d=\"M8 22l5-9h8M13 13l3 9H8M21 13l3 9M21 13l-1.5-4H17M16 22l5-9\"/><path class=\"a\" d=\"M11 9.5h4l-.5 2h-3z\"/><path d=\"M13 9.5v3.5\"/>"],
@@ -542,17 +540,12 @@
     "north-remembers": ["Game of Thrones", "<path class=\"a\" d=\"M5 4l6 8h10l6-8 1 12-4.5 7L16 29l-7.5-6L4 16z\"/><path d=\"M11 12l-2 3M21 12l2 3\"/><path d=\"M11.5 16l2.5 1M20.5 16l-2.5 1\"/><path d=\"M13.5 23h5l-2.5 2.5z\"/><path d=\"M16 17v6\"/>"],
     "patrick-jane": ["The Mentalist", "<path class=\"a\" d=\"M7 12h16v4a8 8 0 0 1-16 0z\"/><path d=\"M23 13.5h1.5a3 3 0 0 1 0 6H22\"/><ellipse cx=\"15\" cy=\"26\" rx=\"11\" ry=\"2\"/><path d=\"M12 9c0-2 2-2 2-4M17 9c0-2 2-2 2-4\"/>"],
     "saving-people": ["Supernatural", "<circle cx=\"16\" cy=\"16\" r=\"9.5\"/><path class=\"a\" d=\"M16 7.5l5 15.4L7.9 13.4h16.2L11 22.9z\"/><path d=\"M16 2v2.5M16 27.5V30M2 16h2.5M27.5 16H30M6 6l1.8 1.8M24.2 24.2L26 26M26 6l-1.8 1.8M7.8 24.2L6 26\"/>"],
-    "carry-on": ["Supernatural", "<path class=\"a\" d=\"M2.5 21v-3.5l5-1.5 3.5-5h10l4.5 5 4 1.5V21z\"/><path d=\"M12 11.5l-2 4.5h6.5v-4.5M18.5 11.5v4.5h5\"/><circle cx=\"9\" cy=\"22\" r=\"2.8\"/><circle cx=\"23.5\" cy=\"22\" r=\"2.8\"/><path d=\"M24 3v6.5M24 3l4 1v5\"/><circle class=\"s\" cx=\"23\" cy=\"9.7\" r=\"1.2\"/><circle class=\"s\" cx=\"27\" cy=\"9.5\" r=\"1.2\"/>"],
     "dark-passenger": ["Dexter", "<path class=\"a\" d=\"M10.5 21.5L25 5c1.5 5-1.5 11-11.5 19.5z\"/><path d=\"M4 28l6.5-6.5M7.5 23l3 3\"/><path class=\"s\" d=\"M24 20c1.2 1.6 1.8 2.6 1.8 3.4a1.8 1.8 0 0 1-3.6 0c0-.8.6-1.8 1.8-3.4zM19 25c1 1.3 1.5 2.1 1.5 2.8a1.5 1.5 0 0 1-3 0c0-.7.5-1.5 1.5-2.8zM27.5 26c.8 1 1.2 1.7 1.2 2.2a1.2 1.2 0 0 1-2.4 0c0-.5.4-1.2 1.2-2.2z\"/>"],
-    "blood-slides": ["Dexter", "<rect x=\"7\" y=\"5\" width=\"20\" height=\"7\" rx=\"1\"/><rect x=\"5\" y=\"12.5\" width=\"20\" height=\"7\" rx=\"1\"/><rect class=\"a\" x=\"3\" y=\"20\" width=\"20\" height=\"7\" rx=\"1\"/><circle class=\"s\" cx=\"13\" cy=\"23.5\" r=\"2\"/><circle class=\"s\" cx=\"15\" cy=\"16\" r=\"1.5\"/><circle class=\"s\" cx=\"17\" cy=\"8.5\" r=\"1.2\"/>"],
     "surprise": ["Dexter", "<path d=\"M4 10l9 3.5M28 10l-9 3.5\"/><ellipse class=\"a\" cx=\"10\" cy=\"17\" rx=\"4\" ry=\"2.5\"/><ellipse class=\"a\" cx=\"22\" cy=\"17\" rx=\"4\" ry=\"2.5\"/><circle class=\"s\" cx=\"11\" cy=\"17\" r=\"1.3\"/><circle class=\"s\" cx=\"21\" cy=\"17\" r=\"1.3\"/><path d=\"M11 25c3-1.5 7-1.5 10 0\"/>"],
     "bay-harbor": ["Dexter", "<path class=\"a\" d=\"M3 19h26l-4 5.5H7.5z\"/><path d=\"M10 19v-4.5h9l3 4.5M13 14.5V8l7 5\"/><path d=\"M2 28c2.5-1.5 4.5 1.5 7 0s4.5 1.5 7 0 4.5 1.5 7 0 4.5 1.5 7 0\"/><circle cx=\"25\" cy=\"7\" r=\"2.5\"/>"],
     "one-who-knocks": ["Breaking Bad", "<path class=\"a\" d=\"M8 28V5a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v23z\"/><path d=\"M5 28h20M11 8h8v6h-8zM11 17h8v6h-8z\"/><circle class=\"s\" cx=\"19.5\" cy=\"15.5\" r=\".9\"/><path d=\"M25 12c1 1.2 1 3.8 0 5M27.5 10c2 2.5 2 6.5 0 9\"/>"],
     "better-call-saul": ["Better Call Saul", "<path class=\"a\" d=\"M8 4l4.5 1 1.2 5.5-3 2.3a15 15 0 0 0 8.5 8.5l2.3-3 5.5 1.2 1 4.5c0 2-2 3.5-4 3.5C13 27.5 4.5 19 4.5 8c0-2 1.5-4 3.5-4z\"/><path d=\"M19 4.5a8.5 8.5 0 0 1 8.5 8.5M19 9a4 4 0 0 1 4 4\"/>"],
-    "pure": ["Breaking Bad", "<path class=\"a\" d=\"M14 3l5 8-3 16-6-11z\"/><path class=\"a\" d=\"M21 9l5 6-4 12h-6z\"/><path class=\"a\" d=\"M7 14l4 6-1 7H5l-1-8z\"/><path d=\"M14 3l2 24M21 9l1 18M7 14l-1.5 13\"/>"],
-    "tread-lightly": ["Breaking Bad", "<path class=\"a\" d=\"M9 4c3 0 4.5 3 4.5 6.5S12 16 9.5 16 5 14 5 10.5 6 4 9 4z\"/><path class=\"a\" d=\"M7 18h5v3a2.5 2.5 0 0 1-5 0z\"/><path class=\"a\" d=\"M22.5 11c3 0 4.5 3 4.5 6.5S25.5 23 23 23s-4.5-2-4.5-5.5 1-6.5 4-6.5z\"/><path class=\"a\" d=\"M20.5 25h5v2a2.5 2.5 0 0 1-5 0z\"/>"],
     "blake": ["The Mentalist", "<path class=\"a\" d=\"M10 29v-9l-3.5-4.5a1.6 1.6 0 0 1 2.6-2L11 15.5V6.5a1.5 1.5 0 0 1 3 0V14V5a1.5 1.5 0 0 1 3 0v9V6.5a1.5 1.5 0 0 1 3 0V15V9a1.5 1.5 0 0 1 3 0v11c0 5-3 9-7 9z\"/><circle class=\"s\" cx=\"14\" cy=\"21\" r=\"1.1\"/><circle class=\"s\" cx=\"18\" cy=\"21\" r=\"1.1\"/><circle class=\"s\" cx=\"16\" cy=\"24.2\" r=\"1.1\"/>"],
-    "desire": ["Lucifer", "<path class=\"a\" d=\"M15 15C11 7 5 5 1.5 7c2.5 1 3.5 2.5 3.5 4.5-1.5 0-2.5 1-2.5 2 2 0 3.5 1 3.5 2.5-1.5 0-2.5 1-1.5 2.5 4 0 8-1 10.5-3.5z\"/><path class=\"a\" d=\"M17 15c4-8 10-10 13.5-8-2.5 1-3.5 2.5-3.5 4.5 1.5 0 2.5 1 2.5 2-2 0-3.5 1-3.5 2.5 1.5 0 2.5 1 1.5 2.5-4 0-8-1-10.5-3.5z\"/><path d=\"M16 14v14M13 25h6\"/><circle cx=\"16\" cy=\"11.5\" r=\"2\"/>"],
     "devils-hour": ["Lucifer", "<path class=\"a\" d=\"M9 9C6.5 7 6 4 6.5 2.5c1.8 1.5 4 2.7 5.5 3.5M23 9c2.5-2 3-5 2.5-6.5-1.8 1.5-4 2.7-5.5 3.5\"/><text x=\"16\" y=\"22.5\" text-anchor=\"middle\" font-family=\"Geom, system-ui, sans-serif\" font-size=\"13\" font-weight=\"800\" letter-spacing=\"-.6\" fill=\"currentColor\" stroke=\"none\">666</text><path d=\"M5 27c4 1.5 18 1.5 22 0\"/><path class=\"s\" d=\"M27 27l2.5-2-.4 3z\"/>"],
     "mayhem-vote": ["Sons of Anarchy", "<path class=\"a\" d=\"M13 4.5l7 7-3.5 3.5-7-7z\"/><path d=\"M11.5 6l7 7M15 9.5L4 20.5\"/><path d=\"M14 27h14M16 27v-3h10v3\"/><path d=\"M4 20.5l-1.5 1.5\"/>"],
     "samcro": ["Sons of Anarchy", "<circle cx=\"7\" cy=\"21.5\" r=\"4.5\"/><circle cx=\"25\" cy=\"21.5\" r=\"4.5\"/><path d=\"M7 21.5l5-7h7.5l5.5 7M12 14.5l3 7h5l-.5-7M19.5 14.5l2-4.5h3M9 12.5h5.5\"/><path class=\"a\" d=\"M13.2 14.5c1-2.3 5.3-2.3 6.3 0z\"/><rect class=\"a\" x=\"13\" y=\"16\" width=\"6\" height=\"5\" rx=\"1\"/><path d=\"M19.5 18.5h4.5\"/><circle class=\"s\" cx=\"7\" cy=\"21.5\" r=\"1\"/><circle class=\"s\" cx=\"25\" cy=\"21.5\" r=\"1\"/>"],
@@ -562,7 +555,6 @@
     "ithaca": ["The Odyssey", "<path class=\"a\" d=\"M3 20h26c-1 3-3 5-6 5H9c-3 0-5-2-6-5z\"/><path d=\"M3 20c-1-2-1-4 0-5M29 20c1-2 1-4 0-6\"/><path d=\"M16 20V3\"/><path class=\"a\" d=\"M16 5h-8.5c0 4 .5 8 1 11H16z\"/><path d=\"M9 9h7M8.8 12.5H16\"/><path d=\"M8 25l-2 4M13 25l-1 4M19 25l1 4M24 25l2 4\"/>"],
     "amaze": ["Project Hail Mary", "<path class=\"a\" d=\"M16 3c4 4 5.5 10 5 17H11c-.5-7 1-13 5-17z\"/><circle cx=\"16\" cy=\"11\" r=\"2.2\"/><path d=\"M11.3 15.5L7 21v3.5l4-2.5M20.7 15.5L25 21v3.5l-4-2.5\"/><path class=\"s\" d=\"M13.5 21l2.5 7 2.5-7z\"/><path d=\"M5 6h.01M8 11h.01M4 15h.01M27.5 13h.01\"/><path d=\"M25 3v4.5M25 3l3.5.8v4.4\"/><circle class=\"s\" cx=\"24.2\" cy=\"7.8\" r=\"1\"/><circle class=\"s\" cx=\"27.7\" cy=\"8.4\" r=\"1\"/>"],
     "fist-my-bump": ["Project Hail Mary", "<path class=\"a\" d=\"M2 12h8a4 4 0 0 1 4 4v1a4 4 0 0 1-4 4H2z\"/><path d=\"M10 12v9M7 12v9M10 16.5h4\"/><path class=\"a\" d=\"M30 12h-8a4 4 0 0 0-4 4v1a4 4 0 0 0 4 4h8z\"/><path d=\"M22 12v9M25 12v9M22 16.5h-4\"/><path d=\"M16 4v4M10.5 6l2 3M21.5 6l-2 3M16 25v3\"/>"],
-    "one-batch": ["Breaking Bad", "<circle class=\"a\" cx=\"11\" cy=\"12\" r=\"8.5\"/><circle cx=\"11\" cy=\"12\" r=\"6.5\" stroke-dasharray=\"1 1.6\" stroke-width=\"1\"/><path d=\"M9.5 17v-2c-1-.5-1.6-1.6-1.6-3 0-2.3 1.6-4 3.6-4s3.2 1.3 3.2 3.2l1 1.4-1 .4v1c0 .8-.6 1.2-1.4 1l-.5 2\"/><circle class=\"a\" cx=\"22\" cy=\"20.5\" r=\"8\"/><path d=\"M18 24.5h8M18.7 23v-4.5M22 23v-4.5M25.3 23v-4.5M17.8 17.8h8.4L22 15.2z\"/>"],
     "frank-castle": ["The Punisher", "<rect class=\"a\" x=\"4\" y=\"9\" width=\"24\" height=\"5\" rx=\"1\"/><path d=\"M7.5 10.5v2M9.5 10.5v2M11.5 10.5v2M26.5 9V7.5\"/><path class=\"a\" d=\"M5.5 14h14v2.5H11.5L10 27H4.5L6 16.5z\"/><path d=\"M12 16.5c0 3 1.5 4 4.5 4v-4M14.3 16.5v2.2\"/><path d=\"M5.8 20h4.6M5.3 23.3h4.6\" stroke-width=\"1\"/>"],
     "patient-zero": ["Pluribus", "<circle class=\"a\" cx=\"16\" cy=\"16\" r=\"7\"/><path d=\"M16 9V4.5M16 23v4.5M9 16H4.5M23 16h4.5M11 11L7.8 7.8M21 21l3.2 3.2M21 11l3.2-3.2M11 21l-3.2 3.2\"/><circle cx=\"16\" cy=\"4\" r=\"1.3\"/><circle cx=\"16\" cy=\"28\" r=\"1.3\"/><circle cx=\"4\" cy=\"16\" r=\"1.3\"/><circle cx=\"28\" cy=\"16\" r=\"1.3\"/><circle cx=\"7.3\" cy=\"7.3\" r=\"1.3\"/><circle cx=\"24.7\" cy=\"24.7\" r=\"1.3\"/><circle cx=\"24.7\" cy=\"7.3\" r=\"1.3\"/><circle cx=\"7.3\" cy=\"24.7\" r=\"1.3\"/><circle class=\"s\" cx=\"14\" cy=\"14.5\" r=\"1\"/><circle class=\"s\" cx=\"18\" cy=\"18\" r=\"1.3\"/>"],
     "flowers": ["The Walking Dead", "<circle class=\"s\" cx=\"10\" cy=\"9\" r=\"2\"/><path class=\"a\" d=\"M10 4a2.5 2.5 0 0 1 2.5 2.5A2.5 2.5 0 0 1 15 9a2.5 2.5 0 0 1-2.5 2.5A2.5 2.5 0 0 1 10 14a2.5 2.5 0 0 1-2.5-2.5A2.5 2.5 0 0 1 5 9a2.5 2.5 0 0 1 2.5-2.5A2.5 2.5 0 0 1 10 4z\"/><circle class=\"s\" cx=\"22\" cy=\"13\" r=\"1.7\"/><path class=\"a\" d=\"M22 9a2 2 0 0 1 2 2 2 2 0 0 1 2 2 2 2 0 0 1-2 2 2 2 0 0 1-2 2 2 2 0 0 1-2-2 2 2 0 0 1-2-2 2 2 0 0 1 2-2 2 2 0 0 1 2-2z\"/><path d=\"M10 14v14M22 17v11M10 22c-2-2-4-2-6-1.5M22 23c1.5-1.5 3.5-1.5 5-1M4 28h24\"/>"],
@@ -570,12 +562,9 @@
     "eeny-meeny": ["The Walking Dead", "<g transform=\"rotate(-45 16 16)\"><circle cx=\"2.8\" cy=\"16\" r=\"1.8\"/><path class=\"a\" d=\"M4.6 15.1L12 14.6C16 13.6 22 12.6 26.3 12.6a3.4 3.4 0 0 1 0 6.8c-4.3 0-10.3-1-14.3-2l-7.4-.5z\"/><path d=\"M14 12.4l1.6 7.4 1.6-7.6 1.6 7.8 1.6-8 1.6 8.1 1.6-8.2 1.6 8.2 1.6-8.2\" stroke-width=\"1.1\"/><path d=\"M15.2 10.8l.8 1.8M18.4 10.4l.8 1.9M21.6 10.3l.8 1.9M17 21.3l.8-1.8M20.2 21.6l.8-1.9M23.4 21.7l.8-1.9\" stroke-width=\"1\"/></g>"],
     "rock-and-stone": ["Deep Rock Galactic", "<path d=\"M5 28L22 9M27 28L10 9\"/><path class=\"a\" d=\"M17 3.5c5-1 9 1.5 11.5 6.5l-2 1.5c-2.5-3.5-5.5-5-9-5z\"/><path class=\"a\" d=\"M15 3.5c-5-1-9 1.5-11.5 6.5l2 1.5c2.5-3.5 5.5-5 9-5z\"/><path d=\"M3.5 26.5l3 2.5M28.5 26.5l-3 2.5\"/>"],
     "place-of-power": ["The Witcher 3", "<path class=\"a\" d=\"M10 29V10l6-6 6 6v19z\"/><path d=\"M16 9v6M13 12l3 3 3-3M14 19l2 2 2-2M16 21v3\"/><path d=\"M4 29h24\"/><path d=\"M5 12l2 1M27 12l-2 1M4 19h2.5M28 19h-2.5M6 25l2-1M26 25l-2-1\"/>"],
-    "preem-choom": ["Cyberpunk 2077", "<path class=\"a\" d=\"M20 29v-4.5h3.2l.8-3.7 2.5-.6-2-4.2C25.3 9.5 21 5 15 5S5 9.2 5 15c0 3.4 1.5 6 3.7 7.7V29\"/><path d=\"M9 12h4l2 2h4.5M11 16.5h3l1.5-1.5\"/><circle class=\"s\" cx=\"21\" cy=\"13.4\" r=\"1.4\"/><path d=\"M17 21l3 .9M19.5 21.9V24\"/><circle cx=\"9\" cy=\"12\" r=\".9\"/><circle cx=\"11\" cy=\"16.5\" r=\".9\"/>"],
     "samurai": ["Cyberpunk 2077", "<rect x=\"3\" y=\"16\" width=\"6\" height=\"12\"/><rect class=\"a\" x=\"10\" y=\"9\" width=\"6.5\" height=\"19\"/><rect x=\"17.5\" y=\"13\" width=\"5\" height=\"15\"/><rect x=\"23.5\" y=\"18\" width=\"5.5\" height=\"10\"/><path d=\"M5 19h2M5 22.5h2M12.5 13h1.5M12.5 17h1.5M12.5 21h1.5M19.5 16.5h1M19.5 20h1M25.5 21.5h1.5M2 28h28\"/><path class=\"a\" d=\"M13.2 8.5c-2.2-1.8-1.6-4.2-.2-6 .3 1.4 1.2 2 1.8 1 1.6 1.5 1.6 3.6-.4 5z\"/><path d=\"M22 4l.8 1.6M27 6.5l-1.2 1.2M19 2.5v1.5\" stroke-width=\"1.2\"/>"],
     "coin": ["The Witcher 3", "<ellipse cx=\"13\" cy=\"25\" rx=\"9\" ry=\"3\"/><path d=\"M4 21v4M22 21v4\"/><ellipse cx=\"13\" cy=\"21\" rx=\"9\" ry=\"3\"/><path d=\"M4 17v4M22 17v4\"/><ellipse class=\"a\" cx=\"13\" cy=\"17\" rx=\"9\" ry=\"3\"/><circle class=\"a\" cx=\"23\" cy=\"9\" r=\"6\"/><path d=\"M20 6.5l1.5 2.5h3L26 6.5 25 11l-2 1.5L21 11z\"/>"],
-    "netrunner": ["Cyberpunk 2077", "<rect class=\"a\" x=\"9\" y=\"9\" width=\"14\" height=\"14\" rx=\"2\"/><path d=\"M12 9V5M16 9V5M20 9V5M12 27v-4M16 27v-4M20 27v-4M9 12H5M9 16H5M9 20H5M27 12h-4M27 16h-4M27 20h-4\"/><path d=\"M13 19l2.5-3-2.5-3M17 19h2.5\"/>"],
     "friend-of-a-friend": ["Cheevio", "<circle cx=\"5.5\" cy=\"15\" r=\"2.5\"/><path d=\"M1.5 23.5a4 4 0 0 1 8 0\"/><circle class=\"a\" cx=\"16\" cy=\"13.5\" r=\"3\"/><path class=\"a\" d=\"M11 23.5a5 5 0 0 1 10 0z\"/><circle cx=\"26.5\" cy=\"15\" r=\"2.5\"/><path d=\"M22.5 23.5a4 4 0 0 1 8 0\"/><path class=\"s\" d=\"M23.8 11.3l-.5-3.6 1.6 1.3 1.6-2.2 1.6 2.2 1.6-1.3-.5 3.6z\"/><path d=\"M8.8 18h3.4M19.8 18h3.4\" stroke-dasharray=\"1.2 1.6\"/><path d=\"M2 27h28\"/>"],
-    "shelby": ["Peaky Blinders", "<path class=\"a\" d=\"M5 17c0-6 5-10 11.5-10 6 0 10 3 11 7.5l-1 2.5z\"/><path d=\"M5 17c-1 0-2 1-1.5 2 2 1.5 8 2 14 1.5 4-.5 7.5-1.5 8.5-3.5\"/><path d=\"M14 7.5c1 1.5 2 5 2 9\"/><rect class=\"s\" x=\"5\" y=\"18.6\" width=\"9\" height=\"3.2\" rx=\".6\" transform=\"rotate(-4 9.5 20.2)\"/><path d=\"M7 20.2h5\" stroke=\"#160910\" stroke-width=\"1.1\" transform=\"rotate(-4 9.5 20.2)\"/>"],
     "mentalist": ["The Mentalist", "<circle class=\"a\" cx=\"16\" cy=\"14\" r=\"10\"/><path class=\"s\" d=\"M11.5 10.5c0-1 .7-1.8 1.5-1.8s1.5.8 1.5 1.8-.7 2.3-1.5 2.3-1.5-1.3-1.5-2.3zM17.5 10.5c0-1 .7-1.8 1.5-1.8s1.5.8 1.5 1.8-.7 2.3-1.5 2.3-1.5-1.3-1.5-2.3z\"/><path d=\"M10 16c2.5 4 9.5 4 12 0\"/><path d=\"M11 22v3.5M15 24v5M20 23v3\"/><circle class=\"s\" cx=\"11\" cy=\"26.5\" r=\"1\"/><circle class=\"s\" cx=\"15\" cy=\"30\" r=\"1\"/><circle class=\"s\" cx=\"20\" cy=\"27\" r=\"1\"/>"],
     "psychosis": ["The Outlast Trials", "<path class=\"a\" d=\"M6 13.5c2.8-5 7-7.5 11.5-7.5s8.7 2.5 11.5 7.5c-2.8 5-7 7.5-11.5 7.5S8.8 18.5 6 13.5z\" stroke-dasharray=\"1.6 1.8\" opacity=\".75\"/><circle cx=\"17.5\" cy=\"13.5\" r=\"3.6\" stroke-dasharray=\"1.4 1.6\" opacity=\".75\"/><path d=\"M3 17c2.8-5 7-7.5 11.5-7.5S23.2 12 26 17c-2.8 5-7 7.5-11.5 7.5S5.8 22 3 17z\"/><circle class=\"a\" cx=\"14.5\" cy=\"17\" r=\"4\"/><circle class=\"s\" cx=\"14.5\" cy=\"17\" r=\"1.7\"/><path d=\"M10.5 23.8v3.4M14.5 24.5v5M18.5 23.8v2.4\"/>"],
     "prime-asset": ["The Outlast Trials", "<rect class=\"s\" x=\"9\" y=\"2.5\" width=\"14\" height=\"3.5\" rx=\"1\"/><path class=\"a\" d=\"M10 6h12v2.2c2.5 1 4 3.1 4 5.6V25a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V13.8c0-2.5 1.5-4.6 4-5.6z\"/><path d=\"M11.4 19.3c-1.5-.3-2.5-1.6-2.3-3 .2-1.3 1.3-2.2 2.5-2.2.4-1.5 1.8-2.4 3.3-2.1.9-.9 2.4-1 3.5-.2 1.4-.4 2.9.4 3.3 1.8 1.4.3 2.3 1.6 2 3-.2 1.2-1.2 2.1-2.4 2.2-.3 1.4-1.6 2.3-3 2.1-1 .9-2.6 1-3.7.2-1.4.3-2.9-.5-3.2-1.8z\"/><path d=\"M16 12.3v8.6M12.3 16.3c1 .6 2.1.6 3.1 0M17.2 15.6c1 .7 2.3.6 3.2-.2\" stroke-width=\"1.2\"/><path d=\"M6.5 23.5c3 1 6-1 9.5 0s6.5 1 9.5 0\" stroke-width=\"1.2\"/><circle cx=\"10.5\" cy=\"26\" r=\".8\"/><circle cx=\"21.5\" cy=\"25.8\" r=\".6\"/><circle cx=\"19\" cy=\"9.8\" r=\".6\"/>"],
