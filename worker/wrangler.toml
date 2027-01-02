@@ -37,8 +37,8 @@ TURNSTILE_SITE_KEY = "0x4AAAAAAGsMrkbAzh64VHIz"
 # The spending guard's check, every 15 minutes.
 [triggers]
 # Every 15 minutes: the spending guard, the loading queue, history and honours.
-# Every minute of 23:00 UTC: the end-of-day preload (PRELOAD_CRON in cheevio.js: keep the two in step).
-crons = ["*/15 * * * *", "* 23 * * *"]
+# Every minute of 22:00 UTC: the end-of-day preload (PRELOAD_CRON in cheevio.js: keep the two in step).
+crons = ["*/15 * * * *", "* 22 * * *"]
 
 # The Worker itself, so the end-of-day preload can start its runs as separate invocations (each has its
 # own limits: an invocation may only use the Cache API about 1,000 times).

@@ -6,7 +6,10 @@
    New things go at the top and old ones are never taken out: what a visitor has seen is remembered as how many there were. */
 
 window.cheevio.news = [
-  ["2027-01-02", [], true],
+  ["2027-01-02", [
+    ["cup", "Chat cheevos", "Seven new ones to find.", "?achievements"],
+    ["bars", "Weekly challenge", "Five new ones, from January 11.", "?board&among=challenge"],
+  ], true],
   ["2027-01-01", [
     ["chat", "Chats", "Write to your friends, alone or in a group.", "?account"],
     ["photo", "Your own photo", "Add one to your profile.", "?account"],

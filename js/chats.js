@@ -6,7 +6,7 @@
 (() => {
   "use strict";
   const { make, api, format, memory } = window.cheevio;
-  const { makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makePersonLink, makeNavLink, makeEmojiPop, makeLink, myHunter, hunterTo, go, appBridgeChats } = window.cheevio.parts;
+  const { makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makePersonLink, makeNavLink, makeEmojiPop, makeLink, unlockSite, myHunter, hunterTo, go, appBridgeChats } = window.cheevio.parts;
   const { sound } = window.cheevio;
   const MESSAGE_MAX = 500;    // characters (worker/rooms.js has it too)
   const GROUP_FRIENDS = 5;
@@ -42,6 +42,26 @@
     box.append(...people.slice(0, 2).map((person) => face({ ...person, online: null })));
     return box;
   };
+  /** The cheevos this chat shows you've earned (js/app.js: "Chats"). */
+  function earned(room) {
+    const ids = [], me = myHunter(), DAY = 86400, LONG = 200;   // (LONG: a very long message)
+    if (room.group && room.people.length >= GROUP_FRIENDS) ids.push("avengers-assemble");
+    let before = null;   // the message before this one
+    for (const message of room.messages) {
+      const { mine, kind = "", data, text = "" } = message;
+      if (mine && kind === "start" && room.group) ids.push("group-chat");
+      if (!["", "game", "ach", "plan", "gone"].includes(kind)) continue;   // (what someone did, not wrote)
+      if (mine && kind !== "gone") {
+        ids.push("you-there");
+        if (kind === "plan" && !data.off && message.in.some((name) => name !== me)) ids.push("its-a-date");
+        if (kind === "ach" && message.progress?.some(({ name, has }) => name === me && has) && message.progress.some(({ name, has }) => name !== me && !has)) ids.push("show-and-tell");
+        if (before && message.at - before.at >= 14 * DAY) ids.push("long-time-no-see");
+        if (/^k[.!]?$/i.test(text.trim()) && before && !before.mine && !before.kind && before.text.length >= LONG) ids.push("one-letter");
+      }
+      before = message;
+    }
+    return new Set(ids);
+  }
   /** A help chat's picture: the game, with their face in the corner. */
   const gameFace = (room) => { const box = make("span", "cgame"); box.append(makeArt("cgame-art", room.help), face({ ...room.people[0], online: null })); return box; };
   /** A game's name as a link: its page on Cheevio (ach: that achievement), or on Steam while no profile here is yours. */
@@ -672,6 +692,7 @@
         if (!next.muted && !document.hasFocus()) { sound.play("message"); appBridgeChats(1); }
       }
       room = next;
+      for (const id of earned(room)) unlockSite(id);
       drawHead(); drawBody(); drawFoot(); keep();
     }
     async function look(whole = false) {

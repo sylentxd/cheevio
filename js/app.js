@@ -1935,6 +1935,14 @@
     ["dust-collector", "Dust Collector", "Opened a game you own but never played.", false, false],
     ["eighty-eight", "88 Miles per Hour", "Picked a year in a Journey.", false, false],
     ["youve-got-mail", "You've Got Mail", "Opened a guestbook message the flame brought you.", false, false],
+    // The chats' (js/chats.js: earned).
+    ["you-there", "You There?", "Sent your first chat message.", false, false],
+    ["group-chat", "The Group Chat", "Started a group chat.", false, false],
+    ["avengers-assemble", "Avengers, Assemble", "Were in a group chat of six.", false, false],
+    ["its-a-date", "It's a Date", "A friend said yes to your plan.", false, false],
+    ["show-and-tell", "Show and Tell", "Shared an achievement you have and your friend doesn't.", false, false],
+    ["long-time-no-see", "Long Time No See", "Wrote in a chat that had been quiet for two weeks.", false, false],
+    ["one-letter", "K.", "Answered a very long message with a single k.", true, false],
     ["half-evil", "Only Half Evil", "Unlocked 332 cheevos. This is number 333.", false, true, 332],
   ];
   // The level's milestones (js/xp.js): 5, 10, 25, 50, 75, 100, then every 25 up to the cap. Their cheevos are
@@ -1952,23 +1960,23 @@
   const CLUES = {
     "hunted": "Meet your maker.",
     "snake": "Sssssssay my name.",
-    "night-vision": "A knight who lost his K.",
+    "night-vision": "Goodnight, without the good.",
     "coral": "Say it like Rick does.",
     "tails": "Heads, you lose.",
-    "pong": "It takes two to play. You start.",
-    "gravity": "What goes up…",
+    "pong": "Poke the server. See if it's awake.",
+    "gravity": "Half-Life 2 made a gun out of it.",
     "rock-and-stone": "Every dwarf knows the answer.",
     "hello-there": "How a Jedi says hi.",
-    "is-anyone-there": "Nobody's here. Say hi anyway.",
+    "is-anyone-there": "Nobody's here. Say hello anyway.",
     "thats-what-she-said": "Nice number. Search it.",
     "alt-f4": "Oldest trick on the internet.",
     "great-sportsmanship": "Be a good sport. Two letters.",
     "nice-try": "Clean up everything. Everything.",
     "psychosis": "They're hiring test subjects.",
-    "say-my-name": "You're goddamn right.",
+    "say-my-name": "Who are you? Tell the search box.",
     "gta": "San Andreas. You still know it by heart.",
     "you-spin-me-round": "It said pick me up. It didn't say gently.",
-    "wink-wink": "One letter in the logo is only pretending to be asleep.",
+    "wink-wink": "Six letters and a flame. Poke the flame.",
     "fus-ro-dah": "A shout would do it. So would a good throw.",
     "under-pressure": "Somebody can't watch you win. Higher or lower?",
     "lights-out": "The longer you win, the harder it falls.",
@@ -1977,6 +1985,7 @@
     "right-click": "There's another button on your mouse.",
     "paper-trail": "Some people still like it on paper.",
     "leet": "What time do hackers have lunch?",
+    "one-letter": "They wrote you a novel. You're busy.",
   };
   // The cheevos page's groups, in order (one with no group of its own shows under "Other").
   const FEAT_GROUPS = [
@@ -1989,6 +1998,7 @@
     ["Cheevio profiles", "companionship dear-hunter pen-pals good-sport first-gg thx-u2 conversation-starter hall-of-fame mixed-feelings next-door return-address ghost-mode caught-you doomscroller "
       + "i-got-you player-2 better-together identity-crisis top-5 left-on-read emoji-movie full-set new-phone its-really-me fan-mail "
       + "trophy-cabinet just-right witness-protection rebrand three-am-thoughts plus-one ice-breaker inner-circle neighbourly welcome-wagon recruiter cheerleader"],
+    ["Chats", "you-there group-chat avengers-assemble its-a-date show-and-tell long-time-no-see one-letter"],
     ["Friends and scoreboards", "among-friends together one-who-knocks dethroned samcro fellowship friend-of-a-friend place-of-power one-of-us "
       + "squad-goals among-the-best very-best prime-asset champion podium group-effort not-entertained ghost-town tourist aura-farming paul-allen"],
     ["Your Steam profile", "perfectionist perfectionist-2 full-stack perfectionist-3 needle addict fresh-unlock weekend-warrior on-fire grand-collector "
@@ -2050,7 +2060,8 @@
   const FEATS_RECENT = ["snake", "tails", "peaceful-life", "five-more-minutes", "half-a-day", "nice-run", "welcome-back",
     "one-more-turn", "triple-digits", "honest-work", "year-of-my-life", "wrong-button", "no-thoughts", "you-spin-me-round",
     "wink-wink", "rise-and-shine", "handle-with-care", "old-flame", "slow-burn", "fus-ro-dah", "under-pressure", "lights-out", "extinguished", "fireborn",
-    "first-try", "eagle-eye", "higher-ground", "s-tier", "hot-take", "dust-collector", "eighty-eight", "youve-got-mail", "half-evil"];
+    "first-try", "eagle-eye", "higher-ground", "s-tier", "hot-take", "dust-collector", "eighty-eight", "youve-got-mail", "half-evil",
+    "you-there", "group-chat", "avengers-assemble", "its-a-date", "show-and-tell", "long-time-no-see", "one-letter"];
   const DRG_APPID = 548430;   // Deep Rock Galactic (Found Carl!)
   const OWNER_STEAMID = "76561198236452270";   // Sylent ([REDACTED])
   const recentOpens = [];   // [steamid, when] of the profiles opened in the last minute (Speedrunner)
@@ -9837,6 +9848,26 @@
           adminTile("Yesterday", format.number(steam.yesterday?.calls ?? 0), { note: steam.yesterday?.day ?? "" }));
         parts.push(tiles);
 
+        // Who used them, and for which profiles; the rest is Cheevio's own (no visitor asked for it).
+        if (steam.who) {
+          const SHOWN = 20, NAMES = 6;
+          const to = (text, params) => { const link = makeNavLink("", params); link.textContent = text; return link; };
+          const rows = steam.who.slice(0, SHOWN).map(({ kind, name, calls, profiles }) => {
+            const who = make("span");
+            who.append(kind === "member" ? to(name, { p: name }) : kind === "owner" ? "You" : `Guest ${name}`,
+              make("span", "admin-who-kind", kind === "member" ? " · Member" : kind === "owner" ? " · Your address" : " · Not signed in"));
+            const loaded = make("span");
+            profiles.slice(0, NAMES).forEach((row, i) => loaded.append(i ? ", " : "", to(row.name || row.steamid, { u: row.steamid })));
+            if (profiles.length > NAMES) loaded.append(` and ${format.number(profiles.length - NAMES)} more`);
+            return [who, loaded, calls];
+          });
+          const left = steam.who.slice(SHOWN);
+          if (left.length) rows.push([counted(left.length, "other visitor", "other visitors"), "", left.reduce((sum, row) => sum + row.calls, 0)]);
+          const own = Math.max(0, (steam.calls ?? 0) - steam.who.reduce((sum, row) => sum + row.calls, 0));
+          if (own) rows.push(["Cheevio itself", "Preload, overnight loading and small lookups", own]);
+          parts.push(make("h3", "admin-sub", "Who used the calls"), adminTable(["Who", "Profiles they loaded", "Calls"], rows));
+        }
+
         const methods = Object.entries(steam.byMethod ?? {}).sort((a, b) => b[1] - a[1]);
         parts.push(make("h3", "admin-sub", "Calls by Steam method"), adminTable(["Method", "Calls"], methods.map(([name, n]) => [name, n])));
         const players = (steam.topPlayers ?? []).map((row) => {
@@ -9860,7 +9891,7 @@
             cost.appendChild(adminTile(label, format.number(Math.round(used)), { used: included ? used / included : null, note: `of ${format.number(included)} included` }));
           }
           parts.push(cost, make("p", "vip-panel-text", `${report.off ? "The spending guard switched the helper off this cycle." : "The spending guard hasn't switched anything off."} `
-            + `It switches off at ${Math.round((report.share ?? 0.9) * 100)}% of any of these. Cycle from ${report.cycleStart ? format.date(Math.floor(Date.parse(report.cycleStart) / 1000)) : "?"}.`));
+            + `It switches off at ${Math.round((report.share ?? 0.9) * 100)}% of any of these, but for Durable Object requests: those at 9,000,000, as an extra million costs about $0.15. Cycle from ${report.cycleStart ? format.date(Math.floor(Date.parse(report.cycleStart) / 1000)) : "?"}.`));
         } else {
           parts.push(make("p", "vip-panel-text", typeof report.spending === "string" ? report.spending : report.error || "Not available."));
         }
@@ -9889,14 +9920,14 @@
     add.type = "submit";
     form.append(input, add);
     const list = make("ul", "vip-list loader-list");
-    section.append(make("p", "vip-panel-text", "Each night, in the hour from 23:00 UTC, the helper loads active achievement hunters that nobody opened, when the day left "
+    section.append(make("p", "vip-panel-text", "Each night, in the hour from 22:00 UTC, the helper loads active achievement hunters that nobody opened, when the day left "
       + "Steam calls to spare. Active means: played in the last 30 days, 10 hours of play or more, Steam level 10 or more, and 100 achievements or more. "
       + "The ones you add go first, active or not."), tonight, counts, form, status, list);
 
     const draw = (answer) => {
       const today = answer.today;
       const how = answer.forced || "auto";
-      const state = today ? (today.on ? "On tonight" : "Off tonight") : "Decided at 23:00 UTC";
+      const state = today ? (today.on ? "On tonight" : "Off tonight") : "Decided at 22:00 UTC";
       tonight.replaceChildren(make("span", "admin-tonight-state", `${state}${answer.forced ? " (set by you)" : ""}`));
       const choices = make("div", "hunter-edit-choices");
       for (const [value, label] of [["on", "On"], ["off", "Off"], ["auto", "As the rule says"]]) {
@@ -9906,7 +9937,7 @@
         choices.appendChild(button);
       }
       tonight.appendChild(choices);
-      tonight.appendChild(make("span", "admin-tile-note", `The rule: on when the day used under ${format.number(answer.onWhenUnder ?? 0)} Steam calls by 23:00.`));
+      tonight.appendChild(make("span", "admin-tile-note", `The rule: on when the day used under ${format.number(answer.onWhenUnder ?? 0)} Steam calls by 22:00 UTC.`));
       const s = answer.states ?? {};
       counts.textContent = `Waiting ${format.number(s.new ?? 0)} · loading ${format.number(s.loading ?? 0)} · done ${format.number(s.done ?? 0)} · skipped ${format.number(s.skip ?? 0)} (private, over 1,000 games, or not an active hunter).`;
       list.replaceChildren(...(answer.queue ?? []).map((row) => {
@@ -11900,6 +11931,7 @@
 
   const NEWS_ICONS = {
     chat: '<path d="M4 5h16v11H9l-5 4Z"/>', photo: '<path d="M4 8h4l1.5-2.5h5L16 8h4v11H4Z"/><circle cx="12" cy="13" r="3.2"/>',
+    cup: '<path d="M7 4h10v5a5 5 0 0 1-10 0ZM7 6H4c0 3 1 4.5 3.3 5M17 6h3c0 3-1 4.5-3.3 5M12 14v4M8.5 20h7"/>',
     star: '<path d="M12 4l2.5 5.2 5.7.7-4.2 3.9 1.1 5.7L12 16.7 6.9 19.5 8 13.8 3.8 9.9l5.7-.7Z"/>', next: '<path d="M5 12h13M13 6l6 6-6 6"/>',
     bars: '<path d="M4 19V9M10 19V5M16 19v-7M21 19H3"/>', invite: '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/>',
     people: '<circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 6.5a3 3 0 0 1 0 5.5M17.5 14.5a5.5 5.5 0 0 1 3.5 4.5"/>',
@@ -12018,7 +12050,9 @@
     section("On Cheevio's helper (a Cloudflare Worker)",
       "Steam's answers, so Steam isn't asked again: a profile for a few minutes to a day, each player's achievements for up to 30 days.",
       "The scoreboard: every public profile looked up on Cheevio gets a place, with its Steam ID, name, avatar, level, the country shown on Steam, and its Hunt Score over time.",
+      "For the weekly challenge: what you unlocked each week, for 8 weeks. In a \"Most hours\" week also how long you had played each game when it began, for two weeks.",
       "Your connection's IP address (on IPv6, its /64 network), to count requests and new profiles for the daily limits. Forgotten at midnight UTC.",
+      "Who used Cheevio's daily share of Steam calls, and for which profiles: your account's name when you're signed in, otherwise a code made from that address. Only Cheevio's owner sees it. Deleted after midnight UTC.",
       "Wrong passwords or recovery codes tried for an account, counted by that same address, so a guesser elsewhere can't lock you out. Forgotten after a day.",
       "Which cheevos you have, for how rare each one is: under a random id your browser makes (or your account's, signed in), with no Steam ID. Dropped after 120 days without a visit.",
       "How many people have Cheevio open right now: counted in memory only, never stored. How many signed-in people opened it each day: one number a day, no names.",
@@ -12057,7 +12091,7 @@
       "Rather not be on the scoreboard? With a Cheevio account and your Steam profile linked, hide yourself from your profile's Edit panel "
       + "(and put yourself back the same way). Or send a message, and your profile is taken off.");
     const contact = make("p", "privacy-contact");
-    contact.append("Questions about your data: ", makeLink("", "https://www.sylent.eu/?site=Cheevio#contact", "send a message"), ". Last updated January 1, 2027.");
+    contact.append("Questions about your data: ", makeLink("", "https://www.sylent.eu/?site=Cheevio#contact", "send a message"), ". Last updated January 2, 2027.");
     page.appendChild(contact);
     app.replaceChildren(page);
   }
@@ -13655,7 +13689,7 @@
     return known ?? mine;
   }
   window.cheevio.myProfile = myProfile;   // (for js/menu.js and js/flame-life.js)
-  window.cheevio.parts = { makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makeNavLink, makePersonLink, makeEmojiPop, makeLink, myHunter, hunterTo, go, appBridgeChats };   // (for js/chats.js)
+  window.cheevio.parts = { unlockSite, makeArt, makeAvatar, makeCommentText, makeEmojiText, makeGamePicker, makeLoading, makeNavLink, makePersonLink, makeEmojiPop, makeLink, myHunter, hunterTo, go, appBridgeChats };   // (for js/chats.js)
 
   /** Note a profile that was just shown, at the top of the recent ones (and refresh "My profile"'s name). */
   function rememberProfile(profile, input = player.input) {
@@ -19319,7 +19353,7 @@
       rule: "every achievement you unlock adds its Hunt Score points, rarer ones more, and finishing a game or one of its DLC sets adds its bonus" };
     const challenge = data.challenge ?? gains;
     const valueOf = (entry) => Number(entry?.value ?? entry?.points) || 0;
-    const shown = (kind, value) => `${kind.plus ? "+" : ""}${format.number(value)}`;
+    const shown = (kind, value) => `${kind.plus || (kind.id === "duel" && value > 0) ? "+" : ""}${format.number(value)}`;
     const units = (kind, value) => `${shown(kind, value)} ${value === 1 ? kind.unit[0] : kind.unit[1]}`;
     const intro = make("header", "board-intro");
     intro.append(makeBoardHeading("challenge", players.length, challenge.emblem), tabs);
@@ -19359,16 +19393,20 @@
     // The small columns: unlocks and games, without the one the challenge itself counts.
     const extra = [["Unlocks", (entry) => entry.unlocks], ["Games", (entry) => entry.games]].filter(([head]) => head !== challenge.label);
     if (extra.length < 2) extra.unshift(["", () => null]);
+    const duel = challenge.id === "duel";
+    const rivalOf = (entry) => (entry.rival ? entry.rival.name || "A hidden hunter" : "Waiting");
+    if (duel) extra.splice(0, 2, ["Rival", rivalOf], ["Points", (entry) => entry.points]);
     const kind = {
       heads: [...extra.map(([head]) => head), challenge.label],
       value: valueOf,
-      cells: (entry) => [...extra.map(([, of]) => (of(entry) == null ? "" : format.number(of(entry)))), shown(challenge, valueOf(entry))],
-      small: (entry) => `${counted(entry.unlocks, "unlock")} in ${counted(entry.games, "game")}`,
+      cells: (entry) => [...extra.map(([, of]) => (of(entry) == null ? "" : typeof of(entry) === "string" ? of(entry) : format.number(of(entry)))), shown(challenge, valueOf(entry))],
+      small: (entry) => (duel ? `vs ${rivalOf(entry)}` : `${counted(entry.unlocks, "unlock")} in ${counted(entry.games, "game")}`),
       mine: (value) => units(challenge, value),
       gap: (value) => counted(value, ...challenge.unit),
     };
     const board = makeBoard(players, kind, mine?.steamid);
     if (index >= 0) {
+      if (duel) intro.appendChild(makeDuel(players[index]));
       intro.appendChild(makeMyPlace(board, kind, { ...players[index], rank: index + 1 }, players[index - 1], players[index + 1]));
     } else if (me && !me.member && valueOf(me) > 0) {
       // Not in the group, but gaining: where they'd stand among the members. The pull to join.
@@ -19392,6 +19430,24 @@
     app.replaceChildren(intro, players.length ? board
       : make("p", "games-empty", "Nobody's on the board this week yet. The first spot is yours!"));
     tabs.scrollLeft = tabs.scrollWidth;   // (phones: the tabs are one row that scrolls, this one is the last)
+  }
+
+  /** "Duel week": you against your rival, the points of both and who's ahead (no rival yet: that one's coming). */
+  function makeDuel(me) {
+    const box = make("div", "duel");
+    const rival = me.rival;
+    const side = (entry, name) => {
+      const half = entry?.steamid ? makeNavLink("duel-side", { u: entry.steamid }) : make("div", "duel-side");
+      half.append(entry?.avatar ? makeImage("duel-avatar", entry.avatar) : make("span", "duel-avatar duel-avatar--none", "?"),
+        make("span", "duel-name", name), make("span", "duel-points", entry ? format.number(entry.points) : "–"));
+      return half;
+    };
+    const lead = rival ? me.points - rival.points : 0;
+    const middle = make("div", "duel-middle");
+    middle.append(make("span", "duel-swords", "⚔️"), make("span", "duel-lead", !rival ? "Waiting" : !lead ? "Even" : `${counted(Math.abs(lead), "point")} ${lead > 0 ? "ahead" : "behind"}`));
+    box.append(side(me, me.name || "You"), middle, side(rival, rival ? rival.name || "A hidden hunter" : "Your rival"));
+    if (!rival) box.appendChild(make("p", "duel-note", "You get a rival as soon as another hunter unlocks something."));
+    return box;
   }
 
   /**
@@ -19617,7 +19673,7 @@
     // A thin line under each row, as long as its score next to the table's best.
     const best = Math.max(0, ...players.slice(list.start - 1).map(kind.value), ...near.map(kind.value));
     [...players.slice(list.start - 1), ...near].forEach((entry, i) => {
-      if (best) table.querySelectorAll(".board-row")[i].style.setProperty("--share", `${(kind.value(entry) / best * 100).toFixed(2)}%`);
+      if (best) table.querySelectorAll(".board-row")[i].style.setProperty("--share", `${(Math.max(0, kind.value(entry)) / best * 100).toFixed(2)}%`);
     });
     const board = make("div", "board");
     if (podium.children.length) board.appendChild(podium);

@@ -58,6 +58,9 @@
     document.querySelector(".app-status-offline")?.toggleAttribute("hidden", !on);
   };
 
+  // Signed in: who's loading goes along, for the owner's "Who used the calls" (worker/cheevio.js: noteWho).
+  const asMe = () => (sessionToken() ? { "X-Cheevio-Session": sessionToken() } : {});
+
   async function request(path, params, signal, extra = {}) {
     if (!BASE) throw new Error("Cheevio's Steam helper is not set up yet.");
     const keepKey = `${path}?${new URLSearchParams(params)}`;
@@ -101,7 +104,7 @@
    *   free } (free: this visitor, the owner or a VIP, has no Refresh cooldown; a Refresh of a profile not opened today counts as a new one; see /profile's "lookups").
    */
   // (refresh: the Refresh button's: a big library's game list is asked anew once the kept one is 10 minutes old.)
-  const profile = (input, { refresh = false } = {}) => request("/profile", { profile: input, ...(refresh ? { refresh: "1" } : {}) });
+  const profile = (input, { refresh = false } = {}) => request("/profile", { profile: input, ...(refresh ? { refresh: "1" } : {}) }, undefined, asMe());
 
   /**
    * { games: [{ appid, achievements: [{ id, name, description, achieved, time, percent }] }], failed: [appid, …] }
@@ -118,7 +121,7 @@
     const query = { steamid, appids: appids.join(",") };
     if (played.length === appids.length) query.played = played.map((at) => at || 0).join(",");
     if (playtime.length === appids.length) query.playtime = playtime.map((minutes) => minutes || 0).join(",");
-    const data = await request("/progress", query, signal);
+    const data = await request("/progress", query, signal, asMe());
     // busy: some were held back for today, and why: "you" (this visitor's share), "expedition" (a 2,500+
     // library's stretch for today), "big" (a big library's), "site" (everyone's).
     // expedition: for a 2,500+ library, { day, used, limit } (which day of it, and today's stretch).
